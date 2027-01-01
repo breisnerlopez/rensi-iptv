@@ -373,7 +373,7 @@ class DriveIndexStore {
     }
   }
 
-  static const _version = 2;
+  static const _version = 3;
 
   static (DateTime?, List<DriveVideo>) _parse(String text) {
     final j = jsonDecode(text) as Map<String, dynamic>;
@@ -784,7 +784,10 @@ class DriveLibrary extends ChangeNotifier {
         final videos = list.where((f) => f.isVideo).toList();
         // Juntos: «Serie 01», «Serie 02» solo se reconocen comparándolos.
         final parsed = parseDriveFolderVideos(
-            [for (final f in videos) f.name], folders);
+          [for (final f in videos) f.name],
+          folders,
+          [for (final f in videos) f.duration],
+        );
         for (final (i, f) in videos.indexed) {
           out[f.id] = DriveVideo.fromFile(f,
               folders: folders,

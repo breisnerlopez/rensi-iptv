@@ -16,8 +16,10 @@ final corePrefs = PrefsFragment(
     // El mismo número suena muy distinto en una TV y en un teléfono.
     const PrefKey<double>('volume',
         defaultValue: 100, scope: PrefScope.backupPerModel),
-    const PrefKey<String>('audio_track', defaultValue: 'auto'),
-    const PrefKey<String>('subtitle_track', defaultValue: 'auto'),
+    const PrefKey<String>('audio_track',
+        defaultValue: 'auto', normalize: trackPreference),
+    const PrefKey<String>('subtitle_track',
+        defaultValue: 'auto', normalize: trackPreference),
     const PrefKey<String>('video_quality', defaultValue: 'auto'),
     const PrefKey<bool>('background_play', defaultValue: true),
     const PrefKey<double>('subtitle_font_size', defaultValue: 32),
@@ -247,3 +249,8 @@ final corePrefs = PrefsFragment(
     ),
   ],
 );
+
+/// Versiones anteriores guardaban la palabra «null» al elegir en el reproductor
+/// una pista que no decía su idioma. No es una preferencia: ni se enseña ni
+/// viaja en la copia.
+String? trackPreference(String value) => value == 'null' ? null : value;

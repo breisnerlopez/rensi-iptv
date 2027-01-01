@@ -116,31 +116,12 @@ DriveVideoName parseDriveVideoName(
     }
   }
 
-  // «Serie Cap 02», «Serie - Capítulo 2», «Serie E05», «Serie [Cap.102]».
-  final alone = _episodeAlone.firstMatch(text);
-  if (alone != null) {
-    final head = _title(text.substring(0, alone.start));
-    final show = head.$1.isNotEmpty ? head : _showFromFolders(folders);
-    var number = int.parse(alone.group(3) ?? alone.group(4)!);
-    var season = 1;
-    if (number >= 100 && alone.group(2) != null && number % 100 != 0) {
-      season = number ~/ 100;
-      number %= 100;
-    }
-    if (show.$1.isNotEmpty && number < 1000) {
-      return DriveVideoName(
-        title: show.$1,
-        year: show.$2,
-        season: season,
-        episode: number,
-      );
-    }
-  }
-
-  // «Título - 01»: con guion y cero delante no hay duda de que es un capítulo.
-  final numbered = _trailing(text);
-  if (numbered != null && numbered.dashed && numbered.padded) {
-    return numbered.asEpisode(1);
+  // «Serie [Cap.102]»: el número ya dice la temporada. Un «Cap 02» o un
+  // «Episodio 4» sin temporada puede ser el título de una película («Star
+  // Wars Episodio 4»): eso solo lo decide el conjunto de la carpeta.
+  final alone = _wordNumber(text, folders);
+  if (alone != null && alone.season != null) {
+    return alone.asEpisode(alone.season!);
   }
 
   if (parens != null) {
@@ -158,73 +139,167 @@ DriveVideoName parseDriveVideoName(
 }
 
 /// Los vídeos de UNA carpeta, en el mismo orden que [fileNames]. Además de lo
-/// que dice cada nombre, reconoce como capítulos:
+/// que dice cada nombre por sí solo, reconoce capítulos en las formas ambiguas
+/// («Serie - 01», «Serie 01», «Serie Cap 2», «01 - Piloto»), pero solo con la
+/// evidencia del conjunto, porque las mismas formas nombran películas («El
+/// Padrino - 02», «Rocky 3», «Star Wars Episodio 4», «01 - Casablanca»). Ante
+/// la duda, película. Hace falta todo esto:
 ///
-/// - varios con el mismo título y número distinto («Serie 01», «Serie 02»), si
-///   alguno lleva guion o cero delante: «Rocky 2» y «Rocky 3» siguen siendo
-///   películas;
-/// - varios numerados al principio («01 - Piloto», «02 - Otro») dentro de una
-///   carpeta con nombre, que es el de la serie.
+/// - tres o más archivos de la misma carpeta con el mismo título (o, los
+///   numerados al principio, una carpeta con nombre que haga de título);
+/// - numerados desde el 1, sin repetir y sin huecos grandes;
+/// - todos con la misma marca clara: cero delante («01») o «Cap»; con guion o
+///   «Episodio» solo si se conocen las duraciones. Un número pelado («Rocky
+///   3») nunca cuenta, aunque los demás lleven cero;
+/// - duraciones ([durations], si Drive las da) parecidas y de capítulo, no de
+///   película;
+/// - que la carpeta no diga que es de películas («Películas», «Saga»…).
 List<DriveVideoName> parseDriveFolderVideos(
   List<String> fileNames, [
   List<String> folders = const [],
+  List<Duration?> durations = const [],
 ]) {
   final out = [for (final n in fileNames) parseDriveVideoName(n, folders)];
+  if (fileNames.length < _minEpisodes) return out;
+  if (folders.isNotEmpty && _movieFolder.hasMatch(driveTitleKey(folders.first))) {
+    return out;
+  }
   final season = _seasonOf(folders) ?? 1;
+  Duration? duration(int i) => i < durations.length ? durations[i] : null;
 
   final byTitle = <String, List<(int, _Numbered)>>{};
   for (final (i, name) in fileNames.indexed) {
     if (out[i].isEpisode) continue;
-    final n = _trailing(_normalize(_stripExtension(name)));
+    final text = _normalize(_stripExtension(name));
+    final n = _wordNumber(text, folders) ?? _trailing(text);
     if (n != null) (byTitle[driveTitleKey(n.title)] ??= []).add((i, n));
   }
   for (final group in byTitle.values) {
-    final numbers = {for (final (_, n) in group) n.number};
-    if (numbers.length < 2 || numbers.length != group.length) continue;
-    if (!group.any((g) => g.$2.dashed || g.$2.padded)) continue;
+    if (!_looksLikeSeries(
+        [for (final (_, n) in group) n],
+        [for (final (i, _) in group) duration(i)])) {
+      continue;
+    }
     for (final (i, n) in group) {
       out[i] = n.asEpisode(season);
     }
   }
 
+  // Numerados al principio: el título es el de la carpeta.
   final show = _showFromFolders(folders);
   if (show.$1.isEmpty) return out;
-  final leading = <(int, int)>[];
+  final leading = <(int, _Numbered)>[];
   for (final (i, name) in fileNames.indexed) {
     if (out[i].isEpisode) continue;
-    final m = _leadingRaw.firstMatch(_stripExtension(name).replaceAll(_brackets, ''));
+    final m = _leadingRaw
+        .firstMatch(_stripExtension(name).replaceAll(_brackets, ''));
     if (m == null) continue;
     final digits = m.group(1)!;
-    final clear = m.group(2) != null ||
-        m.end == m.input.length ||
-        (digits.length > 1 && digits.startsWith('0'));
-    if (clear) leading.add((i, int.parse(digits)));
+    final padded = digits.length > 1 && digits.startsWith('0');
+    final clear = m.group(2) != null || m.end == m.input.length;
+    // «12 Monos» no es un archivo numerado.
+    if (!padded && !clear) continue;
+    leading.add((
+      i,
+      _Numbered(
+        show.$1,
+        show.$2,
+        int.parse(digits),
+        mark: padded ? _Mark.padded : _Mark.dashed,
+      ),
+    ));
   }
-  final numbers = {for (final (_, n) in leading) n};
-  if (numbers.length >= 2 && numbers.length == leading.length) {
+  if (_looksLikeSeries(
+      [for (final (_, n) in leading) n],
+      [for (final (i, _) in leading) duration(i)])) {
     for (final (i, n) in leading) {
-      out[i] = DriveVideoName(
-          title: show.$1, year: show.$2, season: season, episode: n);
+      out[i] = n.asEpisode(season);
     }
   }
   return out;
 }
 
+const _minEpisodes = 3;
+
+/// A partir de aquí es una película, no un capítulo.
+const _movieLength = Duration(minutes: 75);
+
+/// Carpetas que dicen ser de películas (sobre la clave sin tildes).
+final _movieFolder = RegExp(
+  r'\b(peliculas?|pelis?|movies?|films?|filmes?|cine|cinema|saga|sagas|'
+  r'coleccion|colecciones|collection|trilogia|trilogy|filmografia)\b',
+);
+
+/// La evidencia de conjunto (ver [parseDriveFolderVideos]).
+bool _looksLikeSeries(List<_Numbered> group, List<Duration?> durations) {
+  final n = group.length;
+  if (n < _minEpisodes) return false;
+  final numbers = {for (final g in group) g.number};
+  if (numbers.length != n || !numbers.contains(1)) return false;
+  final last = numbers.reduce((a, b) => a > b ? a : b);
+  if (last > n + n ~/ 2) return false;
+  if (group.any((g) => g.mark == _Mark.none)) return false;
+
+  final known = durations.nonNulls.toList()..sort();
+  if (known.length < n) {
+    // Sin duraciones solo valen las marcas que una película casi nunca lleva.
+    return group.every((g) => g.mark == _Mark.padded || g.mark == _Mark.cap);
+  }
+  if (known[n ~/ 2] >= _movieLength) return false;
+  return known.last.inSeconds <= known.first.inSeconds * 1.6 + 120;
+}
+
+/// Cómo va marcado el número de un nombre.
+enum _Mark {
+  /// Pelado: «Rocky 3».
+  none,
+
+  /// Tras un guion o un punto: «Serie - 3», «3. Piloto».
+  dashed,
+
+  /// Con cero delante: «03».
+  padded,
+
+  /// «Episodio 3», «Ep 3», «E03».
+  episode,
+
+  /// «Cap 3», «Capítulo 3».
+  cap,
+}
+
 class _Numbered {
   const _Numbered(this.title, this.year, this.number,
-      {required this.dashed, required this.padded});
+      {required this.mark, this.season});
   final String title;
   final int? year;
   final int number;
+  final _Mark mark;
 
-  /// Separado del título con un guion.
-  final bool dashed;
-
-  /// Con cero delante: «01».
-  final bool padded;
+  /// La temporada, si el propio número la dice («Cap 102»).
+  final int? season;
 
   DriveVideoName asEpisode(int season) => DriveVideoName(
       title: title, year: year, season: season, episode: number);
+}
+
+/// «Serie Cap 02», «Serie - Capítulo 2», «Serie Episodio 4», «Serie E05»,
+/// «Serie [Cap.102]». Si el nombre no trae título, el de la carpeta.
+_Numbered? _wordNumber(String text, List<String> folders) {
+  final m = _episodeAlone.firstMatch(text);
+  if (m == null) return null;
+  final head = _title(text.substring(0, m.start));
+  final show = head.$1.isNotEmpty ? head : _showFromFolders(folders);
+  if (show.$1.isEmpty) return null;
+  var number = int.parse(m.group(3) ?? m.group(4)!);
+  final cap = m.group(2) != null;
+  int? season;
+  if (cap && number >= 100 && number % 100 != 0) {
+    season = number ~/ 100;
+    number %= 100;
+  }
+  if (number >= 1000) return null;
+  return _Numbered(show.$1, show.$2, number,
+      mark: cap ? _Mark.cap : _Mark.episode, season: season);
 }
 
 /// El número con el que acaba el nombre (quitadas las marcas de calidad).
@@ -242,8 +317,11 @@ _Numbered? _trailing(String text) {
     title,
     year,
     int.parse(digits),
-    dashed: m.group(2)!.trim().isNotEmpty,
-    padded: digits.length > 1 && digits.startsWith('0'),
+    mark: digits.length > 1 && digits.startsWith('0')
+        ? _Mark.padded
+        : m.group(2)!.trim().isNotEmpty
+            ? _Mark.dashed
+            : _Mark.none,
   );
 }
 

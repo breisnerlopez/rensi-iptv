@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
-import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
@@ -320,16 +319,26 @@ void main() {
 
   test('lo que era «película» y ahora es capítulo vuelve a buscar su ficha',
       () async {
-    const movie = DriveVideo(
-        id: 'x', fileName: 'Puerto Gris - 01.mkv', title: 'Otra obra',
-        tmdbId: 7, poster: 'p', matched: true, nameKey: 'puerto gris 01');
-    final now = DriveVideo.fromFile(
-        const DriveFile(id: 'x', name: 'Puerto Gris - 01.mkv'));
-    expect(now.kind, DriveVideoKind.episode);
-    final kept = now.keepingMatch(movie);
-    expect((kept.title, kept.tmdbId, kept.matched), ('Puerto Gris', null, false));
+    drive.addFolder('bahia', 'Bahía Sur');
+    for (final n in [1, 2, 3]) {
+      drive.add(FakeFile(
+          id: 'b$n', name: 'Bahía Sur - 0$n.mkv', parents: const ['bahia']));
+    }
+    // Lo que dejó la versión anterior: una película con la ficha de otra obra.
+    await DriveIndexStore(directory: dir).write(DateTime(2026, 4, 30), const [
+      DriveVideo(
+          id: 'b1', fileName: 'Bahía Sur - 01.mkv', title: 'Otra obra',
+          tmdbId: 7, poster: 'p', matched: true, nameKey: 'bahia sur 01'),
+    ]);
+    await consent();
+    await lib.load();
+    expect(lib.byId('b1')!.title, 'Otra obra');
+    await lib.setFolders(const [DriveFolderRef('bahia', 'Bahía Sur')]);
+    final b1 = lib.byId('b1')!;
+    expect((b1.kind, b1.title, b1.tmdbId, b1.episode),
+        (DriveVideoKind.episode, 'Bahía Sur', null, 1));
+    expect(lib.series.single.episodes.map((e) => e.episode), [1, 2, 3]);
     // Si se entiende igual que antes, la ficha se conserva.
-    final same = now.keepingMatch(now.withTmdb(null));
-    expect(same.matched, isTrue);
+    expect(b1.keepingMatch(b1.withTmdb(null)).matched, isTrue);
   });
 }

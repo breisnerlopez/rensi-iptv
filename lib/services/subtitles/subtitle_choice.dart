@@ -130,3 +130,7 @@ String? audioPreferenceFor({required String id, String? language}) {
   final lang = language?.trim() ?? '';
   return const {'', 'und', 'null'}.contains(lang.toLowerCase()) ? null : lang;
 }
+
+/// Lo mismo para «Subtítulos preferidos»; apagarlos sí es una preferencia.
+String? subtitlePreferenceFor({required String id, String? language}) =>
+    id == 'no' ? 'off' : audioPreferenceFor(id: id, language: language);
