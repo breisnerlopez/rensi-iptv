@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_fields.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_join.dart';
+import 'package:rensi_iptv/playback/live_relay/ts_ring.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_splicer.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
@@ -239,6 +240,7 @@ abstract final class LiveRelay {
     if (!_continuous(uri)) return url;
     final id = _ids[url] ??= _ids.length + 1;
     commands.send(('silence', silence.inMilliseconds));
+    _sendRing();
     commands.send(('open', id, url, agent, owner));
     final local = '$base/$id/c.ts';
     _locals[local] = url;
@@ -252,6 +254,64 @@ abstract final class LiveRelay {
   /// Un canal con una grabación `keepAlive` en marcha no se corta: solo se
   /// queda sin reproductor y sigue grabando.
   static void closeAll() => _commands?.send('close');
+
+  /// Guarda en disco lo último entregado de cada canal que se abra desde
+  /// ahora: los últimos [window], sin pasar de [maxBytes], en [directory] (la
+  /// elige la app: una carpeta de caché solo para esto; el relevo borra de
+  /// ahí los restos de otras ejecuciones). Con eso [startRecording] puede
+  /// empezar por lo ya visto (`backlog`), y [kept] dice cuánto hay.
+  ///
+  /// `Duration.zero` lo apaga (como de fábrica): el directo no escribe nada.
+  /// Se apaga solo, y lo dice con `anillo` (`motivo`: `espacio`, `lento` o
+  /// `error`), si en la unidad quedan menos de [reserveBytes], el disco no da
+  /// abasto o falla; el canal sigue igual.
+  static void keepBack(Duration window,
+      {required String directory,
+      required int maxBytes,
+      required int reserveBytes}) {
+    _ring = window <= Duration.zero
+        ? null
+        : (directory, window.inMilliseconds, maxBytes, reserveBytes);
+    _sendRing();
+  }
+
+  static (String, int, int, int)? _ring;
+
+  static void _sendRing() {
+    final ring = _ring;
+    _commands?.send(ring == null
+        ? const ('ring', '', 0, 0, 0, 0, 0, null)
+        : (
+            'ring',
+            ring.$1,
+            ring.$2,
+            ring.$3,
+            ring.$4,
+            ringChunkBytes,
+            ringChunkMs,
+            ringFreeBytes,
+          ));
+  }
+
+  /// De cuánto es cada trozo del anillo (lo primero que se cumpla).
+  @visibleForTesting
+  static int ringChunkBytes = 4 << 20, ringChunkMs = 10000;
+
+  /// Las pruebas dicen cuánto queda libre en la unidad del anillo.
+  @visibleForTesting
+  static int? ringFreeBytes;
+
+  /// El tope más pequeño que admite `maxPartBytes`: por debajo, las partes
+  /// serían más cortas que los trozos en los que se parte.
+  static int minPartBytes = 64 << 20;
+
+  /// Cuánto hay guardado del canal [url] ahora mismo (cero: nada, o el anillo
+  /// está apagado).
+  static Future<Duration> kept(String url) async {
+    final answer = await _ask(('kept', url));
+    return Duration(milliseconds: answer is int ? answer : 0);
+  }
+
 
   /// El reproductor [owner] se cierra: se corta el canal que abrió ÉL. Si otro
   /// reproductor ya abrió el suyo (este se cerró tarde), ese no se toca. Como
@@ -267,7 +327,11 @@ abstract final class LiveRelay {
   /// `lento`, `canal` o `proveedor`; `bytes`; `ms`), cuando en la unidad quedan
   /// menos de [reserveBytes] libres, falla la escritura, el disco va lento, el
   /// canal se cierra o se cambia (sin [keepAlive]) o el proveedor no vuelve.
-  /// [backlog]: el relevo no guarda lo ya enviado; se graba desde ahora.
+  ///
+  /// [backlog]: con lo ya visto guardado ([keepBack]), el archivo empieza por
+  /// lo de hace ese rato (en la imagen completa guardada más cercana por
+  /// detrás; si hay menos, por lo más antiguo que haya) y sigue con lo nuevo
+  /// sin costura. Sin nada guardado, se graba desde ahora.
   ///
   /// [keepAlive]: la grabación no muere con el reproductor. Cuando se va
   /// (cierre, otro canal, una pausa larga) el canal sigue con su única
@@ -300,6 +364,7 @@ abstract final class LiveRelay {
     // Con `open` la conexión se toma ya: que conste desde ahora.
     final before = _taping;
     if (open && before == null) _taping = (url, path);
+    _sendRing();
     final answer = await _ask(
         (
           'rec',
@@ -311,7 +376,10 @@ abstract final class LiveRelay {
           open,
           giveUpAfter.inMilliseconds,
           agent,
-          maxPartBytes,
+          maxPartBytes <= 0
+              ? 0
+              : (maxPartBytes < minPartBytes ? minPartBytes : maxPartBytes),
+          backlog.inMilliseconds,
         ),
         // Abrir con el proveedor tarda lo suyo.
         within: recordingPatience ?? Duration(seconds: open ? 30 : 10));
@@ -456,6 +524,36 @@ abstract final class LiveRelay {
         sessions[id] = (url, a, o);
       } else if (message case ('silence', final int ms)) {
         _silenceMs = ms;
+      } else if (message
+          case (
+            'ring',
+            final String dir,
+            final int window,
+            final int max,
+            final int reserve,
+            final int chunk,
+            final int chunkMs,
+            final int? free
+          )) {
+        final next = window <= 0
+            ? null
+            : (dir, window, max, reserve, chunk, chunkMs, free);
+        if (next != _ringSetup) {
+          _ringSetup = next;
+          // Restos de otra ejecución, fuera.
+          if (next != null) {
+            unawaited(TsRing.sweep(dir, {
+              for (final c in live)
+                if (c._ring case final ring? when !ring.off) ring.dir,
+            }));
+          }
+        }
+      } else if (message case (final SendPort reply, ('kept', final String url))) {
+        var ms = 0;
+        for (final c in live) {
+          if (c.url == url && !c._gone) ms = c._ring?.keptMs ?? 0;
+        }
+        reply.send(ms);
       } else if (message case ('close', final int owner)) {
         for (final channel in live.toList()) {
           if (channel.owner == owner) channel._release('cierre');
@@ -474,7 +572,8 @@ abstract final class LiveRelay {
               final bool openIt,
               final int giveUp,
               final String agent,
-              final int maxPart
+              final int maxPart,
+              final int backlog
             )
           )) {
         drop();
@@ -496,7 +595,10 @@ abstract final class LiveRelay {
             if (still) found._pendingRec = null;
             return ok && still
                 ? found.startRecording(path, reserve, free,
-                    keep: keep, giveUp: giveUp, maxPart: maxPart)
+                    keep: keep,
+                    giveUp: giveUp,
+                    maxPart: maxPart,
+                    backlog: backlog)
                 : false;
           })
               .then(reply.send, onError: (_) => reply.send(false)));
@@ -630,6 +732,11 @@ abstract final class LiveRelay {
     });
   }
 }
+
+/// Cómo se guarda lo ya visto (dentro del aislado), o `null` si no se guarda:
+/// carpeta, ventana (ms), tope, margen libre, tamaño y duración de cada trozo
+/// y, en pruebas, lo que queda libre.
+(String, int, int, int, int, int, int?)? _ringSetup;
 
 /// ¿Hay OTRO canal vivo porque se graba? (Dentro del aislado.)
 bool Function(_Channel channel)? _otherKeeps;
@@ -971,7 +1078,7 @@ class _Channel {
 
   /// Recién enganchado: aún no ha pasado una imagen completa que darle.
   bool _joining = false;
-  final _joiner = _Joiner();
+  final _joiner = TsJoiner();
 
   /// Se está grabando (y no se está cerrando el archivo).
   bool get _taping => _rec != null && _recStopping == null;
@@ -1312,7 +1419,7 @@ class _Channel {
     if (_queued) return _sendQueued(data, down);
     if (data.isEmpty || down == null || _gone) return;
     _sent += data.length;
-    _record(data);
+    _tape(data);
     _writing = true;
     try {
       down.add(data);
@@ -1322,6 +1429,43 @@ class _Channel {
     } finally {
       if (identical(_down, down)) _writing = false;
     }
+  }
+
+  /// Lo ya visto, en disco ([LiveRelay.keepBack]).
+  TsRing? _ring;
+  bool _ringTried = false;
+
+  /// Lo que sale hacia el reproductor: al anillo (si se guarda lo ya visto) y
+  /// a la grabación (si la hay). Primero el anillo: la grabación que empieza
+  /// copiando de él pasa a lo nuevo justo donde él acaba.
+  void _tape(Uint8List data) {
+    if (_taping && _recCatch == null) {
+      // Grabando ya va todo a disco: no se escribe dos veces. Lo guardado
+      // deja de ser seguido, así que se tira; al acabar se empieza otro.
+      _ring?.dispose();
+      _ring = null;
+      _ringTried = false;
+      return _record(data);
+    }
+    if (!_ringTried) {
+      _ringTried = true;
+      if (_ringSetup case final setup?) {
+        final fake = setup.$7;
+        _ring = TsRing(
+          setup.$1,
+          windowMs: setup.$2,
+          maxBytes: setup.$3,
+          reserveBytes: setup.$4,
+          chunkBytes: setup.$5,
+          chunkMs: setup.$6,
+          free: fake == null ? null : (_) async => fake,
+          onOff: (why) =>
+              main.send(('rec', 'anillo', {'url': url, 'motivo': why})),
+        );
+      }
+    }
+    _ring?.add(data, _splicer.tables);
+    _record(data);
   }
 
   /// Con una grabación que sigue sin reproductor: lo que llega se graba
@@ -1337,7 +1481,7 @@ class _Channel {
       _longTry = 0;
       _tell('vuelve');
     }
-    _record(data);
+    _tape(data);
     if (down == null) return;
     var out = data;
     if (_joining) {
@@ -1473,7 +1617,7 @@ class _Channel {
 
   /// Aún no ha pasado la imagen completa en la que empieza el archivo.
   bool _recJoining = false;
-  final _recJoin = _Joiner();
+  final _recJoin = TsJoiner();
 
   /// El archivo en el que seguir a partir de la siguiente imagen completa.
   String? _recNext;
@@ -1503,6 +1647,85 @@ class _Channel {
         : '$_recFirst.part$n';
   }
 
+  /// Copiando del anillo lo ya visto: por qué trozo y byte se va. Mientras,
+  /// lo nuevo no se graba directamente: ya está entrando en el anillo.
+  (int, int)? _recCatch;
+  int _recRun = 0;
+
+  /// Llena el archivo con lo guardado hasta alcanzar lo que se está
+  /// entregando; desde ese punto exacto, lo nuevo va directo.
+  Future<void> _catchUp(TsRing ring, int run) async {
+    bool mine() => _recRun == run && _taping && _recCatch != null;
+    while (mine()) {
+      var (seq, at) = _recCatch!;
+      if (ring.isHead(seq, at)) {
+        _recCatch = null;
+        ring.release();
+        return;
+      }
+      if (ring.ended(seq, at)) {
+        seq++;
+        _recCatch = (seq, 0);
+        ring.release(seq);
+        // Cerca del tope de la parte: el trozo nuevo ya es un buen principio.
+        if (_recMaxPart > 0 &&
+            _recPartPut > 0 &&
+            _recPartPut + ring.sizeOf(seq) > _recMaxPart - _partMargin) {
+          _turn(_nextPart());
+        }
+        continue;
+      }
+      final data = await ring.read(seq, at, 1 << 20);
+      if (!mine()) return;
+      if (data == null) {
+        // El anillo ya no está: se sigue con lo nuevo, desde una imagen
+        // completa.
+        _recCatch = null;
+        _recJoining = true;
+        _recJoin.reset();
+        return;
+      }
+      if (data.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        continue;
+      }
+      _emit(data);
+      _recCatch = (seq, at + data.length);
+      // Al paso del disco: lo que falta espera en el anillo, no en memoria.
+      while (_recQueued > (4 << 20) && mine()) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+  }
+
+  /// Lo que sigue va a [path]: otra parte.
+  void _turn(String path) {
+    _recPart++;
+    _recPartPut = 0;
+    _recQueue.add(_Part(path));
+    if (!_recBusy) unawaited(_drain());
+  }
+
+  /// A la grabación, sin pasar nunca del tope de la parte: si el corte en una
+  /// imagen completa no ha llegado a tiempo (un flujo que no las marca, una
+  /// ráfaga enorme), se corta en límite de paquete.
+  void _emit(Uint8List data) {
+    while (_recMaxPart > 0 && _recPartPut + data.length > _recMaxPart) {
+      var room = _recMaxPart - _recPartPut;
+      room = room <= 0 ? 0 : room ~/ TsSplicer.packet * TsSplicer.packet;
+      if (room > 0) _put(Uint8List.sublistView(data, 0, room));
+      final next = _recNext ?? _nextPart();
+      _recNext = null;
+      _turn(next);
+      final tables = _splicer.tables;
+      // Un tope en el que no caben ni las tablas: no se puede partir más.
+      if (tables.length + TsSplicer.packet > _recMaxPart) break;
+      _put(tables);
+      if (room > 0) data = Uint8List.sublistView(data, room);
+    }
+    _put(data);
+  }
+
   /// Sigue en [path] desde la siguiente imagen completa.
   bool rotate(String path) {
     if (!_taping) return false;
@@ -1512,7 +1735,10 @@ class _Channel {
   }
 
   Future<bool> startRecording(String path, int reserve, int? fakeFree,
-      {bool keep = false, int giveUp = 600000, int maxPart = 0}) async {
+      {bool keep = false,
+      int giveUp = 600000,
+      int maxPart = 0,
+      int backlog = 0}) async {
     if (!_active || _rec != null || _recStarting) return false;
     _recStarting = true;
     _recCancel = false;
@@ -1559,6 +1785,17 @@ class _Channel {
       _recPart = 1;
       _recPartPut = 0;
       _recMaxPart = maxPart;
+      _recCatch = null;
+      final run = ++_recRun;
+      // Con lo ya visto guardado, se empieza por ahí: el trozo elegido ya
+      // empieza en una imagen completa, con sus tablas.
+      final ring = _ring;
+      final from = backlog > 0 && ring != null ? ring.pin(backlog) : null;
+      if (ring != null && from != null) {
+        _recJoining = false;
+        _recCatch = (from, 0);
+        unawaited(_catchUp(ring, run));
+      }
       return true;
     } catch (_) {
       if (created) {
@@ -1576,19 +1813,7 @@ class _Channel {
   Future<int?> _free() async {
     final fake = _recFakeFree;
     if (fake != null) return fake - _recBytes;
-    Process? df;
-    int? free;
-    try {
-      df = await Process.start('df', ['-Pk', File(_recPath).parent.path]);
-      unawaited(df.stderr.drain<void>().catchError((_) {}));
-      final out = await systemEncoding.decodeStream(df.stdout)
-          .timeout(const Duration(seconds: 3));
-      final m = RegExp(r'\s\d+\s+\d+\s+(\d+)\s+\d+%').firstMatch(out);
-      if (m != null) free = int.parse(m[1]!) * 1024;
-    } catch (_) {
-      // Colgado o no lo hay: que no se quede el proceso.
-      df?.kill(ProcessSignal.sigkill);
-    }
+    final free = await freeBytesAt(File(_recPath).parent.path);
     // Sin medida no se puede guardar el margen: que quien graba lo sepa.
     if (free == null && !_recBlind) {
       _recBlind = true;
@@ -1600,6 +1825,8 @@ class _Channel {
   /// Lo que sale hacia el reproductor, a la grabación.
   void _record(Uint8List data) {
     if (_rec == null || _recStopping != null) return;
+    // Copiando lo ya visto: esto ya está en el anillo, y de ahí saldrá.
+    if (_recCatch != null) return;
     if (_recJoining) {
       final at = _recJoin.at(data, _splicer.tables);
       if (at < 0) return;
@@ -1617,17 +1844,17 @@ class _Channel {
     if (_recNext case final next?) {
       final at = _recJoin.at(data, _splicer.tables);
       if (at >= 0) {
-        if (at > 0) _put(Uint8List.sublistView(data, 0, at));
-        _recNext = null;
-        _recPart++;
-        _recPartPut = 0;
-        _recQueue.add(_Part(next));
-        if (!_recBusy) unawaited(_drain());
-        _put(_splicer.tables);
+        if (at > 0) _emit(Uint8List.sublistView(data, 0, at));
+        // Puede haberse cortado ya, a la fuerza, al llegar al tope.
+        if (_recNext != null) {
+          _recNext = null;
+          _turn(next);
+          _put(_splicer.tables);
+        }
         data = Uint8List.sublistView(data, at);
       }
     }
-    _put(data);
+    _emit(data);
   }
 
   /// A la cola de escritura; no espera a nadie.
@@ -1708,6 +1935,8 @@ class _Channel {
       _recQueue.clear();
     }
     _recNext = null;
+    _recCatch = null;
+    _ring?.release();
     // Una escritura que no vuelve (una unidad colgada) no deja esto girando.
     final waited = Stopwatch()..start();
     while (_recBusy && waited.elapsedMilliseconds < 5000) {
@@ -1755,6 +1984,7 @@ class _Channel {
     if (_gone) return;
     final kept = _recKeep && _rec != null;
     _gone = true;
+    _ring?.dispose();
     if (!_ready.isCompleted) _ready.complete(false);
     unawaited(stopRecording(kept ? 'proveedor' : 'canal'));
     _beating?.cancel();
@@ -1767,35 +1997,4 @@ class _Channel {
 class _Part {
   const _Part(this.path);
   final String path;
-}
-
-/// Busca en lo que va saliendo la imagen completa en la que puede empezar
-/// quien llega a mitad (un reproductor que se engancha, un archivo).
-class _Joiner {
-  final _clock = Stopwatch();
-  int? _video;
-
-  /// Lo que se espera a una imagen completa marcada como tal, contado desde
-  /// el primer dato (no desde que se pidió: puede no haber nada que mirar).
-  static const patience = 2000;
-
-  void reset() {
-    _clock
-      ..stop()
-      ..reset();
-    _video = null;
-  }
-
-  /// En qué byte de [data] se empieza, o -1 si aún no.
-  int at(Uint8List data, Uint8List tables) {
-    if (data.isEmpty) return -1;
-    if (!_clock.isRunning) _clock.start();
-    final late = _clock.elapsedMilliseconds > patience;
-    if (tables.isEmpty && !late) return -1;
-    final video = tables.isEmpty ? -1 : (_video ??= TsJoin.videoPid(tables));
-    final at = TsJoin.start(data, video, anyStart: late);
-    // Ni marcas ni inicios reconocibles: tal cual, que se apañe el lector.
-    if (at < 0 && _clock.elapsedMilliseconds > patience * 2) return 0;
-    return at;
-  }
 }

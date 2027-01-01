@@ -62,3 +62,34 @@ abstract final class TsJoin {
     return -1;
   }
 }
+
+/// Busca en lo que va saliendo la imagen completa en la que puede empezar
+/// quien llega a mitad (un reproductor que se engancha, un archivo).
+class TsJoiner {
+  final _clock = Stopwatch();
+  int? _video;
+
+  /// Lo que se espera a una imagen completa marcada como tal, contado desde
+  /// el primer dato (no desde que se pidió: puede no haber nada que mirar).
+  static const patience = 2000;
+
+  void reset() {
+    _clock
+      ..stop()
+      ..reset();
+    _video = null;
+  }
+
+  /// En qué byte de [data] se empieza, o -1 si aún no.
+  int at(Uint8List data, Uint8List tables) {
+    if (data.isEmpty) return -1;
+    if (!_clock.isRunning) _clock.start();
+    final late = _clock.elapsedMilliseconds > patience;
+    if (tables.isEmpty && !late) return -1;
+    final video = tables.isEmpty ? -1 : (_video ??= TsJoin.videoPid(tables));
+    final at = TsJoin.start(data, video, anyStart: late);
+    // Ni marcas ni inicios reconocibles: tal cual, que se apañe el lector.
+    if (at < 0 && _clock.elapsedMilliseconds > patience * 2) return 0;
+    return at;
+  }
+}

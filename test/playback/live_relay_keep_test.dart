@@ -302,6 +302,12 @@ void main() {
       LiveRelay.onEvent = null;
       LiveRelay.onRecording = null;
       LiveRelay.recordingPatience = null;
+      LiveRelay.minPartBytes = 64 << 20;
+      LiveRelay.ringChunkBytes = 4 << 20;
+      LiveRelay.ringChunkMs = 10000;
+      LiveRelay.ringFreeBytes = null;
+      LiveRelay.keepBack(Duration.zero,
+          directory: '', maxBytes: 0, reserveBytes: 0);
       await p.server.close(force: true);
       LiveRelay.allowLoopback = false;
       LiveRelay.forced = null;
@@ -896,6 +902,7 @@ void main() {
     test('con tope por parte el relevo parte solo: ningún archivo pasa del '
         'tope, cada uno se abre solo y seguidos no tienen saltos', () async {
       const tope = 600000;
+      LiveRelay.minPartBytes = 100000;
       final url = p.canal('1');
       final primero = '${carpeta.path}/m.ts';
       expect(
@@ -1163,5 +1170,241 @@ void main() {
       await LiveRelay.stopRecording(url);
       await _hasta(() => p.de('1').vivas == 0);
     });
+
+    /// Los archivos de los anillos que haya en [raiz].
+    List<File> trozos(String raiz) => [
+          if (Directory(raiz).existsSync())
+            for (final e in Directory(raiz).listSync(recursive: true))
+              if (e is File) e,
+        ];
+
+    test('con lo ya visto guardado, grabar «desde hace un rato» empieza por '
+        'lo de antes y sigue con lo nuevo sin costura; al cerrar el canal no '
+        'queda nada del anillo', () async {
+      final raiz = '${carpeta.path}/anillo';
+      Directory('$raiz/r-viejo').createSync(recursive: true);
+      File('$raiz/r-viejo/000000.ts').writeAsBytesSync([1, 2, 3]);
+      LiveRelay.ringChunkBytes = 300000;
+      LiveRelay.ringChunkMs = 1000;
+      LiveRelay.keepBack(const Duration(seconds: 60),
+          directory: raiz, maxBytes: 200 << 20, reserveBytes: 0);
+      final url = p.canal('1');
+      expect(await LiveRelay.kept(url), Duration.zero);
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      // Unos segundos viendo, con cortes del proveedor por medio.
+      await _hasta(() => p.de('1').conexiones >= 4, 30);
+      var guardado = Duration.zero;
+      final reloj = Stopwatch()..start();
+      while (guardado.inMilliseconds < 3000 && reloj.elapsed.inSeconds < 30) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        guardado = await LiveRelay.kept(url);
+      }
+      expect(guardado.inMilliseconds, greaterThanOrEqualTo(3000));
+      expect(trozos(raiz).length, greaterThan(3));
+      expect(Directory('$raiz/r-viejo').existsSync(), isFalse,
+          reason: 'restos de otra ejecución');
+
+      final emitido = p.de('1').emitido;
+      final archivo = '${carpeta.path}/atras.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, backlog: const Duration(seconds: 2)),
+          isTrue);
+      // Sigue un rato, con más cortes.
+      final antes = p.de('1').conexiones;
+      await _hasta(() => p.de('1').conexiones >= antes + 2, 30);
+      final total = await LiveRelay.stopRecording(url);
+      final ts = File(archivo).readAsBytesSync();
+      expect(ts.length, total);
+      expect(_pid(ts, 0), 0, reason: 'PAT');
+      expect(_pid(ts, 188), _pmt, reason: 'PMT');
+      expect(_pid(ts, 376), _video);
+      expect(ts[376 + 5] & 0x40, isNot(0), reason: 'imagen completa');
+      final primera =
+          ByteData.sublistView(ts, 376, 376 + 188).getUint32(12) ~/ 8;
+      var ultima = 0;
+      for (var i = ts.length - 188; i >= 0; i -= 188) {
+        if (_pid(ts, i) != _video) continue;
+        final conPcr = ts[i + 3] & 0x20 != 0;
+        ultima = ByteData.sublistView(ts, i, i + 188)
+                .getUint32(conPcr ? 12 : 4) ~/
+            8;
+        break;
+      }
+      // ignore: avoid_print
+      print('ATRAS primera=$primera al_pedir=$emitido ultima=$ultima'
+          ' guardado_ms=${guardado.inMilliseconds} bytes=${ts.length}');
+      // Lo de antes de pedirlo: bastante más que la ráfaga de 100 fotogramas
+      // que el proveedor repite al reconectar.
+      expect(primera, lessThan(emitido - 300));
+      expect(ultima, greaterThan(emitido));
+      final s = _saltos(ts);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(de('fin'), isEmpty);
+      expect(graba.where((e) => e.$1 == 'anillo'), isEmpty);
+      expect(p.de('1').maxVivas, 1);
+
+      // Grabando no se escribe dos veces; al acabar vuelve a guardarse.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect((await LiveRelay.kept(url)).inMilliseconds, greaterThan(500));
+      LiveRelay.closeAll();
+      o.cierra();
+      await _hasta(() => trozos(raiz).isEmpty);
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('el anillo no pasa de su tope: se va borrando lo más antiguo',
+        () async {
+      final raiz = '${carpeta.path}/anillo';
+      LiveRelay.ringChunkBytes = 200000;
+      LiveRelay.ringChunkMs = 1000;
+      LiveRelay.keepBack(const Duration(minutes: 10),
+          directory: raiz, maxBytes: 1500000, reserveBytes: 0);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 12 << 20, 40);
+      int ocupa() => trozos(raiz).fold(0, (n, f) => n + f.lengthSync());
+      expect(ocupa(), lessThan(1500000 + 3 * 300000));
+      expect(ocupa(), greaterThan(500000));
+      expect(trozos(raiz).first.path, isNot(endsWith('000000.ts')));
+      o.cierra();
+      LiveRelay.closeAll();
+    }, timeout: const Timeout(Duration(seconds: 90)));
+
+    test('sin keepBack no se escribe nada, y backlog no cambia nada',
+        () async {
+      final raiz = '${carpeta.path}/anillo';
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 2 << 20);
+      expect(await LiveRelay.kept(url), Duration.zero);
+      expect(Directory(raiz).existsSync(), isFalse);
+      final emitido = p.de('1').emitido;
+      final archivo = '${carpeta.path}/sin.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, backlog: const Duration(seconds: 5)),
+          isTrue);
+      await _hasta(() => File(archivo).lengthSync() > 188 * 500);
+      await LiveRelay.stopRecording(url);
+      final ts = File(archivo).readAsBytesSync();
+      final primera =
+          ByteData.sublistView(ts, 376, 376 + 188).getUint32(12) ~/ 8;
+      expect(primera, greaterThan(emitido - 200), reason: 'desde ahora');
+      o.cierra();
+    });
+
+    test('si falta sitio el anillo se apaga solo, lo dice, borra lo suyo y '
+        'el canal sigue', () async {
+      final raiz = '${carpeta.path}/anillo';
+      p.tanda = 200;
+      LiveRelay.ringFreeBytes = 1000;
+      LiveRelay.keepBack(const Duration(minutes: 10),
+          directory: raiz, maxBytes: 500 << 20, reserveBytes: 1 << 20);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => graba.any((e) => e.$1 == 'anillo'), 60);
+      final aviso = graba.firstWhere((e) => e.$1 == 'anillo').$2;
+      expect(aviso, {'url': url, 'motivo': 'espacio'});
+      expect(pasa.firstWhere((e) => e.$1 == 'anillo').$2, {'motivo': 'espacio'});
+      await _hasta(() => trozos(raiz).isEmpty);
+      expect(await LiveRelay.kept(url), Duration.zero);
+      final antes = o.bytes;
+      await _hasta(() => o.bytes > antes + (1 << 20));
+      expect(o.cerrado, isFalse);
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 90)));
+
+    test('«desde hace un rato» con tope por parte: se parte también lo '
+        'copiado, ninguna parte pasa del tope y seguidas no tienen saltos',
+        () async {
+      const tope = 1200000;
+      LiveRelay.minPartBytes = 100000;
+      final raiz = '${carpeta.path}/anillo';
+      LiveRelay.ringChunkBytes = 100000;
+      LiveRelay.ringChunkMs = 500;
+      LiveRelay.keepBack(const Duration(seconds: 60),
+          directory: raiz, maxBytes: 200 << 20, reserveBytes: 0);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 6 << 20, 40);
+      final primero = '${carpeta.path}/bp.ts';
+      expect(
+          await LiveRelay.startRecording(url, primero,
+              reserveBytes: 0,
+              backlog: const Duration(seconds: 30),
+              maxPartBytes: tope),
+          isTrue);
+      await _hasta(() => de('parte').length >= 5, 40);
+      await LiveRelay.stopRecording(url);
+      final partes = de('parte');
+      final archivos = [
+        primero,
+        for (final parte in partes) parte['siguiente']! as String,
+      ];
+      final todo = BytesBuilder();
+      for (final archivo in archivos) {
+        if (!File(archivo).existsSync()) continue; // la última, sin empezar
+        final ts = File(archivo).readAsBytesSync();
+        expect(ts.length, lessThanOrEqualTo(tope), reason: archivo);
+        expect(_pid(ts, 0), 0, reason: 'PAT en $archivo');
+        expect(_pid(ts, 188), _pmt, reason: 'PMT en $archivo');
+        todo.add(ts);
+      }
+      final s = _saltos(todo.toBytes());
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(s.video, greaterThan(20000));
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('el tope de parte es duro: un flujo que no marca sus imágenes '
+        'completas se corta en límite de paquete antes de pasarse', () async {
+      const tope = 400000;
+      LiveRelay.minPartBytes = 100000;
+      _claves = false;
+      p.tanda = 300; // tramos de más de medio mega
+      final url = p.canal('1');
+      final primero = '${carpeta.path}/duro.ts';
+      expect(
+          await LiveRelay.startRecording(url, primero,
+              reserveBytes: 0, open: true, maxPartBytes: tope),
+          isTrue);
+      await _hasta(() => de('parte').length >= 6, 40);
+      await LiveRelay.stopRecording(url);
+      final archivos = [
+        primero,
+        for (final parte in de('parte')) parte['siguiente']! as String,
+      ];
+      final todo = BytesBuilder();
+      for (final archivo in archivos) {
+        if (!File(archivo).existsSync()) continue;
+        final ts = File(archivo).readAsBytesSync();
+        expect(ts.length, lessThanOrEqualTo(tope), reason: archivo);
+        expect(ts.length % 188, 0);
+        expect(_pid(ts, 0), 0, reason: 'PAT en $archivo');
+        todo.add(ts);
+      }
+      final s = _saltos(todo.toBytes());
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+    }, timeout: const Timeout(Duration(seconds: 90)));
+
+    test('un tope de parte por debajo del mínimo se sube al mínimo',
+        () async {
+      LiveRelay.minPartBytes = 2000000;
+      final url = p.canal('1');
+      final primero = '${carpeta.path}/min.ts';
+      expect(
+          await LiveRelay.startRecording(url, primero,
+              reserveBytes: 0, open: true, maxPartBytes: 1000),
+          isTrue);
+      await _hasta(() => de('parte').isNotEmpty, 40);
+      expect(de('parte').first['bytes']! as int, greaterThan(1000000));
+      await LiveRelay.stopRecording(url);
+    }, timeout: const Timeout(Duration(seconds: 90)));
   });
 }

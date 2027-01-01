@@ -160,4 +160,58 @@ void main() {
     await d.para();
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 240)));
+
+  testWidgets('con lo ya visto guardado el canal se ve igual (una conexión), '
+      'y «grabar desde hace un rato» arranca con lo de antes', (t) async {
+    final raiz = '${carpeta.path}/anillo';
+    LiveRelay.ringChunkBytes = 50000;
+    LiveRelay.ringChunkMs = 1000;
+    LiveRelay.keepBack(const Duration(minutes: 5),
+        directory: raiz, maxBytes: 100 << 20, reserveBytes: 0);
+    addTearDown(() {
+      LiveRelay.ringChunkBytes = 4 << 20;
+      LiveRelay.ringChunkMs = 10000;
+      LiveRelay.keepBack(Duration.zero,
+          directory: '', maxBytes: 0, reserveBytes: 0);
+    });
+    final d = _DosCanales(t);
+    await d.abre();
+    await d.hasta(() => d.posicion.inSeconds >= 8, 40);
+    expect(d.error(), isFalse);
+    expect(d.maxALaVez, 1);
+    final guardado = (await t.runAsync(() => LiveRelay.kept(d.uno.url)))!;
+    expect(guardado.inSeconds, greaterThanOrEqualTo(5));
+
+    final archivo = '${carpeta.path}/c.ts';
+    expect(
+        await t.runAsync(() => LiveRelay.startRecording(d.uno.url, archivo,
+            reserveBytes: 0, backlog: const Duration(seconds: 6))),
+        isTrue);
+    await d.hasta(() => false, 1);
+    final conLoDeAntes = File(archivo).lengthSync();
+    // Otra, desde ahora, para comparar: en el mismo rato escribe mucho menos.
+    await t.runAsync(() => LiveRelay.stopRecording(d.uno.url));
+    final archivo2 = '${carpeta.path}/d.ts';
+    expect(
+        await t.runAsync(() => LiveRelay.startRecording(d.uno.url, archivo2,
+            reserveBytes: 0)),
+        isTrue);
+    await d.hasta(() => false, 1);
+    final desdeAhora = File(archivo2).existsSync()
+        ? File(archivo2).lengthSync()
+        : 0;
+    await t.runAsync(() => LiveRelay.stopRecording(d.uno.url));
+    // ignore: avoid_print
+    print('ANILLO guardado_s=${guardado.inSeconds} con_lo_de_antes='
+        '$conLoDeAntes desde_ahora=$desdeAhora max=${d.maxALaVez}'
+        ' peticiones=${d.peticiones}');
+    expect(conLoDeAntes, greaterThan(desdeAhora * 2));
+    expect(d.error(), isFalse);
+    expect(d.maxALaVez, 1);
+    expect(d.peticiones, 1);
+    final sigue = d.posicion;
+    await d.hasta(() => d.posicion > sigue + const Duration(seconds: 2), 20);
+    await d.para();
+    await disposePlayerCleanly(t);
+  }, timeout: const Timeout(Duration(seconds: 240)));
 }

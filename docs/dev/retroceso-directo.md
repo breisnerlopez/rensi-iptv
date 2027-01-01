@@ -190,7 +190,7 @@ al salir del reproductor». El comportamiento del directo sin grabar no cambia.
 /// el archivo, o YA hay otra grabación (una a la vez).
 static Future<bool> startRecording(String url, String path,
     {required int reserveBytes,
-    Duration backlog = Duration.zero, // sin efecto hasta el anillo (R2)
+    Duration backlog = Duration.zero, // empezar por lo ya visto (con keepBack)
     bool keepAlive = false, // true: no muere con el reproductor
     bool open = false, // true: si el canal no está abierto, lo abre el relevo
     Duration giveUpAfter = const Duration(minutes: 10), // sola y sin proveedor
@@ -207,6 +207,15 @@ static Future<int> stopRecording(String url);
 /// las tablas. false si ese canal no se graba. Cuando se ha hecho: `grabación
 /// parte`.
 static Future<bool> rotateRecording(String url, String nextPath);
+
+/// Guarda en disco lo último entregado de cada canal que se abra desde ahora
+/// (Duration.zero: apagado, de fábrica). `directory`: una carpeta de caché
+/// solo para esto; el relevo borra de ahí los restos de otras ejecuciones.
+static void keepBack(Duration window,
+    {required String directory, required int maxBytes, required int reserveBytes});
+
+/// Cuánto hay guardado de ese canal ahora mismo.
+static Future<Duration> kept(String url);
 
 /// Identificador del canal que se puede apuntar: su número de orden en esta
 /// ejecución (`c1`, `c2`…). No se saca de la dirección ni vale en otra.
@@ -263,9 +272,19 @@ static void Function(String event, Map<String, Object> data)? onRecording;
 - **Un `false` o un `stopRecording` son firmes.** Si `startRecording` devuelve false (también porque la
   respuesta no llegó a tiempo: 10 s, 30 s con `open`) o se llama a `stopRecording` mientras arranca, no queda
   grabación, ni conexión abierta por ella, ni archivo.
+- **Lo ya visto (anillo).** Con `keepBack` el relevo guarda lo entregado en trozos (unos 4 MiB o 10 s) que
+  empiezan en una imagen completa con PAT y PMT; borra lo que sale de la ventana o pasa de `maxBytes`. Con
+  `backlog`, `startRecording` llena el archivo COPIANDO del anillo desde el trozo que empieza justo antes de
+  «ahora − backlog» (precisión: un trozo; si hay menos guardado, desde lo más antiguo) hasta alcanzar lo que se
+  está entregando, y desde ese punto exacto sigue con lo nuevo: un solo TS seguido. Mientras copia, lo nuevo
+  espera en el anillo (en disco), no en memoria. Mientras se graba NO se guarda aparte (no se escribe dos
+  veces): al acabar la grabación el anillo empieza de cero. Se apaga solo, con `anillo` (`motivo`: `espacio`,
+  `lento`, `error`), y el canal sigue igual. Al cerrarse el canal se borra lo suyo. Sin `keepBack`, nada de
+  esto existe y el directo no escribe en disco.
 - **Partes (FAT32).** Con `maxPartBytes` el relevo parte solo: antes de que un archivo llegue al tope sigue
   en otro, sin cerrar la conexión, cortando en una imagen completa (guarda de margen un octavo del tope, 32 MiB
-  como mucho). Las partes se llaman como `path` con `.partNNN` antes de la extensión (`a.ts`, `a.part002.ts`…)
+  como mucho). El tope es duro: si la imagen completa no llega a tiempo, corta en límite de paquete antes de
+  pasarse. Un tope menor que `LiveRelay.minPartBytes` (64 MiB) se sube a ese mínimo. Las partes se llaman como `path` con `.partNNN` antes de la extensión (`a.ts`, `a.part002.ts`…)
   y cada cambio se dice con `grabación parte`. El relevo no sabe de sistemas de archivos: el tope lo da la app
   (p. ej. 3,9 GB en FAT32). `rotateRecording` hace lo mismo a petición. `recording().path` y `stopRecording`
   hablan de la parte en curso.
@@ -295,6 +314,10 @@ dirección):
 | `grabación vuelve` | — | Vuelven los datos |
 | `grabación parte` | `path` (la que se cierra), `bytes`, `ms`, `siguiente` | Se siguió en otro archivo |
 | `grabación aviso` | `motivo: espacio_desconocido` | No se puede medir el sitio libre |
+| `anillo` | `motivo`: `espacio`, `lento`, `error` (sin `path`) | Lo ya visto deja de guardarse |
+
+Un `grabación fin` con `bytes: 0` después de un `grabación parte` quiere decir que esa última parte no
+existe: no llegó a tener nada y se borró.
 
 Por `onEvent`, `directo` (el canal no es un flujo continuo y no pasa por el relevo: no se puede grabar aquí)
 lleva `canal` además de `motivo`: el identificador `LiveRelay.channelKey(url)`, no la dirección.
