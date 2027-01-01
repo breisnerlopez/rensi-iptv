@@ -1,0 +1,40 @@
+{
+  "res_not_serving": "The provider is not serving this content right now (response {code}, {kind}).",
+  "res_kind_web": "web page",
+  "res_kind_json": "JSON data",
+  "res_kind_text": "text",
+  "res_kind_empty": "empty",
+  "res_kind_binary": "data that is not video",
+  "res_refused": "The provider is refusing the connection (expired account or too many connections?).",
+  "res_missing": "This content does not exist on the provider.",
+  "res_server_fails": "The provider's server is failing (response {code}).",
+  "res_says": "The provider says: “{text}”",
+  "res_save_title": "Save the text of the provider's response",
+  "res_save_hint": "When content won't open, saves and shows the first lines of what the provider answers, without user name, password or server.",
+  "res_section": "Provider responses",
+  "res_none": "No abnormal responses in this session",
+  "@res_not_serving": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      },
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "@res_server_fails": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "@res_says": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  }
+}

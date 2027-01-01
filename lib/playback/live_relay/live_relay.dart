@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_fields.dart';
+import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_splicer.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -119,6 +120,17 @@ abstract final class LiveRelay {
           started.complete();
         case ('direct', final String url):
           _direct.add(url);
+        case ('event', 'respuesta', final Map<Object?, Object?> data):
+          // Llega tal cual (con la dirección y lo que diga el proveedor): se
+          // enmascara aquí, antes de que nadie lo apunte ni lo enseñe.
+          final message = data.cast<String, Object>();
+          final raw = RawResponse.fromMessage(message);
+          final url = message['url'];
+          if (raw != null && url is String) {
+            final kept = ProviderResponses.instance
+                .capture(raw, url: url, live: true);
+            if (kept != null) onEvent?.call('respuesta', const {});
+          }
         case ('event', final String name, final Map<Object?, Object?> data):
           onEvent?.call(name, data.cast<String, Object>());
         case (
@@ -360,6 +372,9 @@ class _Channel {
       });
       if (response.statusCode != HttpStatus.ok) {
         final code = response.statusCode;
+        // Qué dice al rechazar: las primeras líneas, y se cierra.
+        _respond(await RawResponse.read(response,
+            asked: url, within: const Duration(seconds: 2)));
         client.close(force: true);
         return code;
       }
@@ -373,6 +388,11 @@ class _Channel {
       return null;
     }
   }
+
+  /// Lo que ha contestado el proveedor en vez del canal, para quien lo sepa
+  /// contar. Va tal cual: lo enmascara quien lo recibe, antes de guardarlo.
+  void _respond(RawResponse raw) =>
+      _note('respuesta', raw.toMessage()..['url'] = url);
 
   Future<void> run() async {
     final first = await _open();
@@ -401,11 +421,24 @@ class _Channel {
     if (!_isTs(type, start)) {
       await input.cancel();
       _client?.close(force: true);
+      final kind = ResponseText.kind(type, start);
       if (start.isEmpty) {
         // 200 y nada más: ni se sabe qué es ni hay qué dar. No se manda al
         // reproductor a probar por su cuenta (otra conexión): que reintente.
+        _respond(RawResponse.of(first, asked: url, body: const []));
         _note('fin', const {'motivo': 'vacio'});
         answer.statusCode = HttpStatus.gatewayTimeout;
+        return answer.close();
+      }
+      if (kind == ResponseKind.web || kind == ResponseKind.json) {
+        // Una página o un JSON: no es el canal, y el reproductor tampoco lo
+        // iba a poder leer. Se apunta lo que dice y no se le manda a pedirlo
+        // otra vez por su cuenta (sería otra conexión de la cuenta). Lo que no
+        // sea claramente eso (una lista sin cabecera, un DASH, un texto, otro
+        // contenedor) sigue el camino de siempre: lo abre el reproductor.
+        _respond(RawResponse.of(first, asked: url, body: start));
+        _note('fin', {'motivo': 'no_es_video', 'clase': kind.name});
+        answer.statusCode = HttpStatus.badGateway;
         return answer.close();
       }
       // Un 200 sin nada dentro no dice qué es: que se vuelva a mirar.

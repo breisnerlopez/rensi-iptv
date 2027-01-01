@@ -60,7 +60,7 @@ montado.
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
-| Retroceso en directo | `live_shift_level` | sí | sí | `live_shift_level` | `0` |
+| Retroceso en directo | `live_shift_level` | sí | sí | `live_shift_level` | `1` |
 | Imagen dentro de imagen al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
 | Grabaciones | `recordings` | sí | sí | — | — |
 | Carpeta de grabaciones | `rec_location` | sí | sí | `rec_location` | — |
@@ -68,7 +68,7 @@ montado.
 | Reproducir el siguiente episodio | `autoplay_next` | sí | sí | `autoplay_next` | `true` |
 | Ofrecer el siguiente | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |
 | Preguntar si sigues ahí | `still_there_enabled` | sí | sí | `still_there_enabled` | `true` |
-| Búfer de TV en vivo | `live_buffer_seconds` | sí | sí | `live_buffer_seconds` | `15` |
+| Búfer de TV en vivo | `live_buffer_seconds` | sí | sí | `live_buffer_seconds` | `60` |
 | Gesto de brillo | `brightness_gesture` | no | sí | `brightness_gesture` | `true` |
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
 | Gesto de avance y retroceso | `seek_gesture` | no | sí | `seek_gesture` | `true` |
@@ -192,6 +192,7 @@ montado.
 | Evitar parpadeos en canales entrelazados | `interlaced_copy` | sí | no | `interlaced_copy` | `true` |
 | Borrar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
+| Guardar el texto de la respuesta del proveedor | `provider_response_text` | sí | sí | `provider_response_text` | `true` |
 | Actualizaciones | `updates` | sí | sí | — | — |
 | Buscar versiones nuevas | `update_check` | sí | sí | `update_check` | `daily` |
 | Recibir versiones de prueba | `update_channel` | sí | sí | `update_channel` | `stable` |

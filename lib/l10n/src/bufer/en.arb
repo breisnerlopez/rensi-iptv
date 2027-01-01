@@ -1,6 +1,6 @@
 {
   "buf_live_title": "Live TV buffer",
-  "buf_live_hint": "You watch channels up to that far behind in exchange for riding out connection drops without losing the picture. With 30 or 60 s, after each channel change playback runs slightly slower (4%) for a few minutes until that margin is built.",
+  "buf_live_hint": "You watch channels up to that far behind in exchange for riding out connection drops without losing the picture. With 30 or 60 s, after each channel change it plays 4% slower until that margin is built (about 20 min with 60 s).",
   "buf_live_seconds": "{n} s",
   "@buf_live_seconds": {
     "placeholders": {

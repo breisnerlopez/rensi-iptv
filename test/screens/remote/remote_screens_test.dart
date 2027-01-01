@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -477,6 +478,48 @@ void main() {
     await tester.tapKey(RemoteKeys.down);
     await tester.tapKey(RemoteKeys.down);
     expect(tester.takeException(), isNull);
+  });
+
+  /// Lo que la guía dice de la TV en vivo, recorriendo toda la lista.
+  Future<Set<String>> liveRows(WidgetTester tester) async {
+    final seen = <String>{};
+    for (var i = 0; i < 14; i++) {
+      for (final w in tester.widgetList<Text>(find.byType(Text))) {
+        for (final line in (w.data ?? '').split('\n')) {
+          if (line.startsWith('Viendo TV en vivo: ')) seen.add(line);
+        }
+      }
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pump();
+    }
+    return seen;
+  }
+
+  testWidgets('Guía rápida: con el retroceso en directo encendido (de '
+      'fábrica), IZQUIERDA y DERECHA en la TV en vivo son retroceder y '
+      'avanzar', (tester) async {
+    tester.useTv();
+    await setUpRemote();
+    await openOver(tester, const RemoteGuideScreen());
+    await tester.pumpAndSettle();
+    final rows = await liveRows(tester);
+    expect(rows, contains('Viendo TV en vivo: Retroceder'));
+    expect(rows, contains('Viendo TV en vivo: Avanzar'));
+    expect(rows, isNot(contains('Viendo TV en vivo: Lista de canales')));
+    expect(rows, isNot(contains('Viendo TV en vivo: Último canal')));
+  });
+
+  testWidgets('Guía rápida: con el retroceso apagado, la cruceta sigue '
+      'siendo lista y último canal', (tester) async {
+    tester.useTv();
+    await setUpRemote();
+    await liveShiftLevel.write(0);
+    await openOver(tester, const RemoteGuideScreen());
+    await tester.pumpAndSettle();
+    final rows = await liveRows(tester);
+    expect(rows, contains('Viendo TV en vivo: Lista de canales'));
+    expect(rows, contains('Viendo TV en vivo: Último canal'));
+    expect(rows, isNot(contains('Viendo TV en vivo: Retroceder')));
   });
 
   testWidgets('«TV/guía» y «Live TV»: Probar mando avisa de que son de la TV',

@@ -331,6 +331,11 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   @override
   final ValueNotifier<LiveShift?> liveShift = ValueNotifier(null);
 
+  /// El ajuste encendido aunque no haya nada guardado todavía.
+  bool shiftEnabled = false;
+  @override
+  bool get liveShiftEnabled => shiftEnabled || liveShift.value != null;
+
   @override
   void shiftTo(Duration behind) {
     log.add('shiftTo:${behind.inSeconds}');
@@ -340,7 +345,8 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
           window: s.window,
           available: s.available,
           behind: behind,
-          liveAt: s.liveAt);
+          liveAt: s.liveAt,
+          inMemory: s.inMemory);
     }
   }
 
@@ -348,6 +354,16 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   void goLive() {
     log.add('live');
     paused = false;
+    // Como el de verdad: el salto al borde se ve al momento.
+    final s = liveShift.value;
+    if (s != null && !s.atLive) {
+      liveShift.value = LiveShift(
+          window: s.window,
+          available: s.available,
+          behind: Duration.zero,
+          liveAt: s.liveAt,
+          inMemory: s.inMemory);
+    }
     push();
   }
 

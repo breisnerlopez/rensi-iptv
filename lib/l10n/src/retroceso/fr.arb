@@ -1,8 +1,8 @@
 {
   "ret_setting": "Retour en arrière du direct",
-  "ret_setting_help": "Garde la fin de la chaîne pour faire pause, reculer et avancer. Effacé en changeant de chaîne ou en quittant. Laisse 1 Go libre, sinon garde moins ou se désactive.",
+  "ret_setting_help": "Garde la fin de la chaîne pour faire pause, reculer et avancer. Effacé en changeant de chaîne ou en quittant. Laisse 1 Go libre, sinon garde moins.",
   "ret_off": "Désactivé",
-  "ret_option": "{minutes} min · jusqu'à ~{gb} Go",
+  "ret_option": "{minutes} min · ≤{gb} Go",
   "ret_already_live": "Vous êtes déjà en direct",
   "ret_nothing_yet": "Rien d'enregistré pour l'instant",
   "ret_chip_pause": "Pause",
@@ -10,7 +10,7 @@
   "ret_chip_resume_do": "Reprendre",
   "ret_hint_keys": "◀ ▶ pour parcourir ce qui est gardé",
   "ret_hint_resume": "OK pour reprendre d'ici",
-  "ret_no_space": "Pas assez d'espace pour le retour en arrière : la chaîne est lue sans lui.",
+  "ret_no_space": "Peu d'espace : en direct, vous ne pouvez reculer que sur la dernière minute.",
   "ret_pause_limit": "La mémoire du retour en arrière s'est remplie pendant la pause : à la reprise, vous verrez ce qui est gardé, puis le direct.",
   "ret_restarted": "Le retour en arrière a redémarré faute d'espace : retour au direct.",
   "ret_rec_saved": "Enregistrement sauvegardé. Il est dans Réglages › Lecture › Enregistrements.",
@@ -30,5 +30,8 @@
   "ret_deleted": "Enregistrement supprimé",
   "ret_rec": "REC",
   "ret_group": "Direct",
-  "ret_rec_missing": "Le fichier n'est plus là : le disque est peut-être débranché."
+  "ret_rec_missing": "Le fichier n'est plus là : le disque est peut-être débranché.",
+  "ret_limit_space": "Il reste peu d'espace sur cet appareil : vous ne pouvez reculer que sur la dernière minute. Libérez de l'espace pour garder plus.",
+  "ret_limit_storage": "Le stockage de cet appareil ne permet pas de garder plus : vous ne pouvez reculer que sur la dernière minute.",
+  "ret_hint_first": "OK ouvre la liste (Chaînes) et Dernière chaîne. RETOUR revient au direct."
 }

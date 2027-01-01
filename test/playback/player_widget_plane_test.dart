@@ -1662,6 +1662,38 @@ void main() {
       await close(t);
     });
 
+    testPlane(
+        'sin imagen tras el cambio sin reabrir: por copia reabriendo, una vez; '
+        'solo si también falla, software', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await announce(
+          t, const Tracks(video: [VideoTrack('1', null, null, codec: 'h264')]));
+      props.addAll(healthy);
+      engine.ordenes.clear();
+      await campos(t, canal, true);
+      expect(abiertos(), 2);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+      // El plano nuevo no da imagen.
+      props['vid'] = 'no';
+      await settle(t, 1200);
+      props['vid'] = '1';
+      await settle(t, 8000);
+      expect(abiertos(), 3);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(salida(), containsPair('hwdec', 'mediacodec'),
+          reason: 'sigue por copia, ahora reabriendo');
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(find.byType(SnackBar), findsNothing, reason: 'sin aviso');
+      // Tampoco así: el respaldo de siempre.
+      props['vid'] = 'no';
+      await settle(t, 1200);
+      props['vid'] = '1';
+      await settle(t, 8000);
+      expect(bySoftware(), isTrue);
+      await close(t);
+    });
+
     testPlane('recordado: abre ya por copia; si ya no lo es, vuelve al directo',
         (t) async {
       final canal = canales().first;

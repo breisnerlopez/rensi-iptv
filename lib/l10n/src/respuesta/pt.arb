@@ -1,0 +1,16 @@
+{
+  "res_not_serving": "O fornecedor não está a servir este conteúdo agora (resposta {code}, {kind}).",
+  "res_kind_web": "página web",
+  "res_kind_json": "dados JSON",
+  "res_kind_text": "texto",
+  "res_kind_empty": "vazia",
+  "res_kind_binary": "dados que não são vídeo",
+  "res_refused": "O fornecedor recusa a ligação (conta expirada ou demasiadas ligações?).",
+  "res_missing": "Este conteúdo não existe no fornecedor.",
+  "res_server_fails": "O servidor do fornecedor está a falhar (resposta {code}).",
+  "res_says": "O fornecedor diz: «{text}»",
+  "res_save_title": "Guardar o texto da resposta do fornecedor",
+  "res_save_hint": "Quando um conteúdo não abre, guarda e mostra as primeiras linhas do que o fornecedor responde, sem utilizador, palavra-passe nem servidor.",
+  "res_section": "Respostas do fornecedor",
+  "res_none": "Nenhuma resposta anómala nesta sessão"
+}

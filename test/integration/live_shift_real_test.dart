@@ -77,7 +77,7 @@ void main() {
     Future<void> wait(double s) =>
         Future<void>.delayed(Duration(milliseconds: (s * 1000).round()));
     List<File> files() =>
-        session.directory.listSync().whereType<File>().toList();
+        session.directory!.listSync().whereType<File>().toList();
 
     await wait(6);
     expect(files(), hasLength(1), reason: 'la caché empezó en disco');
@@ -174,7 +174,7 @@ void main() {
     await wait(12);
 
     // 1. La caché está en NUESTRA carpeta, en disco.
-    final files = session.directory.listSync().whereType<File>().toList();
+    final files = session.directory!.listSync().whereType<File>().toList();
     expect(files, hasLength(1), reason: 'archivo de caché de mpv');
     final cache = files.single;
     expect(cache.lengthSync(), greaterThan(20000));

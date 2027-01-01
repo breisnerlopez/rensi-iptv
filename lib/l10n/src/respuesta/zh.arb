@@ -1,0 +1,16 @@
+{
+  "res_not_serving": "提供商目前未提供此内容（响应 {code}，{kind}）。",
+  "res_kind_web": "网页",
+  "res_kind_json": "JSON 数据",
+  "res_kind_text": "文本",
+  "res_kind_empty": "空",
+  "res_kind_binary": "非视频数据",
+  "res_refused": "提供商拒绝连接（账户已过期或连接数过多？）。",
+  "res_missing": "提供商处不存在此内容。",
+  "res_server_fails": "提供商的服务器出现故障（响应 {code}）。",
+  "res_says": "提供商说：“{text}”",
+  "res_save_title": "保存提供商响应的文本",
+  "res_save_hint": "内容无法打开时，保存并显示提供商响应的前几行，不含用户名、密码和服务器。",
+  "res_section": "提供商响应",
+  "res_none": "本次会话没有异常响应"
+}

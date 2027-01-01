@@ -17,6 +17,16 @@ const qaEntrelazadoFiltro = PrefKey<String>(
   reason: 'solo la app de pruebas: opciones que se están midiendo',
 );
 
+/// Espacio libre FINGIDO, en MB, para probar el retroceso en directo con poco
+/// sitio en una TV o un emulador (`qa_pref 'qa_free_mb=900'`); negativo = el
+/// de verdad. Solo lo lee la app de pruebas.
+const qaFreeMb = PrefKey<int>(
+  'qa_free_mb',
+  defaultValue: -1,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: espacio libre fingido',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -24,6 +34,7 @@ const qaPrefs = PrefsFragment(
   keys: [
     qaLavf,
     qaEntrelazadoFiltro,
+    qaFreeMb,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',

@@ -1,0 +1,16 @@
+{
+  "res_not_serving": "Der Anbieter liefert diesen Inhalt gerade nicht (Antwort {code}, {kind}).",
+  "res_kind_web": "Webseite",
+  "res_kind_json": "JSON-Daten",
+  "res_kind_text": "Text",
+  "res_kind_empty": "leer",
+  "res_kind_binary": "Daten, die kein Video sind",
+  "res_refused": "Der Anbieter lehnt die Verbindung ab (Konto abgelaufen oder zu viele Verbindungen?).",
+  "res_missing": "Diesen Inhalt gibt es beim Anbieter nicht.",
+  "res_server_fails": "Der Server des Anbieters hat einen Fehler (Antwort {code}).",
+  "res_says": "Der Anbieter meldet: „{text}“",
+  "res_save_title": "Text der Anbieterantwort speichern",
+  "res_save_hint": "Wenn sich ein Inhalt nicht öffnen lässt, werden die ersten Zeilen der Antwort des Anbieters gespeichert und angezeigt – ohne Benutzer, Passwort oder Server.",
+  "res_section": "Antworten des Anbieters",
+  "res_none": "Keine ungewöhnlichen Antworten in dieser Sitzung"
+}

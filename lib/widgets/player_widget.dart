@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
+import 'package:rensi_iptv/repositories/prefs/respuesta_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
@@ -269,6 +271,127 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// No había red cuando falló.
   bool _offline = false;
 
+  /// Lo que contestó el proveedor en vez del vídeo, si se sabe.
+  ProviderResponse? _response;
+
+  /// Ya se preguntó al proveedor por este fallo (una vez basta).
+  bool _diagnosed = false;
+
+  void _noteResponse(ProviderResponse? response) {
+    if (response == null || !mounted || _playerDisposed) return;
+    _response = response;
+    if (hasError || _waiting) setState(() {});
+  }
+
+  void _forgetResponse() {
+    _response = null;
+    _diagnosed = false;
+    // Lo que contestó antes ya no vale para lo que se abra ahora.
+    ProviderResponses.instance.forget(contentItem.url);
+  }
+
+  /// La última respuesta apuntada de lo que se está viendo, si es de ahora.
+  ProviderResponse? _freshResponse() {
+    final r = ProviderResponses.instance.of(contentItem.url) ?? _response;
+    if (r == null) return null;
+    final age = DateTime.now().difference(r.at);
+    return age < const Duration(minutes: 2) ? r : null;
+  }
+
+  /// Qué pasa, dicho claro, y lo que dice el proveedor en una o dos líneas.
+  String _responseDetail(BuildContext context, ProviderResponse r) {
+    final loc = context.loc;
+    final String what;
+    if (r.status == 401 || r.status == 403) {
+      what = loc.res_refused;
+    } else if (r.status == 404 || r.status == 410) {
+      what = loc.res_missing;
+    } else if (r.status >= 500) {
+      what = loc.res_server_fails(r.status);
+    } else {
+      what = loc.res_not_serving(
+          r.status,
+          switch (r.kind) {
+            ResponseKind.web => loc.res_kind_web,
+            ResponseKind.json => loc.res_kind_json,
+            ResponseKind.empty => loc.res_kind_empty,
+            ResponseKind.text || ResponseKind.list => loc.res_kind_text,
+            ResponseKind.binary || ResponseKind.video => loc.res_kind_binary,
+          });
+    }
+    final said = r.kind == ResponseKind.binary || r.kind == ResponseKind.video
+        ? ''
+        : r.text;
+    if (said.isEmpty) return what;
+    final short = said.length <= 160 ? said : '${said.substring(0, 159)}…';
+    return '$what\n${loc.res_says(short)}';
+  }
+
+  /// Con el error ya en pantalla y el motor parado: UNA pregunta al proveedor
+  /// para poder decir qué contesta. Si ya se sabe (lo vio el relevo, o ya se
+  /// preguntó), ninguna.
+  Future<void> _diagnose(String message) async {
+    if (_diagnosed) return;
+    _diagnosed = true;
+    final known = _freshResponse();
+    if (known != null) return _noteResponse(known);
+    // Ya se le preguntó en esta tanda y no contestó: no se insiste.
+    if (_asked) return;
+    _asked = true;
+    if (!message.contains('Failed to open') &&
+        !message.toLowerCase().contains('recognize')) {
+      return;
+    }
+    final key = PlayerLinks.recallKey(contentItem);
+    if (_stopping case final stopping?) {
+      await stopping.timeout(const Duration(seconds: 3), onTimeout: () {});
+    }
+    if (!mounted || _playerDisposed || !hasError) return;
+    await _askFailure();
+    if (!mounted ||
+        _playerDisposed ||
+        !hasError ||
+        PlayerLinks.recallKey(contentItem) != key) {
+      return;
+    }
+    _noteResponse(ProviderResponses.instance.of(contentItem.url));
+  }
+
+  /// Un canal que no abre porque el proveedor contesta otra cosa (una página,
+  /// un 5xx, nada): no es un rechazo ni un «no existe». Se dice lo que pasa y
+  /// se sigue probando, sin que haya que cambiar de canal. Lo demás, a la
+  /// pantalla de error de siempre.
+  Future<void> _liveFailed(String message) {
+    // Otro error mientras se pregunta: es el mismo fallo, una sola respuesta.
+    return _liveFailing ??=
+        _liveFailedOnce(message).whenComplete(() => _liveFailing = null);
+  }
+
+  Future<void>? _liveFailing;
+
+  Future<void> _liveFailedOnce(String message) async {
+    final key = PlayerLinks.recallKey(contentItem);
+    var r = _freshResponse();
+    if (r == null && !_diagnosed) {
+      _diagnosed = true;
+      await _askFailure();
+      r = _freshResponse();
+    }
+    if (!mounted ||
+        _playerDisposed ||
+        hasError ||
+        _waiting ||
+        PlayerLinks.recallKey(contentItem) != key) {
+      return;
+    }
+    if (r != null && r.temporary) {
+      _response = r;
+      _startWaiting();
+      return;
+    }
+    _showPlaybackError(message);
+  }
+
   /// Lo que se le dice a quien mira. mpv habla en inglés y para programadores;
   /// su frase queda en el registro.
   String _errorDetail(BuildContext context) {
@@ -284,6 +407,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return errorMessage;
     }
     if (_offline) return loc.dat_offline;
+    if (_response case final r?) return _responseDetail(context, r);
     return errorMessage.contains('Failed to open')
         ? loc.dat_play_unreachable
         : loc.dat_play_unreadable;
@@ -1318,6 +1442,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
                       fontSize: AppThemes.tenFoot(context, 17),
                       fontWeight: FontWeight.bold),
                 ),
+                if (_response case final r?) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _responseDetail(context, r),
+                    textAlign: TextAlign.center,
+                    maxLines: 6,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: c.text2,
+                        fontSize: AppThemes.tenFoot(context, 14)),
+                  ),
+                ],
                 const SizedBox(height: 22),
                 TvOverlayActions(
                   key: const ValueKey('player_waiting'),
@@ -1745,6 +1881,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       isLive: isLiveStream,
       onReopen: () => unawaited(_reopenWhenFree()),
       onNotice: _onShiftNotice,
+      withRemote: ResponsiveHelper.isTelevisionDevice,
     );
     _cinema = CinemaSession(
       _player,
@@ -2406,6 +2543,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _forgetRetry() {
     _newTries();
     _lossTries = 0;
+    _forgetResponse();
     _relayWaiting = false;
     _cutAt = null;
     _heldStart = null;
@@ -2662,8 +2800,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .timeout(const Duration(seconds: 1), onTimeout: () => '')
         .catchError((_) => '');
     if (mine != _asks) return OpenFailure.temporary;
-    return OpenFailure.of(await PlayerLinks.httpStatus(
-        contentItem.url, agent.isEmpty ? 'libmpv' : agent, within));
+    PlayerLinks.askingLive =
+        contentItem.contentType == ContentType.liveStream;
+    final status = await PlayerLinks.httpStatus(
+        contentItem.url, agent.isEmpty ? 'libmpv' : agent, within);
+    if (mine == _asks) {
+      _noteResponse(ProviderResponses.instance.of(contentItem.url));
+    }
+    return OpenFailure.of(status);
   }
 
   /// Reabre el directo con espera creciente, contando los [waited] segundos que
@@ -2689,7 +2833,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return;
     }
     if (_watchedChannelKey != key && _liveTries >= 5) {
-      _showPlaybackError('Failed to open ${contentItem.url}');
+      unawaited(_liveFailed('Failed to open ${contentItem.url}'));
       return;
     }
     final wait = _liveWaits[_liveTries] - waited;
@@ -2790,6 +2934,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (_liveTries < 4) _liveTries = 4; // ya se esperó al principio
       _recoverLive();
       return;
+    }
+    if (contentItem.contentType == ContentType.liveStream && !hasError) {
+      return _liveFailed(message);
     }
     _showPlaybackError(message);
   }
@@ -3039,6 +3186,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _offline = false;
     });
     debugPrint('PLAYER ERROR -> $errorMessage');
+    unawaited(_diagnose(message));
     _backFromFailedChannel();
     unawaited(isDeviceOffline().then((offline) {
       if (offline && mounted && hasError) setState(() => _offline = true);
@@ -3303,6 +3451,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return;
     }
     _newTries();
+    _forgetResponse();
     _cutAt = null;
     _resetLiveTries();
     _decoder?.restart();
@@ -3724,6 +3873,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   String? _fieldsMoved;
   int _fieldsTurn = 0;
 
+  /// Canal cuya salida se acaba de cambiar SIN reabrir el flujo: si el plano
+  /// nuevo no da imagen, antes de nada se prueba lo mismo reabriendo.
+  String? _fieldsInPlace;
+
   /// El relevo ha leído cómo es el vídeo del canal abierto ([TsFieldProbe]).
   /// Entrelazado con el decodificador directo al plano hace parpadear el panel:
   /// se recuerda el canal y se pasa, una vez, a que pinte mpv. Y al revés si se
@@ -3780,7 +3933,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
           .note('entrelazado', {'modo': 'directo', 'motivo': 'progresivo'});
     }
     // El canal ya está abierto: no se vuelve a pedir al proveedor. Si así no
-    // llegara imagen, el vigilante del plano reintenta reabriendo.
+    // llegara imagen, [_onPlaneFallback] lo reintenta una vez reabriendo.
+    _fieldsInPlace = channel;
     await _remountOutput(_resumePoint, false, false);
   }
 
@@ -3892,6 +4046,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (plane == null || reason == null || !mounted || _playerDisposed) return;
     _keepSubtitle =
         (content: contentItem.id, track: _player.state.track.subtitle);
+    // Tras cambiar de salida sin reabrir (canal entrelazado) no hay imagen: el
+    // mismo camino, reabriendo el flujo, una vez. Solo si también falla sigue
+    // el respaldo de siempre (software, con aviso).
+    if (_fieldsInPlace != null &&
+        _fieldsInPlace == PlayerLinks.recallKey(contentItem) &&
+        reason != PlaneFallbackReason.surfaceUnavailable) {
+      _fieldsInPlace = null;
+      debugPrint('RENSI_DEC reintento salida=plano motivo=${reason.name}'
+          ' tras=cambio_sin_reabrir');
+      return _remountOutput(_resumePoint);
+    }
     if (_textureBlocks && !plane.software) return _retryPlane(plane, reason);
     if (_softwareBroken && reason != PlaneFallbackReason.surfaceUnavailable) {
       return _planeBySoftware(plane, reason);
@@ -4419,6 +4584,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Ya va bien: el próximo corte empieza de cero.
           _newTries();
         }
+        if (_response != null) _forgetResponse(); // ya hay imagen
         if (_waiting) _resetLiveTries(); // ha vuelto
         if (_lossTries > 0) {
           _lossTries = 0;
@@ -4847,6 +5013,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             }
             _planeRetried = null; // elegido de nuevo: otra oportunidad
             _fieldsMoved = null;
+            _fieldsInPlace = null;
             _fieldsTurn++;
             await _silenceLive(false);
             if (_planeFailed) {
@@ -5224,6 +5391,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// here: VideoDecoderSession owns them, and the AndroidVideoController writes
   /// them AFTER this runs.
   Future<void> _tuneForPerformance() async {
+    ProviderResponses.instance.saveText = await providerResponseText.read();
     if (kRensiQa) {
       final more = await qaLavf.read();
       _qaLavf = more.isEmpty ? '' : ',$more';
@@ -5233,6 +5401,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
           widget.contentItem.contentType == ContentType.liveStream;
       if (isLive) {
         LiveRelay.onEvent = (event, data) {
+          if (event == 'respuesta') {
+            // Ya apuntada (enmascarada) por quien la recibió.
+            _noteResponse(ProviderResponses.instance.recent.lastOrNull);
+            return;
+          }
           LiveEvents.instance.note('relevo $event', data);
           // No es un flujo continuo: el relevo no puede decir cómo es. Si se
           // abrió por copia porque se recordaba entrelazado, ya no vale.
@@ -6494,7 +6667,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                       color: Colors.white70,
                       fontSize: AppThemes.tenFoot(context, 14)),
                   textAlign: TextAlign.center,
-                  maxLines: 4,
+                  maxLines: 6,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
