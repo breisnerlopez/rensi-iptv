@@ -17,19 +17,29 @@ import '../services/mpv_properties.dart';
 abstract final class LiveBuffer {
   static const choices = [15, 30, 60];
 
-  /// 15 s es lo de siempre: lo que deje la ráfaga, sin tocar el ritmo. Ganar
-  /// más colchón (30 o 60 s) cuesta unos minutos a 0,96× tras cada cambio de
-  /// canal, y eso lo elige el usuario: 30 s cubren una recarga tras un
-  /// servidor colgado (hasta 22 s), que la ráfaga sola (10–19 s) no cubre.
-  static const defaultSeconds = 15;
+  /// De fábrica, 60 s (decisión del dueño): quien nunca tocó el ajuste los
+  /// lleva; lo elegido a mano se respeta, también 15.
+  ///
+  /// El colchón no puede ser mayor que el retraso con que se ve el canal, y
+  /// ese retraso solo crece viéndolo más despacio: desde los ~15 s de la
+  /// ráfaga, a 0,96× son unos 19 min hasta 60 s. Pedir otra ráfaga no lo
+  /// acorta (trae emisión ya pasada, no futura).
+  ///
+  /// Ojo para quien toque el relevo: su vigilante de silencio usa un techo de
+  /// 12 s pensado para un colchón de ~15 s; con 60 s corta antes de lo que
+  /// haría falta. No se ha tocado.
+  static const defaultSeconds = 60;
+
+  /// El valor de antes de existir el ajuste.
+  static const legacySeconds = 15;
 
   /// La opción más cercana a un valor guardado (una copia de otra versión).
   static int nearest(int seconds) => choices.reduce(
       (a, b) => (b - seconds).abs() < (a - seconds).abs() ? b : a);
 
-  /// Con el valor de fábrica no hay nada de esto (ni caché distinta, ni ritmo,
-  /// ni aviso nuevo): el directo va exactamente como antes.
-  static bool paced(int seconds) => seconds > defaultSeconds;
+  /// Con 15 s (elegidos a mano) no hay nada de esto (ni caché distinta, ni
+  /// ritmo, ni aviso nuevo): el directo va exactamente como antes del ajuste.
+  static bool paced(int seconds) => seconds > legacySeconds;
 
   /// Lo que se reserva por segundo: un canal 4K a 20 Mbps.
   static const _bytesPerSecond = 20 * 1000 * 1000 ~/ 8;
@@ -77,8 +87,8 @@ abstract final class LiveBuffer {
         'demuxer-seekable-cache': 'yes',
       };
     }
-    // De fábrica, EXACTAMENTE la caché de siempre: lo de abajo cambia el
-    // directo y solo lo lleva quien elige 30 o 60 s.
+    // Con 15 s, EXACTAMENTE la caché de antes del ajuste: lo de abajo es de
+    // 30 y 60 s.
     if (!paced(seconds)) {
       return const {
         'cache': 'yes',
@@ -202,9 +212,14 @@ class LiveBufferController {
   static const noticeBelow = 3.0;
   static const noticeClear = 5.0;
 
-  /// Tanto tiempo más despacio sin que el colchón suba: el objetivo no se
-  /// alcanza en este canal (el servidor no da más) y se deja donde está.
-  static const giveUpAfter = Duration(minutes: 10);
+  /// Tanto tiempo más despacio sin que el colchón suba (tocarían casi 10 s):
+  /// el objetivo no se alcanza en este canal y se fija en lo alcanzado. Nunca
+  /// se queda a 0,96× persiguiendo algo que no llega.
+  static const giveUpAfter = Duration(minutes: 4);
+
+  /// Parte del tope de memoria que se da por aprovechable al calcular cuántos
+  /// segundos caben.
+  static const fitShare = 0.85;
 
   double rate = 1;
   bool notice = false;
@@ -216,24 +231,30 @@ class LiveBufferController {
   bool refilling = false;
 
   double _goal;
-  bool _announced = false;
+  bool _announced = false, _settled = false;
+
+  /// El objetivo con el que se trabaja: el elegido o, si no cabe en memoria o
+  /// el canal no da más, lo que se puede alcanzar.
+  double get effective => _goal;
   bool _played = false;
   int _still = 0, _under = 0, _steady = 0;
   double? _lastPosition, _logged;
   final List<double> _recent = [];
   int _gainTicks = 0;
-  double _gainFrom = 0;
+  double _gainFrom = 0, _gainMid = 0;
   String _why = '';
 
   void update(LiveBufferSample s) {
-    if (!_announced) {
-      // Aquí y no al crearlo: el registro solo apunta con el canal abierto.
-      _announced = true;
-      _log('bufer objetivo=$target', {'tope_mb': maxBytes ~/ (1024 * 1024)});
-    }
     refilling = s.waiting;
-    _level(s);
     _picture(s);
+    if (!_announced) {
+      // En cada apertura, y no al crearlo: el registro solo apunta con el
+      // canal abierto.
+      _announced = true;
+      _target();
+    }
+    _fit(s);
+    _level(s);
     _rate(s);
     _notice(s);
     _recent.add(s.buffer);
@@ -249,6 +270,24 @@ class LiveBufferController {
     });
   }
 
+  void _target() => _log('bufer objetivo=$target', {
+        'efectivo': _goal.round(),
+        'tope_mb': maxBytes ~/ (1024 * 1024),
+      });
+
+  /// Cuántos segundos de este canal caben en el tope de memoria. Con la caché
+  /// en disco (retroceso) el tope solo cuenta el índice y no limita.
+  void _fit(LiveBufferSample s) {
+    final bytes = s.forwardBytes;
+    if (_settled || bytes == null || bytes <= 0 || s.buffer < 5) return;
+    final fits = maxBytes * fitShare / (bytes / s.buffer);
+    final goal = fits < target ? fits : target.toDouble();
+    // El caudal de un canal baila: solo cuenta un cambio de varios segundos.
+    if ((goal - _goal).abs() < 3) return;
+    _goal = goal;
+    _target();
+  }
+
   /// El motor ha vuelto a abrir (recarga o cambio de canal): lo que se sabía de
   /// la imagen ya no vale. El aviso, si estaba, sigue hasta que se vea.
   void reopened() {
@@ -261,6 +300,7 @@ class LiveBufferController {
     // aquel canal: el siguiente empieza con el elegido.
     _goal = target.toDouble();
     _gainTicks = 0;
+    _announced = _settled = false;
   }
 
   void _picture(LiveBufferSample s) {
@@ -293,12 +333,18 @@ class LiveBufferController {
       _gainTicks++;
       if (s.buffer >= _goal) return _set(1, s, 'objetivo');
       if (capped) {
-        _goal = s.buffer;
+        _settle(s);
         return _set(1, s, 'tope_bytes');
       }
+      final half = giveUpAfter.inSeconds ~/ every.inSeconds ~/ 2;
+      if (_gainTicks == half) _gainMid = s.buffer;
       if (every * _gainTicks >= giveUpAfter) {
-        if (s.buffer < _gainFrom + 2 && s.buffer > low) {
-          _goal = s.buffer;
+        // Ni ha subido en todo el rato ni está subiendo ahora (un colchón que
+        // se vació por una entrega lenta y se está rehaciendo no cuenta).
+        if (s.buffer < _gainFrom + 2 &&
+            s.buffer < _gainMid + 1 &&
+            s.buffer > low) {
+          _settle(s);
           return _set(1, s, 'sin_avance');
         }
         _gainTicks = 0;
@@ -313,9 +359,19 @@ class LiveBufferController {
       _gainTicks = 0;
       _gainFrom = s.buffer;
       // Un objetivo rebajado no baja de ahí, pero tampoco se queda en nada.
-      if (_goal < target && s.buffer < low) _goal = target.toDouble();
+      if (_settled && s.buffer < low) {
+        _settled = false;
+        _goal = target.toDouble();
+      }
       _set(gainRate, s, s.buffer < low ? 'bufer_bajo' : 'ganar');
     }
+  }
+
+  /// El objetivo se queda en lo alcanzado hasta la próxima apertura.
+  void _settle(LiveBufferSample s) {
+    _goal = s.buffer;
+    _settled = true;
+    _target();
   }
 
   void _set(double next, LiveBufferSample s, String why) {

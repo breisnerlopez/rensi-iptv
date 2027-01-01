@@ -9,6 +9,7 @@ import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
@@ -73,7 +74,6 @@ void main() {
   const comunes = {
     'cache': 'yes',
     'cache-on-disk': 'no',
-    'cache-pause': 'no',
     'demuxer-lavf-o':
         'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5',
     'deinterlace': 'yes',
@@ -86,16 +86,36 @@ void main() {
       'demuxer-max-bytes': '${64 * mib}',
       'demuxer-max-back-bytes': '${16 * mib}',
       'demuxer-readahead-secs': '10.000000',
+      'cache-pause': 'no',
     };
     expect(await ajuste(t, pelicula, esperado), esperado);
   });
 
-  testWidgets('directo: 128 + 32 MiB y 15 s', (t) async {
+  // Lo decide `LiveBuffer.cacheOptions` con el colchón de Ajustes.
+  testWidgets('directo de fábrica (60 s): 128 MiB por delante, nada por '
+      'detrás, 65 s y pausa para rellenar', (t) async {
+    final esperado = {
+      ...comunes,
+      'demuxer-max-bytes': '${128 * mib}',
+      'demuxer-max-back-bytes': '0',
+      'demuxer-donate-buffer': 'no',
+      'demuxer-readahead-secs': '65.000000',
+      'cache-pause': 'yes',
+      'cache-pause-wait': '1.500000',
+      'cache-pause-initial': 'no',
+    };
+    expect(await ajuste(t, () => canales().first, esperado), esperado);
+  });
+
+  testWidgets('directo con 15 s elegidos a mano: como antes del ajuste, 128 + '
+      '32 MiB y 15 s', (t) async {
+    await liveBufferSeconds.write(15);
     final esperado = {
       ...comunes,
       'demuxer-max-bytes': '${128 * mib}',
       'demuxer-max-back-bytes': '${32 * mib}',
       'demuxer-readahead-secs': '15.000000',
+      'cache-pause': 'no',
     };
     expect(await ajuste(t, () => canales().first, esperado), esperado);
   });

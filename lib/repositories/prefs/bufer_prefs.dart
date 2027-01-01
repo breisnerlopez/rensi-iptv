@@ -3,7 +3,9 @@ import 'pref_key.dart';
 import 'setting_descriptor.dart';
 
 /// Segundos de colchón de la TV en vivo ([LiveBuffer]). Una elección del
-/// usuario: viaja en la copia.
+/// usuario: viaja en la copia. Sin valor guardado (nunca se tocó, o una copia
+/// de antes de existir el ajuste) vale el de fábrica; lo elegido a mano se
+/// respeta, también 15.
 final liveBufferSeconds = PrefKey<int>(
   'live_buffer_seconds',
   defaultValue: LiveBuffer.defaultSeconds,

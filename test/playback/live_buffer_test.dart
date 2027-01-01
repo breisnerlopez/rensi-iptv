@@ -20,6 +20,9 @@ class _Canal {
   double bufer, posicion = 100, entrega = 1;
   int segundos = 0;
   int? bytes;
+
+  /// Bytes por segundo de emisión del canal: lo guardado pesa en proporción.
+  double? caudal;
   bool fijo = false, pausa = false, sonido = true;
   double maximo = 0;
 
@@ -35,7 +38,7 @@ class _Canal {
         buffer: bufer,
         position: posicion,
         input: entrega > 0 ? 500000 : 0,
-        forwardBytes: bytes,
+        forwardBytes: caudal == null ? bytes : (bufer * caudal!).round(),
         userPaused: pausa,
         waiting: !pausa && visto < 0.5,
         fixedRate: fijo,
@@ -71,7 +74,7 @@ void main() {
       'ritmo 0.96 motivo=ganar bufer=14.0',
       startsWith('ritmo 1.00 motivo=objetivo bufer=30.'),
     ]);
-    expect(_con('bufer objetivo'), ['bufer objetivo=30 tope_mb=96']);
+    expect(_con('bufer objetivo'), ['bufer objetivo=30 efectivo=30 tope_mb=96']);
     // 14, y después cada 5 s: 19, 24, 29.
     expect(_con('bufer nivel'), hasLength(4));
   });
@@ -118,16 +121,58 @@ void main() {
     expect(_con('ritmo').single, startsWith('ritmo 0.96 motivo=bufer_bajo'));
   });
 
-  test('tope de bytes: el objetivo se da por alcanzado donde quepa', () {
+  test('60 s en un canal de 20 Mbps con 96 MiB: el objetivo efectivo es lo '
+      'que cabe (~34 s), se alcanza y vuelve a 1×', () {
+    const tope = 96 * 1024 * 1024;
+    final canal = _Canal(objetivo: 60, bufer: 14, tope: tope)
+      ..caudal = 20e6 / 8;
+    canal.pasa(6);
+    expect(canal.c.rate, 0.96);
+    expect(_con('bufer objetivo'), [
+      'bufer objetivo=60 efectivo=60 tope_mb=96',
+      'bufer objetivo=60 efectivo=34 tope_mb=96',
+    ]);
+    final tardo = canal.pasa(1500, hasta: () => canal.c.rate == 1);
+    expect(tardo, inInclusiveRange(470, 540), reason: 'no 19 min ni para siempre');
+    expect(canal.bufer, closeTo(34.2, 0.5));
+    expect(_con('ritmo').last, startsWith('ritmo 1.00 motivo=objetivo'));
+    canal.pasa(1200);
+    expect(canal.c.rate, 1);
+    expect(_con('ritmo'), hasLength(2));
+    expect(_con('bufer objetivo'), hasLength(2), reason: 'sin bailar');
+  });
+
+  test('60 s en un canal de 8 Mbps: caben, y el objetivo efectivo es 60', () {
+    final canal = _Canal(objetivo: 60, bufer: 14, tope: 96 * 1024 * 1024)
+      ..caudal = 8e6 / 8
+      ..pasa(10);
+    canal.pasa(1500, hasta: () => canal.c.rate == 1);
+    expect(canal.bufer, closeTo(60, 0.3));
+    expect(_con('bufer objetivo'), ['bufer objetivo=60 efectivo=60 tope_mb=96']);
+  });
+
+  test('el tope de bytes de golpe (sin haberlo visto venir): 1× y ahí se queda',
+      () {
     const tope = 96 * 1024 * 1024;
     final canal = _Canal(objetivo: 60, bufer: 14, tope: tope)..pasa(100);
     expect(canal.c.rate, 0.96);
     canal.bytes = (tope * 0.95).round();
     canal.pasa(2);
     expect(canal.c.rate, 1);
-    expect(_con('ritmo').last, startsWith('ritmo 1.00 motivo=tope_bytes'));
+    expect(canal.c.effective, lessThanOrEqualTo(canal.bufer + 0.1));
     canal.pasa(600);
     expect(canal.c.rate, 1, reason: 'no vuelve a intentarlo contra el tope');
+  });
+
+  test('con la caché en disco (retroceso) el tope solo cuenta el índice: no '
+      'limita, y se llega a 60 s', () {
+    // ~20 KB de índice por segundo de vídeo, con 16 MiB de tope.
+    final canal = _Canal(objetivo: 60, bufer: 14, tope: 16 * 1024 * 1024)
+      ..caudal = 20e3
+      ..pasa(10);
+    canal.pasa(1500, hasta: () => canal.c.rate == 1);
+    expect(canal.bufer, closeTo(60, 0.3));
+    expect(_con('bufer objetivo'), ['bufer objetivo=60 efectivo=60 tope_mb=16']);
   });
 
   test('ritmo elegido por el usuario o passthrough: no se toca', () {
@@ -146,13 +191,15 @@ void main() {
     expect(canal.c.rate, 1);
   });
 
-  test('diez minutos más despacio sin subir: se deja donde está', () {
+  test('cuatro minutos más despacio sin subir: el objetivo se fija en lo '
+      'alcanzado y se vuelve a 1×', () {
     final canal = _Canal(objetivo: 30, bufer: 14)..entrega = 0.96;
     canal.pasa(10);
     expect(canal.c.rate, 0.96);
     final tardo = canal.pasa(700, hasta: () => canal.c.rate == 1);
-    expect(tardo, inInclusiveRange(590, 610));
+    expect(tardo, inInclusiveRange(226, 246));
     expect(_con('ritmo').last, startsWith('ritmo 1.00 motivo=sin_avance'));
+    expect(_con('bufer objetivo').last, startsWith('bufer objetivo=30 efectivo=1'));
     // A 1× ese canal se vacía: cuando baje 3 s, otra vez más despacio.
     canal.pasa(120);
     expect(canal.c.rate, 0.96);
@@ -233,8 +280,11 @@ void main() {
     expect(canal.c.covers, isTrue);
   });
 
-  test('de fábrica (15 s): exactamente la caché de antes, sin controlador', () {
-    expect(LiveBuffer.defaultSeconds, 15);
+  test('de fábrica 60 s; con 15 s a mano, exactamente la caché de antes y sin '
+      'controlador', () {
+    expect(LiveBuffer.defaultSeconds, 60);
+    expect(LiveBuffer.paced(LiveBuffer.defaultSeconds), isTrue);
+    expect(LiveBuffer.legacySeconds, 15);
     expect(LiveBuffer.paced(15), isFalse);
     expect(LiveBuffer.paced(30), isTrue);
     expect([for (final n in [0, 16, 22, 23, 44, 46, 90]) LiveBuffer.nearest(n)],
@@ -253,21 +303,27 @@ void main() {
     expect(LiveBuffer.forwardBytes(15, plane: false), 128 * mib);
   });
 
-  test('un objetivo rebajado no se hereda: el canal siguiente vuelve al elegido',
-      () {
+  test('un objetivo rebajado no se hereda: el canal siguiente vuelve al elegido '
+      'y lo dice el registro en cada apertura', () {
     const tope = 96 * 1024 * 1024;
-    final canal = _Canal(objetivo: 60, bufer: 14, tope: tope)..pasa(100);
-    canal.bytes = (tope * 0.95).round();
-    canal.pasa(2);
-    expect(_con('ritmo').last, contains('motivo=tope_bytes'));
+    final canal = _Canal(objetivo: 60, bufer: 14, tope: tope)
+      ..caudal = 20e6 / 8
+      ..pasa(100);
+    expect(canal.c.effective, closeTo(34.2, 0.5));
     // Otro canal: otras marcas de tiempo, y este cabe de sobra.
     canal
       ..posicion = 9000
       ..bufer = 14
-      ..bytes = 1024 * 1024;
+      ..caudal = 4e6 / 8;
     canal.pasa(600);
+    expect(canal.c.effective, 60);
     expect(canal.c.rate, 0.96);
     expect(canal.bufer, greaterThan(24), reason: 'gana hasta los 60 s elegidos');
+    expect(_con('bufer objetivo'), [
+      'bufer objetivo=60 efectivo=60 tope_mb=96',
+      'bufer objetivo=60 efectivo=34 tope_mb=96',
+      'bufer objetivo=60 efectivo=60 tope_mb=96',
+    ]);
 
     final malo = _Canal(objetivo: 30, bufer: 5)..entrega = 0.96;
     malo.pasa(10);
