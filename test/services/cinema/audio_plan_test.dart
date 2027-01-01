@@ -10,7 +10,6 @@ void main() {
   AudioPlan plan(
     AudioOutput out, {
     String surround = 'auto',
-    bool engine = true,
     bool night = false,
     int dialogue = 0,
     int session = 0,
@@ -19,7 +18,6 @@ void main() {
       planAudio(
           surround: surround,
           output: out,
-          canPassthrough: engine,
           night: night,
           dialogue: dialogue,
           session: session,
@@ -43,16 +41,12 @@ void main() {
     expect(plan(_bar, surround: 'stereo').properties, AudioPlan.factory);
   });
 
-  test('el paso directo pide motor, equipo y no haber fallado', () {
-    expect(plan(_bar, surround: 'passthrough').properties['audio-spdif'],
-        'ac3,eac3');
-    // Con el libmpv de hoy en Android: varios canales, nunca una pista muda.
-    final today = plan(_bar, surround: 'passthrough', engine: false);
-    expect(today.properties['audio-spdif'], '');
-    expect(today.properties['audio-channels'], '5.1,stereo');
-    expect(plan(_tv, surround: 'passthrough').properties['audio-spdif'], '');
-    expect(plan(_bar, surround: 'passthrough', failed: true).properties,
-        AudioPlan.factory);
+  test('nunca se manda sonido sin decodificar', () {
+    for (final surround in ['auto', 'stereo', 'passthrough']) {
+      for (final out in [_tv, _bar]) {
+        expect(plan(out, surround: surround).properties['audio-spdif'], '');
+      }
+    }
   });
 
   test('modo noche: efecto del sistema en estéreo, compresión Dolby si no', () {
@@ -81,9 +75,6 @@ void main() {
     expect(p.ao, 'opensles');
     // Sin mezclar no hay canal central que repartir.
     expect(plan(_bar, dialogue: 2).properties['audio-swresample-o'], '');
-    // Sin decodificar no hay nada que filtrar.
-    expect(
-        plan(_bar, surround: 'passthrough', dialogue: 2).properties['af'], '');
   });
 
   test('los diálogos suben de verdad y sin más pico que la mezcla normal', () {

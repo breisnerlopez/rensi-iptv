@@ -1,7 +1,6 @@
 {
   "cin_surround": "Объёмный звук",
   "cin_surround_help": "Автоматически включает 5.1 или 7.1, если оборудование поддерживает. Если звука нет, выберите «Стерео».",
-  "cin_passthrough": "Прямой вывод",
   "cin_output_now": "Сейчас: {output} · {channels}",
   "cin_out_arc": "аудиосистема (HDMI ARC)",
   "cin_out_hdmi": "HDMI",

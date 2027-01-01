@@ -4140,10 +4140,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
             : null;
         if (kept != null) _keepSubtitle = null;
         // En el plano, una pista de imagen pasaría la película a software: solo
-        // si la pide el usuario, nunca por el idioma guardado.
+        // si la pide el usuario, nunca por el idioma guardado. Con el motor propio
+        // se pintan encima y no hay nada que evitar.
         final plane = _plane;
         final initial = await _cinema.initialSubtitle(event.subtitle,
-            canShow: plane == null && !_refusesImageSubs
+            canShow: plane?.imageSubtitles != null ||
+                    plane == null && !_refusesImageSubs
                 ? null
                 : (s) => !isImageSubtitleCodec(s.codec));
         if (kept == null &&

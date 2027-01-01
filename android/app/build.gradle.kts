@@ -1,5 +1,7 @@
 import java.util.Properties
 import java.io.FileInputStream
+import java.security.MessageDigest
+import java.util.Base64
 
 plugins {
     id("com.android.application")
@@ -124,6 +126,45 @@ rootProject.subprojects {
             if (buildTypes.findByName("qa") == null) {
                 buildTypes.create("qa") { initWith(buildTypes.getByName("release")) }
             }
+        }
+    }
+}
+
+// Motor propio (tool/motor/), apagado de fábrica. Un solo interruptor:
+// --dart-define=RENSI_MOTOR_PROPIO=true cambia también la libmpv de media_kit por la
+// compilada allí. RENSI_MOTOR (o -PrensiMotor) dice en qué carpeta está; por defecto
+// build/motor/salida. Solo se aceptan los .jar cuya suma está en tool/motor/sumas.txt.
+val motorPropio = (project.findProperty("dart-defines") as String?).orEmpty().split(",")
+    .filter { it.isNotEmpty() }
+    .any { String(Base64.getDecoder().decode(it)) == "RENSI_MOTOR_PROPIO=true" }
+val carpetaMotor = qaSetting("rensiMotor", "RENSI_MOTOR")
+if (carpetaMotor != null && !motorPropio && project.hasProperty("dart-defines")) {
+    throw GradleException(
+        "RENSI_MOTOR sin --dart-define=RENSI_MOTOR_PROPIO=true: el APK llevaría la libmpv de serie."
+    )
+}
+if (motorPropio) {
+    val salida = carpetaMotor ?: rootProject.file("../build/motor/salida").path
+    val sumas = rootProject.file("../tool/motor/sumas.txt").readLines().map { it.trim() }
+    rootProject.subprojects {
+        if (name != "media_kit_libs_android_video") return@subprojects
+        // La receta descarga sus .jar al configurarse; aquí ya están.
+        afterEvaluate {
+            val destino = layout.buildDirectory.dir("output").get().asFile
+            listOf("armeabi-v7a", "arm64-v8a", "x86_64").forEach { abi ->
+                val jar = File("$salida/$abi/rensi-$abi.jar")
+                if (!jar.exists()) {
+                    throw GradleException("Falta $jar: tool/motor/compilar.sh $abi")
+                }
+                val suma = MessageDigest.getInstance("SHA-256").digest(jar.readBytes())
+                    .joinToString("") { "%02x".format(it) }
+                if ("$suma  rensi-$abi.jar" !in sumas) {
+                    throw GradleException("$jar no es el de tool/motor/sumas.txt ($suma)")
+                }
+                jar.copyTo(File(destino, "default-$abi.jar"), overwrite = true)
+            }
+            // No hay motor propio para esta arquitectura: mejor sin ella que mezclada.
+            File(destino, "default-x86.jar").delete()
         }
     }
 }

@@ -122,8 +122,6 @@ class CinemaAudio {
     AudioPlan plan({required int session}) => planAudio(
           surround: surround,
           output: output,
-          canPassthrough: surround == 'passthrough' &&
-              EngineFeatures.current.passthrough,
           night: night.value,
           dialogue: dialogue.value,
           session: session,
@@ -160,13 +158,11 @@ class CinemaAudio {
     if (changed.isEmpty) return;
     debugPrint('RENSI_CINE sonido salida=${CinemaDevice.output.value.kind}'
         ' ao=${plan.ao} canales=${plan.properties['audio-channels']}'
-        ' directo=${plan.properties['audio-spdif']}'
         ' noche=${plan.nightEffect ? 'efecto' : plan.properties['ad-lavc-ac3drc']}');
     const onlyAtOpen = {
       'ad-lavc-ac3drc',
       'audio-swresample-o',
       'audio-normalize-downmix',
-      'audio-spdif',
       // Solo al abrirla se sabe si el filtro arranca.
       'af',
     };

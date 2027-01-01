@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
+import 'package:rensi_iptv/playback/image_subtitles.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
@@ -87,6 +88,13 @@ class MpvPlaneController {
 
   /// Sube cada vez que se rechaza una pista de imagen elegida por el usuario.
   final ValueNotifier<int> refusedSubtitles = ValueNotifier(0);
+
+  /// Con el motor propio, quien pinta los subtítulos de imagen sobre el plano. Con
+  /// el de media_kit es `null` y esas pistas se rechazan o pasan a software.
+  final ImageSubtitles? imageSubtitles =
+      ImageSubtitles.available ? ImageSubtitles() : null;
+  String? _imageCodec;
+  String? _imageTrack;
 
   /// El procesador no llega al tamaño de este vídeo (más de 1080p).
   final ValueNotifier<bool> tooBigForSoftware = ValueNotifier(false);
@@ -356,7 +364,32 @@ class MpvPlaneController {
           debugPrint('RENSI_MPV ${l.prefix}: ${scrubCredentials(l.text.trim())}');
         }
       }))
-      ..add(player.stream.track.listen((_) => _startWatch()));
+      ..add(player.stream.track.listen((t) {
+        _followSubtitle(t.subtitle);
+        _startWatch();
+      }));
+  }
+
+  /// Enciende o apaga la capa de subtítulos de imagen según la pista elegida.
+  void _followSubtitle(SubtitleTrack track) {
+    final images = imageSubtitles;
+    if (images == null || _disposed) return;
+    final wanted =
+        isImageSubtitleCodec(track.codec) ? track.codec!.toLowerCase() : null;
+    final sameTrack = track.id == _imageTrack;
+    _imageTrack = track.id;
+    if (wanted == _imageCodec) {
+      if (!sameTrack) images.restart();
+      return;
+    }
+    _imageCodec = wanted;
+    // Los de Blu-ray se colocan sobre la pantalla entera, franjas incluidas; los
+    // de TDT y DVD, sobre el vídeo. Como orden, que no espera al núcleo. Que mpv
+    // los dibuje (`sub-visibility`) lo enciende `CinemaSession`.
+    final pgs = wanted == 'hdmv_pgs_subtitle' || wanted == 'pgssub';
+    unawaited(_native.command(
+        ['set', 'stretch-image-subs-to-screen', pgs ? 'yes' : 'no']));
+    wanted == null ? images.stop() : images.start(_handle);
   }
 
   /// QA: los pasos de la apertura, para saber en cuál se va el tiempo. Nada con
@@ -639,7 +672,8 @@ class MpvPlaneController {
   }
 
   /// ¿Admite este título los subtítulos de imagen?
-  bool get canShowImageSubtitles => softwareWorks && softwareKeepsUp;
+  bool get canShowImageSubtitles =>
+      imageSubtitles != null || softwareWorks && softwareKeepsUp;
 
   /// ¿Llega el procesador a este tamaño? Sin saberlo, sí.
   bool get softwareKeepsUp {
@@ -690,7 +724,7 @@ class MpvPlaneController {
       vid: p['vid'] ?? '',
       hwdecCurrent: hasFrame.value ? p['hwdec-current'] ?? '' : '',
       rotate: int.tryParse(p['video-params/rotate'] ?? '') ?? 0,
-      subtitleCodec: sub.codec,
+      subtitleCodec: imageSubtitles == null ? sub.codec : null,
       codecErrorWithoutFrame: _codecError && !hasFrame.value,
       mpvPaints: engine.mpvPaints,
     ));
@@ -743,6 +777,7 @@ class MpvPlaneController {
 
   Future<void> _close() async {
     _disposed = true;
+    imageSubtitles?.dispose();
     _watch?.cancel();
     _pulseTimer?.cancel();
     if (!_attachedOnce.isCompleted) {

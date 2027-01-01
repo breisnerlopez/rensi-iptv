@@ -1,7 +1,6 @@
 {
   "cin_surround": "Surround-Sound",
   "cin_surround_help": "Automatisch nutzt 5.1 oder 7.1, wenn dein Gerät es unterstützt. Bleibt es stumm, wähle Stereo.",
-  "cin_passthrough": "Direktausgabe",
   "cin_output_now": "Jetzt: {output} · {channels}",
   "cin_out_arc": "Soundsystem (HDMI ARC)",
   "cin_out_hdmi": "HDMI",

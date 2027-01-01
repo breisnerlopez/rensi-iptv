@@ -50,7 +50,7 @@ void main() {
     CinemaDevice.debugReset();
     CinemaDevice.debugNative = true;
     EngineFeatures.debugOverride =
-        const EngineFeatures(passthrough: false, missing: {'hdmv_pgs_subtitle'});
+        const EngineFeatures(missing: {'hdmv_pgs_subtitle'});
     engine = FakePlayer();
     player = Player(platformPlayer: engine);
     MpvProperties.readOverride =
@@ -153,7 +153,7 @@ void main() {
     expect(engine.propiedades.containsKey('aid'), isFalse);
   });
 
-  test('paso directo elegido pero sin motor que lo haga: nunca se pide', () async {
+  test('un paso directo guardado de antes nunca se pide', () async {
     await audioPassthroughPref.write('passthrough');
     out = _bar;
     await open();
@@ -365,7 +365,7 @@ void main() {
 
     test('sin el filtro en el motor, ni se pide', () async {
       EngineFeatures.debugOverride = const EngineFeatures(
-          passthrough: false, equalizer: false, missing: {});
+          equalizer: false, missing: {});
       await audioDialoguePref.write(2);
       await open();
       expect(engine.propiedades['af'] ?? '', '');

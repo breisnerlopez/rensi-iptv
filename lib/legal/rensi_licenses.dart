@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/playback/image_subtitles.dart' show kOwnEngine;
 
 /// Programa o fuente de terceros que viaja en la app y que Flutter no conoce:
 /// `LicenseRegistry` ya reúne por su cuenta los paquetes Dart y la licencia de
@@ -47,7 +48,19 @@ const _lgpl3 = ['$_dir/LGPL-3.0.txt', '$_dir/GPL-3.0.txt'];
 const libmpvBuildScripts =
     'https://github.com/media-kit/libmpv-android-video-build/tree/v1.1.7';
 
-const _lgplNote =
+const _lgplNote = kOwnEngine ? _ownNote : _stockNote;
+
+/// La libmpv de `tool/motor/`: la misma, con cambios nuestros.
+const _ownNote =
+    'Dynamically linked as libmpv.so, built without GPL components. MODIFIED by '
+    'Rensi in December 2026: mpv hands image subtitles over to the app and FFmpeg '
+    'has extra components. The patches, build options and script are in '
+    'https://github.com/breisnerlopez/rensi-iptv, folder tool/motor, at the tag '
+    'of this version; the complete source code is attached to the release. They '
+    'are based on $libmpvBuildScripts. You may replace the library with your own '
+    'build: Rensi is open source and can be rebuilt and re-signed.';
+
+const _stockNote =
     'Dynamically linked as libmpv.so, built without GPL components. The exact '
     'build scripts and patches are published at $libmpvBuildScripts. You may '
     'replace the library with your own build: Rensi is open source and can be '

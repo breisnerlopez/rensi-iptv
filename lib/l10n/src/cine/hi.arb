@@ -1,7 +1,6 @@
 {
   "cin_surround": "सराउंड साउंड",
   "cin_surround_help": "आपका उपकरण सपोर्ट करे तो ऑटोमैटिक 5.1 या 7.1 चलाता है। आवाज़ न आए तो स्टीरियो चुनें।",
-  "cin_passthrough": "सीधा आउटपुट",
   "cin_output_now": "अभी: {output} · {channels}",
   "cin_out_arc": "साउंड सिस्टम (HDMI ARC)",
   "cin_out_hdmi": "HDMI",

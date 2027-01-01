@@ -1,7 +1,6 @@
 {
   "cin_surround": "环绕声",
   "cin_surround_help": "设备支持时，“自动”会使用 5.1 或 7.1。如果没有声音，请选择立体声。",
-  "cin_passthrough": "直通输出",
   "cin_output_now": "当前：{output} · {channels}",
   "cin_out_arc": "音响系统（HDMI ARC）",
   "cin_out_hdmi": "HDMI",

@@ -22,17 +22,14 @@ void main() {
           .map((o) => o.value)
           .toList();
 
-  void engine({required bool passthrough}) => EngineFeatures.debugOverride =
-      EngineFeatures(passthrough: passthrough, missing: const {});
-
-  test('«Paso directo» solo se ofrece si el equipo y el motor pueden', () {
-    engine(passthrough: true);
-    expect(surround(), ['auto', 'stereo']);
+  test('el paso directo no se ofrece, ni con un equipo que lo admita', () {
     CinemaDevice.output.value = const AudioOutput(
         kind: 'arc', codecs: {'eac3'}, iec61937: true, maxChannels: 6);
-    expect(surround(), ['auto', 'stereo', 'passthrough']);
-    engine(passthrough: false);
+    EngineFeatures.debugOverride = const EngineFeatures(missing: {});
     expect(surround(), ['auto', 'stereo']);
+    // Una copia vieja puede traerlo: se lee como Automático.
+    expect(audioPassthroughPref.normalize!('passthrough'), 'auto');
+    expect(audioPassthroughPref.normalize!('stereo'), 'stereo');
   });
 
   test('igualar la frecuencia solo sale en una TV cuya pantalla tiene otra',

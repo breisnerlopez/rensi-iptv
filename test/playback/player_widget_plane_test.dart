@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/playback/image_subtitles.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
@@ -110,7 +111,7 @@ void main() {
   setUpAll(MediaKit.ensureInitialized);
   // El libmpv que lleva la app en Android no trae `pgssub`; el de escritorio, sí.
   setUp(() => EngineFeatures.debugOverride = const EngineFeatures(
-      passthrough: false, missing: {'hdmv_pgs_subtitle'}));
+      missing: {'hdmv_pgs_subtitle'}));
   tearDown(() => EngineFeatures.debugOverride = null);
   tearDown(tearDownHarness);
   tearDown(VideoDecoderSession.resetForTests);
@@ -1538,9 +1539,32 @@ void main() {
     });
   });
 
+  group('motor propio', () {
+    setUp(() {
+      EngineFeatures.debugOverride = const EngineFeatures(missing: {});
+      ImageSubtitles.debugAvailable = true;
+    });
+    tearDown(() => ImageSubtitles.debugAvailable = null);
+
+    for (final (name, facts) in [('MediaTek', mediaTek), ('Amlogic', amlogic)]) {
+      for (final (w, h) in [(1920, 1080), (3840, 2160)]) {
+        testPlane('$name $h: el idioma elegido enciende el PGS en el plano',
+            (t) async {
+          await open(t, facts: facts, extra: {'subtitle_track': 'spa'});
+          await announce(t, film(w, h, const [pgs]));
+          expect(engine.ajustes.where((a) => a.contains('sub')).last,
+              contains('3'));
+          expect(find.byType(PlaneVideoView), findsOneWidget);
+          expect(find.textContaining('subtítulos de imagen'), findsNothing);
+          await close(t);
+        });
+      }
+    }
+  });
+
   group('motor sin decodificador de PGS (el de la app)', () {
     setUp(() => EngineFeatures.debugOverride = const EngineFeatures(
-        passthrough: false, missing: {'hdmv_pgs_subtitle'}));
+        missing: {'hdmv_pgs_subtitle'}));
     tearDown(() => EngineFeatures.debugOverride = null);
 
     for (final (name, facts, surface) in [

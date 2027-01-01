@@ -1,7 +1,6 @@
 {
   "cin_surround": "Som surround",
   "cin_surround_help": "Automático usa 5.1 ou 7.1 se o seu equipamento aceitar. Se algo ficar mudo, escolha Estéreo.",
-  "cin_passthrough": "Saída direta",
   "cin_output_now": "Agora: {output} · {channels}",
   "cin_out_arc": "equipamento de som (HDMI ARC)",
   "cin_out_hdmi": "HDMI",

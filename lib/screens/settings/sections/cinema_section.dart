@@ -1,4 +1,3 @@
-import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -6,7 +5,6 @@ import 'package:rensi_iptv/repositories/prefs/cine_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/services/cinema/cinema_device.dart';
-import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 import '../registry/settings_category.dart';
@@ -15,15 +13,6 @@ import '../settings_store.dart';
 
 const _audio = SettingSection.audioSubtitles;
 const _playback = SettingSection.playback;
-
-/// «Paso directo» solo se ofrece si puede sonar: hace falta que el equipo acepte
-/// Dolby o DTS y que el motor sepa mandarlos.
-bool get canOfferPassthrough {
-  final out = CinemaDevice.output.value;
-  return out.iec61937 &&
-      out.codecs.isNotEmpty &&
-      EngineFeatures.current.passthrough;
-}
 
 String outputName(AppLocalizations loc, AudioOutput o) => switch (o.kind) {
       'arc' => loc.cin_out_arc,
@@ -35,7 +24,7 @@ String outputName(AppLocalizations loc, AudioOutput o) => switch (o.kind) {
       _ => loc.cin_out_speakers,
     };
 
-/// Envolvente: las opciones y la segunda línea dependen del equipo conectado.
+/// Envolvente: la segunda línea depende del equipo conectado.
 class _SurroundEntry extends ChoiceEntry<Object> {
   _SurroundEntry()
       : super(
@@ -53,7 +42,10 @@ class _SurroundEntry extends ChoiceEntry<Object> {
                     : '5.1';
             return loc.cin_output_now(outputName(loc, out), what);
           },
-          options: const [],
+          options: [
+            SettingOption('auto', (loc) => loc.video_decoding_auto),
+            SettingOption('stereo', (loc) => loc.rep_stereo),
+          ],
           value: (s) => s.read(audioPassthroughPref),
           onChanged: (_, store, v) async {
             await store.write(audioPassthroughPref.name, v);
@@ -61,24 +53,6 @@ class _SurroundEntry extends ChoiceEntry<Object> {
             await audioSurroundFailedPref.remove();
           },
         );
-
-  @override
-  List<SettingOption<Object>> get options => [
-        SettingOption('auto', (loc) => loc.video_decoding_auto),
-        SettingOption('stereo', (loc) => loc.rep_stereo),
-        // Una copia restaurada puede traerlo elegido: se ve, para poder quitarlo.
-        if (canOfferPassthrough || _chosen) _direct,
-      ];
-
-  static final _direct =
-      SettingOption<Object>('passthrough', (loc) => loc.cin_passthrough);
-  bool _chosen = false;
-
-  @override
-  Widget build(BuildContext context, SettingsStore store, EntryHost host) {
-    _chosen = value(store) == 'passthrough';
-    return super.build(context, store, host);
-  }
 }
 
 bool _screenChangesRate(SettingsStore _) =>

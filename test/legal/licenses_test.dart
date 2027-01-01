@@ -80,6 +80,23 @@ void main() {
     }
   });
 
+  test('la libmpv propia dice qué cambia y con qué se rehace', () {
+    final notice = File('NOTICE').readAsStringSync();
+    for (final f in ['ffmpeg.txt', 'compilar.sh', 'fuentes.sh']) {
+      expect(File('tool/motor/$f').existsSync(), isTrue);
+      expect(notice, contains(f));
+    }
+    for (final f in Directory('tool/motor/parches').listSync()) {
+      expect(notice, contains('parches/${f.uri.pathSegments.last}'));
+    }
+    // Una suma por arquitectura: Gradle no acepta otra cosa.
+    expect(
+        File('tool/motor/sumas.txt')
+            .readAsLinesSync()
+            .map((l) => RegExp(r'^[0-9a-f]{64}  rensi-(.+)\.jar$').firstMatch(l)![1]),
+        unorderedEquals(['armeabi-v7a', 'arm64-v8a', 'x86_64']));
+  });
+
   test('la biblioteca de desugaring citada es la que se compila', () {
     final gradle = File('android/app/build.gradle.kts').readAsStringSync();
     final deps =
