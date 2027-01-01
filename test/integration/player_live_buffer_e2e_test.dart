@@ -15,8 +15,8 @@ void main() {
 
   testWidgets('colchón del directo: se gana sin parar, cubre cortes y avisa '
       'solo al acabarse', (tester) async {
-    await liveBufferSeconds.write(15);
-    final d = ConRafaga(tester, rafaga: 10.5);
+    await liveBufferSeconds.write(30);
+    final d = ConRafaga(tester, rafaga: 26);
     addTearDown(d.proveedor.para);
     await d.abre();
     final reloj = Stopwatch()..start();
@@ -27,7 +27,7 @@ void main() {
 
     // 1. Por debajo del objetivo: más despacio, y el colchón crece.
     await d.hasta(() => lineas('ritmo 0.96').isNotEmpty, 20);
-    expect(lineas('bufer objetivo=15'), hasLength(1));
+    expect(lineas('bufer objetivo=30'), hasLength(1));
     expect(lineas('ritmo 0.96'), hasLength(1));
     expect(await d.lee('speed'), closeTo(0.96, 0.001));
     final antes = await d.lee('demuxer-cache-duration');
@@ -41,7 +41,7 @@ void main() {
         '${despues.toStringAsFixed(1)} s en ${ganando.toStringAsFixed(0)} s; '
         'ritmo medido ${(visto / ganando).toStringAsFixed(3)}');
     expect(lineas('ritmo 1.00').single, contains('motivo=objetivo'));
-    expect(despues, greaterThanOrEqualTo(14.5));
+    expect(despues, greaterThanOrEqualTo(29.5));
     expect(visto / ganando, closeTo(0.96, 0.02));
     expect(await d.lee('speed'), closeTo(1, 0.001));
     // Con la textura de las pruebas el motor no siempre da el contador (−1).
@@ -59,7 +59,7 @@ void main() {
 
     // 3. Calla del todo: el aviso llega cuando quedan menos de 3 s.
     d.proveedor.ritmo = 0;
-    await d.hasta(() => lineas('aviso_conexion').isNotEmpty || d.error(), 40);
+    await d.hasta(() => lineas('aviso_conexion').isNotEmpty || d.error(), 60);
     final aviso = lineas('aviso_conexion').first;
     debugPrint('BUFER $aviso');
     expect(aviso, contains('estado=si'));

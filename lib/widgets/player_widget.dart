@@ -4469,6 +4469,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (isLiveContent && contentItem.url.isNotEmpty) {
         _stallTimer = Timer(const Duration(seconds: 15), () {
           if (!mounted || _playerDisposed) return;
+          // Parado rellenando el colchón (`cache-pause`): de eso se ocupa,
+          // como siempre, el vigilante de los 20 s sin avanzar.
+          if (_liveBuffer?.controller.refilling ?? false) return;
           if (_player.state.buffering) _recoverLive(waited: 15);
         });
       } else if (!isLiveContent) {

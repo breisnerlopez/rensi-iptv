@@ -17,10 +17,15 @@ import '../services/mpv_properties.dart';
 abstract final class LiveBuffer {
   static const choices = [15, 30, 60];
 
-  /// 30 s: la ráfaga sola da 10–19 s y una recarga tras un servidor colgado
-  /// tarda hasta 22 s; con 15 no se cubre, y 60 cuesta el doble de memoria y
-  /// casi 20 min de ir más despacio.
-  static const defaultSeconds = 30;
+  /// 15 s es lo de siempre: lo que deje la ráfaga, sin tocar el ritmo. Ganar
+  /// más colchón (30 o 60 s) cuesta unos minutos a 0,96× tras cada cambio de
+  /// canal, y eso lo elige el usuario: 30 s cubren una recarga tras un
+  /// servidor colgado (hasta 22 s), que la ráfaga sola (10–19 s) no cubre.
+  static const defaultSeconds = 15;
+
+  /// Con el valor de fábrica no se gana retraso: nadie ve el canal más despacio
+  /// sin haberlo elegido.
+  static bool paced(int seconds) => seconds > defaultSeconds;
 
   /// Lo que se reserva por segundo: un canal 4K a 20 Mbps.
   static const _bytesPerSecond = 20 * 1000 * 1000 ~/ 8;
@@ -83,6 +88,7 @@ class LiveBufferSample {
     this.waiting = false,
     this.fixedRate = false,
     this.reason = '',
+    this.audioKnown = true,
   });
 
   /// Segundos guardados por delante.
@@ -101,6 +107,10 @@ class LiveBufferSample {
   /// cual al receptor (passthrough) y no se puede estirar.
   final bool fixedRate;
   final String reason;
+
+  /// Ya se sabe por dónde sale el sonido. Hasta entonces no se baja el ritmo:
+  /// podría ser passthrough.
+  final bool audioKnown;
 }
 
 /// Decide el ritmo y el aviso de conexión. Sin motor ni reloj propios: se le da
@@ -115,11 +125,15 @@ class LiveBufferController {
   LiveBufferController({
     required this.target,
     required this.maxBytes,
+    this.paced = true,
     void Function(String event, Map<String, Object?> data)? log,
   })  : _log = log ?? LiveEvents.instance.note,
         _goal = target.toDouble();
 
   final int target;
+
+  /// Gana retraso yendo más despacio. Sin esto solo mira y avisa.
+  final bool paced;
 
   /// El tope de la caché por delante; con el plano de vídeo baja.
   int maxBytes;
@@ -146,6 +160,9 @@ class LiveBufferController {
   /// La imagen se mueve y queda colchón: lo que pase con la conexión no se ve.
   bool get covers => _played && !notice && _still == 0;
 
+  /// mpv está parado rellenando (`paused-for-cache`), según la última mirada.
+  bool refilling = false;
+
   double _goal;
   bool _announced = false;
   bool _played = false;
@@ -162,6 +179,7 @@ class LiveBufferController {
       _announced = true;
       _log('bufer objetivo=$target', {'tope_mb': maxBytes ~/ (1024 * 1024)});
     }
+    refilling = s.waiting;
     _level(s);
     _picture(s);
     _rate(s);
@@ -183,9 +201,14 @@ class LiveBufferController {
   /// la imagen ya no vale. El aviso, si estaba, sigue hasta que se vea.
   void reopened() {
     _played = false;
+    refilling = false;
     _still = _under = _steady = 0;
     _lastPosition = null;
     _recent.clear();
+    // Un objetivo rebajado (tope de bytes, servidor que no da más) era de
+    // aquel canal: el siguiente empieza con el elegido.
+    _goal = target.toDouble();
+    _gainTicks = 0;
   }
 
   void _picture(LiveBufferSample s) {
@@ -231,7 +254,7 @@ class LiveBufferController {
       }
       return;
     }
-    if (capped) return;
+    if (capped || !paced || !s.audioKnown) return;
     _under = s.buffer < _goal - hysteresis ? _under + 1 : 0;
     // Tres muestras seguidas: la caché baila un segundo arriba y abajo.
     if (_under >= 3 || (s.buffer < low && s.buffer < _goal)) {
@@ -294,6 +317,7 @@ class LiveBufferDriver {
   }) : controller = LiveBufferController(
           target: seconds,
           maxBytes: LiveBuffer.forwardBytes(seconds, plane: false),
+          paced: LiveBuffer.paced(seconds),
         ) {
     _timer = Timer.periodic(LiveBufferController.every, (_) => tick());
   }
@@ -319,6 +343,7 @@ class LiveBufferDriver {
     'speed',
     'audio-out-params/format',
     'demuxer-max-bytes',
+    'aid',
   ];
 
   @visibleForTesting
@@ -338,7 +363,8 @@ class LiveBufferDriver {
         controller.reopened();
         return;
       }
-      final passthrough = p['audio-out-params/format']!.startsWith('spdif');
+      final format = p['audio-out-params/format']!;
+      final passthrough = format.startsWith('spdif');
       final user = player.state.rate != 1;
       final most = int.tryParse(p['demuxer-max-bytes']!);
       if (most != null && most > 0) controller.maxBytes = most;
@@ -352,6 +378,7 @@ class LiveBufferDriver {
         waiting: p['paused-for-cache'] == 'yes',
         fixedRate: user || passthrough,
         reason: user ? 'usuario' : 'passthrough',
+        audioKnown: format.isNotEmpty || p['aid'] == 'no',
       ));
       // El ritmo que eligió el usuario es suyo: no se toca.
       final now = double.tryParse(p['speed']!);

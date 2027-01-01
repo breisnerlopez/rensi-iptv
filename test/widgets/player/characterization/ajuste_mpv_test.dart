@@ -90,14 +90,14 @@ void main() {
     expect(await ajuste(t, pelicula, esperado), esperado);
   });
 
-  // Lo decide `LiveBuffer.cacheOptions` con el objetivo de Ajustes (30 s).
-  testWidgets('directo: 72 MiB por delante, nada por detrás y 35 s', (t) async {
+  // Lo decide `LiveBuffer.cacheOptions` con el objetivo de Ajustes (15 s).
+  testWidgets('directo: 36 MiB por delante, nada por detrás y 20 s', (t) async {
     final esperado = {
       ...comunes,
-      'demuxer-max-bytes': '${72 * mib}',
+      'demuxer-max-bytes': '${36 * mib}',
       'demuxer-max-back-bytes': '0',
       'demuxer-donate-buffer': 'no',
-      'demuxer-readahead-secs': '35.000000',
+      'demuxer-readahead-secs': '20.000000',
       'cache-pause': 'yes',
       'cache-pause-wait': '1.500000',
       'cache-pause-initial': 'no',

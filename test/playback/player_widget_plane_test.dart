@@ -248,7 +248,7 @@ void main() {
 
   testPlane('en directo limita la memoria del demultiplexor', (t) async {
     await open(t, item: canales().first);
-    expect(engine.commands, contains('set demuxer-max-bytes 72MiB'));
+    expect(engine.commands, contains('set demuxer-max-bytes 36MiB'));
     await close(t);
   });
 

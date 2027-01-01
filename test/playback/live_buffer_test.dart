@@ -4,9 +4,14 @@ import 'package:rensi_iptv/playback/live_buffer.dart';
 /// Un canal de mentira con reloj propio: el servidor entrega [entrega] segundos
 /// de emisión por segundo y el controlador decide el ritmo cada 2 s.
 class _Canal {
-  _Canal({required int objetivo, required this.bufer, int? tope})
-      : c = LiveBufferController(
+  _Canal({
+    required int objetivo,
+    required this.bufer,
+    int? tope,
+    bool ritmo = true,
+  }) : c = LiveBufferController(
           target: objetivo,
+          paced: ritmo,
           maxBytes: tope ?? 96 * 1024 * 1024,
           log: (e, d) => lineas.add(
               [e, for (final x in d.entries) '${x.key}=${x.value}'].join(' ')),
@@ -17,7 +22,7 @@ class _Canal {
   double bufer, posicion = 100, entrega = 1;
   int segundos = 0;
   int? bytes;
-  bool fijo = false, pausa = false;
+  bool fijo = false, pausa = false, sonido = true;
   double maximo = 0;
 
   /// Pasan [s] segundos; devuelve los que tardó en cumplirse [hasta], o null.
@@ -37,6 +42,7 @@ class _Canal {
         waiting: !pausa && visto < 0.5,
         fixedRate: fijo,
         reason: 'usuario',
+        audioKnown: sonido,
       ));
       if (c.rate > maximo) maximo = c.rate;
       if (hasta?.call() ?? false) return t + 2;
@@ -227,6 +233,57 @@ void main() {
     expect(_con('aviso_conexion'), isEmpty);
     canal.pasa(10);
     expect(canal.c.covers, isTrue);
+  });
+
+  test('de fábrica (15 s) no se toca el ritmo, pero el aviso sigue', () {
+    expect(LiveBuffer.defaultSeconds, 15);
+    expect(LiveBuffer.paced(15), isFalse);
+    expect(LiveBuffer.paced(30), isTrue);
+    final canal = _Canal(objetivo: 15, bufer: 10, ritmo: false)..pasa(60);
+    canal.entrega = 0;
+    canal.pasa(20);
+    expect(_con('ritmo'), isEmpty, reason: 'ni con el colchón a cero');
+    expect(canal.maximo, 1);
+    expect(_con('aviso_conexion').single, contains('estado=si'));
+  });
+
+  test('un objetivo rebajado no se hereda: el canal siguiente vuelve al elegido',
+      () {
+    const tope = 96 * 1024 * 1024;
+    final canal = _Canal(objetivo: 60, bufer: 14, tope: tope)..pasa(100);
+    canal.bytes = (tope * 0.95).round();
+    canal.pasa(2);
+    expect(_con('ritmo').last, contains('motivo=tope_bytes'));
+    // Otro canal: otras marcas de tiempo, y este cabe de sobra.
+    canal
+      ..posicion = 9000
+      ..bufer = 14
+      ..bytes = 1024 * 1024;
+    canal.pasa(600);
+    expect(canal.c.rate, 0.96);
+    expect(canal.bufer, greaterThan(24), reason: 'gana hasta los 60 s elegidos');
+
+    final malo = _Canal(objetivo: 30, bufer: 5)..entrega = 0.96;
+    malo.pasa(10);
+    malo.pasa(700, hasta: () => malo.c.rate == 1);
+    expect(_con('ritmo').last, contains('motivo=sin_avance'));
+    malo
+      ..posicion = 9000
+      ..bufer = 14
+      ..entrega = 1;
+    malo.pasa(900, hasta: () => malo.bufer >= 29.9);
+    expect(malo.bufer, closeTo(30, 0.3));
+  });
+
+  test('hasta saber por dónde sale el sonido no se baja el ritmo', () {
+    final canal = _Canal(objetivo: 30, bufer: 14)
+      ..sonido = false
+      ..pasa(20);
+    expect(_con('ritmo'), isEmpty);
+    canal
+      ..sonido = true
+      ..pasa(6);
+    expect(canal.c.rate, 0.96);
   });
 
   test('opciones de caché: una sola función, por objetivo', () {

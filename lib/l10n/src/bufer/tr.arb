@@ -1,5 +1,5 @@
 {
   "buf_live_title": "Canlı TV arabelleği",
-  "buf_live_hint": "Kanalları en fazla bu kadar gecikmeyle izlersiniz; karşılığında bağlantı kesintilerinde görüntü kaybolmaz. Kanal açılırken beklemeden, yavaş yavaş dolar.",
+  "buf_live_hint": "Kanalları en fazla bu kadar gecikmeyle izlersiniz; karşılığında bağlantı kesintilerinde görüntü kaybolmaz. 30 veya 60 sn seçildiğinde, her kanal değişiminden sonra bu pay dolana kadar birkaç dakika boyunca biraz daha yavaş (%4) oynatılır.",
   "buf_live_seconds": "{n} sn"
 }
