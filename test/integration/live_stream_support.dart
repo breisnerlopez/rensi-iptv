@@ -119,6 +119,12 @@ class Proveedor {
 
   final double rafaga;
   double ritmo = 1;
+
+  /// A tirones: cada [cada] segundos el proveedor calla los segundos que toque
+  /// de [tirones] (por turno) y después manda de golpe lo atrasado. Vacío =
+  /// entrega continua.
+  List<double> tirones = const [];
+  double cada = 10;
   final Emision emision;
   HttpServer? _srv;
   HttpServer get _server => _srv!;
@@ -178,6 +184,10 @@ class Proveedor {
     _credito += (ahora - _antes) / 1e6 * ritmo;
     _antes = ahora;
     if (_abiertas.isEmpty) return;
+    if (tirones.isNotEmpty && emision.entregado > 0) {
+      final t = ahora / 1e6;
+      if (t % cada < tirones[(t ~/ cada) % tirones.length]) return;
+    }
     final datos = emision.hasta(_credito);
     if (datos.isEmpty) return;
     for (final c in _abiertas.toList()) {

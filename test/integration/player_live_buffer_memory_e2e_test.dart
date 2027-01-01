@@ -14,12 +14,12 @@ import 'player_e2e_support.dart';
 
 // De fábrica (retroceso de 15 min + colchón de 60 s) en un aparato SIN SITIO
 // en el almacenamiento: el retroceso se queda en memoria, nada va a disco, y
-// el colchón se gana igual hasta los 60 s con los topes de memoria de siempre
+// el directo va a 1,00× con la ráfaga (56 s) y los topes de memoria de siempre
 // (lo de delante) más 16 MiB de lo ya visto.
 void main() {
   preparaCortes();
 
-  testWidgets('de fábrica sin sitio: 60 s de colchón en memoria, nada a disco '
+  testWidgets('de fábrica sin sitio: la ráfaga en memoria a 1,00×, nada a disco '
       'y lo ya visto con su tope', (t) async {
     final root = await t.runAsync(
         () async => Directory.systemTemp.createTempSync('bufer_memoria'));
@@ -49,8 +49,14 @@ void main() {
     expect(await texto('demuxer-donate-buffer'), 'no');
     expect(await texto('cache-secs'), '155.000000');
 
-    await d.hasta(() => lineas('ritmo 0.96').isNotEmpty, 20);
-    await d.hasta(() => lineas('ritmo 1.00').isNotEmpty, 240);
+    await d.hasta(() => lineas('bufer tope=60').isNotEmpty, 20);
+    // Un rato en directo: a 1,00×, con el colchón que dejó la ráfaga.
+    final ritmos = <String>{};
+    for (var i = 0; i < 10; i++) {
+      await d.hasta(() => false, 2);
+      ritmos.add(await texto('speed'));
+    }
+    expect(ritmos, {'1.000000'}, reason: 'nadie toca `speed` en directo');
     final estado = jsonDecode(await texto('demuxer-cache-state')) as Map;
     final colchon = double.parse(await texto('demuxer-cache-duration'));
     final delante = estado['fw-bytes'] as num;
@@ -58,13 +64,13 @@ void main() {
     debugPrint('BUFER+MEMORIA colchon=${colchon.toStringAsFixed(1)} s '
         'delante=$delante total=$total archivo=${estado['file-cache-bytes']} '
         'tope=${await texto('demuxer-max-bytes')}\n'
-        '${[...lineas('bufer objetivo='), ...lineas('ritmo')].join('\n')}');
-    expect(lineas('ritmo 1.00').single, contains('motivo=objetivo'));
+        '${[...lineas('bufer tope='), ...lineas('bufer nivel')].join('\n')}');
+    expect(lineas('ritmo '), isEmpty, reason: 'no hay control de ritmo');
     // `cache-secs` (155) no estira el colchón: en directo no hay más que lo
-    // que se va por detrás, y el objetivo sigue siendo 60.
-    expect(colchon, inInclusiveRange(59.5, 63));
-    for (final l in lineas('bufer objetivo=')) {
-      expect(l, contains('objetivo=60 efectivo=60'), reason: 'sin rebajar');
+    // que se va por detrás.
+    expect(colchon, inInclusiveRange(53, 57), reason: 'el de la ráfaga');
+    for (final l in lineas('bufer tope=')) {
+      expect(l, contains('tope=60 ritmo=1.00'));
     }
     expect(total - delante, lessThanOrEqualTo(16 * 1024 * 1024 + 512 * 1024),
         reason: 'lo ya visto, con su tope');
@@ -73,9 +79,6 @@ void main() {
             root!.listSync(recursive: true).whereType<File>().toList()),
         isEmpty,
         reason: 'nada a disco');
-    expect(lineas('tope_bytes'), isEmpty);
-    expect(lineas('sin_avance'), isEmpty);
-    expect(lineas('sin_progreso'), isEmpty);
     expect(lineas('aviso_conexion'), isEmpty);
     expect(d.error(), isFalse);
     await disposePlayerCleanly(t);

@@ -451,7 +451,7 @@ class _Channel {
     final input = StreamIterator<List<int>>(first);
     final head = BytesBuilder(copy: false);
     final type = first.headers.contentType?.mimeType.toLowerCase() ?? '';
-    var ended = false;
+    var ended = false, mute = false;
     try {
       while (head.length < TsSplicer.packet * 4) {
         if (!await input.moveNext().timeout(_patience)) {
@@ -460,6 +460,9 @@ class _Channel {
         }
         head.add(input.current);
       }
+    } on TimeoutException {
+      ended = true;
+      mute = true; // contestó 200 y luego calló: no es «sin contenido»
     } catch (_) {
       ended = true;
     }
@@ -468,9 +471,17 @@ class _Channel {
       await input.cancel();
       _client?.close(force: true);
       final kind = ResponseText.kind(type, start);
+      if (start.isEmpty && mute) {
+        // 200 y, en 5 s, ni un byte, con la conexión aún abierta: el proveedor
+        // va lento o está colgado. Es una espera, no una respuesta: se trata
+        // como cuando no contesta (504 y que reintente).
+        _note('fin', const {'motivo': 'mudo'});
+        answer.statusCode = HttpStatus.gatewayTimeout;
+        return answer.close();
+      }
       if (start.isEmpty) {
-        // 200 y nada más: ni se sabe qué es ni hay qué dar. No se manda al
-        // reproductor a probar por su cuenta (otra conexión): que reintente.
+        // 200 y cierra sin nada: ni se sabe qué es ni hay qué dar. No se manda
+        // al reproductor a probar por su cuenta (otra conexión): que reintente.
         _respond(RawResponse.of(first, asked: url, body: const []));
         _note('fin', const {'motivo': 'vacio'});
         answer.statusCode = HttpStatus.gatewayTimeout;
