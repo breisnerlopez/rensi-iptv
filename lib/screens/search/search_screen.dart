@@ -167,6 +167,8 @@ class _SearchScreenState extends State<SearchScreen>
     _remoteText = RemoteTextTargets.push(RemoteTextTarget(
       identity: this,
       kind: RemoteTextKind.search,
+      // Lo buscado no es secreto: el móvil ve lo que se va escribiendo.
+      echo: true,
       label: context.loc.search,
       read: () => _model.query,
       write: (value, {required from}) {
