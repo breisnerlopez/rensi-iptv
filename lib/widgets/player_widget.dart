@@ -2985,6 +2985,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
     // Justo antes de abrir un canal: el anterior deja ya de pedir al proveedor.
+    // Otro canal (o el mismo otra vez): lo que esperaba el relevo era del
+    // anterior, y este puede no pasar por él.
+    _relayWaiting = false;
     LiveRelay.closeAll();
   }
 
