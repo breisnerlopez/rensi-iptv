@@ -119,8 +119,8 @@ void main() {
     final antes = d.posicion;
     d.elige('auto');
     await d.hasta(() => false, 4);
-    // No por peticiones: el servidor de esta prueba calla a ratos, y el FFmpeg
-    // de escritorio (7.1) repone también eso; el del motor (6.0), no.
+    // No por peticiones: el servidor de esta prueba calla a ratos, y FFmpeg
+    // repone también esa conexión.
     expect(lineas('reapertura n='), isEmpty);
     expect(lineas('pista reabre'), isEmpty);
     expect(await d.lee('aid'), '1');
