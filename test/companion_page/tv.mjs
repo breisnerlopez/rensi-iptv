@@ -95,6 +95,16 @@ export function crearTv(opciones = {}) {
     for (const s of [...tv.sockets]) s.cerrarDesdeLaTv(1001);
   };
 
+  /**
+   * La conexión se muere sin que el navegador se entere (el teléfono se
+   * bloqueó, la TV se durmió y despertó): lo que se mande se pierde.
+   */
+  tv.cortarEnSilencio = () => {
+    for (const s of tv.sockets) s.muerto = true;
+    tv.sockets.clear();
+    tv.suscritos.clear();
+  };
+
   tv.avisar = (tema, d) => {
     for (const s of tv.suscritos) s.recibir({ ev: tema, d });
   };
@@ -327,7 +337,7 @@ export function crearTv(opciones = {}) {
     }
     send(texto) {
       if (this.cerrado) throw new Error('cerrado');
-      if (!tv.encendida) return; // se pierde: la TV ya no está
+      if (!tv.encendida || this.muerto) return; // se pierde: la TV ya no está
       const m = JSON.parse(texto);
       const p = tv.pases.get(this.pase);
       if (!p) return this.cerrarDesdeLaTv(1008);
@@ -337,7 +347,7 @@ export function crearTv(opciones = {}) {
       });
     }
     recibir(mensaje) {
-      if (this.cerrado || !tv.encendida) return;
+      if (this.cerrado || this.muerto || !tv.encendida) return;
       if (this.onmessage) this.onmessage({ data: JSON.stringify(mensaje) });
     }
     close() {

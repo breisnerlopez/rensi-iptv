@@ -15,6 +15,7 @@
 
   // Tiempos (ms). Los mismos que la app del móvil.
   var SONDEO = 1500;          // preguntar qué se ve y qué campo hay
+  var LATIDO = 2500;          // lo mismo cuando la TV ya avisa de los cambios
   var RAPIDA = 2000;          // una orden normal
   var LENTA = 8000;           // abrir un título, buscar
   var PREGUNTA = 65000;       // espera al OK en la TV (ella corta a los 60 s)
@@ -300,7 +301,8 @@
     relojSondeo = null;
     if (fase !== FASE.lista || doc.hidden) return;
     // Con avisos de la TV basta con comprobar de vez en cuando que sigue ahí.
-    relojSondeo = setInterval(sondear, suscrito ? SONDEO * 3 : SONDEO);
+    // No más espaciado: una TV que se va tiene que notarse antes de 5 s.
+    relojSondeo = setInterval(sondear, suscrito ? LATIDO : SONDEO);
   }
 
   function escribiendo() {
@@ -310,7 +312,7 @@
   function sondear() {
     if (fase !== FASE.lista || sondeando || doc.hidden) return;
     sondeando = true;
-    pedir('player.state').then(function (r) {
+    pedir('player.state', {}, RAPIDA, 'latido').then(function (r) {
       tomarTapa(r);
       if (r.ok) tomarVideo(r.r);
       else if (r.e === 'nothing') tomarVideo(null);
@@ -424,7 +426,6 @@
       $('escribir-espera').textContent = t('write_waiting');
       return Promise.resolve();
     }
-    $('escribir-espera').textContent = '';
     var valor = pendiente;
     pendiente = null;
     enviando = true;
@@ -433,6 +434,7 @@
       escribiendoHasta = ahora() + 2000;
       var espera = PAUSA_AL_ESCRIBIR;
       if (r.ok) {
+        $('escribir-espera').textContent = '';
         // La TV devuelve lo que quedó (puede recortar): si nadie tecleó más,
         // el móvil enseña eso mismo.
         if (pendiente == null && typeof r.r.value === 'string' && r.r.value !== $('texto').value) {

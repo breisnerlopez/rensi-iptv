@@ -314,8 +314,9 @@
     /**
      * Pide una orden. Nunca lanza ni se queda colgada: `{ok, e, r}`; sin
      * conexión `e` es `unreachable`, y sin respuesta en `tope` ms, `timeout`.
-     * `paciente`: una orden que espera a una persona (el OK en la TV); que
-     * tarde no significa que la TV se haya ido.
+     * `paciente`: una orden que espera a una persona (el OK en la TV) o a la
+     * lista del proveedor; que tarde no significa que la TV se haya ido.
+     * Con `'latido'`, al revés: si no contesta, la TV no está.
      */
     function llamar(orden, argumentos, tope, paciente) {
       return new Promise(function (hecho) {
@@ -330,6 +331,9 @@
           hecho({ ok: false, e: ERROR.tarde, r: {} });
           // Dos seguidas sin respuesta: la TV no está, aunque el socket no lo
           // sepa todavía (dormida, otra wifi).
+          // El latido (la pregunta periódica, que siempre se contesta al
+          // momento) basta con que falle una vez.
+          if (paciente === 'latido') { if (ws === s) caer(); return; }
           if (!paciente && ws === s && ++tardes >= 2) caer();
         }, tope || 2000);
         pendientes[i] = { hecho: hecho, reloj: reloj };
