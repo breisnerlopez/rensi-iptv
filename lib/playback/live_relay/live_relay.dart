@@ -209,6 +209,47 @@ abstract final class LiveRelay {
   /// reproductor ya abrió el suyo (este se cerró tarde), ese no se toca.
   static void closeOwner(int owner) => _commands?.send(('close', owner));
 
+  /// Empieza a copiar a [path] lo que sale hacia el reproductor del canal [url]
+  /// (su dirección de verdad): el mismo TS continuo, ya empalmado, sin los
+  /// paquetes de latido. Se escribe en el aislado del relevo y nunca frena la
+  /// imagen: si el disco no da abasto, lo que se corta es la grabación.
+  ///
+  /// Para sola, y lo dice con `grabación fin` (`motivo`: `espacio`, `error`,
+  /// `lento` o `canal`; `bytes`; `ms`), cuando en la unidad quedan menos de
+  /// [reserveBytes] libres, falla la escritura, el disco va lento o el canal
+  /// se cierra o se cambia. [backlog]: el relevo no guarda lo ya enviado; se
+  /// graba desde ahora.
+  ///
+  /// Falso si ese canal no pasa por el relevo o no está abierto, o no se pudo
+  /// crear el archivo. [path] lo elige la app: nunca llega por HTTP.
+  static Future<bool> startRecording(String url, String path,
+      {required int reserveBytes,
+      Duration backlog = Duration.zero,
+      @visibleForTesting int? freeBytes}) async {
+    final answer = await _ask(('rec', url, path, reserveBytes, freeBytes));
+    return answer == true;
+  }
+
+  /// Cierra el archivo. Devuelve los bytes escritos (0: nada que guardar).
+  static Future<int> stopRecording(String url) async {
+    final answer = await _ask(('recstop', url));
+    return answer is int ? answer : 0;
+  }
+
+  static Future<Object?> _ask(Object question) async {
+    final commands = _commands;
+    if (commands == null) return null;
+    final reply = ReceivePort();
+    try {
+      commands.send((reply.sendPort, question));
+      return await reply.first.timeout(const Duration(seconds: 10));
+    } catch (_) {
+      return null;
+    } finally {
+      reply.close();
+    }
+  }
+
   /// La dirección de verdad de una del relevo (o la misma).
   static String original(String uri) => _locals[uri] ?? uri;
 
@@ -256,6 +297,35 @@ abstract final class LiveRelay {
             channel._leave();
             open.removeWhere((_, c) => identical(c, channel));
           }
+        }
+      } else if (message
+          case (
+            final SendPort reply,
+            ('rec', final String url, final String path, final int reserve,
+                final int? free)
+          )) {
+        _Channel? channel;
+        for (final c in open.values) {
+          if (c.url == url) channel = c;
+        }
+        if (channel == null) {
+          reply.send(false);
+        } else {
+          unawaited(channel
+              .startRecording(path, reserve, free)
+              .then(reply.send, onError: (_) => reply.send(false)));
+        }
+      } else if (message case (final SendPort reply, ('recstop', final String url))) {
+        _Channel? channel;
+        for (final c in open.values) {
+          if (c.url == url) channel = c;
+        }
+        if (channel == null) {
+          reply.send(0);
+        } else {
+          unawaited(channel
+              .stopRecording(null)
+              .then(reply.send, onError: (_) => reply.send(0)));
         }
       } else if (message == 'close') {
         for (final channel in open.values.toList()) {
@@ -738,6 +808,7 @@ class _Channel {
     final down = _down;
     if (data.isEmpty || down == null || _gone) return;
     _sent += data.length;
+    _record(data);
     _writing = true;
     try {
       down.add(data);
@@ -766,9 +837,149 @@ class _Channel {
     return null;
   }
 
+  // ------------------------------------------------------------ grabar ---
+
+  RandomAccessFile? _rec;
+  String _recPath = '';
+  int _recBytes = 0, _recReserve = 0, _recQueued = 0, _recSinceCheck = 0;
+  int? _recFakeFree;
+  final _recQueue = <Uint8List>[];
+  bool _recBusy = false;
+  Stopwatch? _recClock;
+  Future<int>? _recStopping;
+
+  /// Lo más que se deja en cola sin escribir: pasado esto, el disco no da
+  /// abasto y se corta la grabación (nunca la imagen).
+  static const _recBacklog = 16 << 20;
+
+  /// Cada cuánto escrito se mira el sitio libre.
+  static const _recCheckEvery = 8 << 20;
+
+  bool get _active => _down != null && !_gone;
+
+  Future<bool> startRecording(String path, int reserve, int? fakeFree) async {
+    if (!_active || _rec != null) return false;
+    try {
+      _recFakeFree = fakeFree;
+      _recReserve = reserve;
+      _recPath = path;
+      final free = await _free();
+      if (free != null && free < reserve) return false;
+      final file = await File(path).open(mode: FileMode.write);
+      if (!_active || _rec != null) {
+        await file.close();
+        return false;
+      }
+      _recBytes = _recQueued = _recSinceCheck = 0;
+      _recQueue.clear();
+      _recClock = Stopwatch()..start();
+      _recStopping = null;
+      _rec = file;
+      // Las tablas por delante: el archivo se abre desde el primer byte.
+      final tables = _splicer.tables;
+      if (tables.isNotEmpty) _record(tables);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Lo libre en la unidad del archivo, o `null` si no se sabe.
+  Future<int?> _free() async {
+    final fake = _recFakeFree;
+    if (fake != null) return fake - _recBytes;
+    try {
+      final r = await Process.run('df', ['-Pk', File(_recPath).parent.path])
+          .timeout(const Duration(seconds: 3));
+      final m =
+          RegExp(r'\s\d+\s+\d+\s+(\d+)\s+\d+%').firstMatch('${r.stdout}');
+      return m == null ? null : int.parse(m[1]!) * 1024;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// A la cola de escritura; no espera a nadie.
+  void _record(Uint8List data) {
+    if (_rec == null || _recStopping != null) return;
+    if (_recQueued + data.length > _recBacklog) {
+      unawaited(stopRecording('lento'));
+      return;
+    }
+    _recQueue.add(data);
+    _recQueued += data.length;
+    if (!_recBusy) unawaited(_drain());
+  }
+
+  Future<void> _drain() async {
+    _recBusy = true;
+    try {
+      while (_recQueue.isNotEmpty) {
+        final file = _rec;
+        if (file == null) break;
+        final data = _recQueue.removeAt(0);
+        await file.writeFrom(data);
+        _recQueued -= data.length;
+        _recBytes += data.length;
+        if ((_recSinceCheck += data.length) >= _recCheckEvery ||
+            _recFakeFree != null) {
+          _recSinceCheck = 0;
+          final free = await _free();
+          if (free != null && free < _recReserve) {
+            _recBusy = false;
+            unawaited(stopRecording('espacio'));
+            return;
+          }
+        }
+      }
+    } catch (_) {
+      _recBusy = false;
+      unawaited(stopRecording('error'));
+      return;
+    }
+    _recBusy = false;
+  }
+
+  /// Cierra el archivo. [why]: por qué paró sola (se avisa); `null` si lo pide
+  /// la app. Devuelve lo escrito.
+  Future<int> stopRecording(String? why) =>
+      _recStopping ??= _rec == null ? Future.value(0) : _stopRecording(why);
+
+  Future<int> _stopRecording(String? why) async {
+    final file = _rec!;
+    // Lo que queda en cola entra si no es el disco el problema.
+    if (why == 'lento' || why == 'error' || why == 'espacio') {
+      _recQueue.clear();
+    }
+    while (_recBusy) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    try {
+      for (final data in _recQueue) {
+        await file.writeFrom(data);
+        _recBytes += data.length;
+      }
+    } catch (_) {}
+    _recQueue.clear();
+    _recQueued = 0;
+    _rec = null;
+    try {
+      await file.close();
+    } catch (_) {}
+    if (why != null) {
+      _note('grabación fin', {
+        'motivo': why,
+        'bytes': _recBytes,
+        'ms': _recClock?.elapsedMilliseconds ?? 0,
+      });
+    }
+    return _recBytes;
+  }
+
   void _leave() {
     if (_gone) return;
     _gone = true;
+    unawaited(stopRecording('canal'));
     _beating?.cancel();
     _client?.close(force: true);
     _down?.destroy();

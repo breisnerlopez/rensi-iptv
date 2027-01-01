@@ -476,6 +476,8 @@ const _files = {
   'lib/playback/interlaced_copy.dart':
       'sombreador de la app de pruebas, en la carpeta temporal: se vuelve a '
       'escribir cada vez',
+  'lib/playback/live_relay/live_relay.dart':
+      'la grabación de un canal: un vídeo de este aparato, no un ajuste',
   'lib/services/backup_service.dart': 'instantáneas antes de restaurar',
   'lib/services/backup/backup_local_store.dart': 'las propias copias',
   'lib/services/backup/upgrade_guard.dart': 'estado anterior a actualizar',

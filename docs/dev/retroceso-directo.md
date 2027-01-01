@@ -178,3 +178,75 @@ error»). `DvrService.engineCanRecord` lo pregunta al motor (`av_guess_format("m
   el margen del recortador es 30 s + el colchón (el elegido o, si es mayor, lo que el motor lleve de verdad por
   delante). Con un margen fijo de 45 s y colchón de 60 s, el extremo de la ventana caía en lo ya liberado (medido
   con libmpv: el salto acababa ~15 s más adelante).
+
+## Relevo R1: grabar sin reproductor — firma congelada
+
+Lo que la app puede dar por fijo del relevo (`lib/playback/live_relay/live_relay.dart`) para «seguir grabando
+al salir del reproductor». El comportamiento del directo sin grabar no cambia.
+
+```dart
+/// false si no hay nada que grabar: el canal no está abierto en el relevo (y
+/// `open` es false), el proveedor no da vídeo (con `open`), no se pudo crear
+/// el archivo, o YA hay otra grabación (una a la vez).
+static Future<bool> startRecording(String url, String path,
+    {required int reserveBytes,
+    Duration backlog = Duration.zero, // sin efecto hasta el anillo (R2)
+    bool keepAlive = false, // true: no muere con el reproductor
+    bool open = false, // true: si el canal no está abierto, lo abre el relevo
+    Duration giveUpAfter = const Duration(minutes: 10), // sola y sin proveedor
+    @visibleForTesting int? freeBytes});
+
+/// Cierra el archivo y devuelve los bytes. Sin reproductor enganchado, cierra
+/// también la conexión con el proveedor.
+static Future<int> stopRecording(String url);
+
+/// Lo que el relevo graba ahora mismo (se lo pregunta a su aislado), o null.
+static Future<LiveRecording?> recording();
+
+typedef LiveRecording = ({
+  String url,
+  String path,
+  int bytes,
+  int ms,
+  bool keepAlive,
+  bool listening, // hay un reproductor enganchado
+  bool retrying, // sin proveedor, reintentando
+});
+
+/// Avisos de la grabación. Aparte de `onEvent`, que es del reproductor y se
+/// pisa en cada apertura: este lo oye quien lleve la grabación, sin reproductor.
+static void Function(String event, Map<String, Object> data)? onRecording;
+```
+
+- **`keepAlive`.** El canal pasa a tener cero o un oyente. Al irse el reproductor (cierre, `closeAll()`,
+  `closeOwner()`, zapeo, pausa larga) el canal NO se cierra: sigue con su única conexión, grabando solo.
+  `closeAll()` y `closeOwner(owner)` solo sueltan al oyente de un canal con grabación `keepAlive` viva; lo
+  cierran `stopRecording(url)` y el fin de la grabación.
+- **Volver al mismo canal.** Pedir `urlFor(url)` del canal que se graba engancha al reproductor al canal vivo:
+  ninguna conexión nueva con el proveedor. Empieza por PAT/PMT y la siguiente imagen completa. Si quien vuelve
+  es otro reproductor (otro `owner`), el canal pasa a ser suyo: `onFields` y `closeOwner` van con el `owner`
+  nuevo.
+- **Ver OTRO canal mientras se graba.** Funciona con normalidad: dos canales vivos, cada uno con su única
+  conexión (son dos conexiones de la cuenta; lo decide la app). Nunca dos conexiones por el mismo canal.
+  Si ese otro canal falla, su `fin` lleva `grabando: 1`: solo informa de que había una grabación viva, para
+  poder decir «para ver otro canal hay que parar la grabación».
+- **`open`.** Para una grabación programada, que arranca sin reproductor: el relevo abre él la conexión, con
+  el mismo agente que el reproductor (`LiveRelay.agent`), y el canal nace solo (`keepAlive` implícito).
+- **Sin proveedor.** Grabando sola insiste con espera creciente (1, 2, 4, 8, 15, 30 s y cada 30 s) hasta
+  `giveUpAfter` seguidos sin datos; no hay más tope que ese (lo fija la app). Si no vuelve, cierra con
+  `proveedor`. Un 401/403/404 cierra ya, con `proveedor` y `estado`. Con reproductor enganchado, donde hoy el
+  relevo se rendiría solo se suelta al oyente: sus reaperturas se reenganchan sin gastar conexiones.
+- **El reproductor no frena la grabación.** Con `keepAlive`, lo que va al reproductor espera en una cola
+  acotada (16 MiB); si no lee (pausa larga) se le suelta y la grabación sigue. Sin `keepAlive`, el camino de
+  hoy.
+
+Eventos por `onRecording` (los de hoy siguen saliendo también por `onEvent`):
+
+| Evento | Datos | Cuándo |
+|---|---|---|
+| `grabación fin` | `motivo`, `bytes`, `ms`, `url`, `path` (+ `estado`) | Paró sola. `motivo`: `espacio`, `error`, `lento`, `canal` (solo sin `keepAlive`), `proveedor` |
+| `grabación sola` | `url`, `motivo` | Se quedó sin reproductor. `motivo`: `cierre` (se fue), `pausa` (no leía), `espera` (sin datos que darle) |
+| `grabación enganche` | `url` | Un reproductor se enganchó al canal vivo |
+| `grabación espera` | `url`, `ms` | Sin proveedor, reintentando |
+| `grabación vuelve` | `url` | Vuelven los datos |
+
