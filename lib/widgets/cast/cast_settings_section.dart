@@ -12,12 +12,19 @@ import '../../utils/responsive_helper.dart';
 import '../tv/tv_field_traversal.dart';
 import 'cast_flow.dart';
 import 'cast_receiver_runtime.dart';
+import '../../screens/companion/companion_screen.dart';
 import '../../screens/devices/conectar_movil_screen.dart';
 import 'handoff_sheet.dart';
 
 class CastSettingsSection extends StatelessWidget {
   const CastSettingsSection({super.key, this.runtime});
   final CastReceiverRuntime? runtime;
+
+  /// Cómo se abre «Manejar la TV» desde su fila del teléfono. Las pruebas
+  /// ponen otro para no salir a buscar televisores por la red.
+  @visibleForTesting
+  static Future<void> Function(BuildContext context) openCompanionScreen =
+      openCompanion;
 
   @override
   Widget build(BuildContext context) => ResponsiveHelper.isTelevisionDevice
@@ -245,6 +252,15 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
           title: loc.cst_remote_mode,
           chevron: true,
           onPressed: () => startCastRemote(context),
+        ),
+        // «Manejar la TV»: escribir, buscar y manejarla desde el teléfono.
+        RensiListRow(
+          key: const ValueKey('cast_companion'),
+          title: loc.mtv_title,
+          subtitle: loc.mtv_entry_subtitle,
+          subtitleLines: 2,
+          chevron: true,
+          onPressed: () => CastSettingsSection.openCompanionScreen(context),
         ),
         RensiListRow.toggle(
           title: loc.cst_volume_keys,
