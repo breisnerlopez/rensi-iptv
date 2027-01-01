@@ -502,7 +502,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           DetailMenuItem(
             id: 'enviar-aparato',
             icon: RensiIcons.cast,
-            label: loc.env_send_to,
+            label: handoffSendLabel(loc),
             onSelected: _sendToDevice,
           ),
         if (DetailServices.instance.externalPlayerSupported)
@@ -913,7 +913,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           RensiButton(
             key: const ValueKey('f:ficha:enviar-aparato'),
             icon: RensiIcons.cast,
-            label: loc.env_send_short,
+            label: handoffSendLabel(loc),
             onPressed: _sendToDevice,
           ),
         RensiButton(

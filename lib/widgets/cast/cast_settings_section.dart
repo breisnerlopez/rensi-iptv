@@ -268,7 +268,7 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
             UserPreferences.setCastAutoNext(v);
           },
         ),
-        const _HandoffRows(outgoing: false),
+        const _HandoffRows(),
         _Trusted(
           title: loc.cst_trusted_tvs,
           entries: [
@@ -287,19 +287,16 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
   }
 }
 
-/// «Traer aquí» y, en la TV, los aparatos a los que esta envía (en el teléfono
-/// ya están en «TVs emparejadas»: es el mismo almacén).
+/// «Traer aquí», si «Enviar a otro aparato y traer aquí» está encendido. Los
+/// aparatos de la casa no se listan aquí: están en «Mis aparatos».
 class _HandoffRows extends StatefulWidget {
-  const _HandoffRows({this.outgoing = true});
-  final bool outgoing;
+  const _HandoffRows();
   @override
   State<_HandoffRows> createState() => _HandoffRowsState();
 }
 
 class _HandoffRowsState extends State<_HandoffRows> {
-  static const _trust = CastTrustStore();
   bool _on = false;
-  List<TrustedTv> _sentTo = const [];
 
   @override
   void initState() {
@@ -309,20 +306,14 @@ class _HandoffRowsState extends State<_HandoffRows> {
 
   Future<void> _load() async {
     final on = await handoffEnabled();
-    var sentTo = const <TrustedTv>[];
-    try {
-      if (widget.outgoing) sentTo = await _trust.all();
-    } catch (_) {/* almacén seguro no disponible */}
     if (!mounted) return;
-    setState(() {
-      _on = on;
-      _sentTo = sentTo;
-    });
+    setState(() => _on = on);
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
+    final myDevices = HandoffLinks.openMyDevices;
     return RensiRowGroup(
       flat: true,
       children: [
@@ -333,24 +324,14 @@ class _HandoffRowsState extends State<_HandoffRows> {
             subtitle: loc.env_bring_help,
             subtitleLines: 2,
             chevron: true,
-            onPressed: () async {
-              await showHandoffSheet(context);
-              if (mounted) await _load();
-            },
+            onPressed: () => bringHere(context),
           ),
-        if (_sentTo.isNotEmpty)
-          _Trusted(
-            title: loc.env_trusted_out,
-            entries: [
-              for (final t in _sentTo)
-                (
-                  t.name.isEmpty ? loc.env_unknown_device : t.name,
-                  () async {
-                    await _trust.forget(t.tvId);
-                    await _load();
-                  }
-                ),
-            ],
+        if (_on && myDevices != null)
+          RensiListRow(
+            key: const ValueKey('cast_handoff_devices'),
+            title: loc.env_my_devices,
+            chevron: true,
+            onPressed: () => myDevices(context),
           ),
       ],
     );

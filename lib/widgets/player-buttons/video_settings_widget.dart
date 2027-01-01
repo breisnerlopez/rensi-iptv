@@ -16,7 +16,6 @@ import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 import 'cinema_touch_section.dart';
-import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 
 class VideoSettingsWidget extends StatefulWidget {
@@ -570,43 +569,46 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
     );
   }
 
-  /// "Open in external player" row: launches the current stream in VLC/MX via an
-  /// ACTION_VIEW intent. Android-only (gated by the caller).
-  /// «Enviar a otro aparato…»: lo abre allí por donde va y aquí lo cierra.
+  /// «Enviar a {aparato}» (o «Enviar este canal a…») y «Traer aquí», con la
+  /// misma fila y el mismo foco que el resto del panel.
   Widget _buildHandoffRow(BuildContext context) {
-    return InkWell(
-      key: const ValueKey('f:reproductor:enviar-aparato'),
-      borderRadius: BorderRadius.circular(8),
-      onTap: () {
-        final anchor = _VideoSettingsWidgetState._globalContext;
-        if (anchor == null || !anchor.mounted) return;
-        widget.onClose();
-        sendFromPlayer(anchor);
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            const Icon(RensiIcons.cast, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                context.loc.env_send_to,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: AppThemes.bodySmallSize,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
+    final live =
+        PlayerState.currentContent?.contentType == ContentType.liveStream;
+    void run(void Function(BuildContext anchor) then) {
+      final anchor = _VideoSettingsWidgetState._globalContext;
+      if (anchor == null || !anchor.mounted) return;
+      widget.onClose();
+      then(anchor);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KeyedSubtree(
+          key: const ValueKey('f:reproductor:enviar-aparato'),
+          child: _TrackItem(
+            title: handoffSendLabel(context.loc, live: live),
+            isSelected: false,
+            onTap: () => run(sendFromPlayer),
+          ),
         ),
-      ),
+        const SizedBox(height: 6),
+        KeyedSubtree(
+          key: const ValueKey('f:reproductor:traer-aqui'),
+          child: _TrackItem(
+            title: context.loc.env_bring,
+            isSelected: false,
+            onTap: () => run((anchor) => bringHere(
+                Navigator.of(anchor, rootNavigator: true).context,
+                overVideo: true)),
+          ),
+        ),
+      ],
     );
   }
 
+  /// "Open in external player" row: launches the current stream in VLC/MX via an
+  /// ACTION_VIEW intent. Android-only (gated by the caller).
   Widget _buildExternalPlayerRow(BuildContext context) {
     final loc = context.loc;
     return InkWell(

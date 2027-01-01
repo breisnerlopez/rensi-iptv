@@ -68,9 +68,18 @@ class _Host implements HandoffHost {
     return code;
   }
 
+  /// Lo que se ve avanza: quien envía solo suelta cuando ve que el minuto
+  /// se mueve aquí.
   @override
-  Future<HandoffReply?> nowPlaying(String Function(String) urlKey) async =>
-      playing;
+  Future<HandoffReply?> nowPlaying(String Function(String) urlKey) async {
+    final now = playing;
+    if (now == null || stuck) return now;
+    playing = HandoffReply(now.code, ref: now.ref, posMs: now.posMs + 1000);
+    return now;
+  }
+
+  /// Abre pero no llega a reproducir.
+  bool stuck = false;
 
   @override
   Future<void> release({String to = ''}) async {
@@ -180,6 +189,8 @@ class _Device {
         positionMs: playingHere ? () => 90000 : null,
         stopLocal: playingHere ? () async => stopped++ : null,
         ownId: id,
+        confirmEvery: const Duration(milliseconds: 20),
+        confirmFor: const Duration(seconds: 2),
       );
 
   Future<void> stop() async {
@@ -320,23 +331,10 @@ void main() {
       c.dispose();
     });
 
-    test('«seguir viendo aquí también»: abre allí y aquí no se toca',
-        () async {
-      final c = dormitorio.controller([salon], draft: HandoffDraft(_movie()))
-        ..keepPlaying = true;
-      await c.start();
-      await c.choose(c.devices.single);
-      await c.submitPin('111111');
-      expect(c.outcome!.code, HandoffCode.opened);
-      expect(dormitorio.stopped, 0);
-      expect(dormitorio.host.paused, 0);
-      c.dispose();
-    });
-
     test('desde la ficha (nada sonando aquí) no hay nada que parar', () async {
       final c = dormitorio.controller([salon],
           draft: HandoffDraft(_movie()), playingHere: false);
-      expect(c.canStopLocal, isFalse);
+      expect(c.stopsHere, isFalse);
       await c.start();
       await c.choose(c.devices.single);
       await c.submitPin('111111');
@@ -411,7 +409,7 @@ void main() {
 
   group('traer aquí', () {
     test('lo que se ve en el otro sigue aquí en su posición, y el otro lo '
-        'suelta antes', () async {
+        'suelta cuando aquí ya se ve', () async {
       salon.host.playing = HandoffReply(HandoffCode.playing,
           ref: _movie('9'), posMs: 1234567);
       final c = dormitorio.controller([salon]);
@@ -579,10 +577,8 @@ void main() {
       c.dispose();
     });
 
-    test('una TV no se envía a sí misma aunque se escriba su dirección',
-        () async {
+    test('una TV no se envía a sí misma', () async {
       final c = dormitorio.controller([], draft: HandoffDraft(_movie()));
-      expect(c.chooseAddress('no es una dirección'), isFalse);
       await c.choose(dormitorio.asDevice);
       expect(c.outcome!.code, HandoffCode.self);
       expect(dormitorio.host.opened, isEmpty);

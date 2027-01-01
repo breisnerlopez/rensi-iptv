@@ -1,6 +1,10 @@
-// «Enviar a…» y «Traer aquí» desde este aparato: busca los demás, se empareja
-// con el elegido y hace el relevo. La pantalla (handoff_sheet.dart) solo pinta
-// lo que hay aquí.
+// «Enviar a {aparato}» y «Traer aquí» desde este aparato: busca los demás, se
+// conecta con el elegido y pasa lo que se ve de uno a otro. La pantalla
+// (handoff_sheet.dart) solo pinta lo que hay aquí.
+//
+// La regla que manda: quien estaba reproduciendo NO suelta hasta que el otro
+// ya reproduce. Mientras tanto hay dos flujos abiertos, nunca más; si el otro
+// no arranca, se le pide que lo cierre y aquí se sigue.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +13,7 @@ import '../services/cast/cast_handoff.dart';
 import '../services/cast/cast_protocol_v2.dart';
 import '../services/cast/cast_sender_channel.dart' show CastDevice;
 import '../services/cast/handoff_client.dart';
+import '../services/commands/areas/handoff_commands.dart';
 
 enum HandoffMode { send, bring }
 
@@ -22,9 +27,21 @@ enum HandoffPhase {
   /// Esperando el código que enseña el otro aparato.
   pin,
 
-  /// Emparejado: pidiendo el relevo.
+  /// Conectado: pidiendo que lo abra (o preguntando qué se ve).
   working,
+
+  /// Abierto en el destino: esperando a que reproduzca de verdad.
+  confirming,
   done,
+}
+
+/// Resultados que solo pone este aparato (los demás están en [HandoffCode]).
+abstract final class HandoffLocal {
+  /// El aparato elegido de antemano no aparece en la red.
+  static const absent = 'absent';
+
+  /// El destino lo abrió pero no llegó a reproducir: el origen sigue.
+  static const noPlayback = 'no_playback';
 }
 
 /// Cómo acabó, para decirlo con todas las letras.
@@ -32,10 +49,32 @@ class HandoffOutcome {
   final String code;
   final String device;
   final String title;
-  const HandoffOutcome(this.code, {this.device = '', this.title = ''});
+
+  /// Era un canal en directo (no hay minuto que contar).
+  final bool live;
+
+  /// Al enviar: aquí se ha dejado de reproducir.
+  final bool stoppedHere;
+
+  /// El aparato con el que se hizo, para «Seguir aquí».
+  final CastDevice? peer;
+  const HandoffOutcome(
+    this.code, {
+    this.device = '',
+    this.title = '',
+    this.live = false,
+    this.stoppedHere = false,
+    this.peer,
+  });
 
   bool get ok => !HandoffCode.isFailure(code);
 }
+
+/// Dos referencias al mismo título.
+bool sameHandoffRef(HandoffRef a, HandoffRef? b) =>
+    b != null &&
+    a.contentType == b.contentType &&
+    (a.id.isNotEmpty ? a.id == b.id : a.urlKey == b.urlKey);
 
 class HandoffController extends ChangeNotifier {
   HandoffController({
@@ -46,7 +85,13 @@ class HandoffController extends ChangeNotifier {
     this.draft,
     this.positionMs,
     this.stopLocal,
+    this.playingHere,
     this.ownId = '',
+    this.preferId = '',
+    this.preferName = '',
+    this.confirmEvery = const Duration(milliseconds: 700),
+    this.confirmFor = const Duration(seconds: 10),
+    this.pinFor = const Duration(seconds: 90),
   }) : assert(mode == HandoffMode.bring || draft != null);
 
   final HandoffMode mode;
@@ -63,8 +108,23 @@ class HandoffController extends ChangeNotifier {
   /// Cierra el reproductor de aquí y suelta su conexión. null = no hay.
   final Future<void> Function()? stopLocal;
 
+  /// Al traer: lo abierto aquí ya reproduce (imagen o sonido de verdad).
+  /// null = se pregunta a [host] y se mira si el minuto avanza.
+  final Future<bool> Function()? playingHere;
+
   /// Id con el que este aparato se anuncia, para no ofrecerse a sí mismo.
   final String ownId;
+
+  /// «Enviar a {aparato}» directo: el aparato ya elegido. Vacío = se elige.
+  final String preferId;
+  final String preferName;
+
+  /// Cada cuánto y hasta cuándo se espera a que el destino reproduzca.
+  final Duration confirmEvery;
+  final Duration confirmFor;
+
+  /// Cuánto se espera a que escriban el PIN parental aquí, al traer.
+  final Duration pinFor;
 
   HandoffPhase _phase = HandoffPhase.searching;
   HandoffPhase get phase => _phase;
@@ -84,34 +144,34 @@ class HandoffController extends ChangeNotifier {
   HandoffOutcome? _outcome;
   HandoffOutcome? get outcome => _outcome;
 
-  /// «Seguir viendo aquí también»: por defecto, enviar deja de reproducir aquí
-  /// para no ocupar dos conexiones de la cuenta.
-  bool get keepPlaying => _keepPlaying;
-  bool _keepPlaying = false;
-  set keepPlaying(bool v) {
-    _keepPlaying = v;
-    notifyListeners();
-  }
+  /// Es un canal en directo lo que se envía.
+  bool get live => draft?.ref.contentType == 'live';
 
-  /// Hay algo sonando aquí que el envío puede parar.
-  bool get canStopLocal => mode == HandoffMode.send && stopLocal != null;
+  /// Hay algo sonando aquí que el envío parará cuando el otro reproduzca.
+  bool get stopsHere => mode == HandoffMode.send && stopLocal != null;
 
   HandoffClient? _client;
   int _turn = 0;
   bool _disposed = false;
+
+  /// Traer con PIN parental: el panel se cierra y esto sigue hasta que aquí
+  /// reproduzca (entonces el otro suelta) o se agote la espera.
+  Future<void>? _pinTail;
 
   void _set(HandoffPhase p) {
     _phase = p;
     if (!_disposed) notifyListeners();
   }
 
-  /// Busca los aparatos con la app en la red.
+  /// Busca los aparatos con la app en la red. Con [preferId] va directo a él.
   Future<void> start() async {
     final turn = ++_turn;
     _outcome = null;
     _wrongPin = false;
+    _device = null;
     _set(HandoffPhase.searching);
     await _client?.close();
+    _client = null;
     var found = const <CastDevice>[];
     try {
       _trusted = await newClient().trust.ids();
@@ -120,7 +180,7 @@ class HandoffController extends ChangeNotifier {
     }
     try {
       found = await discover();
-    } catch (_) {/* sin búsqueda: lista vacía, queda escribir la dirección */}
+    } catch (_) {/* sin búsqueda: lista vacía, con su explicación */}
     if (turn != _turn || _disposed) return;
     _devices = [
       for (final d in found)
@@ -129,21 +189,33 @@ class HandoffController extends ChangeNotifier {
         final t = (isTrusted(b) ? 1 : 0) - (isTrusted(a) ? 1 : 0);
         return t != 0 ? t : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
+    if (preferId.isNotEmpty && !_choseOther) {
+      final wanted = [
+        for (final d in _devices)
+          if (d.tvId == preferId) d
+      ];
+      if (wanted.isEmpty) {
+        _device = CastDevice(name: preferName, host: '', port: 0);
+        return _finish(HandoffLocal.absent);
+      }
+      return choose(wanted.first);
+    }
+    // Traer con un solo aparato ya conocido: no hay nada que elegir.
+    if (mode == HandoffMode.bring &&
+        !_choseOther &&
+        _devices.length == 1 &&
+        isTrusted(_devices.single)) {
+      return choose(_devices.single);
+    }
     _set(HandoffPhase.devices);
   }
 
-  /// «192.168.1.50» o «192.168.1.50:41000», como lo enseña el otro en Ajustes.
-  /// false si no es una dirección.
-  bool chooseAddress(String text) {
-    final uri = Uri.tryParse('tcp://${text.trim()}');
-    if (uri == null || uri.host.isEmpty || uri.path.isNotEmpty) return false;
-    if (!RegExp(r'^[\w.-]+$').hasMatch(uri.host)) return false;
-    unawaited(choose(CastDevice(
-      name: uri.host,
-      host: uri.host,
-      port: uri.hasPort ? uri.port : kCastDefaultPort,
-    )));
-    return true;
+  bool _choseOther = false;
+
+  /// «Otro aparato…»: vuelve a buscar y enseña la lista, sin ir directo.
+  Future<void> chooseOther() {
+    _choseOther = true;
+    return start();
   }
 
   Future<void> choose(CastDevice device) async {
@@ -187,64 +259,200 @@ class HandoffController extends ChangeNotifier {
         await _finish(HandoffCode.unsupported);
       case HandoffLink.ready:
         _set(HandoffPhase.working);
+        final client = _client;
         final String code;
         try {
-          code = mode == HandoffMode.send ? await _send() : await _bring();
+          code = mode == HandoffMode.send
+              ? await _send(turn)
+              : await _bring(turn);
         } catch (_) {
-          if (turn == _turn) await _finish(HandoffCode.rejected);
-          return;
+          if (turn == _turn) return _finish(HandoffCode.rejected);
+          return unawaited(client?.close());
         }
-        if (turn == _turn) await _finish(code);
+        if (turn == _turn) return _finish(code);
+        // Cerrado a medias: ya se deshizo lo hecho; ahora sí se cuelga (salvo
+        // que lo esté usando la espera del PIN).
+        if (_pinTail == null) unawaited(client?.close());
     }
   }
 
-  Future<String> _send() async {
+  bool _stoppedHere = false;
+
+  Future<String> _send(int turn) async {
     final client = _client!, draft = this.draft!;
-    final stop = _keepPlaying ? null : stopLocal;
-    final pos = positionMs?.call() ?? 0;
-    // En pausa mientras contesta: si no puede abrirlo, aquí sigue.
+    final stop = stopLocal;
+    final pos = live ? 0 : (positionMs?.call() ?? 0);
+    _stoppedHere = false;
+    // En pausa mientras el otro arranca: el minuto no se mueve y, si no puede,
+    // aquí se reanuda donde estaba.
     if (stop != null) host.pauseLocal();
+    void resume() {
+      if (stop != null) host.resumeLocal();
+    }
+
+    final HandoffRef ref;
     final HandoffReply reply;
     try {
-      reply = await client.push(await client.seal(draft), posMs: pos);
+      ref = await client.seal(draft);
+      reply = await client.push(ref, posMs: pos);
     } catch (_) {
-      if (stop != null) host.resumeLocal();
+      resume();
       rethrow;
     }
-    if (reply.code == HandoffCode.opened) {
-      await stop?.call(); // suelta la conexión con el proveedor
-    } else if (stop != null) {
-      host.resumeLocal();
+    if (reply.code != HandoffCode.opened) {
+      resume();
+      return reply.code;
     }
-    return reply.code;
+    if (turn == _turn) _set(HandoffPhase.confirming);
+    final bool playing;
+    try {
+      playing = await _playsThere(client, ref);
+    } catch (_) {
+      resume();
+      rethrow;
+    }
+    if (!playing || turn != _turn) {
+      // Abrió y no reproduce (o se canceló aquí): que cierre lo suyo, para no
+      // dejar dos flujos, y aquí se sigue.
+      await client.release();
+      resume();
+      return HandoffLocal.noPlayback;
+    }
+    if (stop != null) {
+      await stop(); // ahora sí: suelta la conexión con el proveedor
+      _stoppedHere = true;
+    }
+    return HandoffCode.opened;
+  }
+
+  /// Pregunta al destino hasta que diga que [ref] ya reproduce.
+  ///
+  /// Con `st` en la respuesta (primer fotograma real) basta eso. Sin él (una
+  /// app que aún no lo manda): en película y episodio, que el minuto avance
+  /// entre dos respuestas; en directo, que lo siga teniendo abierto en tres
+  /// respuestas seguidas.
+  Future<bool> _playsThere(HandoffClient client, HandoffRef ref) async {
+    final clock = Stopwatch()..start();
+    int? lastPos;
+    var seen = 0;
+    while (clock.elapsed < confirmFor && !_disposed) {
+      await Future<void>.delayed(confirmEvery);
+      final raw = await client.call(HandoffCommands.now);
+      if (raw['ok'] != true) {
+        final e = wireString(raw['e']);
+        if (e == HandoffCode.unreachable) return false;
+        seen = 0;
+        lastPos = null;
+        continue;
+      }
+      final r = wireMap(raw['r']) ?? const <String, dynamic>{};
+      final there = HandoffRef.fromJson(wireMap(r['ref']));
+      if (wireString(r['code']) != HandoffCode.playing ||
+          !sameHandoffRef(ref, there)) {
+        seen = 0;
+        lastPos = null;
+        continue;
+      }
+      final st = wireString(r['st']);
+      if (st == 'playing') return true;
+      if (st.isNotEmpty) continue; // lo dice él: aún abriendo
+      seen++;
+      final pos = wireInt(r['pos']);
+      if (ref.contentType == 'live') {
+        if (seen >= 3) return true;
+      } else {
+        if (lastPos != null && pos > lastPos) return true;
+        lastPos = pos;
+      }
+    }
+    return false;
   }
 
   String _title = '';
+  bool _live = false;
 
-  Future<String> _bring() async {
+  Future<String> _bring(int turn) async {
     final client = _client!;
     final now = await client.pull();
     final ref = now.ref;
     if (now.code != HandoffCode.playing || ref == null) {
       return now.code == HandoffCode.playing ? HandoffCode.nothing : now.code;
     }
+    _live = ref.contentType == 'live';
     _title = ref.seriesTitle.isNotEmpty
         ? '${ref.seriesTitle} · ${ref.title}'
         : ref.title;
     final urlKey = await client.urlKeyer();
-    // Antes de tocar nada allí: si aquí no se puede abrir, allí sigue.
+    // Antes de tocar nada: si aquí no se puede abrir, allí sigue.
     final can = await host.canOpen(ref, urlKey);
     if (can != HandoffCode.opened) return can;
-    // Primero suelta él la conexión; si no contesta, se abre igualmente.
-    await client.release();
-    return host.open(ref, posMs: now.posMs, urlKey: urlKey);
+    final posMs = _live ? 0 : now.posMs;
+    final code = await host.open(ref, posMs: posMs, urlKey: urlKey);
+    if (code == HandoffCode.parental) {
+      // El PIN se escribe aquí; el otro sigue hasta que aquí reproduzca.
+      _client = null;
+      _pinTail = _afterPinHere(client, ref, urlKey);
+      return code;
+    }
+    if (code != HandoffCode.opened) return code;
+    if (turn == _turn) _set(HandoffPhase.confirming);
+    if (!await _playsHere(ref, urlKey, confirmFor) || turn != _turn) {
+      await host.release(); // lo de aquí no arrancó: se cierra y allí sigue
+      return HandoffLocal.noPlayback;
+    }
+    await client.release(); // ahora sí suelta el otro
+    return HandoffCode.opened;
+  }
+
+  Future<void> _afterPinHere(HandoffClient client, HandoffRef ref,
+      String Function(String url) urlKey) async {
+    try {
+      if (await _playsHere(ref, urlKey, pinFor, evenDisposed: true)) {
+        await client.release();
+      }
+    } catch (_) {/* el otro sigue como estaba */}
+    await client.close();
+  }
+
+  Future<bool> _playsHere(
+      HandoffRef ref, String Function(String url) urlKey, Duration limit,
+      {bool evenDisposed = false}) async {
+    final clock = Stopwatch()..start();
+    int? lastPos;
+    var seen = 0;
+    while (clock.elapsed < limit && (evenDisposed || !_disposed)) {
+      await Future<void>.delayed(confirmEvery);
+      final now = await host.nowPlaying(urlKey);
+      if (now == null || !sameHandoffRef(ref, now.ref)) {
+        seen = 0;
+        lastPos = null;
+        continue;
+      }
+      final check = playingHere;
+      if (check != null) {
+        if (await check()) return true;
+        continue;
+      }
+      seen++;
+      if (ref.contentType == 'live') {
+        if (seen >= 3) return true;
+      } else {
+        if (lastPos != null && now.posMs > lastPos) return true;
+        lastPos = now.posMs;
+      }
+    }
+    return false;
   }
 
   Future<void> _finish(String code) async {
+    final send = mode == HandoffMode.send;
     _outcome = HandoffOutcome(
       code,
       device: _device?.name ?? '',
-      title: mode == HandoffMode.send ? (draft?.ref.title ?? '') : _title,
+      title: send ? (draft?.ref.title ?? '') : _title,
+      live: send ? live : _live,
+      stoppedHere: send && _stoppedHere,
+      peer: (_device?.host ?? '').isEmpty ? null : _device,
     );
     final client = _client;
     _client = null;
@@ -252,11 +460,38 @@ class HandoffController extends ChangeNotifier {
     await client?.close();
   }
 
+  /// Pone el panel en un estado concreto, para pintarlo en una prueba sin red.
+  @visibleForTesting
+  void debugState({
+    required HandoffPhase phase,
+    List<CastDevice>? devices,
+    Set<String>? trusted,
+    CastDevice? device,
+    HandoffOutcome? outcome,
+    bool wrongPin = false,
+  }) {
+    _turn++;
+    if (devices != null) _devices = devices;
+    if (trusted != null) _trusted = trusted;
+    _device = device ?? _device;
+    _outcome = outcome;
+    _wrongPin = wrongPin;
+    _set(phase);
+  }
+
+  /// Lo que quede por hacer con el panel ya cerrado (traer con PIN).
+  @visibleForTesting
+  Future<void> get settled => _pinTail ?? Future<void>.value();
+
   @override
   void dispose() {
     _disposed = true;
     _turn++;
-    unawaited(_client?.close());
+    // A medio pasar, el canal aún hace falta para deshacerlo (que el otro
+    // cierre lo que abrió): lo cuelga quien lo está usando, al acabar.
+    if (_phase != HandoffPhase.working && _phase != HandoffPhase.confirming) {
+      unawaited(_client?.close());
+    }
     super.dispose();
   }
 }
