@@ -53,8 +53,8 @@
   "drv_library_address": "¿Sin cámara? Abre {address} y escribe {pin}",
   "drv_library_connect_title": "Permitir el acceso a tus vídeos",
   "drv_library_intro": "Reproduce las películas y series que guardas en tu Google Drive, con tu progreso y subtítulos.",
-  "drv_library_phone_intro": "Se abrirá el navegador. Elige qué vídeos y carpetas verá Rensi, o dale lectura de todo tu Drive. Rensi nunca cambia ni borra tus archivos.",
-  "drv_library_step_accept": "Elige qué vídeos verá Rensi, o dale lectura de todo tu Drive, y acepta.",
+  "drv_library_phone_intro": "Se abrirá el navegador. Elige los vídeos que verá Rensi (los vídeos, no la carpeta), o dale lectura de todo tu Drive para ver carpetas enteras. Rensi nunca cambia ni borra tus archivos.",
+  "drv_library_step_accept": "Elige los vídeos que verá Rensi (los vídeos, no la carpeta), o dale lectura de todo tu Drive para ver carpetas enteras, y acepta.",
   "drv_library_step_paste": "La última página no cargará: es lo esperado. Copia su dirección y pégala en la primera página.",
   "drv_library_step_scan": "Escanea el código con tu teléfono, en esta misma wifi.",
   "drv_library_title": "Vídeos de Google Drive",
@@ -138,7 +138,7 @@
   "drv_revoke_done": "Rensi ya no tiene acceso a tu Google Drive",
   "drv_opening_backup": "Abriendo la copia…",
   "drv_src_pick": "Elegir vídeos en Google",
-  "drv_src_pick_note": "Rensi solo verá los archivos y carpetas que marques. Marca también los subtítulos. Google lo llama permiso para ver, cambiar y borrar lo que marques; Rensi solo lo lee: nunca cambia ni borra tus vídeos.",
+  "drv_src_pick_note": "Elige los vídeos, no la carpeta: entra en la carpeta y marca los vídeos y sus subtítulos; puedes marcar varios. Rensi solo verá lo que marques. Google lo llama permiso para ver, cambiar y borrar lo que marques; Rensi solo lo lee: nunca cambia ni borra tus vídeos.",
   "drv_src_all": "Dar lectura de todo mi Drive",
   "drv_src_all_note": "Rensi encuentra sola los vídeos nuevos. Google muestra un aviso, porque no ha verificado la app.",
   "drv_src_open": "Ver en Películas y Series",
@@ -146,5 +146,8 @@
   "drv_src_type_help": "Tus propias películas y series, guardadas en tu Drive",
   "drv_src_folders_gone": "Carpetas no disponibles: {names}",
   "drv_src_gone": "No disponible · quítala o vuelve a compartirla",
-  "drv_err_catalogue": "No se pudo guardar la lista de vídeos en este aparato. Inténtalo de nuevo."
+  "drv_err_catalogue": "No se pudo guardar la lista de vídeos en este aparato. Inténtalo de nuevo.",
+  "drv_need_all_title": "Para ver carpetas enteras, Rensi necesita leer tu Drive",
+  "drv_need_all_body": "Con el permiso actual Rensi solo ve los archivos que marcaste uno a uno, no lo que hay dentro de una carpeta. Dale lectura de todo tu Drive y verá tus carpetas con sus subcarpetas. Rensi nunca cambia ni borra tus archivos.",
+  "drv_library_step_accept_all": "Pulsa «Dar lectura de todo mi Drive» y acepta."
 }

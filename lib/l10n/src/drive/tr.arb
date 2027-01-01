@@ -53,8 +53,8 @@
   "drv_library_address": "Kamera yok mu? {address} adresini açıp {pin} yazın",
   "drv_library_connect_title": "Videolarınıza erişime izin verin",
   "drv_library_intro": "Google Drive’ınızdaki film ve dizileri altyazıyla ve kaldığınız yerden izleyin.",
-  "drv_library_phone_intro": "Tarayıcı açılacak. Rensi’nin hangi video ve klasörleri göreceğini seç ya da tüm Drive’ını okumasına izin ver. Rensi dosyalarını asla değiştirmez veya silmez.",
-  "drv_library_step_accept": "Rensi’nin hangi videoları göreceğini seç ya da tüm Drive’ını okumasına izin ver ve kabul et.",
+  "drv_library_phone_intro": "Tarayıcı açılacak. Rensi’nin göreceği videoları seç (klasörü değil, videoları) ya da klasörleri bütün olarak göstermesi için tüm Drive’ını okumasına izin ver. Rensi dosyalarını asla değiştirmez veya silmez.",
+  "drv_library_step_accept": "Rensi’nin göreceği videoları seç (klasörü değil, videoları) ya da klasörleri bütün olarak göstermesi için tüm Drive’ını okumasına izin ver ve kabul et.",
   "drv_library_step_paste": "Son sayfa yüklenmeyecek, bu normaldir. Adresini kopyalayıp ilk sayfaya yapıştırın.",
   "drv_library_step_scan": "Kodu telefonunuzla, aynı Wi-Fi ağında tarayın.",
   "drv_library_title": "Google Drive videoları",
@@ -138,7 +138,7 @@
   "drv_revoke_done": "Rensi’nin Google Drive’ına erişimi kalmadı",
   "drv_opening_backup": "Yedek açılıyor…",
   "drv_src_pick": "Google’da videoları seç",
-  "drv_src_pick_note": "Rensi yalnızca işaretlediğin dosya ve klasörleri görür. Altyazıları da işaretle. Google bunu, işaretlediklerini görme, değiştirme ve silme izni olarak tanımlar; Rensi yalnızca okur, videolarını asla değiştirmez veya silmez.",
+  "drv_src_pick_note": "Klasörü değil, videoları seç: klasörü aç, videoları ve altyazılarını işaretle; birden fazla işaretleyebilirsin. Rensi yalnızca işaretlediklerini görür. Google bunu, işaretlediklerini görme, değiştirme ve silme izni olarak tanımlar; Rensi yalnızca okur, videolarını asla değiştirmez veya silmez.",
   "drv_src_all": "Tüm Drive’ımı okumasına izin ver",
   "drv_src_all_note": "Rensi yeni videoları kendi bulur. Google, uygulamayı doğrulamadığı için uyarı gösterir.",
   "drv_src_open": "Filmler ve Diziler’de gör",
@@ -146,5 +146,8 @@
   "drv_src_type_help": "Drive’ında sakladığın kendi filmlerin ve dizilerin",
   "drv_src_folders_gone": "Kullanılamayan klasörler: {names}",
   "drv_src_gone": "Kullanılamıyor · kaldır veya yeniden paylaş",
-  "drv_err_catalogue": "Video listesi bu cihaza kaydedilemedi. Tekrar dene."
+  "drv_err_catalogue": "Video listesi bu cihaza kaydedilemedi. Tekrar dene.",
+  "drv_need_all_title": "Klasörleri bütün olarak göstermek için Rensi’nin Drive’ını okuması gerekir",
+  "drv_need_all_body": "Mevcut izinle Rensi yalnızca tek tek işaretlediğin dosyaları görür, bir klasörün içindekileri görmez. Tüm Drive’ını okumasına izin ver; klasörlerini alt klasörleriyle birlikte gösterir. Rensi dosyalarını asla değiştirmez veya silmez.",
+  "drv_library_step_accept_all": "“Tüm Drive’ımı okumasına izin ver”e dokun ve kabul et."
 }

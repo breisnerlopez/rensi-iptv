@@ -63,6 +63,7 @@ DriveConsentTexts driveConsentTexts(BuildContext context) {
     pickNote: l.drv_src_pick_note,
     openGoogleAll: l.drv_src_all,
     allNote: l.drv_src_all_note,
+    needAll: '${l.drv_need_all_title}. ${l.drv_need_all_body}',
     warning: l.drv_unverified_note,
     stepTwo: l.drv_page_step_two,
     pasteHint: l.drv_page_paste_hint,

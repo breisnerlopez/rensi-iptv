@@ -20,6 +20,7 @@ class DriveConsentTexts {
     required this.pickNote,
     required this.openGoogleAll,
     required this.allNote,
+    this.needAll = '',
     required this.warning,
     required this.stepTwo,
     required this.pasteHint,
@@ -42,6 +43,9 @@ class DriveConsentTexts {
   /// Lectura de todo el Drive.
   final String openGoogleAll;
   final String allNote;
+
+  /// Por qué hace falta leerlo todo para ver carpetas enteras.
+  final String needAll;
   final String warning;
   final String stepTwo;
   final String pasteHint;
@@ -68,6 +72,7 @@ class DriveConsentServer {
     InternetAddress? bindAddress,
     this.host,
     this.onLink,
+    this.fullOnly = false,
     this.lockTime = const Duration(seconds: 30),
   }) : _bind = bindAddress ?? InternetAddress.anyIPv4;
 
@@ -81,6 +86,10 @@ class DriveConsentServer {
   /// Con esto la página no pide permiso a Google: solo un enlace de carpeta,
   /// que se entrega aquí. Lanza [DriveException] si no vale.
   final Future<void> Function(String link)? onLink;
+
+  /// La página ofrece solo la lectura de todo el Drive: un paso, para quien
+  /// ya eligió y necesita ver carpetas enteras.
+  final bool fullOnly;
 
   static const _redirect = 'http://127.0.0.1:8976/';
   static const _maxWrongCodes = 10;
@@ -280,9 +289,10 @@ ${onLink == null ? _consentSteps() : '<p>${_e(texts.stepTwo)}</p>'}
 
   String _consentSteps() => '''
 <h2>1</h2><p>${_e(texts.stepOne)}</p>
+${fullOnly ? '<p>${_e(texts.needAll)}</p>' : '''
 <a class="b" target="_blank" rel="noopener" href="${_e('${_requests[0].url}')}">${_e(texts.openGoogle)}</a>
-<p class="s">${_e(texts.pickNote)}</p>
-<a class="b o" target="_blank" rel="noopener" href="${_e('${_requests[1].url}')}">${_e(texts.openGoogleAll)}</a>
+<p class="s">${_e(texts.pickNote)}</p>'''}
+<a class="b${fullOnly ? '' : ' o'}" target="_blank" rel="noopener" href="${_e('${_requests[1].url}')}">${_e(texts.openGoogleAll)}</a>
 <p class="s">${_e(texts.allNote)}</p>
 <p class="s">${_e(texts.warning)}</p>
 <h2>2</h2><p>${_e(texts.stepTwo)}</p>''';

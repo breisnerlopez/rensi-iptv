@@ -47,12 +47,18 @@ enum _Section { resume, movies, series, others }
 /// «Google Drive» como fuente: seguir viendo, películas, series, otros vídeos
 /// y explorador de carpetas.
 class DriveLibraryScreen extends StatefulWidget {
-  const DriveLibraryScreen({super.key, required this.service, this.onPlay});
+  const DriveLibraryScreen({
+    super.key,
+    required this.service,
+    this.onPlay,
+    this.connectScreen,
+  });
 
   final DriveService service;
 
-  /// Sustituible en los tests.
+  /// Sustituibles en los tests.
   final void Function(BuildContext context, DriveVideo video)? onPlay;
+  final Widget Function(bool fullOnly)? connectScreen;
 
   @override
   State<DriveLibraryScreen> createState() => _DriveLibraryScreenState();
@@ -105,23 +111,34 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
     if (mounted) setState(() => _resume = rows);
   }
 
-  Future<void> _connect() async {
+  /// Con [all] se pide, en un paso, la lectura de todo el Drive: lo que hace
+  /// falta para ver carpetas enteras.
+  Future<void> _connect({bool all = false}) async {
     final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => DriveLibraryConnectScreen(service: _service),
+      builder: (_) =>
+          widget.connectScreen?.call(all) ??
+          DriveLibraryConnectScreen(service: _service, fullOnly: all),
     ));
     if (ok == true && mounted) {
       final links = _library.folders.where((f) => f.byLink);
-      final chosen =
-          _library.folders.where((f) => !f.byLink && !f.isPicked);
       if (_service.picksFiles) {
         await _library.setFolders([DriveFolderRef.picked, ...links]);
-      } else if (chosen.isEmpty) {
-        await _chooseFolders();
-      } else {
-        await _library.setFolders([...chosen, ...links]);
+      } else if (!await _library.adoptPickedFolders()) {
+        // Ya se lee todo: las carpetas marcadas en Google se recorren enteras;
+        // si no había ninguna, se eligen aquí con el mando.
+        if (mounted) await _chooseFolders();
       }
     }
   }
+
+  /// El permiso mínimo no deja abrir carpetas: hay carpetas marcadas en
+  /// Google, o no salió ni un vídeo de la cuenta.
+  bool get _needsAll =>
+      _service.picksFiles &&
+      !_library.isIndexing &&
+      (_library.pickedFolders.isNotEmpty || !_library.hasAccountVideos);
+
+  void _grantAll() => unawaited(_connect(all: true));
 
   Future<void> _addLink() async {
     await Navigator.of(context).push<bool>(MaterialPageRoute(
@@ -226,6 +243,22 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
           onSecondary: _chooseFolders,
         );
       }
+      if (_needsAll) {
+        final names = [for (final f in _library.pickedFolders) f.name];
+        return RensiStateView.empty(
+          icon: DriveIcons.folder,
+          title: l.drv_need_all_title,
+          message: [
+            if (names.isNotEmpty) names.join(', '),
+            l.drv_need_all_body,
+          ].join('\n'),
+          actionLabel: l.drv_src_all,
+          onAction: _grantAll,
+          secondaryLabel: l.drv_src_pick_more,
+          onSecondary: _chooseFolders,
+          messageLines: 7,
+        );
+      }
       return RensiStateView.empty(
         title: l.drv_no_videos_title,
         message: _missingText(context) ?? l.drv_no_videos_body,
@@ -293,7 +326,9 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
             _library.progress!.folders, _library.progress!.videos)
         : _library.error != null
             ? driveErrorText(l, _library.error!.error)
-            : _missingText(context);
+            : _needsAll
+                ? l.drv_need_all_title
+                : _missingText(context);
 
     if (m.isTv) {
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -402,6 +437,8 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
             context.loc.drv_src_open,
             () => unawaited(_openAsSource())
           ),
+        if (_needsAll)
+          ('todo', DriveIcons.folderOpen, context.loc.drv_src_all, _grantAll),
         if (!_service.picksFiles)
           (
             'explorar',

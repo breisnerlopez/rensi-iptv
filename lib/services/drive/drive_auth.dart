@@ -338,7 +338,9 @@ class DriveAuth {
   /// direcciones de la red local.
   ///
   /// Con [pick] Google pide el permiso mínimo y abre su selector para que la
-  /// persona elija archivos y carpetas; sin él, lectura de todo el Drive.
+  /// persona elija archivos (varios, entrando en sus carpetas); sin él, lectura
+  /// de todo el Drive. No se dejan elegir carpetas: con ese permiso Drive da la
+  /// carpeta pero no lo que hay dentro, y la biblioteca saldría vacía.
   DriveConsentRequest startConsent(String redirectUri, {bool pick = false}) {
     if (!config.desktopClient.isConfigured) {
       throw const DriveException(DriveError.notConfigured);
@@ -360,7 +362,6 @@ class DriveAuth {
         if (pick) ...{
           'trigger_onepick': 'true',
           'allow_multiple': 'true',
-          'allow_folder_selection': 'true',
         },
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
