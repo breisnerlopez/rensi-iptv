@@ -165,6 +165,8 @@ abstract final class LiveRelay {
             for (final e in full.entries)
               if (e.key != 'url' && e.key != 'path') e.key: e.value,
           });
+        case ('recdone', final String url):
+          if (_closing.remove(url) && _taping?.$1 == url) _taping = null;
         case ('event', final String name, final Map<Object?, Object?> data):
           onEvent?.call(name, data.cast<String, Object>());
         case (
@@ -280,7 +282,7 @@ abstract final class LiveRelay {
   static void _sendRing() {
     final ring = _ring;
     _commands?.send(ring == null
-        ? const ('ring', '', 0, 0, 0, 0, 0, null)
+        ? const ('ring', '', 0, 0, 0, 0, 0, null, 0)
         : (
             'ring',
             ring.$1,
@@ -290,6 +292,7 @@ abstract final class LiveRelay {
             ringChunkBytes,
             ringChunkMs,
             ringFreeBytes,
+            ringReadDelayMs,
           ));
   }
 
@@ -300,6 +303,10 @@ abstract final class LiveRelay {
   /// Las pruebas dicen cuánto queda libre en la unidad del anillo.
   @visibleForTesting
   static int? ringFreeBytes;
+
+  /// Las pruebas hacen lenta la lectura de lo guardado (una unidad lenta).
+  @visibleForTesting
+  static int ringReadDelayMs = 0;
 
   /// El tope más pequeño que admite `maxPartBytes`: por debajo, las partes
   /// serían más cortas que los trozos en los que se parte.
@@ -408,10 +415,26 @@ abstract final class LiveRelay {
   /// también con la grabación aún arrancando ([startRecording] sin contestar):
   /// la cancela, y aquella devuelve `false`.
   static Future<int> stopRecording(String url) async {
-    final answer = await _ask(('recstop', url));
-    if (_taping?.$1 == url) _taping = null;
-    return answer is int ? answer : 0;
+    final answer = await _ask(('recstop', url), within: stopPatience);
+    if (answer is int) {
+      if (_taping?.$1 == url) _taping = null;
+      _closing.remove(url);
+      return answer;
+    }
+    // Sin respuesta a tiempo: el relevo sigue cerrando, y la conexión con el
+    // proveedor sigue abierta hasta que lo diga (`recdone`).
+    if (_taping?.$1 == url) _closing.add(url);
+    return 0;
   }
+
+  /// Lo que se espera a que el relevo cierre el archivo: más de lo que puede
+  /// tardar (30 s de copia de lo ya visto, 5 s de cola y el cierre).
+  @visibleForTesting
+  static Duration stopPatience = const Duration(seconds: 60);
+
+  /// Canales cuya parada no contestó a tiempo: siguen contando como grabando
+  /// hasta que el relevo suelte de verdad la conexión.
+  static final _closing = <String>{};
 
   /// Sigue grabando el canal [url] en otro archivo, [nextPath], sin cerrar la
   /// conexión ni perder nada: el cambio se hace en la siguiente imagen
@@ -533,11 +556,12 @@ abstract final class LiveRelay {
             final int reserve,
             final int chunk,
             final int chunkMs,
-            final int? free
+            final int? free,
+            final int readDelay
           )) {
         final next = window <= 0
             ? null
-            : (dir, window, max, reserve, chunk, chunkMs, free);
+            : (dir, window, max, reserve, chunk, chunkMs, free, readDelay);
         if (next != _ringSetup) {
           final before = _ringSetup;
           _ringSetup = next;
@@ -646,7 +670,8 @@ abstract final class LiveRelay {
         } else {
           unawaited(channel
               .stopRecording(null)
-              .then(reply.send, onError: (_) => reply.send(0)));
+              .then(reply.send, onError: (_) => reply.send(0))
+              .whenComplete(() => main.send(('recdone', url))));
         }
       } else if (message case ('reccancel', final String url, final String path)) {
         // Quien pidió grabar ya no espera: nada de esto puede quedar vivo.
@@ -741,7 +766,7 @@ abstract final class LiveRelay {
 /// Cómo se guarda lo ya visto (dentro del aislado), o `null` si no se guarda:
 /// carpeta, ventana (ms), tope, margen libre, tamaño y duración de cada trozo
 /// y, en pruebas, lo que queda libre.
-(String, int, int, int, int, int, int?)? _ringSetup;
+(String, int, int, int, int, int, int?, int)? _ringSetup;
 
 /// ¿Hay OTRO canal vivo porque se graba? (Dentro del aislado.)
 bool Function(_Channel channel)? _otherKeeps;
@@ -1490,6 +1515,7 @@ class _Channel {
           reserveBytes: setup.$4,
           chunkBytes: setup.$5,
           chunkMs: setup.$6,
+          readDelayMs: setup.$8,
           free: fake == null ? null : (_) async => fake,
           onOff: (why) =>
               main.send(('rec', 'anillo', {'url': url, 'motivo': why})),

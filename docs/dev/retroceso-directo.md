@@ -287,6 +287,18 @@ static void Function(String event, Map<String, Object> data)? onRecording;
   carpetas con nombre de anillo (`r-<proceso>-<momento>-<n>`), y nunca una con dueño: viva en este proceso,
   con el cerrojo de otro proceso (`propietario`) o creada hace menos de un minuto. Aunque la app dé mal la
   carpeta, nada del usuario se toca.
+- **Unidades sin cerrojos** (FAT32, NTFS o FUSE pueden no tenerlos): el anillo funciona igual, sin cerrojo.
+  Ahí el barrido no puede preguntar si un resto es de otro proceso, así que decide la edad: se respeta
+  mientras se haya escrito en él hace menos de 24 h (un anillo vivo escribe sin parar) y los restos de un
+  cierre forzado se barren pasado ese día, no nunca. La edad es la del archivo más reciente de la carpeta.
+- **Dos aislados del relevo en el mismo proceso** (tramo B) no se ven por el cerrojo (`fcntl` es por proceso)
+  ni por la lista de vivos (es de cada aislado): solo los separa el minuto de gracia. Hoy hay un único
+  aislado; quien añada otro debe compartir la lista de vivos o no barrer desde el segundo.
+- **`stopRecording` espera hasta 60 s** (la copia de lo ya visto puede tardar 30 s, más 5 s de cola y el
+  cierre) y devuelve el tamaño real. Si aun así no llega respuesta devuelve 0, pero `isRecording(url)` sigue
+  siendo verdadero hasta que el relevo suelta de verdad el archivo y la conexión: un 0 con `isRecording`
+  aún verdadero NO es «nada que guardar» (el archivo se está cerrando); hay que mirar el archivo cuando
+  `isRecording` pase a falso.
 - **Parar a media copia** de lo ya visto acaba de copiar lo que había hasta ese momento (como mucho 30 s)
   antes de cerrar; si no llega, `grabación aviso` (`motivo: copia_incompleta`). Si el anillo se apaga a media
   copia, al archivo le falta un trozo en medio: `grabación aviso` (`motivo: salto`).

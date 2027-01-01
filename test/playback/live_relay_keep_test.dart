@@ -211,6 +211,16 @@ class _Oyente {
   void cierra() => _c?.close(force: true);
 }
 
+/// Pone a [carpeta] y a lo que tiene dentro la fecha de hace [edad].
+Future<void> _envejece(Directory carpeta, String edad) async {
+  await Process.run('touch', [
+    '-d',
+    edad,
+    ...carpeta.listSync().map((e) => e.path),
+    carpeta.path,
+  ]);
+}
+
 Future<void> _hasta(bool Function() listo, [int segundos = 15]) async {
   final reloj = Stopwatch()..start();
   while (!listo() && reloj.elapsed.inSeconds < segundos) {
@@ -321,7 +331,7 @@ void main() {
       Future<Directory> anillo(String nombre, {bool viejo = true}) async {
         final d = Directory('$casa/$nombre')..createSync(recursive: true);
         File('${d.path}/000000.ts').writeAsStringSync('x');
-        if (viejo) await Process.run('touch', ['-d', '2 hours ago', d.path]);
+        if (viejo) await _envejece(d, '2 hours ago');
         return d;
       }
 
@@ -348,7 +358,7 @@ void main() {
       ]);
       addTearDown(otro.kill);
       await otro.stdout.first;
-      await Process.run('touch', ['-d', '2 hours ago', deOtro.path]);
+      await _envejece(deOtro, '2 hours ago');
       // Y uno vivo de este proceso.
       final vivo = TsRing(raiz,
           windowMs: 60000, maxBytes: 1 << 30, reserveBytes: 0, onOff: (_) {});
@@ -373,6 +383,52 @@ void main() {
       await otro.exitCode;
       await TsRing.sweep(raiz);
       expect(deOtro.existsSync(), isFalse);
+      expect(Directory(vivo.dir).existsSync(), isTrue);
+      vivo.dispose();
+      await _hasta(() => !Directory(vivo.dir).existsSync());
+    });
+
+    test('en una unidad sin cerrojos el anillo funciona igual, y sus restos '
+        'se barren por edad (un día), no nunca', () async {
+      TsRing.noLocks = true;
+      addTearDown(() => TsRing.noLocks = false);
+      final raiz = carpeta.path;
+      final dicho = <String>[];
+      final vivo = TsRing(raiz,
+          windowMs: 60000,
+          maxBytes: 1 << 30,
+          reserveBytes: 0,
+          onOff: dicho.add);
+      final tramo = BytesBuilder();
+      for (var f = 0; f < 50; f++) {
+        tramo.add(_fotograma(f));
+      }
+      vivo.add(tramo.toBytes(), tablas());
+      var leido = 0;
+      for (var i = 0; i < 200 && leido == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        leido = (await vivo.read(0, 0, 188))?.length ?? -1;
+      }
+      expect(leido, 188);
+      expect(dicho, isEmpty, reason: 'sin cerrojo no se apaga');
+      expect(vivo.off, isFalse);
+
+      // Restos de otra ejecución (con su archivo de cerrojo, que aquí no se
+      // puede preguntar): el de hace dos horas puede ser de otro que sigue
+      // vivo; el de hace más de un día, no.
+      Future<Directory> resto(String nombre, String edad) async {
+        final d = Directory('${vivo.home}/$nombre')..createSync();
+        File('${d.path}/000000.ts').writeAsStringSync('x');
+        File('${d.path}/${TsRing.lockName}').writeAsStringSync('');
+        await _envejece(d, edad);
+        return d;
+      }
+
+      final deHoy = await resto('r-7-abc-0', '2 hours ago');
+      final deAyer = await resto('r-8-abc-0', '25 hours ago');
+      await TsRing.sweep(raiz);
+      expect(deHoy.existsSync(), isTrue);
+      expect(deAyer.existsSync(), isFalse);
       expect(Directory(vivo.dir).existsSync(), isTrue);
       vivo.dispose();
       await _hasta(() => !Directory(vivo.dir).existsSync());
@@ -434,7 +490,15 @@ void main() {
       await p.server.close(force: true);
       LiveRelay.allowLoopback = false;
       LiveRelay.forced = null;
-      carpeta.deleteSync(recursive: true);
+      // El anillo puede estar aún borrando lo suyo: se reintenta.
+      for (var i = 0; carpeta.existsSync(); i++) {
+        try {
+          carpeta.deleteSync(recursive: true);
+        } on FileSystemException {
+          if (i > 20) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
     });
 
     test('el reproductor se va y vuelve: se sigue grabando con la misma '
@@ -1314,7 +1378,7 @@ void main() {
       final viejo = Directory('$casa/r-1-abc-0')..createSync(recursive: true);
       File('$casa/${TsRing.marker}').createSync();
       File('${viejo.path}/000000.ts').writeAsBytesSync([1, 2, 3]);
-      await Process.run('touch', ['-d', '2 hours ago', viejo.path]);
+      await _envejece(viejo, '2 hours ago');
       final ajenas = [
         '$raiz/r-fotos/playa.ts',
         '$raiz/r-9-abc-0/mio.ts',
@@ -1449,6 +1513,78 @@ void main() {
       final s = _saltos(ts);
       expect((s.cc, s.serie, s.pcr), (0, 0, 0));
       expect(de('aviso'), isEmpty);
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('parar con la copia de lo ya visto LENTA (más de 10 s) devuelve '
+        'el tamaño de verdad, y hasta entonces el canal cuenta como grabando',
+        () async {
+      final raiz = '${carpeta.path}/anillo';
+      p.tanda = 50;
+      p.corte = 1 << 30;
+      LiveRelay.ringChunkBytes = 500000;
+      LiveRelay.ringChunkMs = 1000;
+      LiveRelay.ringReadDelayMs = 300;
+      addTearDown(() => LiveRelay.ringReadDelayMs = 0);
+      LiveRelay.keepBack(const Duration(seconds: 60),
+          directory: raiz, maxBytes: 500 << 20, reserveBytes: 0);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 30 << 20, 40);
+      final archivo = '${carpeta.path}/lenta.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, backlog: const Duration(seconds: 60)),
+          isTrue);
+      final reloj = Stopwatch()..start();
+      int? total;
+      unawaited(LiveRelay.stopRecording(url).then((n) => total = n));
+      // Pasados los 10 s de una pregunta normal sigue cerrando: la conexión
+      // es suya y nadie debe creerla libre.
+      await Future<void>.delayed(const Duration(seconds: 11));
+      expect(total, isNull, reason: 'aún copiando');
+      expect(LiveRelay.isRecording(url), isTrue);
+      await _hasta(() => total != null, 50);
+      expect(reloj.elapsed.inSeconds, greaterThan(11));
+      expect(LiveRelay.isRecording(url), isFalse);
+      final ts = File(archivo).readAsBytesSync();
+      expect(total, ts.length);
+      expect(ts.length, greaterThan(20 << 20), reason: 'todo lo guardado');
+      final s = _saltos(ts);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(de('aviso'), isEmpty);
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 150)));
+
+    test('si la parada no contesta a tiempo, el canal sigue contando como '
+        'grabando hasta que el relevo suelta de verdad', () async {
+      final raiz = '${carpeta.path}/anillo';
+      p.tanda = 50;
+      p.corte = 1 << 30;
+      LiveRelay.ringChunkBytes = 500000;
+      LiveRelay.ringChunkMs = 1000;
+      LiveRelay.ringReadDelayMs = 200;
+      LiveRelay.stopPatience = const Duration(seconds: 1);
+      addTearDown(() {
+        LiveRelay.ringReadDelayMs = 0;
+        LiveRelay.stopPatience = const Duration(seconds: 60);
+      });
+      LiveRelay.keepBack(const Duration(seconds: 60),
+          directory: raiz, maxBytes: 500 << 20, reserveBytes: 0);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 15 << 20, 40);
+      final archivo = '${carpeta.path}/tarde.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, backlog: const Duration(seconds: 60)),
+          isTrue);
+      expect(await LiveRelay.stopRecording(url), 0, reason: 'no contestó');
+      expect(LiveRelay.isRecording(url), isTrue, reason: 'sigue cerrando');
+      await _hasta(() => !LiveRelay.isRecording(url), 40);
+      expect(File(archivo).lengthSync(), greaterThan(10 << 20));
       o.cierra();
     }, timeout: const Timeout(Duration(seconds: 120)));
 

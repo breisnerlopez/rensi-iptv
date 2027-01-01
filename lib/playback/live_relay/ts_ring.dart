@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:rensi_iptv/playback/live_relay/ts_join.dart';
 
 /// Lo libre en la unidad de [directory], o `null` si no se sabe.
@@ -54,6 +56,7 @@ class TsRing {
     this.onBlind,
     this.chunkBytes = 4 << 20,
     this.chunkMs = 10000,
+    this.readDelayMs = 0,
     Future<int?> Function(String directory)? free,
     int Function()? now,
   })  : home = '$root/$folder',
@@ -93,6 +96,15 @@ class TsRing {
   final void Function()? onBlind;
   bool _blind = false;
   RandomAccessFile? _lock;
+  bool _lockTried = false;
+
+  /// Las pruebas hacen lenta la lectura (una unidad lenta).
+  final int readDelayMs;
+
+  /// Las pruebas: una unidad sin cerrojos (FAT32, NTFS o FUSE pueden no
+  /// tenerlos).
+  @visibleForTesting
+  static bool noLocks = false;
 
   /// La carpeta de este anillo.
   final String dir;
@@ -186,14 +198,22 @@ class TsRing {
         }
         var file = chunk.file;
         if (file == null) {
-          if (_lock == null) {
+          if (!_lockTried) {
+            _lockTried = true;
             await Directory(dir).create(recursive: true);
             // La subcarpeta es del relevo: se marca, para poder limpiarla.
             final mark = File('$home/$marker');
             if (!await mark.exists()) await mark.create();
             final lock = await File('$dir/$lockName').open(mode: FileMode.write);
-            await lock.lock(FileLock.exclusive);
-            _lock = lock;
+            // Una unidad sin cerrojos no deja sin anillo: se sigue sin él
+            // (otro proceso lo respeta mientras se escriba en él, por edad).
+            try {
+              if (noLocks) throw const FileSystemException('sin cerrojos');
+              await lock.lock(FileLock.exclusive);
+              _lock = lock;
+            } on FileSystemException {
+              await lock.close().then((_) {}, onError: (_) {});
+            }
             if (_off) break;
           }
           final opened = await File(chunk.path).open(mode: FileMode.write);
@@ -346,6 +366,9 @@ class TsRing {
     if (n > max) n = max;
     RandomAccessFile? file;
     try {
+      if (readDelayMs > 0) {
+        await Future<void>.delayed(Duration(milliseconds: readDelayMs));
+      }
       file = await File(c.path).open();
       await file.setPosition(offset);
       return await file.read(n);
@@ -381,21 +404,38 @@ class TsRing {
     } catch (_) {}
   }
 
+  /// Sin poder preguntar al cerrojo (una unidad que no los tiene), un anillo
+  /// se da por abandonado cuando lleva este tiempo sin escribirse.
+  static const abandonedAfter = Duration(hours: 24);
+
   /// Ese anillo tiene dueño: otro proceso con su cerrojo, o es tan reciente
-  /// que su dueño aún no ha llegado a ponerlo.
+  /// que su dueño aún no ha llegado a ponerlo. Donde no hay cerrojos, lo tiene
+  /// mientras se haya escrito en él hace menos de [abandonedAfter] (un anillo
+  /// vivo escribe sin parar): los restos de un cierre forzado se barren
+  /// entonces por edad.
   static Future<bool> _owned(Directory ring) async {
     try {
-      final age = DateTime.now().difference((await ring.stat()).modified);
+      var last = (await ring.stat()).modified;
+      await for (final e in ring.list(followLinks: false)) {
+        final m = (await e.stat()).modified;
+        if (m.isAfter(last)) last = m;
+      }
+      final age = DateTime.now().difference(last);
       if (age < const Duration(seconds: 60)) return true;
       final lock = File('${ring.path}/$lockName');
       if (!await lock.exists()) return false;
       final file = await lock.open(mode: FileMode.append);
       try {
+        if (noLocks) throw const FileSystemException('sin cerrojos');
         await file.lock(FileLock.exclusive);
         await file.unlock();
         return false;
-      } on FileSystemException {
-        return true;
+      } on FileSystemException catch (e) {
+        // Ocupado (EAGAIN, EACCES): es de otro. Cualquier otra cosa es que
+        // aquí no hay cerrojos: decide la edad.
+        final code = e.osError?.errorCode;
+        if (code == 11 || code == 13 || code == 35) return true;
+        return age < abandonedAfter;
       } finally {
         await file.close();
       }
