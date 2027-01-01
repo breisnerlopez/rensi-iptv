@@ -135,11 +135,14 @@ void main() {
   });
 
   group('«Failed to open»', () {
-    testReproductor('4 reintentos a 1, 2, 4 y 8 s; después, error',
-        (b) async {
+    // Lo que se estaba viendo se reabre sin tope (el corte largo, en
+    // `reintentos_vod_test.dart`); lo que no llega a abrir, cuatro veces.
+    testReproductor(
+        'a mitad: reintentos a 2, 4, 8 y 15 s en su punto; después, el aviso '
+        'grande y sigue', (b) async {
       await peliculaReproduciendo(b);
       b.motor.cargaSolo = false;
-      for (final espera in [1, 2, 4, 8]) {
+      for (final espera in [2, 4, 8, 15]) {
         b.motor.ordenes.clear();
         b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
         await b.avanza(_s * espera - const Duration(milliseconds: 100));
@@ -148,6 +151,31 @@ void main() {
         // Reanuda en la última posición buena aunque el motor vuelva a 0.
         expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
         expect(b.capas(), ['rebufer'], reason: 'única señal del reintento');
+      }
+      b.motor.ordenes.clear();
+      b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+      await b.asienta();
+      expect(b.capas(), isNot(contains('error')));
+      expect(find.textContaining('Se perdió la conexión'), findsOneWidget);
+      expect(b.foco(), 'Intentar de nuevo');
+      expect(find.textContaining('Failed to open'), findsNothing);
+      await b.avanza(_s * 30 + const Duration(milliseconds: 100));
+      expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
+    });
+
+    testReproductor('al abrir: 4 reintentos a 1, 2, 4 y 8 s; después, error',
+        (b) async {
+      await b.abre(pelicula());
+      b.motor.cargaSolo = false;
+      for (final espera in [1, 2, 4, 8]) {
+        b.motor.ordenes.clear();
+        b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
+        await b.avanza(_s * espera - const Duration(milliseconds: 100));
+        expect(b.motor.ordenes.where((o) => o.startsWith('open')), isEmpty,
+            reason: 'antes de $espera s');
+        await b.avanza(const Duration(milliseconds: 200));
+        expect(b.motor.ordenes.where((o) => o.startsWith('open')),
+            hasLength(1));
       }
       b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
       await b.asienta();
@@ -201,7 +229,7 @@ void main() {
         (b) async {
       await serieReproduciendo(b);
       b.motor.emiteError('Failed to open http://panel.invalid/ep2.mkv.');
-      await b.avanza(const Duration(milliseconds: 1100));
+      await b.avanza(const Duration(milliseconds: 2100));
       expect(b.motor.ordenes, ['open ep2.mkv [2/3] @600s']);
     });
   });
@@ -216,22 +244,37 @@ void main() {
       await b.asienta();
     }
 
-    testReproductor('para, reintenta el mismo donde iba y acaba en error',
+    testReproductor(
+        'para y reintenta el mismo donde iba, sin tope mientras no conteste',
         (b) async {
       await serieReproduciendo(b);
-      for (final espera in [1, 2, 4, 8]) {
+      for (final espera in [2, 4, 8, 15, 30, 30]) {
         b.motor.ordenes.clear();
         await rechaza(b);
         expect(b.motor.ordenes, ['stop']);
         expect(PlayerState.currentContent?.id, episodios()[1].id);
+        expect(b.capas(), isNot(contains('error')));
         await b.avanza(_s * espera + const Duration(milliseconds: 100));
         expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
       }
-      await rechaza(b);
-      expect(b.capas(), ['error']);
+    });
+
+    testReproductor('si de verdad rechaza (403), lo confirma y acaba en error',
+        (b) async {
+      await serieReproduciendo(b);
+      b.motor.estadoHttp = 403;
       b.motor.ordenes.clear();
-      await b.avanza(_s * 60);
-      expect(b.motor.ordenes, isEmpty);
+      await rechaza(b);
+      await b.avanza(_s * 2 + const Duration(milliseconds: 100));
+      expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
+      expect(b.capas(), isNot(contains('error')));
+      await rechaza(b);
+      await b.avanza(_s);
+      expect(b.capas(), ['error']);
+      expect(PlayerState.currentContent?.id, episodios()[1].id);
+      b.motor.ordenes.clear();
+      await b.avanza(_s * 90);
+      expect(b.motor.ordenes.where((o) => o.startsWith('open')), isEmpty);
     });
 
     testReproductor('también si el salto llega antes que el aviso', (b) async {
@@ -257,7 +300,7 @@ void main() {
       final parada = b.motor.paradaColgada = Completer<void>();
       b.motor.ordenes.clear();
       await rechaza(b);
-      await b.avanza(_s * 3); // el reintento era a 1 s
+      await b.avanza(_s * 3); // el reintento era a 2 s
       expect(b.motor.ordenes, ['stop']);
       b.motor.paradaColgada = null;
       parada.complete();
@@ -265,6 +308,7 @@ void main() {
       expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
       expect(PlayerState.currentContent?.id, episodios()[1].id);
       // Y el siguiente rechazo sigue contando hasta el error.
+      b.motor.estadoHttp = 403;
       for (final espera in [2, 4, 8, 16, 0]) {
         await rechaza(b);
         await b.avanza(_s * espera + const Duration(milliseconds: 300));
@@ -294,12 +338,19 @@ void main() {
       expect(b.capas(), isEmpty);
     });
 
-    testReproductor('una reapertura que no vuelve acaba en error', (b) async {
+    testReproductor(
+        'una reapertura que no vuelve: lo dice en grande y sigue intentándolo',
+        (b) async {
       await serieReproduciendo(b);
       final abierta = b.motor.aperturaColgada = Completer<void>();
       await rechaza(b);
-      await b.avanza(_s * 120);
-      expect(b.capas(), ['error']);
+      b.motor.ordenes.clear();
+      await b.avanza(_s * 180);
+      expect(b.capas(), isNot(contains('error')));
+      expect(b.foco(), 'Intentar de nuevo');
+      expect(b.motor.ordenes.where((o) => o.startsWith('open')).length,
+          greaterThanOrEqualTo(4));
+      expect(PlayerState.currentContent?.id, episodios()[1].id);
       b.motor.aperturaColgada = null;
       abierta.complete();
       await b.asienta();
