@@ -229,9 +229,7 @@ bool tvDialogOnTop([NavigatorState? navigator]) {
     top = r;
     return true;
   });
-  return top is PopupRoute &&
-      top is! ModalBottomSheetRoute &&
-      !TvOnlyPrompts.navigable.contains(top);
+  return top is PopupRoute && !TvOnlyPrompts.navigable.contains(top);
 }
 
 // ── Teclas ──────────────────────────────────────────────────────────────────
@@ -362,17 +360,6 @@ class _Catalog {
   }
 }
 
-/// El único paso por el que una orden de fuera hace preguntar al proveedor:
-/// los episodios de una serie que esta TV aún no abrió. Sin `forceRefresh`:
-/// si ya están guardados, no se pregunta.
-final appProviderGate = ProviderGate((key) async {
-  final seriesId = key.substring(key.indexOf('\n') + 1);
-  final info = await AppState.xtreamCodeRepository
-      ?.getSeriesInfo(seriesId)
-      .timeout(const Duration(seconds: 8));
-  return info != null;
-});
-
 class AppSearchHost implements SearchHost {
   AppSearchHost({
     HandoffCatalog catalog = const HandoffCatalog(),
@@ -380,17 +367,24 @@ class AppSearchHost implements SearchHost {
     HandoffHost? handoff,
     ProviderGate? provider,
   })  : _c = _Catalog(catalog),
-        _provider = provider ?? appProviderGate,
+        _own = provider,
         _handoff = handoff,
         _navigator = navigator ?? (() => appNavigatorKey.currentState);
 
   final _Catalog _c;
-  final ProviderGate _provider;
+  final ProviderGate? _own;
+
+  /// El único paso por el que una orden de fuera hace preguntar al proveedor
+  /// (los episodios de una serie que esta TV aún no abrió, sin forzar): el de
+  /// la base, compartido con `item.open`, para que el tope sea de la TV
+  /// entera y no de cada área.
+  ProviderGate get _provider =>
+      _own ?? (ProviderGate.series ??= ProviderGate(_c.catalog.fetchSeries));
   final HandoffHost? _handoff;
   final NavigatorState? Function() _navigator;
 
-  /// Por lista: la misma serie en otra lista es otra pregunta.
-  String _gateKey(String seriesId) => '${_c.active?.id ?? ''}\n$seriesId';
+  /// La misma clave que usa la base: lo ya preguntado vale para las dos.
+  String _gateKey(String seriesId) => seriesId;
 
   @override
   Future<SearchPage?> search(
@@ -435,12 +429,12 @@ class AppSearchHost implements SearchHost {
     // Una serie que aquí nunca se abrió: sus episodios se piden al proveedor
     // con la cuenta de ESTE aparato, por el paso con tope.
     if (all.isEmpty) {
-      switch (await _provider.ask(_gateKey(show.id), session: session)) {
-        case GateReply.limited:
+      switch (await _provider.tryAsk(_gateKey(show.id), session: session)) {
+        case GateAnswer.limited:
           throw const ProviderLimited();
-        case GateReply.yes:
+        case GateAnswer.yes:
           all = await db.getEpisodesBySeriesId(show.id, list.id);
-        case GateReply.no:
+        case GateAnswer.no:
       }
     }
     return [
@@ -479,12 +473,12 @@ class AppSearchHost implements SearchHost {
       var known = await resolveHandoff(ref, urlKey, catalog: _c.catalog);
       if (known.code == HandoffCode.notFound) {
         switch (
-            await _provider.ask(_gateKey(ref.seriesId), session: session)) {
-          case GateReply.limited:
+            await _provider.tryAsk(_gateKey(ref.seriesId), session: session)) {
+          case GateAnswer.limited:
             return CommandError.rate;
-          case GateReply.no:
+          case GateAnswer.no:
             return CompanionCode.notFound;
-          case GateReply.yes:
+          case GateAnswer.yes:
         }
         known = await resolveHandoff(ref, urlKey, catalog: _c.catalog);
         if (known.code == HandoffCode.notFound) return CompanionCode.notFound;
@@ -533,12 +527,12 @@ class AppSearchHost implements SearchHost {
       final list = _c.active!;
       final have = await _c.catalog.db.getEpisodesBySeriesId(item.id, list.id);
       if (have.isEmpty) {
-        switch (await _provider.ask(_gateKey(item.id), session: session)) {
-          case GateReply.limited:
+        switch (await _provider.tryAsk(_gateKey(item.id), session: session)) {
+          case GateAnswer.limited:
             return CommandError.rate;
-          case GateReply.no:
+          case GateAnswer.no:
             return CompanionCode.notFound;
-          case GateReply.yes:
+          case GateAnswer.yes:
         }
       }
     }

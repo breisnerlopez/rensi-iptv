@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -83,7 +84,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
       );
     }
     // Lo enviado desde un teléfono, sin lista: no hay ficha que abrir.
-    final open = await showRensiMenu<bool>(card, items: [
+    final open = await remoteNavigable(card, () => showRensiMenu<bool>(card, items: [
       RensiMenuItem(
           label: context.loc.nav_settings,
           icon: RensiIcons.settings,
@@ -93,7 +94,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
           icon: RensiIcons.delete,
           destructive: true,
           value: false),
-    ]);
+    ]));
     if (open == null || !mounted) return;
     open ? settings() : await _confirmRemove(h);
   }

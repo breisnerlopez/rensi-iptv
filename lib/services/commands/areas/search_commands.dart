@@ -9,7 +9,10 @@
 import '../../cast/cast_handoff.dart';
 import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
+import '../provider_gate.dart';
 import 'companion_commands.dart';
+
+export '../provider_gate.dart';
 
 /// Una página de resultados.
 class SearchPage {
@@ -17,78 +20,6 @@ class SearchPage {
   final List<CatalogEntry> items;
   final bool more;
 }
-
-/// Quién pide, para repartir topes: el aparato si se sabe; si no, su papel.
-String sessionOf(CommandContext c) => '${c.role.name}:${c.deviceId}';
-
-/// El paso por el que sale cualquier consulta al proveedor que provoque
-/// alguien de fuera (los episodios de una serie que la TV aún no abrió). Las
-/// cuentas de IPTV tienen pocas conexiones y los proveedores cortan a quien
-/// pregunta de más: desde fuera no se puede hacer preguntar a la TV sin medida.
-///
-/// - Una consulta en vuelo por [key]: quien llega mientras, espera esa.
-/// - Lo contestado (también «no hay» y el fallo) vale [cacheFor]: no se repite.
-/// - Como mucho [perMinute] consultas por minuto entre todos, y
-///   [perSessionPerMinute] por quien pregunta. Pasado el tope: false, sin
-///   consultar.
-class ProviderGate {
-  ProviderGate(
-    this._fetch, {
-    this.cacheFor = const Duration(minutes: 10),
-    this.perMinute = 6,
-    this.perSessionPerMinute = 2,
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
-
-  final Future<bool> Function(String key) _fetch;
-  final Duration cacheFor;
-  final int perMinute, perSessionPerMinute;
-  final DateTime Function() _now;
-
-  final _flying = <String, Future<GateReply>>{};
-  final _known = <String, (bool, DateTime)>{};
-  final _spent = <(String, DateTime)>[];
-
-  /// Cuántas consultas han salido de verdad (pruebas, diagnóstico).
-  int fetched = 0;
-
-  /// Consulta [key] si toca. [GateReply.yes] = el proveedor contestó (ahora
-  /// o hace menos de [cacheFor]) y lo que trajo ya está guardado;
-  /// [GateReply.no] = contestó que no hay, o falló; [GateReply.limited] = se
-  /// pasó el tope y NO se ha preguntado: que vuelva a intentarlo luego.
-  Future<GateReply> ask(String key, {String session = ''}) {
-    final now = _now();
-    final known = _known[key];
-    if (known != null && now.difference(known.$2) < cacheFor) {
-      return Future.value(known.$1 ? GateReply.yes : GateReply.no);
-    }
-    final flying = _flying[key];
-    if (flying != null) return flying;
-    _spent.removeWhere((s) => now.difference(s.$2) >= const Duration(minutes: 1));
-    if (_spent.length >= perMinute ||
-        _spent.where((s) => s.$1 == session).length >= perSessionPerMinute) {
-      return Future.value(GateReply.limited);
-    }
-    _spent.add((session, now));
-    fetched++;
-    // Sin dejar crecer la memoria con ids inventados.
-    if (_known.length > 500) _known.remove(_known.keys.first);
-    return _flying[key] = () async {
-      var ok = false;
-      try {
-        ok = await _fetch(key);
-      } catch (_) {
-        ok = false;
-      } finally {
-        _known[key] = (ok, _now());
-        _flying.remove(key); // ignore: unawaited_futures
-      }
-      return ok ? GateReply.yes : GateReply.no;
-    }();
-  }
-}
-
-enum GateReply { yes, no, limited }
 
 /// El tope de consultas al proveedor no deja contestar ahora (`rate`).
 class ProviderLimited implements Exception {

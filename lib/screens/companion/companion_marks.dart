@@ -7,10 +7,16 @@
 //
 //  * [TvOnlyScreen]: esta pantalla concede permisos, guarda claves o borra:
 //    solo se maneja con el mando de la TV.
-//  * [RemoteNavigable]: este panel emergente ni concede ni destruye nada
-//    (elegir pista, día de la guía, «Enviar a…»): sí se recorre desde fuera.
+//  * [remoteNavigable] (o [RemoteNavigable] dentro del `builder`): esta
+//    ventana emergente ni concede ni destruye nada (elegir día de la guía,
+//    ordenar, «Enviar a…»): sí se recorre desde fuera.
+//
+// `test/screens/companion/remote_popups_guard_test.dart` enumera todas las
+// ventanas emergentes de `lib/` y exige una decisión para cada una.
 //
 // El registro es uno solo: `TvOnlyPrompts` (`text_commands.dart`).
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../services/commands/areas/text_commands.dart' show TvOnlyPrompts;
@@ -25,6 +31,7 @@ class TvOnlyScreen extends StatefulWidget {
     required this.child,
     this.allowsText = false,
     this.whileFocused = false,
+    this.enabled = true,
   });
 
   /// Para el registro y las pruebas (`conectar-movil`, `parental`…).
@@ -39,14 +46,24 @@ class TvOnlyScreen extends StatefulWidget {
   /// pantalla (un apartado de Ajustes) por el que se puede pasar de largo.
   final bool whileFocused;
 
+  /// false = no marca nada (misma forma de árbol: para un panel cuyo
+  /// contenido cambia entre apartados que sí y que no).
+  final bool enabled;
+
   @override
   State<TvOnlyScreen> createState() => _TvOnlyScreenState();
 }
 
 class _TvOnlyScreenState extends State<TvOnlyScreen> {
   Object? _handle;
+  bool _focused = false;
+
+  /// El foco estaba dentro cuando se abrió algo encima (un selector): sigue
+  /// contando hasta que esta pantalla vuelva a ser la de arriba.
+  bool _held = false;
 
   void _set(bool on) {
+    on = on && widget.enabled;
     if (on == (_handle != null)) return;
     if (on) {
       _handle = TvOnlyPrompts.enterScreen(widget.reason,
@@ -57,6 +74,15 @@ class _TvOnlyScreenState extends State<TvOnlyScreen> {
     }
   }
 
+  bool get _covered => !(ModalRoute.of(context)?.isCurrent ?? true);
+
+  void _onFocus(bool focused) {
+    if (!focused && _focused && _covered) _held = true;
+    if (focused) _held = false;
+    _focused = focused;
+    _set(_focused || _held);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -64,8 +90,32 @@ class _TvOnlyScreenState extends State<TvOnlyScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!widget.whileFocused) return;
+    if (_covered) {
+      // Algo se abre encima con el foco dentro: se retiene desde ya, sin
+      // esperar a que el foco salte a lo nuevo.
+      if (_focused) _held = true;
+    } else if (_held && !_focused) {
+      _held = false;
+    }
+    _set(_focused || _held);
+  }
+
+  @override
+  void didUpdateWidget(TvOnlyScreen old) {
+    super.didUpdateWidget(old);
+    if (old.reason != widget.reason || old.allowsText != widget.allowsText) {
+      _set(false);
+    }
+    _set(widget.whileFocused ? _focused || _held : true);
+  }
+
+  @override
   void dispose() {
-    _set(false);
+    if (_handle != null) TvOnlyPrompts.leave(_handle!);
+    _handle = null;
     super.dispose();
   }
 
@@ -75,10 +125,59 @@ class _TvOnlyScreenState extends State<TvOnlyScreen> {
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
-      onFocusChange: _set,
+      onFocusChange: _onFocus,
       child: widget.child,
     );
   }
+}
+
+Route<Object?>? _topOf(NavigatorState nav) {
+  Route<Object?>? top;
+  nav.popUntil((r) {
+    top = r;
+    return true;
+  });
+  return top;
+}
+
+/// Abre con [open] una ventana emergente (diálogo, panel, menú, hoja) que sí
+/// se recorre desde fuera, y la apunta mientras esté abierta:
+///
+/// ```dart
+/// final day = await remoteNavigable(
+///     context, () => showRensiChoice<DateTime>(context, …));
+/// ```
+///
+/// Solo para lo que ni concede ni destruye nada. Sin esto, lo emergente es
+/// una pregunta a quien está delante de la TV y las teclas de fuera contestan
+/// `busy`.
+Future<T> remoteNavigable<T>(BuildContext context, Future<T> Function() open) {
+  final nav = Navigator.maybeOf(context, rootNavigator: true);
+  final before = nav == null ? null : _topOf(nav);
+  final future = open();
+  if (nav == null) return future;
+  Route<Object?>? marked;
+  var closed = false;
+  void mark() {
+    if (marked != null || closed || !nav.mounted) return;
+    final top = _topOf(nav);
+    if (top is PopupRoute && !identical(top, before)) {
+      marked = top;
+      TvOnlyPrompts.navigable.add(top);
+    }
+  }
+
+  mark();
+  // Por si quien abre espera algo antes de poner la ruta.
+  if (marked == null) scheduleMicrotask(mark);
+  void forget() {
+    closed = true;
+    final route = marked;
+    if (route != null) TvOnlyPrompts.navigable.remove(route);
+  }
+
+  unawaited(future.then<void>((_) => forget(), onError: (_) => forget()));
+  return future;
 }
 
 /// Panel emergente que sí se recorre desde fuera. Va dentro del `builder`

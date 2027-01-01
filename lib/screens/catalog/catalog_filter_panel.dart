@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
@@ -14,12 +15,12 @@ Future<void> showCatalogFilterPanel(
   final facets = await controller.facets();
   if (!context.mounted) return;
   final labels = CatalogLabels(context, series: series);
-  await showRensiPanel<void>(
+  await remoteNavigable(context, () => showRensiPanel<void>(
     context,
     title: labels.loc.cat_filter,
     builder: (_) =>
         _FilterRows(controller: controller, facets: facets, labels: labels),
-  );
+  ));
 }
 
 class _FilterRows extends StatelessWidget {

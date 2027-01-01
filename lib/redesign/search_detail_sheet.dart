@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -77,7 +78,7 @@ class SearchDetailSheet extends StatelessWidget {
     required Future<bool> Function() onToggleWishlist,
     ValueChanged<TmdbCredit>? onActorTap,
   }) {
-    return showModalBottomSheet<void>(
+    return remoteNavigable(context, () => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -96,7 +97,7 @@ class SearchDetailSheet extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 
   @override

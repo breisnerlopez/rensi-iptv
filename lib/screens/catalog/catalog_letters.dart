@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -15,13 +16,13 @@ Future<String?> showCatalogLetterPicker(
   String? current,
 }) {
   final tv = RensiFormFactor.of(context).isTv;
-  return showRensiPanel<String>(
+  return remoteNavigable(context, () => showRensiPanel<String>(
     context,
     title: context.loc.cat_go_to_letter,
     width: 14 * 40 + 13 * RensiSpace.s1 + 2 * RensiSpace.s3 + 2,
     builder: (context) =>
         _LetterKeys(letters: letters, current: current, columns: tv ? 14 : 7),
-  );
+  ));
 }
 
 class _LetterKeys extends StatefulWidget {

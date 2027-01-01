@@ -335,7 +335,8 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           if (value.trim().isEmpty) {
             return const CommandResult.error(CommandError.bad);
           }
-          if (offering || TvOnlyPrompts.active) {
+          // En un formulario solo de la TV sí: lo acepta quien está delante.
+          if (offering || TvOnlyPrompts.blocksText) {
             return const CommandResult.error(HandoffCode.busy);
           }
           offering = true;

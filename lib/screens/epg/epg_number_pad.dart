@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -6,12 +7,12 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 /// Teclado numérico propio para «Ir al canal…»: el mando no tiene dígitos.
 /// Devuelve el número, o null si se cancela.
 Future<int?> showEpgNumberPad(BuildContext context, {required int max}) =>
-    showRensiPanel<int>(
+    remoteNavigable(context, () => showRensiPanel<int>(
       context,
       title: context.loc.epg_go_number,
       width: 288,
       builder: (context) => const _Pad(),
-    );
+    ));
 
 class _Pad extends StatefulWidget {
   const _Pad();

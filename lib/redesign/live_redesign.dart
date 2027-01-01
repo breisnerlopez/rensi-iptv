@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -660,7 +661,7 @@ class LiveRedesignState extends State<LiveRedesign> {
     if (!await _allowed(item) || !mounted) return;
     await _onPlaylistOf(
       item,
-      () => showModalBottomSheet<void>(
+      () => remoteNavigable(context, () => showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -685,7 +686,7 @@ class LiveRedesignState extends State<LiveRedesign> {
             unawaited(_play(item));
           },
         ),
-      ),
+      )),
     );
   }
 
@@ -1836,7 +1837,7 @@ class LiveRedesignState extends State<LiveRedesign> {
   /// Lista de todos los grupos: con 60 categorías, los chips no bastan.
   Future<void> _pickGroup(BuildContext context) async {
     final groups = _groups!;
-    final picked = await showModalBottomSheet<LiveGroup>(
+    final picked = await remoteNavigable(context, () => showModalBottomSheet<LiveGroup>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1860,7 +1861,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           },
         ),
       ),
-    );
+    ));
     if (picked != null && mounted) await _tapGroup(picked);
   }
 }

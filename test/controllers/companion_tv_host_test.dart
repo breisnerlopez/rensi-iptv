@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/companion_tv_host.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_host.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
@@ -738,13 +739,62 @@ void main() {
       expect(handoff.opened, 0);
     });
 
+    test('`item.open` (relevo) y `search.episodes` comparten el tope de la TV',
+        () async {
+      final counted = <String>[];
+      ProviderGate.series = ProviderGate((k) async {
+        counted.add(k);
+        return false;
+      });
+      addTearDown(() => ProviderGate.series = null);
+      final shared = AppSearchHost(); // sin paso propio: el de la base
+      final relay = AppHandoffHost(navigator: () => null);
+      final source = (await search.search('breaking',
+              type: CatalogEntry.show, offset: 0, limit: 1, urlKey: key))!
+          .items
+          .single
+          .source;
+      // La misma serie por las dos puertas: una sola consulta.
+      await relay.open(
+          HandoffRef(
+              contentType: 'series',
+              id: 'no-existe',
+              seriesId: 'comun',
+              source: source),
+          posMs: 0,
+          urlKey: key,
+          from: 'otra tele');
+      expect(await shared.episodes(ShowKey('comun', source), session: 'movil'),
+          anyOf(isNull, isEmpty));
+      expect(counted, ['comun']);
+      // Diez aparatos por cada puerta, todas series distintas: 6 por minuto
+      // entre las dos áreas, no 6 cada una.
+      var limited = 0;
+      final codes = <String>[];
+      for (var i = 0; i < 10; i++) {
+        codes.add(await relay.open(
+            HandoffRef(
+                contentType: 'series',
+                id: 'e$i',
+                seriesId: 'relevo-$i',
+                source: source),
+            posMs: 0,
+            urlKey: key,
+            from: 'tele-$i'));
+        try {
+          await shared.episodes(ShowKey('buscar-$i', source),
+              session: 'movil-$i');
+        } on ProviderLimited {
+          limited++;
+        }
+      }
+      expect(counted, hasLength(6));
+      expect(limited, greaterThanOrEqualTo(7));
+      expect(codes, contains(CommandError.rate));
+    });
+
     testWidgets('abrir fichas desde fuera: con tope, sin apilar y sin tapar '
         'una pregunta', (tester) async {
-      await tester.runAsync(() async {
-        await setUpHarness();
-        AppState.currentPlaylist = await seedXtreamHome(harnessDb);
-        await SearchRepository.instance.warmUp();
-      });
       late NavigatorState nav;
       await pumpScreen(tester, Builder(builder: (context) {
         nav = Navigator.of(context);

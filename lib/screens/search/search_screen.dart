@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -514,7 +515,7 @@ class _SearchScreenState extends State<SearchScreen>
   /// Null si se cierra con ATRÁS: no se hace nada.
   Future<bool?> _askVoice(
           String title, String message, List<(String, bool)> options) =>
-      showRensiDialog<bool>(
+      remoteNavigable(context, () => showRensiDialog<bool>(
         context,
         title: title,
         message: message,
@@ -528,7 +529,7 @@ class _SearchScreenState extends State<SearchScreen>
                   i == 0 ? RensiButtonStyle.primary : RensiButtonStyle.secondary,
             ),
         ],
-      );
+      ));
 
   /// La app sabe el idioma pero no el país; el reconocedor acierta más con el
   /// acento del equipo («es-PE» en vez de «es»).
@@ -806,7 +807,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Future<void> _chooseSource() async {
-    final picked = await showRensiChoice<String>(
+    final picked = await remoteNavigable(context, () => showRensiChoice<String>(
       context,
       title: context.loc.bus_sources_all,
       current: _model.source?.id ?? '',
@@ -814,7 +815,7 @@ class _SearchScreenState extends State<SearchScreen>
         ('', context.loc.bus_sources_all),
         for (final p in _model.sources) (p.id, p.name),
       ],
-    );
+    ));
     if (picked == null || !mounted) return;
     _model.setSource(
         _model.sources.where((p) => p.id == picked).firstOrNull);

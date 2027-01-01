@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -51,11 +52,11 @@ Future<T?> askSettingChoice<T extends Object>(
   Color Function(T value)? swatch,
 }) {
   if (swatch == null) {
-    return showRensiChoice<T>(context,
-        title: title, options: options, current: current);
+    return remoteNavigable(context, () => showRensiChoice<T>(context,
+        title: title, options: options, current: current));
   }
   final active = options.indexWhere((o) => o.$1 == current);
-  return showRensiPanel<T>(
+  return remoteNavigable(context, () => showRensiPanel<T>(
     context,
     title: title,
     builder: (context) => ListView(
@@ -73,7 +74,7 @@ Future<T?> askSettingChoice<T extends Object>(
           ),
       ],
     ),
-  );
+  ));
 }
 
 /// Pide un texto. Null si se cancela. Con [url], no deja guardar algo que no

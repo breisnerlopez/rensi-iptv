@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -161,7 +162,7 @@ Future<EpgSheetAction?> showEpgProgramme(
   final archive = epgInArchive(programme.start, channel.archiveDays, now);
   final day = epgDay(context, programme.startTime,
       DateTime.fromMillisecondsSinceEpoch(now * 1000));
-  return showRensiDialog<EpgSheetAction>(
+  return remoteNavigable(context, () => showRensiDialog<EpgSheetAction>(
     context,
     title: programme.title,
     message: '${channel.name} · $day ${epgRange(programme.start, programme.end)}'
@@ -204,5 +205,5 @@ Future<EpgSheetAction?> showEpgProgramme(
         autofocus: live || (!future && !archive),
       ),
     ],
-  );
+  ));
 }
