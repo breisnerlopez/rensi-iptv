@@ -5368,7 +5368,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         resumeOnReturn: resumeOnReturn);
   }
 
-  /// El colchón del directo: ritmo y aviso de conexión ([LiveBuffer]).
+  /// El colchón del directo: el aviso de conexión ([LiveBuffer]).
   LiveBufferDriver? _liveBuffer;
 
   void _startLiveBuffer(int seconds) {
@@ -5435,7 +5435,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           sent.add(MpvProperties.write(_player, name, value));
       try {
         if (isLive) {
-          // El directo: lo decide [LiveBuffer] (objetivo elegido en Ajustes).
+          // El directo: lo decide [LiveBuffer] (tope elegido en Ajustes).
           final seconds =
               LiveBuffer.nearest(await liveBufferSeconds.read());
           LiveBuffer.cacheOptions(seconds: seconds).forEach(set);
