@@ -1968,7 +1968,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
     _reconnectGuard.dispose();
-    _silenceWatch.stop();
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2937,37 +2936,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
     // Cada canal, lo suyo: uno continuo repone la conexión; una lista HLS, no.
-    final options = LiveReconnect.optionsFor(contentItem.url);
-    await MpvProperties.write(_player, 'stream-lavf-o', options);
-    _reconnectOn = options.isNotEmpty;
-    if (mounted && !_playerDisposed) _silenceWatch.start();
+    await MpvProperties.write(
+        _player, 'stream-lavf-o', LiveReconnect.optionsFor(contentItem.url));
   }
-
-  /// El canal abierto lleva puesta la reconexión de FFmpeg.
-  bool _reconnectOn = false;
-
-  /// Ver [LiveSilenceWatch].
-  late final _silenceWatch = LiveSilenceWatch(
-    marker: () async {
-      if (!mounted ||
-          _playerDisposed ||
-          hasError ||
-          _reopenInProgress ||
-          !_player.state.playing ||
-          contentItem.contentType != ContentType.liveStream) {
-        return null;
-      }
-      return MpvProperties.read(_player, 'demuxer-cache-time');
-    },
-    onSilence: () {
-      if (!_reconnectOn || !mounted || _playerDisposed || hasError) return;
-      LiveReconnect.suspend(contentItem.url);
-      debugPrint('RENSI_DIRECTO silencio=si accion=recargar');
-      LiveEvents.instance.note('silencio', {'accion': 'recargar'});
-      unawaited(_autoReopen());
-    },
-    onFlowing: () => LiveReconnect.resume(contentItem.url),
-  );
 
   /// Ver [LiveReconnectGuard].
   late final _reconnectGuard = LiveReconnectGuard(
