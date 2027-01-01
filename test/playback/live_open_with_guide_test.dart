@@ -187,11 +187,18 @@ void main() {
     for (final n in [4, 5]) {
       trace.begin('zapeo');
       final asked = panel.guides;
+      final active = events.where((e) => e.$1 == 'activo').length;
       final pending = epg.entriesFor('$n');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       final (ms, c) = await _tune(LiveRelay.urlFor(panel.channel(n), owner: owner));
       after.add(ms);
       expect(panel.guides, asked, reason: 'aún no se ha preguntado');
+      // Lo que cuenta el relevo llega de su aislado, a veces después del dato.
+      for (var i = 0;
+          i < 400 && events.where((e) => e.$1 == 'activo').length == active;
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       // Imagen: la consulta sale entonces.
       trace
         ..video()
