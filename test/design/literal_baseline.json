@@ -160,8 +160,8 @@
   "icono": 1
  },
  "lib/widgets/player-buttons/video_settings_widget.dart": {
-  "color": 33,
-  "radio": 7,
+  "color": 31,
+  "radio": 6,
   "icono": 10,
   "animación": 1
  },
