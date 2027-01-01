@@ -4,8 +4,9 @@
 // de un grupo de imágenes: fotogramas que dependen de otros que no están. Un
 // reproductor los da por error de decodificación antes de llegar a la primera
 // imagen completa. Aquí se anulan (se convierten en paquetes de relleno) los
-// paquetes de vídeo anteriores a esa primera imagen: el archivo no cambia de
-// tamaño ni se reescribe entero.
+// paquetes de vídeo anteriores a esa primera imagen, y los del último
+// fotograma (que queda a medias al parar): el archivo no cambia de tamaño ni
+// se reescribe entero.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -28,7 +29,8 @@ enum TsHeadResult {
   unknown,
 }
 
-/// Deja [path] empezando por una imagen completa. Nunca lanza.
+/// Deja [path] empezando por una imagen completa y sin el fotograma a medias
+/// del final. Lo que devuelve habla del principio. Nunca lanza.
 Future<TsHeadResult> tidyTsHead(String path, {int scan = kTsHeadScan}) async {
   RandomAccessFile? file;
   try {
@@ -50,11 +52,13 @@ Future<TsHeadResult> tidyTsHead(String path, {int scan = kTsHeadScan}) async {
       head[i + 3] = 0x10;
       changed = true;
     }
-    if (!changed) return TsHeadResult.clean;
-    await file.setPosition(0);
-    await file.writeFrom(head, 0, offset);
+    if (changed) {
+      await file.setPosition(0);
+      await file.writeFrom(head, 0, offset);
+    }
+    await _tidyTail(file, length, video, keepFrom: offset);
     await file.flush();
-    return TsHeadResult.trimmed;
+    return changed ? TsHeadResult.trimmed : TsHeadResult.clean;
   } catch (_) {
     return TsHeadResult.unknown;
   } finally {
@@ -62,6 +66,35 @@ Future<TsHeadResult> tidyTsHead(String path, {int scan = kTsHeadScan}) async {
       await file?.close();
     } catch (_) {}
   }
+}
+
+/// El final: la copia se corta en cualquier paquete, y el último fotograma
+/// queda a medias (otro error de decodificación, justo al acabar). Se anulan
+/// sus paquetes: desde el último comienzo de fotograma de vídeo.
+Future<void> _tidyTail(RandomAccessFile file, int length, int video,
+    {required int keepFrom}) async {
+  const span = 2 * 1024 * 1024;
+  final whole = length ~/ _packet * _packet;
+  var from = whole > span ? (whole - span) ~/ _packet * _packet : 0;
+  // Nunca la primera imagen completa: un archivo de un solo fotograma se deja.
+  if (from < keepFrom + _packet) from = keepFrom + _packet;
+  if (from >= whole) return;
+  await file.setPosition(from);
+  final tail = await file.read(whole - from);
+  int? last;
+  for (var i = 0; i + _packet <= tail.length; i += _packet) {
+    if (tail[i] != 0x47) return;
+    if (_pid(tail, i) == video && tail[i + 1] & 0x40 != 0) last = i;
+  }
+  if (last == null) return;
+  for (var i = last; i + _packet <= tail.length; i += _packet) {
+    if (_pid(tail, i) != video) continue;
+    tail[i + 1] = 0x1f;
+    tail[i + 2] = 0xff;
+    tail[i + 3] = 0x10;
+  }
+  await file.setPosition(from + last);
+  await file.writeFrom(tail, last);
 }
 
 int _pid(Uint8List d, int i) => ((d[i + 1] & 0x1f) << 8) | d[i + 2];

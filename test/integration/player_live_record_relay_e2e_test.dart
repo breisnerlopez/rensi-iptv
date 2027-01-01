@@ -83,9 +83,15 @@ void main() {
     final (duration, reached, problems) = (await t.runAsync(() async {
       final player = Player(
           configuration:
-              const PlayerConfiguration(logLevel: MPVLogLevel.error));
+              const PlayerConfiguration(logLevel: MPVLogLevel.warn));
       final problems = <String>[];
-      player.stream.log.listen((l) => problems.add('${l.prefix}: ${l.text}'));
+      // Errores del reproductor y cualquier queja del decodificador de vídeo
+      // (un principio o un final a medias, un empalme mal cosido).
+      player.stream.log.listen((l) {
+        if (l.level == 'error' || l.prefix.contains('ffmpeg/video')) {
+          problems.add('${l.prefix}: ${l.text.trim()}');
+        }
+      });
       final mpv = player.platform as NativePlayer;
       await mpv.setProperty('ao', 'null');
       await mpv.setProperty('vo', 'null');

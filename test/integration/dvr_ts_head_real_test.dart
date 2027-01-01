@@ -104,28 +104,41 @@ void main() {
       expect(tidy.length, original.length, reason: 'no cambia de tamaño');
       final (video, offset) = firstCleanVideoPacket(original)!;
       expect(offset, greaterThan(2 * packet));
-      var nulled = 0;
+      // El último fotograma de vídeo (a medias): también relleno.
+      var lastFrame = 0;
+      for (var i = 0; i < original.length; i += packet) {
+        if (pidOf(original, i) == video && original[i + 1] & 0x40 != 0) {
+          lastFrame = i;
+        }
+      }
+      expect(lastFrame, greaterThan(offset));
+      var nulled = 0, tail = 0;
       for (var i = 0; i < tidy.length; i += packet) {
         expect(tidy[i], 0x47);
         final was = pidOf(original, i);
-        if (i < offset && was == video) {
+        if (was == video && (i < offset || i >= lastFrame)) {
           expect(pidOf(tidy, i), 0x1fff, reason: 'vídeo suelto: relleno');
-          nulled++;
+          i < offset ? nulled++ : tail++;
         } else {
-          // Tablas, sonido y todo lo de después, intactos.
+          // Tablas, sonido y todo lo de en medio, intactos.
           expect(Uint8List.sublistView(tidy, i, i + packet),
               Uint8List.sublistView(original, i, i + packet));
         }
       }
       expect(nulled, greaterThan(0));
+      expect(tail, greaterThan(0));
 
       final (after, duration) = await play(file.path);
-      expect(after.where((l) => l.contains('no frame')), isEmpty);
-      expect(after.length, lessThan(before.length));
+      expect(after, isEmpty,
+          reason: 'ni al principio ni al final: ningún error de decodificación');
       expect(duration.inSeconds, greaterThan(20), reason: 'sigue entero');
       // Ordenarlo otra vez no hace nada.
+      // Ordenarlo otra vez no toca el principio (y del final solo se lleva
+      // otro fotograma).
       expect(await tidyTsHead(file.path), TsHeadResult.clean);
-      expect(file.readAsBytesSync(), tidy);
+      final again = file.readAsBytesSync();
+      expect(Uint8List.sublistView(again, 0, lastFrame ~/ 2),
+          Uint8List.sublistView(tidy, 0, lastFrame ~/ 2));
     }, timeout: const Timeout(Duration(seconds: 120)));
   }
 
