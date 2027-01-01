@@ -29,6 +29,7 @@ import 'package:rensi_iptv/services/cinema/cinema_session.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/subtitles/subtitle_choice.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/open/open_failure.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
@@ -1116,6 +1117,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // _vodStuckTimer / _stallTimer (red de seguridad).
           _finishPreBuffer(rolling: realPlayback);
         case final verdict: // terminal: aviso con acciones
+          // Entre reintentos no: ya se dice, y al agotarse sale el error.
+          if (_errorHandler.hasPending || _lossTries > 0) break;
           _preBufferTimer?.cancel();
           _preBufferClock.stop();
           setState(() {
@@ -1362,6 +1365,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       );
     }
     final m = _preBuffer!;
+    final retrying = _lossLabel(loc);
     final speedMbps = m.speedBps / (1024 * 1024);
     final phase = m.phase == BufferPhase.slow && !_preBufferJudge.looksSlow
         ? BufferPhase.buffering
@@ -1386,9 +1390,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     };
     return Positioned.fill(
       child: PlayerOpeningStatus(
-        icon: icon,
-        color: color,
-        message: status,
+        icon: retrying == null ? icon : null, // reintentando, el aro
+        color: retrying == null ? color : null,
+        message: retrying ?? status,
         // Sin dato medido, un guion: "0.00 MB/s" se lee como red caída.
         detail: m.speedBps > 0
             ? '${speedMbps.toStringAsFixed(2)} MB/s'
@@ -2348,6 +2352,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// en la posición de aquel.
   void _forgetRetry() {
     _errorHandler.reset();
+    _lossTries = _definitive = 0;
+    _cutAt = null;
     _heldStart = null;
   }
 
@@ -2366,13 +2372,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return;
     }
     _glitchRetry = false;
+    final live = contentItem.contentType == ContentType.liveStream;
+    final within = _errorHandler.nextDelay;
     _errorHandler.handleError(
       error,
       // Retry: reopen current content (VOD/series resume from position).
       _autoReopen,
       _giveUp,
-      isLive: contentItem.contentType == ContentType.liveStream,
+      isLive: live,
+      maxRetries: live ? null : 4, // 1, 2, 4 y 8 s
     );
+    if (!live && _errorHandler.hasPending) {
+      unawaited(_stopIfDefinitive(error, within));
+    }
   }
 
   /// Reaperturas automáticas seguidas desde que se cortó, para el aviso.
@@ -2394,10 +2406,45 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ? _watchedChannelKey == PlayerLinks.recallKey(contentItem)
       : _lastGoodPosition != null;
 
+  /// Veces seguidas que el servidor ha dicho que no, o que no existe.
+  int _definitive = 0;
+
+  /// Cine y series: si el servidor contesta dos veces que no (o que no existe),
+  /// no se insiste. Se le pregunta durante la espera, y antes de que acabe se
+  /// corta: nunca hay dos conexiones a la vez.
+  Future<void> _stopIfDefinitive(String error, Duration within) async {
+    final key = PlayerLinks.recallKey(contentItem);
+    final failure = await _askFailure(
+        within: within - const Duration(milliseconds: 100));
+    if (!mounted ||
+        _playerDisposed ||
+        hasError ||
+        PlayerLinks.recallKey(contentItem) != key) {
+      return;
+    }
+    _definitive = failure == OpenFailure.temporary ? 0 : _definitive + 1;
+    if (_definitive < 2 || !_errorHandler.cancelPending()) return;
+    _showPlaybackError(error);
+  }
+
+  /// Una película o un episodio que acaba antes de tiempo: un corte, salvo que
+  /// al reabrirlo vuelva a acabar en el mismo sitio.
+  Duration? _cutAt;
+
+  bool _isNewCut() {
+    final at = _lastGoodPosition;
+    if (at == null) return false;
+    final before = _cutAt;
+    _cutAt = at;
+    return before == null || (at - before).abs() > const Duration(seconds: 5);
+  }
+
   /// Lo que se estaba viendo se ha cortado. Un canal que aún no ha abierto, no.
   String? _lossLabel(AppLocalizations loc) {
     final live = contentItem.contentType == ContentType.liveStream;
-    if (!_wasPlaying) return null;
+    if (!_wasPlaying) {
+      return _lossTries > 0 ? loc.vivo_retrying_n(_lossTries) : null;
+    }
     if (_waiting) return null; // lo dice el aviso grande
     if (_lossTries > 0) return loc.vivo_conn_lost_n(_lossTries);
     return live && _midPlayBuffering && _emptySamples >= 8
@@ -2456,10 +2503,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _focusTvRemote();
   }
 
-  /// Seguidos, ya esperando: «no te dejo» (401, 403) y «no existe» (404, 410).
+  /// Seguidos, ya esperando: rechazos y «no existe».
   int _gone = 0;
-
-  static bool _isRefusal(int? status) => status == 401 || status == 403;
 
   /// mpv dice «Failed to open» para todo: se le pregunta al servidor. Callado,
   /// caído o con otro error (5xx…) se sigue esperando. Si rechaza, no: se le da
@@ -2470,25 +2515,32 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!error.contains('Failed to open') || _refusedNow) return;
     _refusedNow = true;
     final key = PlayerLinks.recallKey(contentItem);
-    final status = await _askStatus();
+    final failure = await _askFailure();
     if (!mounted ||
         _playerDisposed ||
         !_waiting ||
         PlayerLinks.recallKey(contentItem) != key) {
       return;
     }
-    _refusals = _isRefusal(status) ? _refusals + 1 : 0;
-    _gone = status == 404 || status == 410 ? _gone + 1 : 0;
+    _refusals = failure == OpenFailure.refused ? _refusals + 1 : 0;
+    _gone = failure == OpenFailure.missing ? _gone + 1 : 0;
     if (_refusals >= 3 || _gone >= 10) _showPlaybackError(error);
   }
 
-  Future<int?> _askStatus() async {
+  Future<OpenFailure> _askFailure(
+      {Duration within = const Duration(seconds: 6)}) async {
+    final uri =
+        _player.state.playlist.medias.elementAtOrNull(_currentItemIndex)?.uri;
+    // El intermediario ya sabe qué contestó: no hace falta otra petición.
+    if (uri != null && QuickOpen.original(uri) != uri) {
+      return OpenFailure.of(QuickOpen.lastStatus);
+    }
     // Con el nombre de mpv: hay proveedores que contestan según quién pregunta.
     final agent = await MpvProperties.read(_player, 'user-agent')
         .timeout(const Duration(seconds: 1), onTimeout: () => '')
         .catchError((_) => '');
-    return PlayerLinks.httpStatus(
-        contentItem.url, agent.isEmpty ? 'libmpv' : agent);
+    return OpenFailure.of(await PlayerLinks.httpStatus(
+        contentItem.url, agent.isEmpty ? 'libmpv' : agent, within));
   }
 
   /// Reabre el directo con espera creciente, contando los [waited] segundos que
@@ -2561,9 +2613,29 @@ class _PlayerWidgetState extends State<PlayerWidget>
           PlayerLinks.recallKey(contentItem) != key) {
         return;
       }
+      if (_isNewCut()) {
+        // Como un fallo al abrir: espera, reintentos y el mismo punto.
+        _handlePlaybackError('Failed to open ${contentItem.url}');
+        return;
+      }
       _showPlaybackError(context.loc.vivo_cut_short);
     });
   }
+
+  /// Duración del título mientras se veía: al pasar mpv al siguiente ya es otra.
+  Duration _goodTotal = Duration.zero;
+
+  /// Se quedó lejos del final. Sin margen de sobra no: la duración de algunos
+  /// archivos es aproximada.
+  bool get _endedEarly {
+    final at = _lastGoodPosition;
+    return at != null &&
+        at < _goodTotal * 0.95 &&
+        _goodTotal - at > const Duration(seconds: 30);
+  }
+
+  /// Donde se pidió abrir, mientras no haya imagen.
+  Duration? _openingStart;
 
   /// Agotados los reintentos. Un canal que se estaba viendo sigue esperando a un
   /// servidor caído; a uno que rechaza, no.
@@ -2573,7 +2645,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         message.contains('Failed to open') &&
         _watchedChannelKey == key &&
         !hasError) {
-      final status = await _askStatus();
+      final failure = await _askFailure();
       if (!mounted ||
           _playerDisposed ||
           hasError ||
@@ -2581,7 +2653,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           PlayerLinks.recallKey(contentItem) != key) {
         return;
       }
-      if (_isRefusal(status)) return _showPlaybackError(message);
+      if (failure == OpenFailure.refused) return _showPlaybackError(message);
       if (_liveTries < 4) _liveTries = 4; // ya se esperó al principio
       _recoverLive();
       return;
@@ -2823,7 +2895,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
                   ? Duration.zero
                   : _player.state.position,
               lastGood: _lastGoodPosition,
-              pending: _pendingWatchDuration,
+              // Sin haber llegado a verse, el 0 del motor no es una posición.
+              pending: _openingStart ?? _pendingWatchDuration,
             );
       // Preserve a multi-item VOD queue: reopening a bare Media would collapse
       // the native Playlist to a single item and break jump/next for the rest of
@@ -2948,6 +3021,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return;
     }
     _errorHandler.reset();
+    _definitive = 0;
+    _cutAt = null;
     _resetLiveTries();
     _decoder?.restart();
     _preBufferTooSlow = false; // cualquier reintento limpia el estado terminal
@@ -3658,6 +3733,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       await _freeConnection();
       if (_playerDisposed) return;
       if (contentItem.contentType != ContentType.liveStream) {
+        _openingStart = Duration(
+            milliseconds: mediaItems
+                    .elementAtOrNull(currentItemIndex)
+                    ?.extras!['startPosition'] as int? ??
+                0);
         var playlist = mediaItems.map((mediaItem) {
           final url = mediaItem.extras!['url'] as String;
           final startMs = mediaItem.extras!['startPosition'] as int;
@@ -3700,6 +3780,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       await _freeConnection();
       if (_playerDisposed) return;
       final live = contentItem.contentType == ContentType.liveStream;
+      _openingStart =
+          live ? null : Duration(milliseconds: _resumeMsFor(watchHistory));
       await _player.open(
         Playlist([
           // Un directo ni tiene posición ni pasa por el intermediario, aunque su
@@ -3930,6 +4012,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _lossPos = position;
       if (step > Duration.zero && step < const Duration(seconds: 5)) {
         _seen += step;
+        if (_seen >= const Duration(seconds: 30) &&
+            !_errorHandler.hasPending &&
+            contentItem.contentType != ContentType.liveStream) {
+          // Ya va bien: el próximo corte empieza de cero.
+          _errorHandler.reset();
+          _definitive = 0;
+        }
         if (_waiting) _resetLiveTries(); // ha vuelto
         if (_lossTries > 0) {
           _lossTries = 0;
@@ -3941,6 +4030,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (position > Duration.zero) {
         _lastGoodPosition = position;
         _openFailed = false;
+        _openingStart = null;
+        final total = _player.state.duration;
+        if (total > Duration.zero) _goodTotal = total;
       }
 
       // Prompt "Siguiente episodio" (móvil): edge-triggered (solo setState al
@@ -4117,6 +4209,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
           if (_player.state.buffering &&
               !_player.state.playing &&
               !_hasStartedPlaying &&
+              !_errorHandler.hasPending &&
+              _lossTries == 0 &&
               // ~nada por delante = apertura colgada, NO "lento pero descargando"
               // (un stream lento acumula buffer y no debe disparar el overlay).
               bufferedAhead < const Duration(seconds: 1) &&
@@ -4135,9 +4229,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _openFailed = true;
       }
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
-      // En un corte, solo el detalle: detrás viene «Failed to open», que es el que
+      // Solo el detalle: detrás viene «Failed to open», que es el que
       // se reintenta. Por sí solo sacaba la pantalla de error a la primera.
-      if (_wasPlaying && error.startsWith('tcp:')) return;
+      if (error.startsWith('tcp:')) return;
       if (_cinema.audio.absorbs(error)) return; // quita el filtro y sigue
       if (_decoder?.absorbs(error) ?? false) return; // ya cambia de modo
       if (_plane?.absorbs(error) ?? false) return; // va a pasar a textura
@@ -4163,12 +4257,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // deja no llegó a avanzar, tampoco había terminado.
       if (playlist.index != _currentItemIndex &&
           !_jumpRequested &&
-          (_openFailed || _lastGoodPosition == null)) {
+          (_openFailed ||
+              _lastGoodPosition == null ||
+              _endedEarly && !(_decoder?.isWatching ?? false) && _isNewCut())) {
         _holdRefused(playlist);
         return;
       }
       if (playlist.index != _currentItemIndex) {
         _jumpRequested = false;
+        _openingStart = playlist.medias[playlist.index].start;
         _forgetRetry();
       }
       _openFailed = false;

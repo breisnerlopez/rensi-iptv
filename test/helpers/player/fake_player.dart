@@ -118,6 +118,12 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
   /// Avance automático de la lista nativa al llegar al final (EOF).
   void avanzaSolo(int index) => _cambiaIndice(index);
 
+  /// Lo mismo, habiendo llegado de verdad al final.
+  void terminaYSigue(int index) {
+    emitePosicion(state.duration);
+    avanzaSolo(index);
+  }
+
   void _cambiaIndice(int index) => _empiezaArchivo(index);
 
   /// Fases 2 y 3.

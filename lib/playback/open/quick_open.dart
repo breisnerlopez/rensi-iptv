@@ -52,6 +52,10 @@ abstract final class QuickOpen {
       DateTime.now().difference(_refusedAt) < const Duration(minutes: 1);
   static DateTime _refusedAt = DateTime(0);
 
+  /// Lo último que contestó el proveedor (504 si calló).
+  static int? get lastStatus => _lastStatus;
+  static int? _lastStatus;
+
   /// Cortaron o rechazaron una descarga adelantada: quizá otro aparato usa la
   /// cuenta. No se adelanta nada, de ningún título, durante [aheadRest].
   static bool get aheadPaused => DateTime.now().difference(_droppedAt) < aheadRest;
@@ -91,6 +95,7 @@ abstract final class QuickOpen {
             // Una línea por petición al proveedor, sin direcciones.
             debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms'
                 ' abiertas=$open');
+            _lastStatus = status;
             if (status >= 300) _refusedAt = DateTime.now();
           case (
               'served',

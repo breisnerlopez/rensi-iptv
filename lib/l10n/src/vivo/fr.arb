@@ -43,5 +43,6 @@
   "vivo_conn_lost": "Connexion perdue. Nouvelle tentative…",
   "vivo_conn_lost_n": "Connexion perdue. Nouvelle tentative… (n° {n})",
   "vivo_no_sound": "Pas de son sur cette diffusion. Essayez une autre piste audio.",
-  "vivo_cut_short": "La lecture s’est coupée avant la fin. Réessayez pour reprendre au même endroit."
+  "vivo_cut_short": "La lecture s’est coupée avant la fin. Réessayez pour reprendre au même endroit.",
+  "vivo_retrying_n": "Nouvelle tentative… (n° {n})"
 }

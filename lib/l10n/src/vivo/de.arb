@@ -43,5 +43,6 @@
   "vivo_conn_lost": "Verbindung verloren. Neuer Versuch…",
   "vivo_conn_lost_n": "Verbindung verloren. Neuer Versuch… (Versuch {n})",
   "vivo_no_sound": "Kein Ton bei dieser Sendung. Versuche eine andere Tonspur.",
-  "vivo_cut_short": "Die Wiedergabe brach vor dem Ende ab. Beim erneuten Versuch geht es an derselben Stelle weiter."
+  "vivo_cut_short": "Die Wiedergabe brach vor dem Ende ab. Beim erneuten Versuch geht es an derselben Stelle weiter.",
+  "vivo_retrying_n": "Neuer Versuch… (Versuch {n})"
 }

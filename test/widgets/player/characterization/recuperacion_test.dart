@@ -135,11 +135,11 @@ void main() {
   });
 
   group('«Failed to open»', () {
-    testReproductor('5 reintentos a 1, 2, 4, 8 y 16 s; después, error',
+    testReproductor('4 reintentos a 1, 2, 4 y 8 s; después, error',
         (b) async {
       await peliculaReproduciendo(b);
       b.motor.cargaSolo = false;
-      for (final espera in [1, 2, 4, 8, 16]) {
+      for (final espera in [1, 2, 4, 8]) {
         b.motor.ordenes.clear();
         b.motor.emiteError('Failed to open http://panel.invalid/pelicula.mkv.');
         await b.avanza(_s * espera - const Duration(milliseconds: 100));
@@ -219,7 +219,7 @@ void main() {
     testReproductor('para, reintenta el mismo donde iba y acaba en error',
         (b) async {
       await serieReproduciendo(b);
-      for (final espera in [1, 2, 4, 8, 16]) {
+      for (final espera in [1, 2, 4, 8]) {
         b.motor.ordenes.clear();
         await rechaza(b);
         expect(b.motor.ordenes, ['stop']);
@@ -237,7 +237,7 @@ void main() {
     testReproductor('también si el salto llega antes que el aviso', (b) async {
       await serieReproduciendo(b);
       b.motor.cargaSolo = false;
-      b.motor.avanzaSolo(2); // el 2 terminó; el 3 no se abre
+      b.motor.terminaYSigue(2); // el 2 terminó; el 3 no se abre
       await b.asienta();
       b.motor.ordenes.clear();
       b.motor.avanzaSolo(0);
@@ -504,7 +504,7 @@ void main() {
     Future<void> atascado(PlayerBench b) async {
       final e = episodios();
       await b.reproduce(e[0], cola: e);
-      b.motor.avanzaSolo(1);
+      b.motor.terminaYSigue(1);
       b.motor.emitePlaying(false);
       b.motor.emiteBuffering(true);
       await b.avanza(const Duration(milliseconds: 11800));

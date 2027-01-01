@@ -83,10 +83,11 @@ void main() {
 
     debugPrint('peticiones: $asked');
     Iterable<String> own() => asked.where((p) => p == '/ep2.mkv');
-    expect(own(), hasLength(6), reason: 'la apertura y cinco reintentos');
+    // flutter_test contesta 400 a la app cuando pregunta por el código.
+    expect(own(), hasLength(5), reason: 'la apertura y cuatro reintentos');
     await tester.pump(const Duration(seconds: 40));
     await pumpReal(tester, cycles: 4);
-    expect(own(), hasLength(6), reason: 'y ahí se para');
+    expect(own(), hasLength(5), reason: 'y ahí se para');
     // mpv puede pedir el siguiente antes de que se le pare, pero no pasa de él.
     expect(asked.toSet().difference({'/ep2.mkv', '/ep3.mkv'}), isEmpty);
     await disposePlayerCleanly(tester);

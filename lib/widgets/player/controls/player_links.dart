@@ -19,10 +19,11 @@ abstract final class PlayerLinks {
 
   /// Qué contesta el servidor a [url], o null si calla o no se llega a él. Solo
   /// se lee el código: la conexión se corta sin bajar nada.
-  static Future<int?> Function(String url, String userAgent) httpStatus =
-      _httpStatus;
+  static Future<int?> Function(String url, String userAgent, Duration within)
+      httpStatus = _httpStatus;
 
-  static Future<int?> _httpStatus(String url, String userAgent) async {
+  static Future<int?> _httpStatus(
+      String url, String userAgent, Duration within) async {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.isScheme('http') && !uri.isScheme('https')) {
       return null;
@@ -33,7 +34,7 @@ abstract final class PlayerLinks {
           .getUrl(uri)
           .then((r) => r.close())
           .then((r) => r.statusCode)
-          .timeout(const Duration(seconds: 5));
+          .timeout(within);
     } catch (_) {
       return null;
     } finally {
