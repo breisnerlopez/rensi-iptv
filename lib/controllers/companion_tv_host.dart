@@ -81,6 +81,15 @@ void publishTextChanges({AppCommands? commands}) {
   FocusManager.instance.addListener(RemoteTextTargets.notifyChanged);
 }
 
+/// Deja de avisar del campo enfocado (pruebas, o al apagar el receptor).
+void stopPublishingTextChanges() {
+  unawaited(_textChanges?.cancel());
+  _textChanges = null;
+  _textDebounce?.cancel();
+  _textDebounce = null;
+  FocusManager.instance.removeListener(RemoteTextTargets.notifyChanged);
+}
+
 /// Las órdenes del compañero con la app de verdad debajo. [enabled] es el
 /// interruptor de Ajustes.
 List<AppCommand> appCompanionCommands({bool Function()? enabled}) {
