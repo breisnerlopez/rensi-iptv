@@ -184,6 +184,7 @@ void main() {
   test('opciones de caché: una sola función, por objetivo', () {
     final o = LiveBuffer.cacheOptions(seconds: 30);
     expect(o['demuxer-readahead-secs'], '35');
+    expect(o['cache-secs'], '35', reason: 'el tope, también en pausa');
     expect(o['demuxer-max-bytes'], '72MiB');
     expect(o['demuxer-max-back-bytes'], '0',
         reason: 'sin retroceso no se guarda lo ya visto');

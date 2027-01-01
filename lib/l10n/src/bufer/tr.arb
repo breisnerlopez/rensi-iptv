@@ -1,5 +1,8 @@
 {
   "buf_live_title": "Canlı TV arabelleği",
   "buf_live_hint": "Duraklattığınızda veya geri sardığınızda ileride en fazla ne kadar yayın saklanacağı. Canlı izlerken pay, sağlayıcınızın kanal açılırken verdiği kadardır.",
-  "buf_live_seconds": "{n} sn"
+  "buf_live_seconds": "{n} sn",
+  "buf_start_title": "Kanalı şu kadar birikince başlat",
+  "buf_start_hint": "Kanalı göstermeden önce bu kadar saniyenin birikmesini bekler (en fazla 6 sn), böylece sağlayıcının kesinti ve takılmalarına daha iyi dayanır.",
+  "buf_start_now": "Hemen"
 }

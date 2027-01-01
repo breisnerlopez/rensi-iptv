@@ -120,6 +120,10 @@ class Proveedor {
   final double rafaga;
   double ritmo = 1;
 
+  /// La ráfaga no llega de golpe: tarda estos segundos (un proveedor de verdad
+  /// la manda en 2–6 s). 0 = de golpe.
+  double rafagaEn = 0;
+
   /// A tirones: cada [cada] segundos el proveedor calla los segundos que toque
   /// de [tirones] (por turno) y después manda de golpe lo atrasado. Vacío =
   /// entrega continua.
@@ -132,10 +136,10 @@ class Proveedor {
   final _abiertas = <_Conexion>{};
   int conexiones = 0, maxALaVez = 0;
   bool _fin = false;
-  double _credito = 0;
+  double _credito = 0, _pendiente = 0;
   Timer? _tic;
   final _reloj = Stopwatch();
-  int _antes = 0;
+  int _antes = 0, _mudoHasta = 0;
 
   String get url => 'http://127.0.0.1:${_server.port}/c.ts';
 
@@ -159,7 +163,11 @@ class Proveedor {
     conexiones++;
     if (!_reloj.isRunning) {
       _reloj.start();
-      _credito = rafaga;
+      if (rafagaEn > 0) {
+        _pendiente = rafaga;
+      } else {
+        _credito = rafaga;
+      }
     }
     // Con el socket en la mano: así se sabe al momento cuándo cuelga el
     // cliente, aunque no se le esté mandando nada.
@@ -182,8 +190,14 @@ class Proveedor {
     if (!_reloj.isRunning) return;
     final ahora = _reloj.elapsedMicroseconds;
     _credito += (ahora - _antes) / 1e6 * ritmo;
+    if (_pendiente > 0) {
+      final trozo = rafaga * (ahora - _antes) / 1e6 / rafagaEn;
+      final da = trozo < _pendiente ? trozo : _pendiente;
+      _pendiente -= da;
+      _credito += da;
+    }
     _antes = ahora;
-    if (_abiertas.isEmpty) return;
+    if (_abiertas.isEmpty || ahora < _mudoHasta) return;
     if (tirones.isNotEmpty && emision.entregado > 0) {
       final t = ahora / 1e6;
       if (t % cada < tirones[(t ~/ cada) % tirones.length]) return;
@@ -208,6 +222,16 @@ class Proveedor {
 
   /// Conexiones abiertas ahora mismo.
   int get aLaVez => _abiertas.length;
+
+  /// Corta en seco y tarda [mudo] segundos en volver a mandar (el empalme
+  /// lento); al volver manda de golpe lo de ese hueco.
+  void tira({double mudo = 0}) {
+    _mudoHasta = _reloj.elapsedMicroseconds + (mudo * 1e6).round();
+    for (final c in _abiertas.toList()) {
+      c.socket.destroy();
+    }
+    _abiertas.clear();
+  }
 
   /// El servidor cierra la conexión (el corte de cada pocos minutos).
   Future<void> corta() async {

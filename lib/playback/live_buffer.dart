@@ -118,6 +118,10 @@ abstract final class LiveBuffer {
       'demuxer-donate-buffer': 'no',
       // Algo más que el tope: mpv deja de leer al llegar aquí.
       'demuxer-readahead-secs': '${seconds + readaheadMargin}',
+      // Con la caché activa manda `cache-secs` (de fábrica, sin límite): sin
+      // esto el tope en segundos no existía, y en pausa se guardaba hasta
+      // llenar los bytes (medido: 45 s y subiendo con el tope en 30).
+      'cache-secs': '${seconds + readaheadMargin}',
       // Con el colchón a cero, una parada antes que ir a trompicones: se
       // espera a tener [refillSeconds] de emisión (o lo que [LiveStartGate]
       // vea que hace falta con este proveedor) y se sigue. Nunca hasta llenar

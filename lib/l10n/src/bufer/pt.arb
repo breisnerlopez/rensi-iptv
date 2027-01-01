@@ -1,5 +1,8 @@
 {
   "buf_live_title": "Buffer da TV em direto",
   "buf_live_hint": "Até quanto direto se guarda à frente quando pausas ou recuas. Em direto puro, a margem é a que o teu fornecedor dá ao abrir o canal.",
-  "buf_live_seconds": "{n} s"
+  "buf_live_seconds": "{n} s",
+  "buf_start_title": "Começar o canal quando houver",
+  "buf_start_hint": "Antes de mostrar um canal espera até ter esses segundos guardados (no máximo 6 s de espera), para aguentar melhor os cortes e soluços do fornecedor.",
+  "buf_start_now": "De imediato"
 }

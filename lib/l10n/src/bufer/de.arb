@@ -1,5 +1,8 @@
 {
   "buf_live_title": "Puffer für Live-TV",
   "buf_live_hint": "Wie viel Live-TV im Voraus gespeichert wird, wenn du pausierst oder zurückspulst. Live ist der Vorrat das, was dein Anbieter beim Öffnen des Senders liefert.",
-  "buf_live_seconds": "{n} s"
+  "buf_live_seconds": "{n} s",
+  "buf_start_title": "Sender starten, sobald vorhanden",
+  "buf_start_hint": "Wartet vor dem Anzeigen eines Senders, bis so viele Sekunden gespeichert sind (höchstens 6 s Wartezeit), um Abbrüche und Ruckler des Anbieters besser abzufangen.",
+  "buf_start_now": "Sofort"
 }

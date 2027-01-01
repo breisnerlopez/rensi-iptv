@@ -30,13 +30,18 @@ class _Motor {
   final lineas = <String>[];
 
   bool abierto = true, calla = false, empezado = false, parado = false;
+  bool usuario = false, saltando = false;
+
+  /// Como algunos canales: hasta el primer fotograma mpv no da la posición.
+  bool sinPosicion = false;
   double bufer = 0, posicion = 0, fin = 0;
 
   String lee(String n) => switch (n) {
         'demuxer-cache-duration' => abierto ? '$bufer' : '',
-        'time-pos' => abierto ? '$posicion' : '',
+        'time-pos' => abierto && (empezado || !sinPosicion) ? '$posicion' : '',
         'paused-for-cache' => parado ? 'yes' : 'no',
-        'pause' => 'no',
+        'pause' => usuario ? 'yes' : 'no',
+        'seeking' => saltando ? 'yes' : 'no',
         'demuxer-cache-time' => '$fin',
         'demuxer-cache-idle' => 'no',
         'speed' => '1.000000',
@@ -65,7 +70,7 @@ class _Motor {
       } else if (pausa && bufer <= 0) {
         parado = true;
       }
-      if (!parado) {
+      if (!parado && !usuario) {
         final visto = bufer < 0.25 ? bufer : 0.25;
         bufer -= visto;
         posicion += visto;
@@ -123,7 +128,7 @@ void main() {
   });
 
   test('un proveedor más lento que el reloj no retrasa el zapeo sin fin: a '
-      'los N + 1,5 s se arranca con lo que haya', () async {
+      'los 6 s (o N + 1,5 s si es menos) se arranca con lo que haya', () async {
     final m = _Motor(seconds: 6);
     await m.gate.arm();
     // Entrega a medio gas: 0,25 s de emisión cada medio segundo.
@@ -136,8 +141,47 @@ void main() {
     final linea = m.lineas.single;
     expect(linea, contains('motivo=plazo'));
     final ms = int.parse(RegExp(r'espera_ms=(\d+)').firstMatch(linea)!.group(1)!);
-    expect(ms, inInclusiveRange(7500, 8500));
+    expect(ms, inInclusiveRange(6000, 7000), reason: 'el tope de 6 s');
     expect(m.espera, 2, reason: 'y vuelve a lo normal');
+  });
+
+  test('lo más que se retiene el arranque: lo elegido y 1,5 s, con 6 s de '
+      'tope', () {
+    expect([for (final n in LiveStart.choices) LiveStart.startLimit(n).inMilliseconds],
+        [1500, 3500, 5500, 6000, 6000, 6000]);
+  });
+
+  test('de fábrica (8 s) con una ráfaga de 14 s que tarda 4 s en llegar: '
+      'arranca en cuanto hay 8 s, sin esperar a toda', () async {
+    final m = _Motor(seconds: LiveStart.defaultSeconds);
+    await m.gate.arm();
+    for (var t = 0.0; t < 4 && m.posicion == 0; t += 0.25) {
+      // 3,5 s de emisión por segundo (más el tiempo real).
+      m
+        ..bufer += 0.875 - 0.25
+        ..fin += 0.875 - 0.25;
+      await m.pasa(0.25);
+    }
+    final linea = m.lineas.single;
+    expect(linea, contains('motivo=listo'));
+    final ms = int.parse(RegExp(r'espera_ms=(\d+)').firstMatch(linea)!.group(1)!);
+    expect(ms, inInclusiveRange(2000, 3000));
+  });
+
+  test('el plazo corre aunque mpv no dé la posición hasta el primer '
+      'fotograma', () async {
+    final m = _Motor(seconds: 8)..sinPosicion = true;
+    await m.gate.arm();
+    for (var i = 0; i < 60 && m.posicion == 0; i++) {
+      m.calla = i.isOdd; // a medio gas
+      await m.pasa(0.25);
+    }
+    m.calla = false;
+    await m.pasa(1);
+    expect(m.lineas.single, contains('motivo=plazo'));
+    final ms = int.parse(
+        RegExp(r'espera_ms=(\d+)').firstMatch(m.lineas.single)!.group(1)!);
+    expect(ms, inInclusiveRange(6000, 7000));
   });
 
   test('con 0 s y el búfer de 15 (como antes) no se toca nada', () async {
@@ -226,6 +270,51 @@ void main() {
     expect(m.parado, isFalse);
     expect(m.ahora.difference(desde).inSeconds, lessThanOrEqualTo(16));
     expect(m.lineas.last, startsWith('bufer rehacer motivo=plazo'));
+  });
+
+  test('una pausa del usuario o un salto del retroceso que dejan a mpv '
+      'esperando no son vaciados', () async {
+    final m = _Motor(seconds: 0)..bufer = 8;
+    await m.gate.arm();
+    await m.pasa(5);
+    // Salto hacia atrás dentro de lo guardado: mpv espera un instante.
+    m
+      ..posicion -= 3
+      ..saltando = true
+      ..parado = true;
+    await m.pasa(1);
+    m.saltando = false;
+    await m.pasa(3);
+    // Pausa del usuario con mpv esperando, y al seguir.
+    m
+      ..usuario = true
+      ..parado = true;
+    await m.pasa(3);
+    m
+      ..usuario = false
+      ..parado = false;
+    await m.pasa(3);
+    expect(m.lineas, isEmpty);
+    expect(m.espera, 2);
+    expect(m.gate.rebuilding, isFalse);
+  });
+
+  test('rehaciendo con la emisión de vuelta se dice (para que el vigilante de '
+      'los 20 s no recargue); con el proveedor callado, no', () async {
+    final m = _Motor(seconds: 0)..bufer = 3;
+    await m.gate.arm();
+    await m.pasa(5);
+    m.calla = true;
+    await m.pasa(12);
+    expect(m.parado, isTrue);
+    expect(m.gate.rebuilding, isFalse, reason: 'callado: eso sí es un cuelgue');
+    m.calla = false; // vuelve a tiempo real, sin lo atrasado
+    await m.pasa(3);
+    expect(m.parado, isTrue);
+    expect(m.gate.rebuilding, isTrue);
+    await m.pasa(9);
+    expect(m.parado, isFalse);
+    expect(m.gate.rebuilding, isFalse);
   });
 
   test('otro canal: las pausas del anterior no cuentan', () async {

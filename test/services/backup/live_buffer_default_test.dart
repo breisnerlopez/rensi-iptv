@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/playback/live_start.dart';
 import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -70,5 +71,27 @@ void main() {
         strategy: BackupMergeStrategy.replace);
     expect(await liveBufferSeconds.readOrNull(), 15);
     expect(await enUso(), 15);
+  });
+
+  test('«Empezar cuando haya»: de fábrica 8 s; lo elegido (también «Enseguida») '
+      'se respeta y viaja en la copia; una copia sin la clave deja el de '
+      'fábrica', () async {
+    expect(await liveStartSeconds.readOrNull(), isNull);
+    expect(LiveStart.nearest(await liveStartSeconds.read()), 8);
+    final antigua = await BackupService.exportBackupBytes();
+    await liveStartSeconds.write(0);
+    expect(LiveStart.nearest(await liveStartSeconds.read()), 0);
+    final conCero = await BackupService.exportBackupBytes();
+    await env.wipe();
+    await liveStartSeconds.write(10);
+    await BackupService.importBackupBytes(antigua,
+        strategy: BackupMergeStrategy.replace);
+    expect(await liveStartSeconds.readOrNull(), isNull);
+    await BackupService.importBackupBytes(conCero,
+        strategy: BackupMergeStrategy.replace);
+    expect(await liveStartSeconds.readOrNull(), 0);
+    // Un valor de otra versión: la opción más cercana.
+    expect([for (final n in [1, 3, 5, 7, 9, 30]) LiveStart.nearest(n)],
+        [0, 2, 4, 6, 8, 10]);
   });
 }

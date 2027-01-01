@@ -1159,7 +1159,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // _tuneForPerformance), o `isReady` (buf ≥ target) es INALCANZABLE porque el
     // demuxer-cache topa en el readahead. VOD readahead=10 → target 7 (colchón
     // razonable y alcanzable); vivo readahead=15 → target 4.
-    _preBuffer = PreBufferMonitor(targetSecs: isLive ? 4 : 7);
+    // En directo, con «Empezar cuando haya N s», el panel enseña ese mismo
+    // progreso («3 s / 8 s»).
+    final liveTarget = _liveStart?.seconds ?? 0;
+    _preBuffer = PreBufferMonitor(
+        targetSecs: isLive ? (liveTarget > 0 ? liveTarget.toDouble() : 4) : 7);
     _preBufferSpeed = StartupSpeedMeter();
     _preBuffering = true;
     _awaitingPicture = false;
@@ -2078,6 +2082,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _castCommitted ||
           _reopenInProgress) {
         _liveGoodTicks = 0;
+        _resetLiveWatchdogBaseline();
+        return;
+      }
+      // Parado a propósito, rehaciendo el colchón con la emisión ya de vuelta
+      // (hasta 10 s tras una pausa larga del proveedor): no es un cuelgue.
+      if (_liveStart?.rebuilding ?? false) {
         _resetLiveWatchdogBaseline();
         return;
       }
@@ -5457,7 +5467,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _liveStart?.dispose();
           _liveStart = LiveStartGate(
             _player,
-            seconds: 0,
+            seconds: LiveStart.nearest(await liveStartSeconds.read()),
             paced: LiveBuffer.paced(seconds),
             limit: seconds,
           );

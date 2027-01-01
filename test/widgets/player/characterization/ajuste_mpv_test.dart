@@ -97,15 +97,22 @@ void main() {
   // Lo decide `LiveBuffer.cacheOptions` con el colchón de Ajustes y, si el
   // retroceso en directo está encendido, con su caché en disco. De fábrica van
   // los dos: retroceso de 15 min y colchón de 60 s.
+  // Al abrir (aquí el canal no llega a abrir): «Empezar cuando haya 8 s», el
+  // de fábrica. Ya en marcha pasa a `cache-pause-initial=no` y a la espera de
+  // rehacer (`live_start_test`).
   const ritmo60 = {
     'demuxer-readahead-secs': '65.000000',
     'cache-pause': 'yes',
-    'cache-pause-wait': '2.000000',
-    'cache-pause-initial': 'no',
+    'cache-pause-wait': '8.000000',
+    'cache-pause-initial': 'yes',
   };
+  // Con 15 s a mano la caché es la de antes; lo único nuevo es esa espera al
+  // abrir (en marcha vuelve a `cache-pause=no`).
   const como15 = {
     'demuxer-readahead-secs': '15.000000',
-    'cache-pause': 'no',
+    'cache-pause': 'yes',
+    'cache-pause-wait': '8.000000',
+    'cache-pause-initial': 'yes',
   };
   // Con la caché en disco, los topes de memoria cuentan solo el índice.
   final aDisco = {
@@ -138,6 +145,7 @@ void main() {
     final esperado = {
       ...comunes,
       ...ritmo60,
+      'cache-secs': '65.000000',
       'demuxer-max-bytes': '${128 * mib}',
       'demuxer-max-back-bytes': '0',
       'demuxer-donate-buffer': 'no',
@@ -157,6 +165,39 @@ void main() {
       'demuxer-max-back-bytes': '${32 * mib}',
       'demuxer-donate-buffer': 'yes',
       'demuxer-seekable-cache': 'auto',
+    };
+    expect(await ajuste(t, () => canales().first, esperado), esperado);
+  });
+
+  testWidgets('retroceso apagado, 15 s a mano y empezar «Enseguida»: '
+      'EXACTAMENTE lo de antes del ajuste', (t) async {
+    await liveShiftLevel.write(0);
+    await liveBufferSeconds.write(15);
+    await liveStartSeconds.write(0);
+    final esperado = {
+      ...comunes,
+      'demuxer-readahead-secs': '15.000000',
+      'cache-pause': 'no',
+      'cache-pause-initial': 'no',
+      'cache-pause-wait': '1.000000',
+      'demuxer-max-bytes': '${128 * mib}',
+      'demuxer-max-back-bytes': '${32 * mib}',
+      'demuxer-donate-buffer': 'yes',
+      'demuxer-seekable-cache': 'auto',
+    };
+    expect(await ajuste(t, () => canales().first, esperado), esperado);
+  });
+
+  testWidgets('colchón de 60 s y empezar «Enseguida»: sin espera al abrir, '
+      '2 s para rehacer', (t) async {
+    await liveShiftLevel.write(0);
+    await liveStartSeconds.write(0);
+    final esperado = {
+      ...comunes,
+      'demuxer-readahead-secs': '65.000000',
+      'cache-pause': 'yes',
+      'cache-pause-wait': '2.000000',
+      'cache-pause-initial': 'no',
     };
     expect(await ajuste(t, () => canales().first, esperado), esperado);
   });

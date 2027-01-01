@@ -1,4 +1,5 @@
 import '../../playback/live_buffer.dart';
+import '../../playback/live_start.dart';
 import 'pref_key.dart';
 import 'setting_descriptor.dart';
 
@@ -24,6 +25,26 @@ final liveBufferSeconds = PrefKey<int>(
   ),
 );
 
+/// «Empezar cuando haya N s» ([LiveStart]): lo que se espera a tener guardado
+/// antes de enseñar un canal. 0 = enseguida.
+final liveStartSeconds = PrefKey<int>(
+  'live_start_seconds',
+  defaultValue: LiveStart.defaultSeconds,
+  normalize: (v) => v.clamp(LiveStart.choices.first, LiveStart.choices.last),
+  setting: SettingDescriptor<int>.choice(
+    section: SettingSection.playback,
+    title: (l) => l.buf_start_title,
+    subtitle: (l) => l.buf_start_hint,
+    order: 71,
+    options: [
+      for (final n in LiveStart.choices)
+        SettingOption(
+            n, (l) => n == 0 ? l.buf_start_now : l.buf_live_seconds(n)),
+    ],
+  ),
+);
+
 /// Claves del flujo «búfer del directo».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
-final buferPrefs = PrefsFragment('bufer', keys: [liveBufferSeconds]);
+final buferPrefs =
+    PrefsFragment('bufer', keys: [liveBufferSeconds, liveStartSeconds]);

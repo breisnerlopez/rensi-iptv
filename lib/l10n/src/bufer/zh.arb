@@ -1,5 +1,8 @@
 {
   "buf_live_title": "直播缓冲",
   "buf_live_hint": "暂停或回看时，最多提前保存多长的直播内容。纯直播时，缓冲量取决于打开频道时服务商发送的内容。",
-  "buf_live_seconds": "{n} 秒"
+  "buf_live_seconds": "{n} 秒",
+  "buf_start_title": "缓冲达到多少后开始播放频道",
+  "buf_start_hint": "显示频道前先等待存够这些秒数（最多等待 6 秒），以便更好地应对服务商的中断和卡顿。",
+  "buf_start_now": "立即"
 }

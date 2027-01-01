@@ -14,8 +14,15 @@ import '../services/mpv_properties.dart';
 /// entera) o, si el proveedor no manda ráfaga, lo que se espere aquí. Con
 /// ráfaga no se espera nada: llega de golpe.
 abstract final class LiveStart {
-  static const choices = [0, 2, 4, 6, 10];
-  static const defaultSeconds = 4;
+  static const choices = [0, 2, 4, 6, 8, 10];
+
+  /// De fábrica, 8 s. Medido en TV con un proveedor real: pausas de entrega
+  /// de 3,5 s de mediana y 7,7 s de máximo, y empalmes de 5,4 s; arrancando
+  /// en cuanto se podía (a los ~2 s) quedaban a veces 3–5 s de colchón y la
+  /// imagen se paraba. Su ráfaga (10–17 s) tarda 2–6 s en llegar: esperando a
+  /// tener 8 s, la mayoría de los canales arranca a los 2–5 s; el que no los
+  /// da, a los 6 ([maxWait]).
+  static const defaultSeconds = 8;
 
   static int nearest(int seconds) => choices.reduce(
       (a, b) => (b - seconds).abs() < (a - seconds).abs() ? b : a);
@@ -54,6 +61,17 @@ abstract final class LiveStart {
   /// Nunca se espera más que esto sobre lo pedido: un proveedor que entrega
   /// más despacio que el reloj no retrasa el zapeo sin fin.
   static const grace = Duration(milliseconds: 1500);
+
+  /// Ni, al abrir, más que esto en total desde que llega el primer dato: los
+  /// proveedores medidos mandan su ráfaga en 2–6 s, y pasado ese rato lo que
+  /// no ha llegado ya solo llega a tiempo real. El canal lento no paga más.
+  static const maxWait = Duration(seconds: 6);
+
+  /// Lo más que se retiene el arranque con [seconds] elegidos.
+  static Duration startLimit(int seconds) {
+    final asked = Duration(seconds: seconds) + grace;
+    return asked < maxWait ? asked : maxWait;
+  }
 }
 
 /// Lleva `cache-pause*` de mpv: al abrir, esperar a tener [seconds]; ya en
@@ -93,7 +111,10 @@ class LiveStartGate {
   final void Function(String event, Map<String, Object?> data) _log;
   final bool _useTimer;
 
+  /// Al abrir se mira a menudo (se espera al primer fotograma); ya en marcha,
+  /// una vez por segundo: son lecturas a mpv en una TV de 32 bits.
   static const every = Duration(milliseconds: 250);
+  static const steadyEvery = Duration(seconds: 1);
 
   Timer? _timer;
   bool _busy = false, _disposed = false;
@@ -102,9 +123,13 @@ class LiveStartGate {
   double? _firstPosition;
 
   // En marcha.
-  bool _played = false, _held = false, _released = false;
-  DateTime? _backAt, _stalledSince;
-  double? _cacheEnd, _applied, _told;
+  bool _played = false, _held = false, _counted = false, _released = false;
+  DateTime? _backAt, _stalledSince, _advancedAt, _lastSteady;
+  double? _cacheEnd, _applied, _told, _lastBuffer, _lastPosition;
+
+  /// Parado rehaciendo el colchón con la emisión ya de vuelta: la imagen está
+  /// quieta a propósito, no es un canal colgado.
+  bool get rebuilding => _held && _counted && _backAt != null && !_released;
   final List<(DateTime, double)> _pauses = [];
   final List<DateTime> _drains = [];
 
@@ -118,10 +143,10 @@ class LiveStartGate {
   Future<void> arm() async {
     if (_disposed || !active) return;
     _opening = seconds > 0;
-    _forced = _released = _held = _played = false;
+    _forced = _released = _held = _counted = _played = false;
     _armedAt = _now();
-    _dataAt = _backAt = _stalledSince = null;
-    _firstPosition = _cacheEnd = null;
+    _dataAt = _backAt = _stalledSince = _advancedAt = _lastSteady = null;
+    _firstPosition = _cacheEnd = _lastBuffer = _lastPosition = null;
     // Otro canal, otro proveedor: lo visto del anterior no cuenta.
     _pauses.clear();
     _drains.clear();
@@ -170,6 +195,15 @@ class LiveStartGate {
   @visibleForTesting
   Future<void> tick() async {
     if (_busy || _disposed) return;
+    if (!_opening) {
+      if (!paced) return;
+      final now = _now();
+      if (_lastSteady case final last?
+          when now.difference(last) < steadyEvery) {
+        return;
+      }
+      _lastSteady = now;
+    }
     _busy = true;
     try {
       final v = await Future.wait([
@@ -179,6 +213,7 @@ class LiveStartGate {
         _read('pause'),
         _read('demuxer-cache-time'),
         _read('demuxer-cache-idle'),
+        _read('seeking'),
       ]);
       if (_disposed) return;
       final buffer = double.tryParse(v[0]);
@@ -187,10 +222,14 @@ class LiveStartGate {
       final userPaused = v[3] == 'yes';
       final now = _now();
       if (_opening) {
-        if (buffer == null || position == null) return;
-        _dataAt ??= now;
-        _firstPosition ??= position;
-        final moving = !held && position > _firstPosition! + 0.1;
+        // Antes del primer fotograma mpv puede no dar aún la posición: el
+        // plazo cuenta desde que hay algo guardado.
+        if (buffer == null) return;
+        if (buffer > 0) _dataAt ??= now;
+        if (position != null) _firstPosition ??= position;
+        final moving = !held &&
+            position != null &&
+            position > _firstPosition! + 0.1;
         if (moving || (!held && userPaused && buffer >= seconds)) {
           _opening = false;
           _played = true;
@@ -203,8 +242,8 @@ class LiveStartGate {
           return;
         }
         if (!_forced &&
-            now.difference(_dataAt!) >=
-                Duration(seconds: seconds) + LiveStart.grace) {
+            _dataAt != null &&
+            now.difference(_dataAt!) >= LiveStart.startLimit(seconds)) {
           // Ya se ha esperado lo elegido: con lo que haya.
           _forced = true;
           await _write('cache-pause-wait', '0');
@@ -216,27 +255,42 @@ class LiveStartGate {
       if (!held && position > _firstPosition! + 0.1) _played = true;
       _delivery(double.tryParse(v[4]), idle: v[5] == 'yes', now: now);
 
-      final draining = held && !userPaused && _played;
-      if (draining && !_held) {
-        // Se ha vaciado: se rehace de una vez un colchón que aguante.
-        _drains.add(now);
-        _drains.removeWhere(
-            (d) => now.difference(d) > LiveStart.repeatWithin);
-        _backAt = null;
-        _released = false;
-        final wait = _refill(now);
-        _applied = _told = wait;
-        await _write('cache-pause-wait', '$wait');
-        _log('bufer rehacer', {
-          'espera_s': wait,
-          'motivo': _repeated(now)
-              ? 'repetido'
-              : wait > LiveStart.refillSeconds
-                  ? 'pausa'
-                  : 'minimo',
-        });
+      // Un vaciado es que la imagen se quede sin emisión mientras se veía.
+      // Que mpv pare por una pausa del usuario o por un salto del retroceso
+      // no lo es, y no cuenta para «se repiten».
+      final before = _lastPosition;
+      final jumped = before != null &&
+          (position < before - 0.5 || position > before + 5);
+      final low = (_lastBuffer ?? buffer) < 2;
+      _lastBuffer = buffer;
+      _lastPosition = position;
+      if (!held) {
+        _counted = false;
+      } else if (!_held && !_counted) {
+        _counted =
+            _played && !userPaused && v[6] != 'yes' && !jumped && low;
+        if (_counted) {
+          // Se ha vaciado: se rehace de una vez un colchón que aguante.
+          _drains.add(now);
+          _drains.removeWhere(
+              (d) => now.difference(d) > LiveStart.repeatWithin);
+          _backAt = null;
+          _released = false;
+          final wait = _refill(now);
+          _applied = _told = wait;
+          await _write('cache-pause-wait', '$wait');
+          _log('bufer rehacer', {
+            'espera_s': wait,
+            'motivo': _repeated(now)
+                ? 'repetido'
+                : wait > LiveStart.refillSeconds
+                    ? 'pausa'
+                    : 'minimo',
+          });
+        }
       }
-      _held = draining;
+      final draining = held && _counted && !userPaused;
+      _held = held;
       if (_released) {
         if (held) return;
         _released = false;
@@ -283,6 +337,7 @@ class LiveStartGate {
     if (before == null || end > before + 0.01 || end < before - 1) {
       final since = _stalledSince;
       _stalledSince = null;
+      _advancedAt = now;
       if (since != null) {
         final secs = now.difference(since).inMilliseconds / 1000;
         if (secs >= 1) _pauses.add((now, secs));
@@ -292,9 +347,11 @@ class LiveStartGate {
     // mpv no lee porque ya tiene lo que quería: eso no es el proveedor.
     if (idle) {
       _stalledSince = null;
+      _advancedAt = now;
       return;
     }
-    _stalledSince ??= now;
+    // Desde la última vez que se vio llegar algo: se mira una vez por segundo.
+    _stalledSince ??= _advancedAt ?? now;
   }
 
   void dispose() {

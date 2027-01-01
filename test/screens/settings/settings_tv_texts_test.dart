@@ -39,6 +39,7 @@ void main() {
       for (final (name, text) in [
         ('retroceso', l.ret_setting_help),
         ('búfer', l.buf_live_hint),
+        ('empezar', l.buf_start_hint),
       ]) {
         final painter = TextPainter(
           text: TextSpan(text: text, style: shown.text.style),

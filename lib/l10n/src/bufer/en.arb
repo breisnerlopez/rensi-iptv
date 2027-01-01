@@ -8,5 +8,8 @@
         "type": "int"
       }
     }
-  }
+  },
+  "buf_start_title": "Start a channel once there is",
+  "buf_start_hint": "Before showing a channel, waits until that many seconds are stored (6 s of waiting at most), to better ride out the provider's cuts and hiccups.",
+  "buf_start_now": "Right away"
 }

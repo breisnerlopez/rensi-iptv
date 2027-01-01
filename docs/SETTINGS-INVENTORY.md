@@ -69,6 +69,7 @@ montado.
 | Ofrecer el siguiente | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |
 | Preguntar si sigues ahí | `still_there_enabled` | sí | sí | `still_there_enabled` | `true` |
 | Búfer de TV en vivo | `live_buffer_seconds` | sí | sí | `live_buffer_seconds` | `60` |
+| Empezar el canal cuando haya | `live_start_seconds` | sí | sí | `live_start_seconds` | `8` |
 | Gesto de brillo | `brightness_gesture` | no | sí | `brightness_gesture` | `true` |
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
 | Gesto de avance y retroceso | `seek_gesture` | no | sí | `seek_gesture` | `true` |

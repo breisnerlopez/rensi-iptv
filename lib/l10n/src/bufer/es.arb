@@ -1,5 +1,8 @@
 {
   "buf_live_title": "Búfer de TV en vivo",
   "buf_live_hint": "Hasta cuánto directo se guarda por delante cuando pausas o retrocedes. En directo puro, el margen es el que da tu proveedor al abrir el canal.",
-  "buf_live_seconds": "{n} s"
+  "buf_live_seconds": "{n} s",
+  "buf_start_title": "Empezar el canal cuando haya",
+  "buf_start_hint": "Antes de enseñar un canal espera a tener guardados esos segundos (como mucho 6 s de espera), para aguantar mejor los cortes y tirones del proveedor.",
+  "buf_start_now": "Enseguida"
 }

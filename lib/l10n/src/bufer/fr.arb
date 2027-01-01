@@ -1,5 +1,8 @@
 {
   "buf_live_title": "Tampon de la TV en direct",
   "buf_live_hint": "Durée de direct gardée en avance quand vous mettez en pause ou revenez en arrière. En direct, la marge est celle que donne votre fournisseur à l’ouverture de la chaîne.",
-  "buf_live_seconds": "{n} s"
+  "buf_live_seconds": "{n} s",
+  "buf_start_title": "Démarrer la chaîne quand il y a",
+  "buf_start_hint": "Avant d’afficher une chaîne, attend d’avoir ces secondes en réserve (6 s d’attente au plus), pour mieux encaisser les coupures et à-coups du fournisseur.",
+  "buf_start_now": "Tout de suite"
 }
