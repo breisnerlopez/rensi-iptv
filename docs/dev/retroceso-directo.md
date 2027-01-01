@@ -86,8 +86,25 @@ mpv tiene abierto es una dirección suya (`LiveRelay.original`), y el aviso `dir
   normal en la que se puede escribir (`DvrService.usableFolder`); si no, no se ofrece.
 - Archivo: `Canal-AAAAMMDD-HHMMSS.ts`, solo con letras, cifras, `_` y `-`.
 - «Grabaciones» (Ajustes › Reproducción): ver con el reproductor de la app y borrar.
+- Al cerrar el archivo se ordenan sus extremos (`lib/services/dvr/ts_head.dart`): el relevo empieza y acaba
+  de copiar en cualquier paquete, así que el vídeo arrancaba a mitad de un grupo de imágenes y terminaba en un
+  fotograma a medias (errores de decodificación al verlo). Se convierten en relleno los paquetes de vídeo
+  anteriores a la primera imagen completa y los del último fotograma; el archivo no cambia de tamaño. Mejor
+  aún sería que el relevo empezara a copiar en una imagen completa.
+- `df -Pk` en Android (toybox): mismo formato que en Linux (`Filesystem 1024-blocks Used Available Capacity
+  Mounted on`), la expresión del relevo lo lee. Comprobado en la consola del emulador; no desde dentro de la app.
+
+Medido en el emulador (Google TV API 36, libmpv de media_kit sin muxers): ficha «Grabar», REC con duración,
+dos cortes del proveedor durante la grabación, parar, lista con tamaño, salir grabando (aviso). El archivo
+sacado del emulador: paquetes enteros, sin saltos de continuidad, 0 quejas del decodificador, duración = lo
+grabado. Pendiente en TV real: VER una grabación con el decodificador por hardware. En el emulador, un TS
+local (también uno normal, no grabado por la app) se queda sin imagen en `mediacodec_embed`, mientras que el
+mismo archivo por HTTP y un MP4 local por la misma pantalla sí se ven; el modo por software del emulador no
+llega a crear su contexto gráfico.
 
 ## Sin hacer
+
+- **Grabar incluyendo lo ya visto en Android**: el relevo graba desde que se pide (`backlog` aún no hace nada).
 
 - **Subida a Google Drive** (diseño): al terminar una grabación, subirla con el permiso `drive.file` que ya usa
   la copia de seguridad, a una carpeta «Rensi/Grabaciones» creada por la app. Subida reanudable de Drive
