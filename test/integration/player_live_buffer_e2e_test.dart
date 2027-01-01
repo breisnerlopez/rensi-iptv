@@ -74,7 +74,7 @@ void main() {
     expect(aviso, contains('estado=si'));
     final quedaba = double.parse(
         RegExp(r'bufer=([\d.]+)').firstMatch(aviso)!.group(1)!);
-    expect(quedaba, lessThan(3));
+    expect(quedaba, lessThanOrEqualTo(3), reason: 'el registro redondea');
     await d.hasta(() => d.aviso() || d.error(), 10);
     expect(d.aviso(), isTrue);
     expect(d.error(), isFalse);
