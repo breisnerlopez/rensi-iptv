@@ -305,6 +305,23 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// ninguna puerta (AppCommands.secrets). Se releen cada poco, sin frenar
   /// las órdenes.
   static Set<String> _secretCache = {};
+
+  /// Las listas Xtream de este aparato por su huella: se anuncian en el
+  /// saludo y con ellas se atiende un LOAD que llega sin credenciales.
+  static Map<String, Playlist> _sources = {};
+
+  static Future<({String url, String username, String password})?>
+      _resolveSource(String source) async {
+    if (!_sources.containsKey(source)) await refreshSecrets();
+    final list = _sources[source];
+    final url = list?.url ?? '';
+    if (list == null || url.isEmpty) return null;
+    return (
+      url: url,
+      username: list.username ?? '',
+      password: list.password ?? ''
+    );
+  }
   static DateTime _secretsAt = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<void>? _secretsLoading;
 
@@ -333,6 +350,11 @@ class CastReceiverRuntime extends ChangeNotifier {
           final all = await PlaylistService.getPlaylists();
           _secretCache = {
             for (final p in all) ..._of(p),
+          }..remove('');
+          _sources = {
+            for (final p in all)
+              if (p.type == PlaylistType.xtream)
+                castSourceKey(url: p.url, username: p.username): p,
           }..remove('');
           _secretsAt = DateTime.now();
         } catch (_) {
@@ -454,6 +476,7 @@ class CastReceiverRuntime extends ChangeNotifier {
           _syncBackground();
         },
         onPeerIdentified: _onIdentified,
+        sourceResolver: _resolveSource,
         onPinChanged: () => _pin?.update(pin),
         helloBuilder: () => CastHello(
           name: _name,
@@ -462,6 +485,8 @@ class CastReceiverRuntime extends ChangeNotifier {
           caps: {
             ...port.caps,
             if (handoffOn || companionOn) CastCap.commands,
+            // Como mucho 16: el saludo tiene tope.
+            for (final key in _sources.keys.take(16)) CastCap.hasSource(key),
           },
           trakt: CastTrakt.connected,
           session: session.info,

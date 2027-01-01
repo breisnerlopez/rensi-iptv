@@ -281,9 +281,18 @@ emisión de avisos.
   queman, 6 intentos por minuto y dirección y 20 por minuto entre todas.
 - La cookie del navegador va en claro y los navegadores no la separan por
   puerto: otra página servida desde la MISMA IP en otro puerto la recibiría.
-- Los 7 servidores antiguos siguen escuchando en todas las interfaces y el
-  LOAD teléfono → TV sigue llevando dirección, usuario y clave dentro del
-  canal cifrado. Ambos se corrigen en `feat/servicio-control-migracion`.
+- Los 7 servidores antiguos siguen escuchando en todas las interfaces
+  (pendiente en `feat/servicio-control-migracion`).
+- **LOAD teléfono → TV**: la TV anuncia en su saludo las listas que tiene
+  (`src:<huella>` por cada una, como capacidad). Si lo que se envía es de una
+  de ellas, el LOAD va SIN dirección, usuario ni clave y la TV usa los suyos
+  (`CastReceiverServer.sourceResolver`). Siguen viajando, cifrados en el
+  canal, en tres casos, porque sin ellos la TV no podría reproducir: la TV no
+  tiene esa lista (es el uso de siempre: enviar a una tele sin listas), la TV
+  es anterior (2.24.1: no anuncia nada) o el LOAD es el v1 antiguo. Un
+  teléfono anterior manda sus credenciales a una TV nueva y valen las que
+  manda. Prueba de los cuatro sentidos:
+  `test/services/cast/v2/load_without_credentials_test.dart`.
 
 ## Puerta HTTP (navegadores)
 

@@ -10,6 +10,7 @@
 import 'dart:async';
 
 import '../local_hub/hub_events.dart';
+import 'tv_only_prompts.dart';
 
 /// Quién pide. No es una escala: cada orden enumera los papeles que admite.
 enum CommandRole {
@@ -73,6 +74,8 @@ abstract final class CommandError {
 
   /// La función está apagada en Ajustes.
   static const off = 'off';
+  /// La TV está con otra cosa (una pregunta en pantalla, otra apertura).
+  static const busy = 'busy';
   static const failed = 'failed';
   static const timeout = 'timeout';
 
@@ -183,10 +186,15 @@ class AppCommand {
     this.args = const {},
     this.enabled,
     this.permission,
+    this.yieldsToPrompts = false,
   });
 
   /// Permiso del pase que hace falta (`HubPermission`). Null = basta el papel.
   final String? permission;
+
+  /// Maneja la pantalla (teclas, texto): mientras haya una pregunta que solo
+  /// se contesta delante de la TV ([TvOnlyPrompts]) contesta `busy`.
+  final bool yieldsToPrompts;
 
   /// `área.verbo`, estable: forma parte del contrato.
   final String name;
@@ -419,6 +427,11 @@ class AppCommands {
       if (context.role != CommandRole.owner &&
           await (_locked?.call() ?? Future.value(false))) {
         return const CommandResult.error(CommandError.locked);
+      }
+      if (command.yieldsToPrompts &&
+          context.role != CommandRole.owner &&
+          TvOnlyPrompts.active) {
+        return const CommandResult.error(CommandError.busy);
       }
       final result = await command.run(context, args);
       // Última barrera: ninguna orden saca direcciones ni credenciales.

@@ -231,6 +231,7 @@ class CastReceiverServer {
     this.onPinChanged,
     this.silentPairing = const Duration(seconds: 18),
     this.maxPairing = const Duration(seconds: 90),
+    this.sourceResolver,
     this.maxCallsPerSecond = 20,
     this.maxCallsPerMinute = 300,
   })  : _fixedPin = pin != null,
@@ -387,6 +388,13 @@ class CastReceiverServer {
   /// Órdenes que un aparato puede pedir por segundo (ráfaga) y por minuto.
   final int maxCallsPerSecond;
   final int maxCallsPerMinute;
+
+  /// Dirección, usuario y clave de la lista de ESTE aparato con esa huella
+  /// ([castSourceKey]), o null si no la tiene. Con ella se atiende un LOAD que
+  /// llega sin credenciales (el que manda un aparato que vio la huella en
+  /// nuestro saludo).
+  final Future<({String url, String username, String password})?> Function(
+      String source)? sourceResolver;
 
   /// Avisa a [socket] de [event], en la caja de su conexión. Sin efecto si no
   /// está emparejado o ya se fue.
@@ -926,9 +934,26 @@ class CastReceiverServer {
             // pequeño respiro deja salir el frame antes del cierre.
             // Se lee entero antes de tomar el control: un envío ilegible no debe
             // echar a quien está reproduciendo.
-            final creds = await CastCrypto.decryptJson(
+            var creds = await CastCrypto.decryptJson(
                 sessionKey!, msg['creds'] as Map<String, dynamic>);
             final ct = (msg['ct'] as String?) ?? 'live';
+            // Sin credenciales y con la huella de una lista: son las de aquí.
+            // Si este aparato no la tiene (se borró tras el saludo), el LOAD no
+            // se puede atender y sigue su camino de siempre: «ilegible».
+            final loadSource = wireString(msg['src']);
+            if ((creds['url'] as String? ?? '').isEmpty &&
+                (creds['user'] as String? ?? '').isEmpty &&
+                ct != 'file' &&
+                loadSource.isNotEmpty) {
+              final own = await sourceResolver?.call(loadSource);
+              if (own != null) {
+                creds = {
+                  'url': own.url,
+                  'user': own.username,
+                  'pass': own.password,
+                };
+              }
+            }
             final rawUrl = creds['url'] as String;
             final url = castUrlAllowed(rawUrl) ? rawUrl : '';
             // Cola v2. Ilegible o vacía → se reproduce el título suelto.
