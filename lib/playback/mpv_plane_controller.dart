@@ -12,7 +12,9 @@ import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
 import 'package:rensi_iptv/playback/video_surface_strategy.dart';
+import 'package:rensi_iptv/qa/qa_cadencia.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
@@ -419,8 +421,17 @@ class MpvPlaneController {
     final p = await _read(const ['container-fps']);
     final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
     if (fps <= 0) return;
-    _note('cadencia', {'fps': fps.toStringAsFixed(2)});
-    await _invoke('cadencia', fps);
+    var hint = fps;
+    if (kRensiQa) {
+      try {
+        hint = qaPlaneHint(await qaPlaneHintPref.read(), fps);
+      } catch (_) {}
+    }
+    _note('cadencia', {
+      'fps': fps.toStringAsFixed(2),
+      'pista': hint <= 0 ? 'no' : hint.toStringAsFixed(2),
+    });
+    await _invoke('cadencia', hint);
   }
 
   void _keepScreenOn(bool playing) =>

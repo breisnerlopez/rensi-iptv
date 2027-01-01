@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:rensi_iptv/qa/qa_cadencia.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/playback/live_start.dart';
@@ -5521,6 +5522,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // PROGRESIVO no se toca ni se suaviza.
         set('deinterlace', 'yes');
         await Future.wait(sent);
+        if (kRensiQa) {
+          // Solo la app de pruebas: opciones de sincronía que se están midiendo.
+          final extra = qaMpvOptions(await qaMpv.read());
+          for (final e in extra.entries) {
+            await MpvProperties.write(_player, e.key, e.value);
+            final now = await MpvProperties.read(_player, e.key);
+            debugPrint('RENSI_QA_MPV ${e.key}=${e.value} '
+                'leido=${now.isEmpty ? '-' : now}');
+          }
+        }
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
       }

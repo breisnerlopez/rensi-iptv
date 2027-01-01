@@ -27,6 +27,24 @@ const qaFreeMb = PrefKey<int>(
   reason: 'solo la app de pruebas: espacio libre fingido',
 );
 
+/// Pista de cadencia del plano de vídeo: vacío (la del vídeo), `off` o `30`.
+/// Ver `qa_cadencia.dart`.
+const qaPlaneHintPref = PrefKey<String>(
+  'qa_plane_hint',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
+/// Opciones de mpv de más (`clave=valor,…`, lista cerrada en
+/// `qa_cadencia.dart`).
+const qaMpv = PrefKey<String>(
+  'qa_mpv',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -35,6 +53,8 @@ const qaPrefs = PrefsFragment(
     qaLavf,
     qaEntrelazadoFiltro,
     qaFreeMb,
+    qaPlaneHintPref,
+    qaMpv,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',
