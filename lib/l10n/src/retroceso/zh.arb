@@ -38,5 +38,6 @@
   "ret_rec_chip_stop": "停止",
   "ret_rec_stopped_slow": "录制已停止：存储设备速度太慢。已录制的内容已保存。",
   "ret_rec_stopped_error": "录制因写入错误而停止。此前录制的内容已保存。",
-  "ret_rec_stopped_channel": "录制已保存：切换频道或退出时已关闭。"
+  "ret_rec_stopped_channel": "录制已保存：切换频道或退出时已关闭。",
+  "ret_chip_last": "上一个"
 }

@@ -38,5 +38,6 @@
   "ret_rec_chip_stop": "Parar",
   "ret_rec_stopped_slow": "La grabación se paró: donde se guarda va demasiado lento. Lo grabado está guardado.",
   "ret_rec_stopped_error": "La grabación se paró por un fallo al escribir. Lo grabado hasta ahí está guardado.",
-  "ret_rec_stopped_channel": "Grabación guardada: se cerró al cambiar de canal o salir."
+  "ret_rec_stopped_channel": "Grabación guardada: se cerró al cambiar de canal o salir.",
+  "ret_chip_last": "Anterior"
 }

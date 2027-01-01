@@ -38,5 +38,6 @@
   "ret_rec_chip_stop": "Stoppen",
   "ret_rec_stopped_slow": "Die Aufnahme wurde beendet: Der Speicher ist zu langsam. Das Aufgenommene ist gespeichert.",
   "ret_rec_stopped_error": "Die Aufnahme wurde wegen eines Schreibfehlers beendet. Das bis dahin Aufgenommene ist gespeichert.",
-  "ret_rec_stopped_channel": "Aufnahme gespeichert: Sie wurde beim Senderwechsel oder Verlassen beendet."
+  "ret_rec_stopped_channel": "Aufnahme gespeichert: Sie wurde beim Senderwechsel oder Verlassen beendet.",
+  "ret_chip_last": "Vorheriger"
 }

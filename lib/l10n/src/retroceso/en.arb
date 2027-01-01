@@ -69,5 +69,6 @@
   "ret_rec_chip_stop": "Stop",
   "ret_rec_stopped_slow": "Recording stopped: the storage it saves to is too slow. What was recorded is saved.",
   "ret_rec_stopped_error": "Recording stopped because of a write error. What was recorded up to then is saved.",
-  "ret_rec_stopped_channel": "Recording saved: it was closed when you changed channel or left."
+  "ret_rec_stopped_channel": "Recording saved: it was closed when you changed channel or left.",
+  "ret_chip_last": "Previous"
 }
