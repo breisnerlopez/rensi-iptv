@@ -73,6 +73,10 @@ Lo recibido se guarda 10 s antes (`HistorySync.resumeBack`) y se recuerda de qu�
   «no es un ajuste de la persona» (datos atados a una lista o a un título, direcciones, avisos ya vistos); lo
   recibido de otro aparato pasa por `device_fit.dart` igual que al restaurar una copia. Hasta entonces cruza la
   lista cerrada de 16, con su guarda en `test/services/sync/synced_settings_test.dart`.
+  Condiciones del revisor de esa rama, que la regla debe cumplir: `volume` no cruza nunca (puede dejar mudo el
+  destino); `audio_delay_ms.` solo para salidas con nombre propio; `video_decoder_mode` y `video_surface` solo
+  con validación en destino («Automático» con aviso si no se pueden validar). Hoy ninguno de los cuatro cruza
+  (`driveDeviceBoundKeys`).
 - «Activar también en {aparato}» desde la otra tele: necesita el módulo de red local.
 
 ## Decisión abierta para el dueño: cómo se da de alta la segunda tele
