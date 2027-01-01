@@ -47,8 +47,10 @@ final _english = RegExp(
 
 /// Trozos ingleses que se quedan así: cabecera HTTP, la tecla «Live TV» del
 /// mando (así viene rotulada), nombre del proyecto del
-/// que parte Rensi y direcciones.
-final _kept = RegExp(r'User-Agent|Another IPTV Player|Live TV|https?://\S+');
+/// que parte Rensi, direcciones y la palabra clave `select` de un mensaje ICU
+/// (`{parte, select, …}`), que no es texto.
+final _kept = RegExp(
+    r'User-Agent|Another IPTV Player|Live TV|https?://\S+|\{\w+, select,');
 
 List<String> englishWords(String text) => [
       for (final m in _english.allMatches(text.replaceAll(_kept, ''))) m[0]!

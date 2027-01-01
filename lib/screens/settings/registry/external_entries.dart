@@ -9,7 +9,9 @@
 // Un ajuste sencillo —una preferencia y su fila— no pasa por aquí: basta con
 // `setting:` en el `PrefKey` de `lib/repositories/prefs/<flujo>_prefs.dart`.
 import 'package:flutter/widgets.dart' show Widget;
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -50,6 +52,18 @@ bool _declared(String name) =>
     PrefsRegistry.find(name) != null && !awaitingConsumer.contains(name);
 
 final externalEntries = <SettingsEntry>[
+  // «Detalles con alma»: los tres interruptores, en su grupo. Al cambiarlos
+  // se refresca lo que leen las pantallas (`AlmaSwitches.now`).
+  for (final key in almaPrefs.keys)
+    prefEntry(
+      key.name,
+      key.setting!,
+      group: (loc) => loc.alma_group,
+      onChanged: (_, store, value) async {
+        await store.write(key.name, value);
+        await AlmaSwitches.read();
+      },
+    ),
   CardEntry(
     id: 'trakt',
     category: trakt.SettingsCategory.accounts,

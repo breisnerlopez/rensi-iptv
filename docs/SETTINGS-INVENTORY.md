@@ -126,6 +126,9 @@ montado.
 | Márgenes de pantalla | `tv_overscan` | sí | no | `tv_overscan` | `0.0` |
 | Al abrir Rensi, ir a | `start_section` | sí | sí | `start_section` | `home` |
 | Datos del título enfocado | `home_context_strip` | sí | no | `home_context_strip` | `true` |
+| Detalles sobre lo que ves | `alma_detalles` | sí | sí | `alma_detalles` | `true` |
+| Sorpresas escondidas | `alma_huevos` | sí | sí | `alma_huevos` | `true` |
+| Juegos de la sala de atrás | `alma_juegos` | sí | sí | `alma_juegos` | `true` |
 | Avisos de episodios nuevos | `discovery_notify_episodes` | no | sí | `discovery_notify_episodes` | `false` |
 
 ### Inicio de Google TV

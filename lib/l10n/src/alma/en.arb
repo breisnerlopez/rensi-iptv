@@ -1,0 +1,156 @@
+{
+  "alma_group": "Details with soul",
+  "alma_set_details": "Details about what you watch",
+  "alma_set_details_help": "Short lines on title pages and Home: when you left off, how much is left. The end time is always shown.",
+  "alma_set_eggs": "Hidden surprises",
+  "alma_set_eggs_help": "Small finds for the curious. Never over the video.",
+  "alma_set_games": "Back room games",
+  "alma_set_games_help": "Hidden games. They use no memory until opened.",
+  "alma_ends_tomorrow": "Ends tomorrow at {time}",
+  "@alma_ends_tomorrow": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "alma_dur_hm": "{hours} h {minutes} min",
+  "@alma_dur_hm": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_dur_h": "{hours} h",
+  "@alma_dur_h": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_dur_m": "{minutes} min",
+  "@alma_dur_m": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_eps_left": "{n, plural, =1{1 episode left} other{{n} episodes left}}",
+  "@alma_eps_left": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_eps_left_time": "{n, plural, =1{1 episode left · {time}} other{{n} episodes left · {time}}}",
+  "@alma_eps_left_time": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "alma_left_today": "{part, select, dawn{You left off in the small hours} morning{You left off this morning} afternoon{You left off this afternoon} evening{You left off this evening} night{You left off tonight} other{You left off today}}",
+  "@alma_left_today": {
+    "placeholders": {
+      "part": {
+        "type": "String"
+      }
+    }
+  },
+  "alma_left_yesterday": "{part, select, dawn{You left off early yesterday} morning{You left off yesterday morning} afternoon{You left off yesterday afternoon} evening{You left off yesterday evening} night{You left off last night} other{You left off yesterday}}",
+  "@alma_left_yesterday": {
+    "placeholders": {
+      "part": {
+        "type": "String"
+      }
+    }
+  },
+  "alma_left_weekday": "You left off {day, select, d1{on Monday} d2{on Tuesday} d3{on Wednesday} d4{on Thursday} d5{on Friday} d6{on Saturday} d7{on Sunday} other{a few days ago}} {part, select, dawn{before dawn} morning{morning} afternoon{afternoon} evening{evening} night{night} other{around then}}",
+  "@alma_left_weekday": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "part": {
+        "type": "String"
+      }
+    }
+  },
+  "alma_left_days": "{n, plural, other{You left off {n} days ago}}",
+  "@alma_left_days": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_left_weeks": "{n, plural, =1{You left off a week ago} other{You left off {n} weeks ago}}",
+  "@alma_left_weeks": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_left_months": "{n, plural, =1{You left off a month ago} other{You left off {n} months ago}}",
+  "@alma_left_months": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_left_years": "{n, plural, =1{You left off a year ago} other{You left off {n} years ago}}",
+  "@alma_left_years": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_seen_today": "You watched it today",
+  "alma_seen_yesterday": "You watched it yesterday",
+  "alma_seen_days": "{n, plural, other{You watched it {n} days ago}}",
+  "@alma_seen_days": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_seen_weeks": "{n, plural, =1{You watched it a week ago} other{You watched it {n} weeks ago}}",
+  "@alma_seen_weeks": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_seen_months": "{n, plural, =1{You watched it a month ago} other{You watched it {n} months ago}}",
+  "@alma_seen_months": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "alma_seen_years": "{n, plural, =1{You watched it a year ago} other{You watched it {n} years ago}}",
+  "@alma_seen_years": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
+}

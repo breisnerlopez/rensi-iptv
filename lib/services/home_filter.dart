@@ -23,6 +23,16 @@ import 'package:rensi_iptv/services/service_locator.dart';
 class HomeFilter {
   const HomeFilter._(this.hidden, this.locked, this.adult, this._hasPin, this._unlocked);
 
+  /// Una foto hecha a mano, sin base ni preferencias (pruebas de las reglas).
+  @visibleForTesting
+  const HomeFilter.debug({
+    this.hidden = const {},
+    this.locked = const {},
+    this.adult = const {},
+    bool hasPin = false,
+  })  : _hasPin = hasPin,
+        _unlocked = false;
+
   final Set<String> hidden, locked;
 
   /// `lista|tipo|categoría`, como en [DiscoveryScope.adult].
@@ -147,6 +157,12 @@ class HomeFilter {
     final rules = await LiveRules.load(playlistId);
     return !rules.isHidden(item) && !(_hasPin && rules.asksPin(item));
   }
+
+  /// La categoría de cada fila de historial de [playlistId], por `streamId`
+  /// (una consulta; la misma de [watched]). Para `AlmaPrivacy.mentionable`.
+  Future<Map<String, String?>> categoriesOf(
+          String playlistId, List<WatchHistory> rows) async =>
+      rows.isEmpty ? const {} : _library.watchedCategories(playlistId, rows);
 
   /// Lo de «Seguir viendo» de [playlistId] que se puede enseñar.
   Future<List<WatchHistory>> watched(
