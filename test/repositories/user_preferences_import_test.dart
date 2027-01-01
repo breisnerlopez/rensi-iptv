@@ -11,17 +11,16 @@ void main() {
 
   group('UserPreferences.importSettings', () {
     test('rejects volume values outside [0, 100]', () {
-      Object? restored(double value) => PrefsRegistry.parse({'volume': value},
-              scope: PrefScope.backupPerModel)
-          .values['volume'];
+      Object? restored(double value) =>
+          PrefsRegistry.parse({'volume': value}).values['volume'];
       expect(restored(9001), 100.0);
       expect(restored(-5), 0.0);
     });
 
-    test('el volumen es de cada modelo: no entra como un ajuste más', () async {
+    test('el volumen es un ajuste más: entra', () async {
       await UserPreferences.setVolume(40);
       await UserPreferences.importSettings({'volume': 90.0});
-      expect(await UserPreferences.getVolume(), 40);
+      expect(await UserPreferences.getVolume(), 90);
     });
 
     test('clamps subtitle font size to a sane range', () async {

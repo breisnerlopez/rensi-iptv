@@ -11,28 +11,29 @@ String? Function(String) _oneOf(Set<String> valid) =>
 
 /// De fábrica nada cambia respecto a no tener estos ajustes.
 ///
+/// Viajan a cualquier aparato. El envolvente directo solo se usa si el motor
+/// de este aparato lo admite (`EngineFeatures`) y el equipo de sonido no ha
+/// fallado aquí (`audio_surround_failed`, que no viaja); el retraso va por
+/// aparato de salida, así que solo actúa donde esté conectado el mismo.
+///
 /// `auto`: multicanal si el equipo lo admite · `stereo` · `passthrough`.
 final audioPassthroughPref = PrefKey<String>(
   'audio_passthrough',
   defaultValue: 'stereo',
-  scope: PrefScope.backupPerModel,
   normalize: _oneOf(const {'auto', 'stereo', 'passthrough'}),
 );
 
 /// Baja lo fuerte y sube lo bajo.
-const audioNightPref = PrefKey<bool>('audio_night_mode',
-    defaultValue: false, scope: PrefScope.backupPerModel);
+const audioNightPref =
+    PrefKey<bool>('audio_night_mode', defaultValue: false);
 
 /// Refuerzo de diálogos: 0 no, 1 medio, 2 alto.
 const audioDialoguePref = PrefKey<int>('audio_dialogue_boost',
-    defaultValue: 0, scope: PrefScope.backupPerModel, normalize: _level);
+    defaultValue: 0, normalize: _level);
 
 /// Retraso del sonido en ms, uno por aparato de salida (`audio_delay_ms.arc`).
 const audioDelayPref = PrefKey<int>('audio_delay_ms.',
-    defaultValue: 0,
-    family: true,
-    scope: PrefScope.backupPerModel,
-    normalize: _delay);
+    defaultValue: 0, family: true, normalize: _delay);
 
 const audioSurroundFailedPref = PrefKey<List<String>>(
   'audio_surround_failed',
@@ -46,13 +47,11 @@ const audioSurroundFailedPref = PrefKey<List<String>>(
 final afrModePref = PrefKey<String>(
   'afr_mode',
   defaultValue: 'off',
-  scope: PrefScope.backupPerModel,
   normalize: _oneOf(const {'off', 'seamless', 'always'}),
 );
 final afrScopePref = PrefKey<String>(
   'afr_scope',
   defaultValue: 'all',
-  scope: PrefScope.backupPerModel,
   normalize: _oneOf(const {'all', 'vod', 'live'}),
 );
 

@@ -15,7 +15,7 @@ final corePrefs = PrefsFragment(
     const PrefKey<String>('last_playlist', defaultValue: ''),
     // El mismo número suena muy distinto en una TV y en un teléfono.
     const PrefKey<double>('volume',
-        defaultValue: 100, scope: PrefScope.backupPerModel),
+        defaultValue: 100),
     const PrefKey<String>('audio_track',
         defaultValue: 'auto', normalize: trackPreference),
     const PrefKey<String>('subtitle_track',
@@ -57,19 +57,19 @@ final corePrefs = PrefsFragment(
     const PrefKey<bool>('tv_home_publish_series', defaultValue: true),
     const PrefKey<bool>('tv_home_publish_live', defaultValue: true),
     const PrefKey<bool>('tv_home_watch_next', defaultValue: true),
-    // El plano de vídeo de hardware depende del chip de cada aparato.
+    // Viaja la preferencia. El plano de hardware depende del chip: al llegar
+    // de otro aparato la valida `DeviceFit` y, si aquí no vale, «Automático».
     PrefKey<String>(
       'video_surface',
       defaultValue: 'auto',
-      scope: PrefScope.backupPerModel,
       normalize: (v) =>
           RegExp(r'^[a-z0-9_]{1,40}$').hasMatch(v) ? v : null,
     ),
-    // El decodificador bueno en un teléfono puede dejar una TV en verde.
+    // Viaja la preferencia. El decodificador bueno en un teléfono puede dejar
+    // una TV en verde: al llegar de otro aparato la valida `DeviceFit`.
     PrefKey<String>(
       'video_decoder_mode',
       defaultValue: 'auto',
-      scope: PrefScope.backupPerModel,
       normalize: (v) =>
           RegExp(r'^[a-z0-9_]{1,40}$').hasMatch(v) ? v : null,
     ),

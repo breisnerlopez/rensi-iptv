@@ -75,13 +75,12 @@ class UserPreferences {
   ///
   /// New keys are better declared in `lib/repositories/prefs/<flow>_prefs.dart`;
   /// both ways feed [PrefsRegistry], and its declaration wins when a key is in
-  /// both (that is how [_keyVideoDecoder] travels, tagged with the device
+  /// both (that is how [_keyCastTvName] travels, tagged with the device
   /// model, while staying out of [exportSettings]).
   static const List<String> deviceLocalKeys = [
     // Cast pairing identity of this device; cloning it would make two devices
     // impersonate each other on the LAN.
     _keyCastDeviceId,
-    _keyVideoDecoder,
     // Learnt from this device's own decoder failures: never travels.
     _keyVideoDecoderMemory,
     // Confirmed by eye on this screen.
@@ -121,6 +120,8 @@ class UserPreferences {
   static const List<String> _backupKeys = [
     _keyLastPlaylist,
     _keyVolume,
+    // La preferencia viaja; el aparato que la recibe la valida (DeviceFit).
+    _keyVideoDecoder,
     _keyAudioTrack,
     _keySubtitleTrack,
     _keyVideoQuality,

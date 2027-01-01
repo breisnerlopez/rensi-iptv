@@ -23,6 +23,7 @@ import 'backup_format.dart';
 import 'backup_report.dart';
 import 'backup_tables.dart';
 import '../history_received.dart';
+import 'device_fit.dart';
 import 'device_model.dart';
 import 'same_account.dart';
 import 'source_references.dart';
@@ -79,27 +80,38 @@ class ParsedBackup {
     Map<String, dynamic> map(Object? raw) =>
         raw is Map<String, dynamic> ? raw : const {};
 
-    final settings = PrefsRegistry.parse(map(payload['settings']));
-    final ignored = [...settings.unknown];
+    final model = await DeviceModel.current();
+    final models = {...map(payload['deviceSettings'])}
+      ..removeWhere((_, v) => v is! Map<String, dynamic>);
+    // Hasta la 2.24.2 los ajustes de vídeo, sonido y pantalla viajaban
+    // etiquetados con el modelo y solo volvían a él. Hoy son ajustes de la
+    // aplicación: los de este modelo y, si no, los del aparato que hizo la
+    // copia, se aplican. Lo que la copia ya trae entre los generales manda.
+    final tagged = <String, dynamic>{
+      if (header.deviceModel != model) ...map(models[header.deviceModel]),
+      ...map(models[model]),
+    }..removeWhere(
+        (name, _) => PrefsRegistry.find(name)?.scope != PrefScope.backup);
+    final general = {...tagged, ...map(payload['settings'])};
+    final untrusted = header.formatVersion == 1 &&
+        general.containsKey(_decoderMode) &&
+        !_decoderTravels(general);
+    if (untrusted) general.remove(_decoderMode);
+    final settings = PrefsRegistry.parse(general);
+    final ignored = [...settings.unknown, if (untrusted) _decoderMode];
     invalid += settings.invalid.length;
 
-    final model = await DeviceModel.current();
-    final models = {...map(payload['deviceSettings'])};
+    // Lo que sigue siendo de cada aparato (rutas, nombre en la red).
     final own = models.remove(model);
     ImportedPrefs? ownParsed;
     if (own is Map<String, dynamic>) {
-      ownParsed = PrefsRegistry.parse(own, scope: PrefScope.backupPerModel);
+      ownParsed = PrefsRegistry.parse(
+        {...own}..removeWhere((name, _) => tagged.containsKey(name)),
+        scope: PrefScope.backupPerModel,
+      );
       ignored.addAll(ownParsed.unknown);
       invalid += ownParsed.invalid.length;
     }
-    if (header.formatVersion == 1) {
-      final untagged = _untaggedSettings(map(payload['settings']));
-      ignored.removeWhere((name) =>
-          untagged.values.containsKey(name) || untagged.invalid.contains(name));
-      invalid += untagged.invalid.length;
-      if (untagged.values.isNotEmpty) ownParsed = untagged;
-    }
-    models.removeWhere((_, v) => v is! Map<String, dynamic>);
 
     final secrets = <String, String>{};
     map(payload['credentials']).forEach((name, value) {
@@ -198,21 +210,9 @@ class ParsedBackup {
 
   static const _decoderMode = 'video_decoder_mode';
 
-  /// Ajustes que hoy son de cada modelo de aparato y que el formato 1 llevaba
-  /// entre los demás, sin decir de cuál eran: se dan por elegidos en este.
-  /// El resto de claves de 2.23.0 se llama igual y no necesita equivalencia.
-  static const _untagged = ['volume', _decoderMode];
-
-  static ImportedPrefs _untaggedSettings(Map<String, dynamic> settings) =>
-      PrefsRegistry.parse({
-        for (final name in _untagged)
-          if (settings.containsKey(name) &&
-              (name != _decoderMode || _decoderTravels(settings)))
-            name: settings[name],
-      }, scope: PrefScope.backupPerModel);
-
-  /// `hw_copy` no: ninguna versión publicada con ese formato lo ofrecía, y en
-  /// algunas TV deja la imagen corrupta sin que la app pueda notarlo.
+  /// El decodificador de una copia de formato 1. `hw_copy` no: ninguna versión
+  /// publicada con ese formato lo ofrecía, y en algunas TV deja la imagen
+  /// corrupta sin que la app pueda notarlo.
   static bool _decoderTravels(Map<String, dynamic> settings) =>
       settings[_decoderMode] != 'hw_copy' &&
       // Versión de pruebas que anotaba el aparato: no se sabe si es este.
@@ -320,6 +320,9 @@ class BackupRestorer {
   bool get _keepLocal => strategy == BackupMergeStrategy.keepLocal;
 
   List<Download> _orphans = const [];
+
+  /// Ajustes de vídeo de otro aparato que aquí se han dejado en «Automático».
+  List<String> _adjusted = const [];
 
   /// Listas de la copia que aquí ya están dadas de alta con otro id (se
   /// volvieron a añadir a mano). Se queda el de aquí y todo lo que la copia
@@ -437,6 +440,7 @@ class BackupRestorer {
       ignoredKeys: backup.ignoredKeys,
       invalidItems: backup.invalidItems,
       waitingForModels: backup.otherModels.keys.toList(),
+      adjustedForDevice: _adjusted,
     );
   }
 
@@ -464,6 +468,13 @@ class BackupRestorer {
       }
     }
 
+    // Lo elegido a mano en otro aparato puede dejar este sin imagen.
+    if (backup.header.deviceModel != await DeviceModel.current()) {
+      _adjusted = await DeviceFit.apply(values, current: {
+        for (final key in DeviceFit.keys) key: prefs.get(key),
+      });
+    }
+
     final drop = <String>[];
     if (_replace && backup.complete) {
       for (final name in prefs.getKeys()) {
@@ -478,7 +489,7 @@ class BackupRestorer {
     }
 
     final others = backup.complete && _replace
-        ? backup.otherModels
+        ? {...backup.otherModels}
         : {
             ...BackupCollector.otherModels(prefs),
             if (!_keepLocal) ...backup.otherModels,
@@ -487,6 +498,21 @@ class BackupRestorer {
                 if (!BackupCollector.otherModels(prefs).containsKey(e.key))
                   e.key: e.value,
           };
+
+    // Lo que hoy es un ajuste de la aplicación ya no se guarda «para otro
+    // modelo»: una copia antigua lo dejaría ahí para siempre y volvería, ya
+    // viejo, en cada copia nueva.
+    for (final entry in others.entries.toList()) {
+      final kept = entry.value is Map<String, dynamic>
+          ? ({...entry.value as Map<String, dynamic>}..removeWhere((name, _) =>
+              PrefsRegistry.find(name)?.scope == PrefScope.backup))
+          : const <String, dynamic>{};
+      if (kept.isEmpty) {
+        others.remove(entry.key);
+      } else {
+        others[entry.key] = kept;
+      }
+    }
 
     for (final name in drop) {
       _oldPrefs[name] = prefs.get(name);
