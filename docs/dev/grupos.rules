@@ -1,0 +1,136 @@
+rules_version = '2';
+
+// Reglas de Firestore para los grupos de Rensi IPTV.
+// Se pegan enteras en Firestore > Rules (Reglas) y se publican.
+//
+// El servicio solo guarda bloques cifrados: estas reglas deciden QUIÉN puede
+// leer o escribir cada documento y CUÁNTO, nunca qué hay dentro.
+//
+// Límites: 10 miembros por grupo, un grupo creado por identidad, 200 kB por
+// documento de miembro, invitaciones de 7 días como mucho.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function groupDoc(g) { return /databases/$(db)/documents/groups/$(g); }
+    function memberDoc(g, u) {
+      return /databases/$(db)/documents/groups/$(g)/members/$(u);
+    }
+    function ownerDoc(u) { return /databases/$(db)/documents/owners/$(u); }
+    function isMember(g) { return signedIn() && exists(memberDoc(g, me())); }
+    function isOwner(g) {
+      return signedIn() && get(groupDoc(g)).data.owner == me();
+    }
+    // El contador de miembros del grupo sube o baja justo uno en esta misma
+    // escritura: así nadie entra ni sale sin que conste.
+    function countMoves(g, step) {
+      return getAfter(groupDoc(g)).data.n == get(groupDoc(g)).data.n + step;
+    }
+    function validBlob(d) {
+      return d.keys().hasOnly(['blob', 'at', 'inv', 'v'])
+        && d.blob is bytes && d.blob.size() <= 200000
+        && d.at == request.time
+        && d.inv is string && d.inv.size() <= 64
+        && d.v is int;
+    }
+
+    // Qué grupo creó cada identidad: una sola vez a la vez.
+    match /owners/{u} {
+      allow get: if signedIn() && u == me();
+      allow create: if signedIn() && u == me()
+        && request.resource.data.keys().hasOnly(['g'])
+        && request.resource.data.g is string
+        && getAfter(groupDoc(request.resource.data.g)).data.owner == me();
+      // Solo se libera borrando el grupo.
+      allow delete: if signedIn() && u == me()
+        && !existsAfter(groupDoc(resource.data.g));
+    }
+
+    // Invitaciones. Su identificador sale del código y no se puede adivinar:
+    // se leen de una en una y nunca se listan.
+    match /invites/{i} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['g', 'k', 'exp', 'by'])
+        && request.resource.data.by == me()
+        && request.resource.data.g is string
+        && isOwner(request.resource.data.g)
+        && request.resource.data.k is bytes
+        && request.resource.data.k.size() <= 128
+        && request.resource.data.exp is timestamp
+        && request.resource.data.exp > request.time
+        && request.resource.data.exp <= request.time + duration.value(7, 'd');
+      allow delete: if signedIn() && resource.data.by == me();
+    }
+
+    match /groups/{g} {
+      // El identificador es aleatorio de 128 bits y el nombre va cifrado:
+      // quien lo lee ya conoce el grupo. Nunca se listan.
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['owner', 'meta', 'n', 'created'])
+        && request.resource.data.owner == me()
+        && request.resource.data.n == 1
+        && request.resource.data.meta is bytes
+        && request.resource.data.meta.size() <= 2048
+        && request.resource.data.created == request.time
+        && getAfter(ownerDoc(me())).data.g == g
+        && existsAfter(memberDoc(g, me()));
+      // Lo único que cambia es el contador de miembros.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
+        && request.resource.data.n is int
+        && (
+          // Entro: no estaba y quedo dentro. Máximo 10.
+          (request.resource.data.n == resource.data.n + 1
+            && request.resource.data.n <= 10
+            && !exists(memberDoc(g, me()))
+            && existsAfter(memberDoc(g, me())))
+          // Salgo: estaba y ya no estoy.
+          || (request.resource.data.n == resource.data.n - 1
+            && exists(memberDoc(g, me()))
+            && !existsAfter(memberDoc(g, me())))
+          // Quien creó el grupo expulsa a alguien.
+          || (resource.data.owner == me()
+            && request.resource.data.n == resource.data.n - 1
+            && request.resource.data.n >= 1)
+        );
+      allow delete: if signedIn() && resource.data.owner == me();
+
+      // Un documento por miembro. Solo lo escribe su dueño.
+      match /members/{u} {
+        allow read: if isMember(g);
+        allow create: if signedIn() && u == me()
+          && validBlob(request.resource.data)
+          && (
+            // Quien crea el grupo entra con él.
+            (!exists(groupDoc(g)) && getAfter(groupDoc(g)).data.owner == me())
+            // Los demás, con una invitación viva de ESTE grupo y sin veto.
+            || (get(/databases/$(db)/documents/invites/$(request.resource.data.inv)).data.g == g
+              && get(/databases/$(db)/documents/invites/$(request.resource.data.inv)).data.exp > request.time
+              && !exists(/databases/$(db)/documents/groups/$(g)/banned/$(me()))
+              && countMoves(g, 1))
+          );
+        allow update: if signedIn() && u == me()
+          && validBlob(request.resource.data)
+          && request.resource.data.inv == resource.data.inv;
+        allow delete: if signedIn() && (
+          // El grupo ya se borró: cada cual retira lo que quede.
+          (!exists(groupDoc(g)) && (u == me() || exists(memberDoc(g, me()))))
+          // Salgo yo, o me expulsa quien creó el grupo.
+          || ((u == me() || get(groupDoc(g)).data.owner == me())
+            && countMoves(g, -1))
+        );
+      }
+
+      // Expulsados: no vuelven a entrar con esa identidad.
+      match /banned/{u} {
+        allow read, delete: if isOwner(g);
+        allow create: if isOwner(g)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+      }
+    }
+  }
+}

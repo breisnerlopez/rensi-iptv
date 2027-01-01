@@ -1,8 +1,10 @@
 # Grupos con otras personas
 
-Estado: **diseño + cliente contra servicio simulado**. La función está apagada de fábrica y no aparece en la
-app hasta que se compile con los datos de un servicio real (ver «Pasos del dueño»). Nada de esto se ha
-desplegado en ningún sitio.
+Estado: **diseño + cimientos contra servicio simulado**. Decidido por el dueño: **Firebase, plan gratuito**.
+El alcance, los nombres y las pantallas los cierra la síntesis del equipo de producto
+(`estado/ideas/grupos.md`); lo que sigue en el apartado 1 es la propuesta de partida, no lo acordado. La
+función está apagada de fábrica y no aparece hasta compilar con los datos del servicio
+(`docs/dev/grupos-pasos-del-dueno.md`). Nada se ha desplegado.
 
 Relación con «Mis aparatos» (`feat/sincronia-aparatos`): aquella une los aparatos de **una** persona a través
 de **su** Google Drive. Esta une a **varias** personas, cada una con su proveedor. Comparten el formato de
@@ -15,7 +17,7 @@ registro y las reglas de fusión (`lib/services/sync/merge_rules.dart`); no comp
 | Crear grupo | Ajustes › Cuentas › Grupo › «Crear grupo». Se pide un nombre de grupo y un apodo. |
 | Invitar | Pantalla con un **código de 8 caracteres** (`K7QM-2XRD`) y su **QR**. Caduca a las 48 h; se puede generar otro o anularlo. |
 | Unirse desde la TV | «Unirme a un grupo» → teclado de 32 teclas con el mando (sin O, I, L ni U) → apodo. En el móvil, el mismo teclado o pegar el código. |
-| Miembros | Lista con apodo, aparato y «visto por última vez». Cada instalación que se une es un miembro. Máximo 8. |
+| Miembros | Lista con apodo, aparato y «visto por última vez». Cada instalación que se une es un miembro. Máximo 10 (lo hacen cumplir las reglas del servicio). |
 | Actividad del grupo | Qué está viendo y qué ha visto cada miembro, con su avance. «Abrir» lo busca en **mi** catálogo. |
 | Seguir donde lo dejó otro | Opción por aparato, apagada: «Adoptar los avances del grupo». Pensada para una casa con varias TV y varias cuentas: el avance más reciente de cualquier miembro pasa a mi «Continuar viendo». |
 | Lista común | Una lista de películas y series (fichas de TMDb) que cualquiera añade o quita. «Recomendar al grupo» desde una ficha = añadirla, con el apodo de quien la puso. |
@@ -23,14 +25,9 @@ registro y las reglas de fusión (`lib/services/sync/merge_rules.dart`); no comp
 | Expulsar | Solo el creador. Borra el documento del miembro, lo veta y anula las invitaciones vivas. |
 | Borrar grupo | Solo el creador. Borra todo en el servicio. El creador no puede «salir» sin borrar (MVP sin traspaso). |
 
-Fuera del MVP, a propósito:
-
-- **«Ver juntos» en tiempo real** (misma película a la vez, pausa común). Necesita canal en directo y tocar el
-  reproductor; se puede montar después sobre el mismo grupo.
-- **Recomendar a una persona concreta** (hoy se recomienda al grupo entero).
-- **Un aparato en varios grupos**, traspaso de creador, rotación de clave tras expulsar.
-- **Una persona con varios aparatos como un solo miembro**: hoy cada aparato es un miembro; si usan el mismo
-  apodo la pantalla los junta. Sus aparatos entre sí ya se igualan con «Mis aparatos».
+Pendiente de la síntesis de producto (se planifica entero, no se recorta): «ver juntos» en tiempo real,
+recomendar a una persona concreta, un aparato en varios grupos, traspaso de creador, rotación de clave al
+expulsar, y una persona con varios aparatos como un solo miembro.
 
 ### Qué se comparte y qué no
 
@@ -52,12 +49,12 @@ La clave es la de `TraktRef.key`, que la app ya usa:
 
 - `m:<tmdb>` película, `e:<tmdb serie>:<temporada>:<episodio>` episodio, cuando el catálogo trae id de TMDb
   o el usuario lo enlazó a mano;
-- si no hay id: `mt:<título normalizado>:<año>` y `et:<título normalizado>:<año o 0>:<t>:<e>`
-  (`TraktMatch.normalize` + `yearOf`). Una película sin año en el nombre **no se comparte**: el título solo
-  produce falsos positivos.
+- película sin id: `mt:<título normalizado>:<año>` (`TraktMatch.normalize` + `yearOf`). Sin año en el nombre
+  **no se comparte**: el título solo produce falsos positivos. Por lo mismo, un episodio solo se comparte si
+  su serie tiene id de TMDb (la app lo aprende al abrir la ficha).
 
 Al recibir, `m:`/`e:` se localizan con `TraktLibrary.locate` (una copia por título, la de mi lista activa si
-la tiene) y `mt:`/`et:` por título normalizado idéntico y mismo año. Lo que no está en mi catálogo se muestra
+la tiene) y `mt:` por título normalizado idéntico y mismo año. Lo que no está en mi catálogo se muestra
 igual en «Actividad», sin botón «Abrir», y queda pendiente por si aparece.
 
 ### Sin red
@@ -89,7 +86,8 @@ Documento de un miembro, antes de cifrar (mismo sobre que el archivo de Drive: `
   «Adoptar avances» se fusionan todos con lo mío (`observeLocal` → `mergeRecords` → `changesToApply` →
   `memoryAfter`, el mismo recorrido que Drive).
 - `list` es **común**: siempre se fusiona. Quitar algo es una lápida (`x`), con la misma vida de 180 días.
-- Límites: 1500 avances (los más recientes) y 500 títulos de lista; comprimido ronda 100 kB.
+- Límites: 500 avances (los más recientes) y 500 títulos de lista; comprimido y cifrado ronda 20 kB. Las reglas
+  rechazan más de 200 kB.
 - Las fechas van en la hora del servicio (cabecera `Date`), con el desfase medido como hace Drive.
 
 ### Cifrado de extremo a extremo
@@ -113,38 +111,23 @@ servicio). Rotar la clave al expulsar queda para después.
 ## 3. Interfaz `GroupBackend`
 
 El servicio es un almacén tonto de documentos opacos; todo lo que tiene valor (fusión, identidad, cifrado)
-vive en la app. Por eso cambiar de proveedor es reescribir una clase.
+vive en la app. Por eso cambiar de proveedor es reescribir una clase. La interfaz está en
+`lib/services/groups/group_backend.dart`: identidad anónima, hora del servicio, crear grupo, invitación
+(poner, borrar, buscar), unirse, leer documentos (todos o solo los escritos después de una hora), escribir el
+mío, salir o expulsar, borrar grupo.
 
-```dart
-abstract class GroupBackend {
-  Future<String> signIn();                                   // id anónimo de esta instalación
-  Future<DateTime> now();                                    // hora del servicio
-  Future<void> createGroup(String groupId, Uint8List meta);
-  Future<void> putInvite(String groupId, GroupInvite invite);
-  Future<void> revokeInvites(String groupId);
-  Future<GroupInvite?> findInvite(String inviteId);
-  Future<void> join(String groupId, String inviteId, Uint8List blob);
-  Future<GroupSnapshot> read(String groupId, {int since});   // meta + documentos cambiados + ids vivos
-  Future<void> put(String groupId, Uint8List blob);          // mi documento
-  Future<void> remove(String groupId, String memberId);      // salir (yo) o expulsar (creador)
-  Future<void> deleteGroup(String groupId);
-}
-```
-
-Implementaciones: `FakeGroupBackend` (memoria, para tests; varios «miembros» comparten un
-`FakeGroupServer`), `FirestoreGroupBackend` (REST, sin SDK; probada contra `tool/fake_grupos`, un servidor
-local en 127.0.0.1 que imita las rutas y las reglas).
+Implementaciones: `MemoryGroupBackend` (`tool/fake_grupos`, en memoria, con las mismas condiciones que las
+reglas; varios sobre un mismo `MemoryGroupServer` son varios aparatos) y `FirestoreGroupBackend` (REST, sin
+SDK), que se prueba contra un servidor local en 127.0.0.1 que imita las rutas de Firestore.
 
 ## 4. Opciones de alojamiento
 
-Escala pedida: 1–50 grupos, ~4 miembros por grupo, ~200 instalaciones. Carga estimada con la TV encendida
-4 h al día: una consulta cada 5 min en primer plano (≈10 000 lecturas/día en total) y una subida al pausar o
-salir de un título (≈4 000 escrituras/día); almacenamiento < 50 MB.
+Comparación hecha para 1–50 grupos. La cuenta fina con el plan elegido está en el apartado 6.
 
 | | (a) Firebase: Firestore + Auth anónima | (b) Supabase | (c) Cloudflare Workers + D1 | (d) Carpeta compartida de Drive |
 |---|---|---|---|---|
 | Coste a esta escala | **0 €** (plan Spark) | 0 € con pausas, o **25 $/mes** | **0 €** | 0 € |
-| Límites gratis | 50 000 lecturas, 20 000 escrituras y 20 000 borrados al día; 1 GiB. Uso previsto: ~20 % | 500 MB, 2 proyectos, 50 000 usuarios/mes | 100 000 peticiones/día; D1: 5 GB, 5 M filas leídas y 100 000 escritas al día. Uso previsto: ~15 % | Cuota de cada usuario |
+| Límites gratis | 50 000 lecturas, 20 000 escrituras y 20 000 borrados al día; 1 GiB. Ver apartado 6 | 500 MB, 2 proyectos, 50 000 usuarios/mes | 100 000 peticiones/día; D1: 5 GB, 5 M filas leídas y 100 000 escritas al día. Uso previsto: ~15 % | Cuota de cada usuario |
 | Si se supera | El servicio se corta hasta medianoche (hora del Pacífico). Nunca cobra sin pasar a Blaze (tarjeta): ahí ~0,06 $/100 000 lecturas | Pro, 25 $/mes | Error hasta medianoche UTC, o 5 $/mes | — |
 | Fiabilidad | Alta; sin pausas por inactividad | **El plan gratis pausa el proyecto tras una semana sin actividad** y hay que reactivarlo a mano | Alta; sin pausas | Mala para esto (ver abajo) |
 | Esfuerzo nuestro | Reglas de seguridad (40 líneas) + cliente REST | Esquema SQL + políticas RLS + funciones + cliente | **Servidor propio** (~300 líneas JS) + esquema + cliente. La seguridad es código nuestro | Alto y frágil |
@@ -187,7 +170,7 @@ se pegan en una consola. El dueño ya tiene cuenta y proyecto de Google por Driv
 - El plan Spark no puede generar un cargo: si alguien abusa, el servicio se corta ese día y nada más.
 - Pega honesta: las reglas no limitan intentos por IP. Adivinar un código vivo es 1 entre 2⁴⁰ por intento y
   cada intento gasta una lectura de la cuota: antes de acertar se agota el día. El daño posible es dejar el
-  servicio sin cuota (molestia, no fuga).
+  servicio sin cuota ese día (molestia, no fuga). Ver apartado 6.
 - Plan B si un día hace falta tiempo real o limitar por IP: **(c) Cloudflare**. Como el servicio solo guarda
   bloques cifrados, portar `GroupBackend` es ~1 día y los grupos se vuelven a crear (no hay migración de
   claves que hacer en el servidor).
@@ -195,51 +178,119 @@ se pegan en una consola. El dueño ya tiene cuenta y proyecto de Google por Driv
 ### Documentos en Firestore
 
 ```
+owners/{uid}                       g: el grupo que creó esta identidad (uno a la vez)
 invites/{inviteId}                 g: id del grupo · k: clave envuelta (bytes) · exp: fecha · by: uid
-groups/{groupId}                   owner: uid · meta: bytes cifrados (nombre) · created: fecha
-groups/{groupId}/members/{uid}     blob: bytes cifrados · at: hora del servidor · inv: inviteId usado · v: formato
-groups/{groupId}/banned/{uid}      (vacío)
+groups/{groupId}                   owner: uid · meta: bytes cifrados (nombre) · n: nº de miembros · created
+groups/{groupId}/members/{uid}     blob: bytes cifrados · at: hora del servidor · inv: invitación usada · v
+groups/{groupId}/banned/{uid}      at
 ```
 
-`groupId` e `inviteId` son aleatorios de 128 bits o más: no se pueden enumerar (las reglas no permiten
-listar `groups` ni `invites`).
+`groupId` e `inviteId` son aleatorios de 128 bits: no se pueden enumerar (las reglas no dejan listar
+`groups` ni `invites`).
 
 ### Reglas de seguridad
 
-El archivo listo para pegar es `docs/dev/grupos.rules`; `tool/fake_grupos` aplica las mismas condiciones y
-sus tests las recorren una a una. En claro:
+El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
 
-1. Nada sin identidad (`request.auth != null`).
-2. `invites`: leer **uno** por su id (`get`), nunca listar. Crear y borrar, solo el creador del grupo.
-3. `groups/{g}`: leer si soy miembro. Crear si `owner` soy yo. Borrar solo el creador.
-4. `members/{uid}`: leer y listar si soy miembro. **Crear** solo el mío, y solo si presento un `inv` que
-   existe, apunta a este grupo y no ha caducado, no estoy vetado y el grupo no está lleno (el creador entra
-   sin invitación). **Actualizar** solo el mío, sin cambiar `inv`. **Borrar** el mío o, el creador, cualquiera.
-5. `blob` ≤ 700 kB y `at` = hora del servidor, siempre.
-6. `banned`: solo el creador escribe.
+1. Nada sin identidad.
+2. `owners`: una identidad solo puede tener **un grupo creado**; se libera al borrarlo.
+3. `invites`: leer **una** por su id, nunca listar. Crear solo quien creó el grupo, con caducidad de 7 días
+   como mucho. Borrar, quien la creó.
+4. `groups/{g}`: crear con `n = 1` junto a mi documento de miembro. Después solo cambia `n`, de uno en uno
+   y en la misma escritura en que alguien entra o sale. **Máximo 10.** Borrar, solo quien lo creó.
+5. `members/{uid}`: leer si soy miembro. **Crear** solo el mío, con una invitación viva de este grupo, sin
+   veto y sumando uno al contador. **Actualizar** solo el mío. **Borrar** el mío o, quien creó el grupo,
+   cualquiera, restando uno.
+6. Cada documento: `blob` ≤ 200 kB y `at` = hora del servidor.
+7. `banned`: solo quien creó el grupo.
 
-## 6. Pasos que solo puede dar el dueño
+Las reglas no pueden limitar por IP ni por ritmo. Lo que sí acotan: tamaño, miembros, grupos por identidad
+y vida de las invitaciones. Google limita por su cuenta las identidades nuevas a 100 por hora y por IP.
 
-Unos 10 minutos, sin tarjeta ni dominio:
+## 6. Cuota: la cuenta y el diseño a prueba de cuota
 
-1. Entrar en <https://console.firebase.google.com> con su cuenta de Google → «Crear proyecto» (o «Añadir
-   Firebase» al proyecto de Google Cloud que ya tiene por Drive). Analytics: no.
-2. Compilación › **Firestore Database** › Crear base de datos › modo **producción** › región `eur3` (Europa)
-   o la más cercana a sus usuarios. La región no se puede cambiar después.
-3. Compilación › **Authentication** › Comenzar › Método de acceso › **Anónimo** › Habilitar.
-4. Firestore › pestaña **Reglas** › pegar el contenido de `docs/dev/grupos.rules` › Publicar.
-5. ⚙ Configuración del proyecto › General: copiar el **ID del proyecto** y la **clave de API web** y
-   pasármelos. No son secretos (van dentro de cualquier app de Firebase), pero no se suben al repositorio:
-   entran al compilar con `--dart-define=RENSI_GROUPS_PROJECT=… --dart-define=RENSI_GROUPS_KEY=…`.
-6. Recomendado: Google Cloud › Credenciales › esa clave › restringirla a las API «Identity Toolkit»,
-   «Token Service» y «Cloud Firestore».
-7. Decidir si quiere un aviso de cuota (Firebase › Uso y facturación › alertas): gratis.
+Límites del plan gratuito (documentación oficial, enero de 2027): 50 000 lecturas, 20 000 escrituras y
+20 000 borrados al día; 1 GiB guardado; 10 GiB de salida de red al mes; documento de 1 MiB. Se renuevan
+hacia la medianoche del Pacífico (02:00–03:00 en Lima). Una consulta vacía cuesta 1 lectura y una regla que
+consulta otro documento, 1 más.
 
-No tiene que: dar tarjeta, comprar dominio, instalar nada, ni tocar este servidor.
+### Lo que gasta un miembro activo al día
+
+App abierta 3 h, 6 pausas o finales, grupo de 5:
+
+| | Lecturas | Escrituras |
+|---|---|---|
+| Al abrir (grupo entero + regla + grupo) | 7 | — |
+| Relectura completa cada hora | 14 | — |
+| Consulta de novedades cada 5 min (2 lecturas cada una) | 72 | — |
+| Cambios de los otros 4 | 24 | — |
+| Subir mi documento al pausar o terminar, más un latido | — | 8 |
+| **Total** | **≈ 117** | **≈ 8** |
+
+El plan gratuito aguanta así unos **400 miembros activos al día** (550 en grupos de 2, 300 en grupos de 10).
+El cuello de botella son las lecturas de la consulta periódica y la salida de red (cada cambio de otro baja
+su documento entero, ~20 kB). Escrituras (2 500 activos) y almacenamiento (50 000 miembros) sobran. No hay
+conexiones abiertas: 400 a la vez son ~1,3 peticiones por segundo.
+
+### Ahorro, de serie
+
+- **Lecturas por cambio:** la consulta pide solo los documentos escritos después del último visto.
+- **Ritmo adaptativo:** cada 5 min con la pantalla del grupo abierta; cada 15 min en el resto de la app;
+  nada con la app en segundo plano ni mientras se reproduce (al pausar o salir, sí).
+- **Documento partido:** `members/{uid}` lleva lo reciente (30 títulos, ~2 kB) y cambia a menudo; el resto
+  va en un segundo documento que casi nunca cambia. Divide por diez la salida de red.
+- **Escrituras agrupadas:** un cambio espera unos segundos de calma (30 s con el reproductor abierto) y como
+  mucho una subida por minuto; sin cambios no se sube.
+- **Caché local:** lo último conocido de cada miembro está en el aparato; las pantallas no leen del servicio.
+
+Con esto, la misma cuota da para unos **1 000 miembros activos al día**.
+
+### Presupuesto y contadores
+
+- La app cuenta sus propias lecturas y escrituras del día (día del Pacífico, como la cuota) y las enseña en
+  Ajustes › Diagnóstico: hoy, ayer y el máximo de la semana.
+- **Presupuesto por aparato:** 150 lecturas y 40 escrituras al día. Al 80 % la consulta periódica baja a una
+  por hora; al 100 % solo se sincroniza al abrir la pantalla del grupo y al pausar o terminar un título.
+  Ningún aparato, ni uno con un fallo, puede gastar la cuota de todos.
+- **Por grupo** no hace falta más tope: son 10 miembros como mucho, cada uno con su presupuesto.
+
+### Al agotarse la cuota del servicio
+
+- El servicio rechaza la petición (la documentación dice que «bloquea el acceso»; el código exacto no lo
+  precisa, la app trata igual un 429 y un `RESOURCE_EXHAUSTED`).
+- La app deja de intentarlo hasta la renovación (medianoche del Pacífico más un margen al azar de hasta
+  20 min, para no llegar todos a la vez) y lo reintenta sola.
+- El usuario ve, solo en las pantallas del grupo: «Se alcanzó el límite diario de sincronización; seguirá
+  mañana». Todo lo demás funciona igual.
+- **No se pierde nada:** lo local manda y se sube después; la fusión no depende del orden.
+- Crear, invitar, unirse y expulsar dicen lo mismo y se pueden repetir al día siguiente.
+
+### Pasar al plan de pago
+
+No exige cambiar la app ni publicar versión: mismo proyecto, misma clave, mismas reglas. Al activar Blaze la
+cuota diaria deja de cortar y se paga lo que la exceda (precio por defecto verificado: 0,03 $ por 100 000
+lecturas, 0,09 $ por 100 000 escrituras, 0,12 $ por GiB de salida pasados 10). Con el diseño de ahorro:
+~4 000 activos al día ≈ 5 $/mes; ~40 000 ≈ 65 $/mes. Las alertas de presupuesto de Google avisan, no cortan.
+
+### Abuso en un producto público
+
+- Acotado por las reglas: tamaño de cada documento, 10 miembros, un grupo creado por identidad,
+  invitaciones de 7 días. Acotado por Google: 100 identidades nuevas por hora y por IP.
+- **No acotado:** alguien con la clave pública puede gastar lecturas a propósito y dejar el servicio sin
+  cuota ese día. No puede leer ni borrar nada de nadie.
+- **App Check no es viable sin SDK:** sus proveedores (Play Integrity) viven en el SDK de Firebase y en los
+  servicios de Google Play, y el proveedor propio exige un servidor con el Admin SDK, que no tenemos.
+- Si el abuso llegara a darse: Blaze con alerta (el coste de un ataque de lecturas es de céntimos por
+  millón) o el porte a Cloudflare, donde el límite por IP es código nuestro.
+
+## Pasos del dueño y región
+
+En `docs/dev/grupos-pasos-del-dueno.md`: guía para el teléfono, reglas listas para pegar, los dos valores
+que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada para Perú: `us-east1`.
 
 ## 7. Qué falta para lo real
 
-- Los pasos 1–5 y compilar con los dos valores.
+- Los pasos del dueño y compilar con los dos valores.
 - Probar `FirestoreGroupBackend` contra el proyecto real (aquí solo contra el simulado): sobre todo que las
   reglas publicadas se comportan como el simulado dice, con el simulador de reglas de la consola.
 - Prueba en dos aparatos reales con proveedores distintos.
