@@ -1,5 +1,6 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
 
 void main() {
@@ -187,5 +188,16 @@ void main() {
       tick(async, 30);
       expect(reopened, 0);
     });
+  });
+
+  test('«Automático» es la predeterminada del canal o, sin ella, la primera',
+      () {
+    expect(autoAudioTrackId(const []), isNull);
+    expect(
+        autoAudioTrackId(const [(id: '1', isDefault: false), (id: '2', isDefault: false)]),
+        '1');
+    expect(
+        autoAudioTrackId(const [(id: '1', isDefault: false), (id: '2', isDefault: true)]),
+        '2');
   });
 }

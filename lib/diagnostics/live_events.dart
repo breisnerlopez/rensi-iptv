@@ -144,6 +144,27 @@ class LiveMonitor {
       }),
       player.stream.playlist.listen((_) => _log.note('apertura', {'n': ++_opens})),
       player.stream.error.listen((_) => _log.note('error_mpv')),
+      // FFmpeg repone la conexión sin que mpv dé el canal por terminado.
+      player.stream.log.listen((l) {
+        final m = _reconnect.firstMatch(l.text);
+        if (m != null) {
+          _log.note('reconexion_interna', {'n': ++_reconnects, 'espera_s': m[1]});
+        }
+      }),
+      // El servidor cerró y no se pudo reponer: el reproductor recarga el canal.
+      player.stream.completed.listen((done) {
+        if (!done || _ended != null) return;
+        _ended = Stopwatch()..start();
+        _endedAt = player.state.position;
+        _log.note('fin_de_flujo', {'n': ++_ends});
+      }),
+      player.stream.position.listen((p) {
+        final ended = _ended;
+        if (ended == null || p <= Duration.zero || p == _endedAt) return;
+        if (player.state.completed) return;
+        _ended = null;
+        _log.note('recarga', {'ms': ended.elapsedMilliseconds});
+      }),
       player.stream.buffering.listen((b) {
         if (b == _buffering) return;
         if (_buffering != null || b) _log.note('cargando', {'si': b});
@@ -159,6 +180,11 @@ class LiveMonitor {
 
   bool? _buffering;
   int _ticks = 0;
+  int _reconnects = 0, _ends = 0;
+  Stopwatch? _ended;
+  Duration? _endedAt;
+  static final _reconnect =
+      RegExp(r'Will reconnect at \d+ in (\d+) second');
 
   /// Mientras pasa algo se mira cada 100 ms, hasta 3 s después de lo último
   /// apuntado: así cada línea lleva la hora con esa precisión.

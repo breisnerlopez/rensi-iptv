@@ -96,7 +96,8 @@ class _DosPistas extends DirectoDePrueba {
   }
 
   void elige(String id) => EventBus().emit('audio_track_changed',
-      PlayerState.audios.firstWhere((t) => t.id == id, orElse: AudioTrack.no));
+      PlayerState.audios.firstWhere((t) => t.id == id,
+          orElse: () => id == 'auto' ? AudioTrack.auto() : AudioTrack.no()));
 }
 
 // Con el libmpv de verdad: de la pista que no está puesta no guarda nada, y de
