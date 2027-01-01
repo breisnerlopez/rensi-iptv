@@ -1967,6 +1967,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _periodicHistoryTimer?.cancel();
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
+    _reconnectGuard.dispose();
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2934,6 +2935,32 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await MpvProperties.write(_player, 'alang',
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
+    // Cada canal, lo suyo: uno continuo repone la conexión; una lista HLS, no.
+    await MpvProperties.write(
+        _player, 'stream-lavf-o', LiveReconnect.optionsFor(contentItem.url));
+  }
+
+  /// Ver [LiveReconnectGuard].
+  late final _reconnectGuard = LiveReconnectGuard(
+    // La posición, que se sabe sin preguntar a mpv (que puede estar ocupado
+    // abriendo): con lo descargado por delante tarda más en notarlo, pero un
+    // canal que se ve nunca cuenta como parado.
+    marker: () => _player.state.playing
+        ? '${_player.state.position.inMilliseconds}'
+        : null,
+    onStuck: _onReconnectStuck,
+  );
+
+  void _onReconnectStuck() {
+    if (!mounted || _playerDisposed || hasError) return;
+    if (contentItem.contentType != ContentType.liveStream) return;
+    final never = _player.state.position <= Duration.zero;
+    LiveReconnect.givenUp(contentItem.url, neverPlayed: never);
+    debugPrint('RENSI_DIRECTO reconexion_interna=agotada visto=${!never}');
+    LiveEvents.instance
+        .note('reconexion_interna agotada', {'visto': never ? 'no' : 'si'});
+    // Sin las opciones, como se abría siempre.
+    unawaited(never ? _reopenWhenFree() : _autoReopen());
   }
 
   /// Lo que hace la vuelta de la red, un vigilante o un reintento tardío.
@@ -4452,6 +4479,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     });
 
+    _player.stream.log.listen((l) {
+      if (l.text.contains('Will reconnect at')) _reconnectGuard.reconnected();
+    });
     _player.stream.error.listen((error) async {
       if (_held) return; // de los que venían detrás del título retenido
       if (error.contains('Failed to open') || error.contains('recognize')) {
@@ -5044,7 +5074,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // como entrelazados (respeta el flag de campo), así que el contenido
         // PROGRESIVO no se toca ni se suaviza.
         set('deinterlace', 'yes');
-        if (isLive) set('stream-lavf-o', LiveReconnect.options);
+        if (isLive) {
+          set('stream-lavf-o',
+              LiveReconnect.optionsFor(widget.contentItem.url));
+        }
         await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
