@@ -1,0 +1,186 @@
+# Batería de regresión del directo (proveedor simulado)
+
+Para no depender de la TV ni del proveedor de verdad cada vez que se toca el
+directo. Un servidor HTTP local se porta como el proveedor medido y el canal se
+abre en el `PlayerWidget` de verdad, con el libmpv de verdad y el relevo local
+(`LiveRelay`) en marcha. Nada de esto sale de la máquina: ni una petición a
+fuera, ni un dato de nadie (los clips son sintéticos y la cuenta, inventada).
+
+El criterio que fija, en palabras del dueño: **nunca queda congelado; si no
+llegan datos reconecta solo; si no puede, lo dice en pantalla y sigue
+reintentando.**
+
+## Piezas
+
+| Qué | Dónde |
+|---|---|
+| Proveedor simulado (servidor, emisión, tirones) | `test/support/proveedor_simulado.dart` |
+| Sus propias pruebas (si él miente, lo demás no vale) | `test/support/proveedor_simulado_test.dart` |
+| Lo común de los escenarios (abrir, mirar, medir, resumir) | `test/support/escenario_directo.dart` |
+| Los escenarios, uno por archivo | `test/regresion_directo/directo_<nombre>_test.dart` |
+| Clips: 1080 entrelazado y 720p, 12 s cada uno | `test/fixtures/directo_1080i.ts`, `directo_720p.ts` (`tool/fixtures_directo.sh`) |
+| Lanzador y tabla de resultados | `tool/regresion_directo.sh`, `tool/regresion_directo_resumen.dart` |
+
+## Lo que reproduce el proveedor simulado
+
+Todo parametrizable desde el constructor o en caliente, con la prueba en marcha:
+
+- **302 → 200 `video/mp2t` continuo**, sin longitud (`redirige`, `otroServidor`).
+- **Ráfaga inicial «del pasado»** (`rafaga`, 10–19 s medidos) y después tiempo
+  real. Una conexión nueva vuelve a empezar esos segundos atrás: **repite lo ya
+  enviado**, byte a byte.
+- **Entrega a tirones** (`Tirones`): 12 pausas/min, mediana 3,5 s, máxima
+  6,6–7,7 s. Ciclo fijo por semilla; `maximaEn` coloca la pausa larga donde
+  convenga.
+- **Cortes de conexión**: `corta()` (cierre limpio) y `corta(rst: true)`.
+- **Parones silenciosos**: `enmudece(s)` (calla la conexión abierta; una nueva
+  sí recibe) y `mudo = true` (calla el proveedor entero).
+- **Página en vez del canal**: `pagina = true` → `200 text/html`, con datos de
+  la cuenta dentro para comprobar que se enmascaran.
+- **403 / 404 / 5xx**: `estado = 503`.
+- **Límite de conexiones a la vez** (`maxConexiones`, 3 de fábrica: rechaza la
+  4.ª) y **cuentas**: `maxALaVez`, `maxPorMinuto`, `conexiones`, `rechazadas`…
+- **Formatos**: `Programa.i1080()` (H.264 con `frame_mbs_only_flag=0`),
+  `Programa.p720()`, `Programa.cambiaA1080i(segundos)` (cambio de resolución a
+  mitad) y `mbps:` para el caudal (14–20 Mbps).
+- **Entrega lenta**: `ritmo: 0.96`.
+
+Dos avisos para quien lo use:
+
+- El **caudal alto se consigue con paquetes de relleno** (PID 0x1FFF): por la
+  red, el relevo y el demultiplexor pasan 16 Mbps, pero la imagen que se
+  decodifica es la del clip (unos 250 kbps). No mide la carga del decodificador.
+- El cliente HTTP de Dart (el del relevo) **no distingue un RST de un cierre
+  limpio** cuando la respuesta no lleva longitud. El simulador manda el RST de
+  verdad (lo comprueba su prueba con un enchufe a pelo), pero el relevo ve las
+  dos cosas igual.
+
+## Escenarios
+
+| Nombre | Qué fija |
+|---|---|
+| `tirones` | 302, ráfaga y tirones: la imagen no se para, sin avisos; el vigilante de silencio corta una vez, aprende y no pasa de 6/min |
+| `cortes` | Cortes limpios y RST alternos en 1080i: empalme exacto (nada repetido ni perdido), sin recarga, una conexión cada vez |
+| `paron` | Calla la conexión → reconecta solo sin notarse. Calla el proveedor → «Reintentando…» nunca antes de 8 s, pocas conexiones, y al volver, imagen sola |
+| `html` | `200 text/html` con el canal viéndose: se dice, se reintenta, 0 datos privados, vuelve solo |
+| `estados` | 5xx y 404 a mitad (se dice y se sigue) y 403 (pantalla de error, y para) |
+| `zapeo` | 15 cambios seguidos con límite de conexiones: nunca dos a la vez, sin fugas de conexiones ni de servidores locales |
+| `bufer` | Búfer de 60 s: empieza a 0,96× una vez, crece sin avisos; en largo se llena y vuelve a 1,00× |
+| `bufer_tope` | Proveedor lento: a los 10 min sin ganar, 1,00× con `sin_progreso` y no baja más |
+| `retroceso` | Pausa, atrás, al directo sin reabrir, y nada en disco al cerrar (recorte de disco, en largo ≥ 18 min) |
+| `caudal` | 16 Mbps y cambio 720p → 1080i a mitad: sin recargar ni reconectar |
+| `entrelazado` | Detección de entrelazado antes de la imagen; decisión «por copia» y memoria por canal |
+
+En cada uno se mira, dos veces por segundo (`CanalSimulado.mira`): que la
+**imagen avanza** (posición y cuadros), cuánto está **parada sin que la pantalla
+lo diga**, si **salta atrás** (una recarga o un empalme que repite), los avisos
+«Reintentando…», las **recargas completas** y, del lado del proveedor,
+conexiones, **máximo a la vez** y **por minuto**. `CanalSimulado.cumple()`
+exige lo que se pide siempre.
+
+## Cómo se ejecuta
+
+**Modo rápido** — entra en la suite normal (`flutter test`), con los tiempos
+comprimidos: unos segundos por escenario.
+
+```
+tool/regresion_directo.sh                # todos, con tabla al final
+tool/regresion_directo.sh cortes zapeo   # solo esos
+flutter test test/regresion_directo/directo_cortes_test.dart
+```
+
+**Modo largo** — `RENSI_SOAK=1`; cada escenario repite su guion durante
+`RENSI_SOAK_MIN` minutos (10 de fábrica; lo previsto es de 10 a 30), con los
+tiempos de verdad (parones de 10–60 s, cortes cada 20–60 s, zapeo cada 2–4 s).
+No entra en la suite: se lanza a mano.
+
+```
+tool/regresion_directo.sh --largo            # 10 min cada uno
+tool/regresion_directo.sh --largo 30 paron   # 30 min de «paron»
+```
+
+Dos cosas solo se ven de verdad en largo: el búfer llenándose hasta 60 s y
+volviendo a 1,00× (`bufer`), el tope `sin_progreso` con reloj real
+(`bufer_tope`, con 12 min o más) y el recorte de disco del retroceso
+(`retroceso`, con 18 min o más: la ventana es de 15).
+
+Cada escenario, acabe bien o mal, deja una línea `REGRESION <nombre> {…}` en su
+salida y `build/regresion_directo/<nombre>.json`; el lanzador las junta en
+`build/regresion_directo/RESUMEN.md`, que se lee de un vistazo.
+
+## Fallos conocidos
+
+Si un escenario encuentra algo que la app no cumple, **no se tapa**: la
+comprobación se envuelve en `falloConocido(resumen, 'explicación', () => …)`.
+Se ejecuta igual y tiene que fallar; el resumen sale como `FALLO CONOCIDO` con
+la explicación, la suite sigue en verde y, el día que la app lo arregle, la
+prueba falla pidiendo que se quite la marca.
+
+Hoy hay uno, en `html`: con el canal ya viéndose, si el proveedor pasa a
+contestar una página, la pantalla dice «Se perdió la conexión. Reintentando…
+(intento N)» pero no el mensaje claro de qué contesta el proveedor (que sí sale
+al abrir un canal así).
+
+## Cómo añadir un escenario
+
+1. Un archivo nuevo, `test/regresion_directo/directo_<nombre>_test.dart`. **Uno
+   por escenario**: dos libmpv seguidos en el mismo proceso a veces no llegan a
+   abrir, y así además corren en paralelo en la suite.
+2. Dentro, un solo `escenario(...)`:
+
+   ```dart
+   import 'package:flutter_test/flutter_test.dart';
+
+   import '../support/escenario_directo.dart';
+
+   void main() {
+     escenario('mi_caso', 'qué le pasa al canal y qué se exige', (t, r) async {
+       final p = ProveedorSimulado(rafaga: 14);        // cómo es el proveedor
+       final d = CanalSimulado(t, p);
+       await d.empieza();                              // abre y espera imagen
+       final reloj = Stopwatch()..start();
+       do {
+         await d.mira(largo ? 30 : 2);
+         p.corta();                                    // lo que le pasa
+         final m = await d.mira(4);                    // se mira y se mide
+         d.cumple(m);                                  // lo de siempre
+         expect(d.empalmes, greaterThan(0));           // y lo propio
+       } while (reloj.elapsedMilliseconds < dura(1) * 1000);
+       r.addAll(d.cuenta());                           // al resumen
+       await d.termina();                              // cierra y mira fugas
+     });
+   }
+   ```
+
+3. **Los dos modos salen del mismo guion.** `dura(rapido)` da esos segundos en
+   la suite y todo el escenario en largo; `largo` deja elegir tiempos de verdad.
+   Lo normal es un `do { … } while` que en rápido da una vuelta.
+4. **El tiempo no se puede comprimir del todo**: mpv y el proveedor van a
+   tiempo real. Lo que sí: acortar lo que se espera (ráfagas más cortas, un
+   parón de 17 s en vez de 60) y, solo para temporizadores de la app que
+   cuentan minutos, `mira(..., relojDeLaApp: 40)` — dejando dicho en el
+   escenario que eso prueba el cableado y no la espera.
+5. Lo que haga falta saber del relevo o del reproductor está en el registro del
+   directo: `lineas('relevo empalme')`, `lineas('reapertura n=')`,
+   `lineas('ritmo')`… Y de mpv, `d.texto('propiedad')`.
+6. Presupuesto: la batería rápida entera va justa de tiempo. Un escenario
+   nuevo, unos 20 s; si hace falta más, que lo gane quitándoselo a otro.
+7. Añádelo a la tabla de arriba y pásalo una vez en largo antes de darlo por
+   bueno: `tool/regresion_directo.sh --largo 10 mi_caso`.
+
+Si lo que falta es un comportamiento del proveedor, se añade al simulador **con
+su prueba** en `proveedor_simulado_test.dart`.
+
+## Qué no cubre
+
+- **La TV**: decodificador por hardware, plano de vídeo, HDMI, memoria. El
+  cambio de salida de un canal entrelazado («por copia») necesita el plano de
+  Android; aquí se prueban la detección, la decisión y la memoria, y el cambio
+  en sí queda en `test/playback/player_widget_plane_test.dart` con el lado
+  nativo simulado.
+- **La red de verdad**: todo es `127.0.0.1`. Ni pérdida de paquetes, ni wifi,
+  ni DNS, ni el ancho de banda de casa.
+- **La carga de decodificar** un canal de 16 Mbps (ver arriba).
+- **HLS**: el proveedor simulado solo sirve TS continuo (lo que se midió).
+- Un proveedor cuyo comportamiento no se haya medido: el simulador hace lo que
+  se vio en uno. Si otro se porta distinto, hay que enseñárselo.

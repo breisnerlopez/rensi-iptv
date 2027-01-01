@@ -306,6 +306,7 @@ class Tirones {
     this.mediana = 3.5,
     this.maxima = 7.0,
     int semilla = 7,
+    double? maximaEn,
   }) {
     final azar = Random(semilla);
     // La forma de lo medido: muchas pausas cerca de la mediana, alguna corta y
@@ -325,9 +326,14 @@ class Tirones {
     for (var i = 0; i < porMinuto; i++) {
       t += huecos[i] * escala;
       _ciclo.add((t, t + d[i]));
+      if (maximaEn != null && d[i] == maxima) _desfase = t - maximaEn;
       t += d[i];
     }
   }
+
+  /// Por dónde del ciclo se empieza. Con `maximaEn`, la pausa más larga cae en
+  /// ese segundo: una prueba corta también la ve.
+  double _desfase = 0;
 
   final int porMinuto;
   final double mediana, maxima;
@@ -338,7 +344,7 @@ class Tirones {
 
   /// ¿Está callado en el segundo [t]?
   bool enPausa(double t) {
-    final m = t % 60;
+    final m = (t + _desfase) % 60;
     for (final (a, b) in _ciclo) {
       if (m >= a && m < b) return true;
     }
@@ -372,6 +378,7 @@ class ProveedorSimulado {
     this.maxConexiones = 3,
     this.estadoDeRechazo = HttpStatus.forbidden,
     this.velocidadDeRafaga = 0,
+    this.ritmo = 1,
     this.tirones,
   }) : programa = programa ?? Programa.p720();
 
@@ -390,6 +397,11 @@ class ProveedorSimulado {
 
   /// A cuántas veces el tiempo real llega la ráfaga; 0 = de golpe.
   double velocidadDeRafaga;
+
+  /// Segundos de emisión que salen por segundo de reloj: 1 es un directo; algo
+  /// menos (0,96), un proveedor que no da abasto y entrega más despacio de lo
+  /// que se ve.
+  final double ritmo;
 
   /// La primera respuesta es un 302 a la dirección del flujo.
   final bool redirige;
@@ -493,7 +505,7 @@ class ProveedorSimulado {
   static const _yaEmitido = 60.0;
 
   /// Segundo de la emisión que sale ahora mismo en directo.
-  double get emitiendo => _yaEmitido + segundos;
+  double get emitiendo => _yaEmitido + segundos * ritmo;
 
   int get puerto => _entrada!.port;
 
@@ -616,7 +628,7 @@ class ProveedorSimulado {
     _antes = t;
     if (mudo || _cerrado) return;
     final callado = tirones?.enPausa(t) ?? false;
-    final ahora = _yaEmitido + t;
+    final ahora = _yaEmitido + t * ritmo;
     for (final c in _abiertas.toList()) {
       final socket = c.socket;
       if (socket == null || c.ocupada || c.mudaHasta > t) continue;

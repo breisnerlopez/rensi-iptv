@@ -1,0 +1,77 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
+
+import '../support/escenario_directo.dart';
+
+// Zapear deprisa con una cuenta que admite pocas conexiones: antes de abrir un
+// canal se suelta el anterior, y no queda nada abierto por el camino.
+void main() {
+  escenario(
+      'zapeo',
+      'zapeo rápido (15 cambios de canal seguidos) con límite de 3 '
+          'conexiones en el proveedor: nunca hay dos conexiones a la vez, '
+          'ninguna rechazada, el último canal se ve y no quedan conexiones '
+          'ni servidores locales sueltos', (t, r) async {
+    final p = ProveedorSimulado(rafaga: 10, maxConexiones: 3);
+    final d = CanalSimulado(t, p, canales: 5);
+    final enchufesAntes = enchufesAbiertos();
+    await d.empieza();
+    final relevo = Uri.parse(await d.texto('path')).port;
+    final conUno = enchufesAbiertos();
+    final azar = Random(15);
+    final reloj = Stopwatch()..start();
+    final total = dura(1);
+    var cambios = 0, canal = 0;
+    do {
+      for (var i = 0; i < 15; i++) {
+        canal = (canal + 1 + azar.nextInt(3)) % 5;
+        EventBus().emit('player_content_item_index_changed', canal);
+        cambios++;
+        // En la TV, entre 2 y 4 s; aquí, con el tiempo comprimido.
+        await d.mira(largo ? 2 + 2 * azar.nextDouble() : 0.5 + 0.6 * azar.nextDouble());
+        expect(p.maxALaVez, lessThanOrEqualTo(1),
+            reason: 'dos conexiones a la vez en el cambio $cambios');
+      }
+      // Se queda en el último: tiene que verse.
+      final quieto = d.posicion;
+      await d.mira(20,
+          listo: () =>
+              d.posicion > const Duration(seconds: 2) && d.posicion != quieto);
+      expect(d.posicion, greaterThan(const Duration(seconds: 2)),
+          reason: 'tras zapear, el canal en el que se queda se ve');
+      final m = await d.mira(2.5);
+      expect(m.avance, greaterThan(1.5), reason: 'y avanza');
+      expect(d.error(), isFalse);
+      expect(p.aLaVez, 1, reason: 'una conexión: la del canal que se ve');
+    } while (reloj.elapsedMilliseconds < total * 1000);
+    final conElUltimo = enchufesAbiertos();
+    final relevoAlFinal = Uri.parse(await d.texto('path')).port;
+    r.addAll({
+      ...d.cuenta(),
+      'cambios': cambios,
+      'canales_abiertos': p.porCanal.length,
+      'enchufes': '$enchufesAntes → $conUno (un canal) → $conElUltimo (tras zapear)',
+    });
+
+    expect(p.maxALaVez, 1, reason: 'nunca dos conexiones a la vez');
+    expect(p.rechazadas, 0, reason: 'ni una rechazada por el límite');
+    expect(p.conexiones, lessThanOrEqualTo(cambios + 1),
+        reason: 'como mucho una conexión por canal pisado');
+    expect(relevoAlFinal, relevo,
+        reason: 'el servidor local del relevo es el mismo, no uno por canal');
+    if (conUno >= 0) {
+      expect(conElUltimo, lessThanOrEqualTo(conUno + 2),
+          reason: 'zapear no deja enchufes abiertos (servidores o conexiones)');
+    }
+    await d.termina();
+    if (enchufesAntes >= 0) {
+      await d.hasta(() => enchufesAbiertos() <= enchufesAntes + 3, 5);
+      r['enchufes'] = '${r['enchufes']} → ${enchufesAbiertos()} (cerrado)';
+      // Queda el servidor del relevo (uno, de la app entera) y poco más.
+      expect(enchufesAbiertos(), lessThanOrEqualTo(enchufesAntes + 3),
+          reason: 'al cerrar no quedan conexiones sueltas');
+    }
+  });
+}
