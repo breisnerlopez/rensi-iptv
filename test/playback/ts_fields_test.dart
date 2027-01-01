@@ -54,7 +54,9 @@ String ue(int v) {
 
 /// Una cabecera de secuencia de perfil principal, 1920×1088.
 /// [framesOnly] = `frame_mbs_only_flag`.
-List<int> sps({required bool framesOnly, bool mbaff = false}) {
+/// Con [tick] y [escala], declara la cadencia (`timing_info` del VUI).
+List<int> sps(
+    {required bool framesOnly, bool mbaff = false, int? tick, int? escala}) {
   var text = [
     '01001101', // perfil 77
     '00000000',
@@ -70,7 +72,19 @@ List<int> sps({required bool framesOnly, bool mbaff = false}) {
     if (!framesOnly) mbaff ? '1' : '0',
     '1', // direct_8x8
     '0', // sin recorte
-    '0', // sin VUI
+    if (tick == null)
+      '0' // sin VUI
+    else ...[
+      '1',
+      '1', '00000001', // proporción 1:1
+      '0', // sin sobrebarrido
+      '1', '101', '0', '1', '00000001' * 3, // señal de vídeo con color
+      '0', // sin posición de croma
+      '1', // timing_info
+      tick.toRadixString(2).padLeft(32, '0'),
+      escala!.toRadixString(2).padLeft(32, '0'),
+      '1',
+    ],
     '1', // cierre
   ].join();
   while (text.length % 8 != 0) {
@@ -94,6 +108,35 @@ Uint8List junta(List<Uint8List> parts) =>
     Uint8List.fromList([for (final p in parts) ...p]);
 
 void main() {
+  test('la cabecera declara la cadencia, o no', () {
+    H264Sps lee(List<int> b) => H264Sps.parse(Uint8List.fromList(b))!;
+    expect(lee(sps(framesOnly: true)).fps, isNull);
+    expect(lee(sps(framesOnly: true, tick: 1001, escala: 60000)).fps,
+        closeTo(29.97, 0.001));
+    expect(lee(sps(framesOnly: true, tick: 1, escala: 60)).fps, 30);
+    expect(lee(sps(framesOnly: true, tick: 1, escala: 50)).fps, 25);
+    expect(lee(sps(framesOnly: true, tick: 1001, escala: 120000)).fps,
+        closeTo(59.94, 0.001));
+    expect(lee(sps(framesOnly: false, tick: 1, escala: 50)).fps, 25);
+    expect(lee(sps(framesOnly: true, tick: 0, escala: 60)).fps, isNull);
+    // Cortada a mitad de la cadencia: lo demás sigue valiendo.
+    final entera = sps(framesOnly: true, tick: 1001, escala: 60000);
+    final cortada = lee(entera.sublist(0, entera.length - 6));
+    expect(cortada.fps, isNull);
+    expect(cortada.height, 1088);
+  });
+
+  test('el veredicto trae la cadencia si la cabecera la declara', () {
+    final visto = mira(junta([
+      tablas(),
+      imagen(sps(framesOnly: true, tick: 1001, escala: 60000)),
+      imagen(null),
+    ]));
+    expect(visto.single.$1, isFalse);
+    expect(visto.single.$2,
+        {'alto': 1088, 'mbaff': 0, 'fps': 29.97, 'primero': 1});
+  });
+
   test('la cabecera sintética dice lo que se le pide', () {
     final campo =
         H264Sps.parse(Uint8List.fromList(sps(framesOnly: false)))!;
@@ -197,7 +240,8 @@ void main() {
     test('el de campos entrelazados de las pruebas (x264, MBAFF)', () {
       final v = mira(File('test/fixtures/directo_entrelazado.ts').readAsBytesSync());
       expect(v.single.$1, isTrue);
-      expect(v.single.$2, {'alto': 288, 'mbaff': 1, 'primero': 1});
+      // 12,5 imágenes/s: lo mismo que dice mpv de ese archivo.
+      expect(v.single.$2, {'alto': 288, 'mbaff': 1, 'fps': 12.5, 'primero': 1});
     });
 
     test('los progresivos de las pruebas', () {
@@ -205,6 +249,9 @@ void main() {
         final v = mira(File('test/fixtures/$f').readAsBytesSync());
         expect(v.map((e) => e.$1), [false], reason: f);
       }
+      // Y su cadencia: 5 imágenes/s, lo mismo que dice mpv.
+      final v = mira(File('test/fixtures/directo_16s.ts').readAsBytesSync());
+      expect(v.single.$2['fps'], 5);
     });
 
     // Muestras grandes (1080i de campos sueltos, HEVC…): fuera del repositorio.

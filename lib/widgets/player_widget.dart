@@ -40,6 +40,7 @@ import 'package:rensi_iptv/services/cinema/cinema_session.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/subtitles/subtitle_choice.dart';
 import 'package:rensi_iptv/playback/interlaced_copy.dart';
+import 'package:rensi_iptv/playback/live_cadence.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/open/open_failure.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
@@ -3673,6 +3674,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _softwareTrial?.cancel();
     _softwareTrial = null;
     final channel = PlayerLinks.recallKey(contentItem);
+    final liveNow = contentItem.contentType == ContentType.liveStream;
+    final byFields = !software &&
+        await InterlacedCopy.remembered(channel,
+            decoder: decoderMode, isLive: liveNow);
+    // Directo al plano pierde imágenes con su cadencia (`live_cadence.dart`).
+    final byCadence = !software &&
+        !byFields &&
+        await InterlacedCopy.rememberedCadence(channel,
+            decoder: decoderMode, isLive: liveNow);
     final onPlane = await openOnPlane(
       _player,
       decoderMode: decoderMode,
@@ -3680,16 +3690,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
       isLive: widget.contentItem.contentType == ContentType.liveStream,
       tuned: _tuning,
       software: software,
-      interlaced: !software &&
-          await InterlacedCopy.remembered(channel,
-              decoder: decoderMode,
-              isLive: contentItem.contentType == ContentType.liveStream),
+      interlaced: !software && (byFields || byCadence),
     );
     if (onPlane.controller?.forInterlaced ?? false) {
-      LiveEvents.instance.note('entrelazado', {
-        'modo': 'copia',
-        'motivo': _fieldsMoved == channel ? 'detectado' : 'recordado',
-      });
+      if (byFields) {
+        LiveEvents.instance.note('entrelazado', {
+          'modo': 'copia',
+          'motivo': _fieldsMoved == channel ? 'detectado' : 'recordado',
+        });
+      } else if (_fieldsMoved != channel) {
+        // Recién detectado ya lo dijo [_onFields], con su cadencia.
+        LiveEvents.instance.note('cadencia', {
+          'remedio': LiveCadenceRemedy.copy.label,
+          'motivo': 'recordado',
+        });
+      }
     }
     // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
     if (!mounted || _playerDisposed || onPlane.closed) return true;
@@ -3927,16 +3942,36 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // la dejaría a medias, y lo que se sabe del canal no debe perderse.
     if (!await _openingDone() || stale()) return;
     // Solo donde se ha medido: en otra TV con el plano forzado no pinta mpv.
-    final allowed = await planeIsDefaultHere() &&
-        await InterlacedCopy.allowedNow(
-            decoder: await UserPreferences.getVideoDecoder(),
-            isLive: contentItem.contentType == ContentType.liveStream);
+    final here = await planeIsDefaultHere();
+    final decoder = await UserPreferences.getVideoDecoder();
+    final isLive = contentItem.contentType == ContentType.liveStream;
+    final allowed = here &&
+        await InterlacedCopy.allowedNow(decoder: decoder, isLive: isLive);
+    // Progresivo a 29,97/30: directo al plano pierde una imagen de cada
+    // cuatro (`live_cadence.dart`). Mismo remedio y mismo único cambio.
+    final fps = interlaced ? null : await _cadenceFps(data);
+    final cadenceKnown = interlaced || fps != null;
+    final cadenceAllowed = here &&
+        liveCadenceRemedy == LiveCadenceRemedy.copy &&
+        InterlacedCopy.allowed(enabled: true, decoder: decoder, isLive: isLive);
+    // Sin cadencia declarada no se deshace lo aprendido.
+    final byCadence = cadenceAllowed &&
+        (cadenceKnown
+            ? liveCadenceFor(
+                    isLive: isLive,
+                    decoder: decoder,
+                    interlaced: interlaced,
+                    fps: fps,
+                    height: (data['alto'] as num?)?.toInt() ?? 0) ==
+                LiveCadenceRemedy.copy
+            : await InterlacedCopy.rememberedCadence(channel,
+                decoder: decoder, isLive: isLive));
     if (stale()) return;
     final plane = _plane;
     final first = data['primero'] == 1;
     final move = interlacedMove(
-      allowed: allowed,
-      interlaced: interlaced,
+      allowed: interlaced ? allowed : byCadence,
+      interlaced: interlaced || byCadence,
       onDirect: plane != null && plane.engine == PlaneEngine.direct,
       onCopy: plane?.forInterlaced ?? false,
       first: first,
@@ -3945,6 +3980,41 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Solo se aprende donde sirve (el plano) y con lo que se acaba de abrir.
     if (plane != null && allowed && (interlaced || first)) {
       await InterlacedChannels.note(channel, interlaced: interlaced);
+      if (stale()) return;
+    }
+    if (plane != null && cadenceAllowed && cadenceKnown && (byCadence || first)) {
+      await InterlacedChannels.note(channel,
+          interlaced: byCadence, tag: InterlacedChannels.cadence);
+      if (stale()) return;
+    }
+    if (plane != null && byCadence && fps != null) {
+      LiveEvents.instance.note('cadencia', {
+        'remedio': LiveCadenceRemedy.copy.label,
+        'motivo': liveCadenceReason(fps),
+      });
+    }
+    // El otro remedio: mismo plano, más despacio. Y de vuelta a 1,00× en
+    // cuanto el canal abierto no es de esos.
+    if (cadenceKnown) {
+      final slow = here &&
+          plane != null &&
+          plane.engine == PlaneEngine.direct &&
+          liveCadenceFor(
+                  isLive: isLive,
+                  decoder: decoder,
+                  interlaced: interlaced,
+                  fps: fps,
+                  height: (data['alto'] as num?)?.toInt() ?? 0) ==
+              LiveCadenceRemedy.slow;
+      if (slow != (_cadenceSlow == channel)) {
+        _cadenceSlow = slow ? channel : null;
+        LiveEvents.instance.note('cadencia', {
+          'remedio': (slow ? LiveCadenceRemedy.slow : LiveCadenceRemedy.none)
+              .label,
+          'motivo': slow ? liveCadenceReason(fps!) : 'otra_cadencia',
+        });
+      }
+      if (_player.state.rate != _liveRate) await _player.setRate(_liveRate);
       if (stale()) return;
     }
     if (move == InterlacedMove.none || hasError || _planeFailed) return;
@@ -3968,6 +4038,28 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await _remountOutput(_resumePoint, false, false);
   }
 
+  /// Canal que va a [liveCadenceSlowRate] por su cadencia
+  /// ([LiveCadenceRemedy.slow]). Cualquier otro directo, a 1,00×.
+  String? _cadenceSlow;
+
+  double get _liveRate =>
+      _cadenceSlow != null &&
+              _cadenceSlow == PlayerLinks.recallKey(contentItem)
+          ? liveCadenceSlowRate
+          : 1;
+
+  /// Imágenes por segundo del canal abierto: lo que declara su cabecera y, si
+  /// no lo dice, lo que ya sepa el reproductor. `null` si no se sabe (u otro
+  /// códec: solo está medido con H.264).
+  Future<double?> _cadenceFps(Map<String, Object> data) async {
+    if (data['fps'] case final num fps) return fps.toDouble();
+    if (data.containsKey('codec')) return null;
+    final read = double.tryParse(await MpvProperties.read(
+            _player, 'container-fps')
+        .timeout(const Duration(seconds: 1), onTimeout: () => ''));
+    return read != null && read > 0 ? read : null;
+  }
+
   /// Espera a que acabe la apertura en marcha. False si no acaba o se cerró.
   Future<bool> _openingDone() async {
     for (var i = 0; _reopenInProgress && i < 150; i++) {
@@ -3982,10 +4074,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<bool> _fieldsNeedRemount(ContentItem item) async {
     final plane = _plane;
     if (plane == null) return false;
+    final decoder = await UserPreferences.getVideoDecoder();
+    final isLive = item.contentType == ContentType.liveStream;
+    final channel = PlayerLinks.recallKey(item);
     final byCopy = await planeIsDefaultHere() &&
-        await InterlacedCopy.remembered(PlayerLinks.recallKey(item),
-            decoder: await UserPreferences.getVideoDecoder(),
-            isLive: item.contentType == ContentType.liveStream);
+        (await InterlacedCopy.remembered(channel,
+                decoder: decoder, isLive: isLive) ||
+            await InterlacedCopy.rememberedCadence(channel,
+                decoder: decoder, isLive: isLive));
     return byCopy
         ? plane.engine == PlaneEngine.direct
         : plane.forInterlaced;
@@ -4536,8 +4632,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (contentItem.contentType != ContentType.liveStream) {
         final rate = await UserPreferences.getPlaybackSpeed();
         if (rate > 0) await _player.setRate(rate);
-      } else if (_player.state.rate != 1) {
-        await _player.setRate(1);
+      } else if (_player.state.rate != _liveRate) {
+        await _player.setRate(_liveRate);
       }
     }));
 
@@ -5053,6 +5149,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
             _fieldsMoved = null;
             _fieldsInPlace = null;
             _fieldsTurn++;
+            if (_cadenceSlow != null) {
+              _cadenceSlow = null;
+              if (_player.state.rate != 1) await _player.setRate(1);
+            }
             await _silenceLive(false);
             if (_planeFailed) {
               await _reopenCurrent();

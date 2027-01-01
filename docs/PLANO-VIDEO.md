@@ -116,6 +116,21 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
       movimiento sale con peine; para compararlo, en la app de pruebas, `qa_pref 'qa_entrelazado_filtro=mezcla'` o
       `=campo` ponen un sombreador que lo quita al pintar (`InterlacedShader`).
 
+21. **Un canal progresivo de 29,97 o 30 imágenes/s (hasta 1080p) pierde una imagen de cada cuatro directo al plano**
+    (`lib/playback/live_cadence.dart`). `vo_mediacodec_embed` suelta cada imagen a la pantalla sin hora de
+    presentación; en la Hisense MediaTek, con esas señales, se presentan unas 23/s a tirones (medido, 094). No lo
+    arreglan la pista de cadencia, `video-sync=display-*`, la cola de imágenes decodificadas, otra salida de audio ni
+    `framedrop=no`. Mal menor elegido (`liveCadenceDefault`, UNA constante): `copia` = pinta mpv como en la regla 20
+    (se presentan las 30, 29,96/s medido, pero sigue habiendo un hueco de 67 ms unas 7 veces por segundo). Las otras
+    ramas: `ritmo` (mismo plano a 0,96×, se va quedando atrás del directo) y `nada`.
+    - **Quién lo ve:** el mismo `TsFieldProbe` (`timing_info` de la cabecera de secuencia; si no lo declara, el
+      `container-fps` del reproductor). Solo H.264 por el relevo. Sin cadencia conocida no se hace ni se deshace nada.
+    - **Qué se hace:** solo en directo, TV MediaTek y decodificador en «Automático» (quien elige modo a mano manda);
+      4K y 50/59,94 quedan fuera. Mismo único remontaje sin reabrir el flujo que la regla 20 y misma memoria por canal
+      (`interlaced_channels`, clave con `c` delante); no depende del ajuste de los entrelazados.
+    - **Registro:** `RENSI_LIVE cadencia remedio=copia motivo=29.97p|recordado`, `remedio=ritmo motivo=29.97p`,
+      `remedio=nada motivo=otra_cadencia`; `campos … fps=…`.
+
 ## Decodificador × salida en TV MediaTek
 
 Medido en la TV de 65 (022): **lo que mpv pinta (`vo=gpu`) en una textura de Flutter sale en negro**, decodifique quien
