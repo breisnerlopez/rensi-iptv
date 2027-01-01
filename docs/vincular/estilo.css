@@ -15,6 +15,7 @@ section { background: var(--tarjeta); border: 1px solid var(--linea); border-rad
 .boton.principal, .boton.listo { background: var(--acento); color: #14100D; }
 .boton:disabled { opacity: .45; cursor: default; }
 .boton:focus-visible, a:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
+.alerta { margin: 0 0 16px; padding: 12px 14px; border: 2px solid var(--acento); border-radius: 12px; color: var(--tinta); font-weight: 600; }
 .nota { color: var(--tinta2); font-size: 15px; margin: 12px 0 0; }
 .estado { margin: 14px 0 0; font-weight: 600; }
 .estado p { margin: 0 0 6px; }

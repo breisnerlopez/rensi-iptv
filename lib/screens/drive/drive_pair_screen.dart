@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -49,6 +50,20 @@ class DrivePairScreen extends StatefulWidget {
 
   /// Tope del retroceso al contar vídeos.
   static const maxCountEvery = Duration(seconds: 30);
+
+  /// La página está publicada Y configurada: responde ella y su `config.js`
+  /// trae el identificador del cliente web (en el repositorio va vacío; una
+  /// página subida sin rellenarlo no sirve para elegir). Una respuesta de
+  /// error o sin configurar → `false`; un fallo de red lanza.
+  static Future<bool> pageReady(http.Client client, Uri page) async {
+    const timeout = Duration(seconds: 10);
+    final html = await client.get(page).timeout(timeout);
+    if (html.statusCode >= 400) return false;
+    final config = await client.get(page.resolve('config.js')).timeout(timeout);
+    if (config.statusCode >= 400) return false;
+    return RegExp(r'''clientId\s*:\s*['"][^'"\s]+\.apps\.googleusercontent\.com['"]''')
+        .hasMatch(config.body);
+  }
 
   @override
   State<DrivePairScreen> createState() => _DrivePairScreenState();
@@ -99,7 +114,9 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     unawaited(_checkPage());
     final t = await _auth.tokens(DriveGrant.library);
     if (!mounted) return;
-    if (t != null && t.viaDevice && t.canReadLibrary) {
+    // Cualquier permiso de «solo lo elegido» vale, venga del código o del
+    // camino anterior: lo que se marque en la página se concede a la app.
+    if (t != null && t.canReadLibrary && !t.canReadAll) {
       setState(() => _linked = _hasGrant = true);
       unawaited(_count());
     } else {
@@ -121,10 +138,8 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     if (mounted && _pageDown == ok) setState(() => _pageDown = !ok);
   }
 
-  Future<bool> _pageResponds(Uri page) async {
-    final r = await _auth.client.get(page).timeout(const Duration(seconds: 10));
-    return r.statusCode < 400;
-  }
+  Future<bool> _pageResponds(Uri page) =>
+      DrivePairScreen.pageReady(_auth.client, page);
 
   Future<void> _start() async {
     _cancel.cancel();
@@ -150,7 +165,14 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
           if (mounted && !cancel.isCancelled) setState(() => _offline = down);
         },
       );
-      await widget.service.onConnected(DriveGrant.library);
+      try {
+        await widget.service.onConnected(DriveGrant.library);
+      } on DriveException {
+        rethrow;
+      } catch (_) {
+        // El permiso ya está guardado: sin el nombre de la cuenta se sigue.
+        await widget.service.refresh();
+      }
       if (cancel.isCancelled || !mounted) return;
       RensiToast.show(context, context.loc.drv_connected_toast,
           icon: RensiIcons.check);
@@ -163,6 +185,11 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     } on DriveException catch (e) {
       if (cancel.isCancelled || !mounted) return;
       setState(() => _error = e.error);
+    } catch (_) {
+      // Un fallo que no es de Google (almacén del sistema, por ejemplo) no
+      // puede dejar la pantalla esperando para siempre.
+      if (cancel.isCancelled || !mounted) return;
+      setState(() => _error = DriveError.server);
     }
   }
 

@@ -15,6 +15,20 @@
     return document.getElementById(id);
   };
 
+  // Dentro de un marco de otra web no se hace nada: alguien podría tapar la
+  // página y robar el toque. GitHub Pages no deja mandar la cabecera que lo
+  // impide (`frame-ancestors` no vale en una etiqueta <meta>), así que se
+  // sale del marco por código y, si no se puede, la página se queda en blanco.
+  if (window.top !== window.self) {
+    document.documentElement.hidden = true;
+    try {
+      window.top.location = window.self.location.href;
+    } catch (e) {
+      // Un marco aislado no deja salir: se queda oculta.
+    }
+    return;
+  }
+
   // ── Lo que llega por la dirección ───────────────────────────────────────
   var datos = L.leerFragmento(window.location.hash);
   // El código no se queda en la barra ni en el historial.

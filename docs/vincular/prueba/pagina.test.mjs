@@ -38,7 +38,7 @@ class Nodo {
 }
 
 /** Monta la página. `google` describe cómo se porta el Google simulado. */
-function abrir({ hash = '', config = CONFIG, idiomas = ['es-ES'], google = {} } = {}) {
+function abrir({ hash = '', config = CONFIG, idiomas = ['es-ES'], google = {}, enMarco = null } = {}) {
   const nodos = [];
   for (const m of HTML.matchAll(/<(\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>/g)) {
     const atributos = {};
@@ -142,6 +142,16 @@ function abrir({ hash = '', config = CONFIG, idiomas = ['es-ES'], google = {} } 
   ventana.document = documento;
   ventana.window = ventana;
   ventana.self = ventana;
+  // `enMarco`: la web que la incrusta (con `bloquea`, no deja salir del marco).
+  ventana.top = enMarco
+    ? {
+        set location(v) {
+          if (enMarco.bloquea) throw new Error('SecurityError');
+          enMarco.destino = v;
+        },
+      }
+    : ventana;
+  ventana.location.href = 'https://rensi.example/vincular/' + hash;
   ventana.navigator = { languages: idiomas, language: idiomas[0] };
   ventana.URLSearchParams = URLSearchParams;
   const contexto = vm.createContext(ventana);
@@ -309,4 +319,42 @@ test('no guarda nada ni habla con nadie más', () => {
   assert.ok(!/script-src[^;]*unsafe/.test(politica));
   assert.ok(HTML.includes('href="privacidad.html"'), 'enlace a la privacidad');
   assert.ok(fs.existsSync(new URL('../privacidad.html', import.meta.url)));
+});
+
+test('phishing: junto al código y antes del botón va el aviso de comprobarlo en la tele', () => {
+  const p = abrir({ hash: '#c=ABCD-EFGH&l=es' });
+  const aviso = p.documento.querySelectorAll('[data-t]').find((n) => n.getAttribute('data-t') === 'aviso');
+  assert.match(aviso.textContent, /solo si este código es el que ves ahora mismo en tu tele/);
+  assert.equal(aviso.getAttribute('class'), 'alerta');
+  // En el documento: código → aviso → botón, y dentro del paso 1 (oculto sin código).
+  const orden = ['id="codigo"', 'data-t="aviso"', 'id="conectar"'].map((x) => HTML.indexOf(x));
+  assert.ok(orden[0] > 0 && orden[0] < orden[1] && orden[1] < orden[2], String(orden));
+  assert.ok(HTML.indexOf('id="paso1"') < orden[1] && orden[1] < HTML.indexOf('id="paso2"'));
+});
+
+test('phishing: el aviso existe en los diez idiomas', async () => {
+  const { createRequire } = await import('node:module');
+  const T = createRequire(import.meta.url)('../textos.js');
+  for (const [idioma, t] of Object.entries(T)) {
+    assert.ok(t.aviso && t.aviso.length > 40, idioma);
+  }
+  assert.equal(new Set(Object.values(T).map((t) => t.aviso)).size, 10, 'cada idioma con su texto');
+});
+
+test('incrustada en otra web: sale del marco y no enseña ni hace nada', () => {
+  const marco = {};
+  const p = abrir({ hash: '#c=ABCD-EFGH&l=es', enMarco: marco });
+  assert.equal(marco.destino, 'https://rensi.example/vincular/#c=ABCD-EFGH&l=es');
+  assert.equal(p.raiz.hidden, true);
+  assert.equal(p.$('paso1').hidden, true);
+  assert.equal(p.$('conectar').href, undefined);
+  assert.deepEqual(p.cargados, [], 'no carga nada de Google');
+  assert.equal(p.$('elegir').disabled, true);
+});
+
+test('incrustada en un marco aislado: se queda en blanco', () => {
+  const p = abrir({ hash: '#c=ABCD-EFGH', enMarco: { bloquea: true } });
+  assert.equal(p.raiz.hidden, true);
+  assert.equal(p.$('conectar').href, undefined);
+  assert.deepEqual(p.cargados, []);
 });

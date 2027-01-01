@@ -470,6 +470,13 @@ class DriveLibrary extends ChangeNotifier {
   List<DriveFolderRef> get pickedFolders =>
       [for (final f in _folders) if (f.viaPicker) f];
 
+  /// Hay carpetas de la cuenta elegidas con lectura de todo el Drive. El
+  /// permiso mínimo (`drive.file`) no las abre: quien las tiene debe reconectar
+  /// por el camino que lee el Drive entero, y nadie debe cambiarlas por «lo
+  /// elegido en Google».
+  bool get hasWholeFolders => _folders
+      .any((f) => !f.byLink && !f.isPicked && !f.file && !f.viaPicker);
+
   /// Hay vídeos de la cuenta (no de un enlace compartido).
   bool get hasAccountVideos => _videos.any((v) => !v.byLink);
 

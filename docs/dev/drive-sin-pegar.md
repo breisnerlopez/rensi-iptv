@@ -2,7 +2,7 @@
 
 Estado: código, página y pruebas contra un Google simulado. **Nada se ha probado
 contra el Google real con el proyecto de Rensi**: lo marcado «[sin probar]» pide
-un ensayo con los datos del dueño antes de darlo por bueno (ver «Ensayo»).
+un ensayo con los datos del dueño antes de darlo por bueno (ver «Ensayo real»).
 
 ## Qué ve la persona
 
@@ -30,7 +30,7 @@ Dos piezas de Google, unidas solo por el **proyecto de Google Cloud**:
 Lo que la persona marca en el selector queda concedido **a la app** (el
 proyecto), no al cliente que abrió el selector. Por eso el token de la TV, de
 otro cliente del mismo proyecto, ve esos archivos. **[sin probar]** — es el
-punto del que depende todo; ver «Ensayo».
+punto del que depende todo; ver «Ensayo real».
 
 **Página estática, sin backend.** La página no recibe ni guarda nada: no hay
 servidor nuestro. La TV y la página no se hablan; las dos hablan con Google.
@@ -112,6 +112,48 @@ que no cambian.
 Sin `c` la página solo ofrece «Elegir mis vídeos»: es lo que usa la TV ya
 vinculada para «Elegir más vídeos».
 
+### Suplantación con el código (phishing) y marcos
+
+El flujo de dispositivo tiene un abuso conocido: un atacante pide un código,
+manda a la víctima un enlace y, si esta acepta, el atacante queda vinculado a la
+cuenta de la víctima. Nuestra página, al estar en el dominio del proyecto,
+haría el enlace más creíble. Medidas:
+
+- La página enseña el código **en grande** y, entre el código y el botón, el
+  aviso «Continúa solo si este código es el que ves ahora mismo en tu tele. Si
+  el enlace te llegó por un mensaje o no estás delante de tu tele, cierra esta
+  página.» (10 idiomas).
+- El daño posible es acotado: el permiso es `drive.file`, que recién concedido
+  no alcanza a **ningún** archivo; haría falta además que la víctima marcara
+  archivos en el selector. La propia pantalla de Google avisa del aparato.
+- **Límite:** no se puede impedir del todo; es inherente al flujo de
+  dispositivo de Google (su página acepta el código en la dirección con o sin
+  la nuestra).
+- **Marcos:** GitHub Pages no deja mandar cabeceras, y `frame-ancestors` no
+  vale dentro de `<meta>`. La página se defiende por código: si se ve dentro de
+  un marco, se oculta, intenta salir de él y no hace nada más. **Límite:** un
+  marco con `sandbox` puede impedir la salida; en ese caso queda en blanco. Con
+  un alojamiento propio se añadiría `Content-Security-Policy: frame-ancestors
+  'none'`.
+
+### Por dónde entra cada uno
+
+- TV, sin carpetas enteras elegidas antes → código y QR (lo nuevo).
+- **Quien ya tenía carpetas enteras** (lectura de todo el Drive) y reconecta →
+  el camino anterior: el código solo da `drive.file` y con él las perdería.
+  Además, la biblioteca nunca cambia carpetas enteras por «lo elegido».
+- «Dar lectura de todo el Drive» → siempre el camino anterior.
+- Móvil → su navegador (ya vuelve solo), salvo que no haya cliente de escritorio.
+- Permiso de «solo lo elegido» ya existente (del código o del camino anterior) →
+  la pantalla abre ya vinculada, para elegir más, sin pedir otro código.
+
+### La tele comprueba la página
+
+Al abrir la pantalla, la TV pide a la página su `index` y su `config.js` (dos
+GET sin datos ni credenciales) para saber si está publicada **y configurada**
+(`clientId` relleno). Si no, el QR va directo a Google. Está dicho en las dos
+políticas de privacidad (apartado de GitHub).
+
 ## Pantalla de consentimiento: verificación y modo «Prueba»
 
 - **En «Prueba»** (Testing): solo pueden aceptar las cuentas apuntadas como
@@ -151,14 +193,47 @@ vinculada para «Elegir más vídeos».
    bibliotecas reales de Google. Está escrita con los orígenes que Google
    documenta; si bloqueara algo, el selector no abriría (paso 5 del guion).
 
-### Ensayo (1–2 h, con los valores del dueño; lo hace el coordinador)
+### Ensayo real (15 min, con los valores del dueño; lo hace el coordinador)
 
-1. Publicar la página con `config.js` relleno. Compilar con `DRIVE_LINK_PAGE_URL`.
-2. Vincular desde una TV. Comprobar: código relleno en Google; TV «Vinculada».
-3. Elegir 2 vídeos en la página; la TV debe pasar a «2 vídeos encontrados».
-   **Este paso decide el riesgo 1.**
-4. Repetir el paso 3 en un iPhone.
-5. Marcar una carpeta no debe ser posible; entrar en ella y marcar varios, sí.
+Decide si el diseño sin backend vale. Google no dice literalmente que lo
+marcado con un cliente lo vea otro cliente del mismo proyecto; lo que sí dice es
+que `drive.file` se concede **por app** y que el selector identifica la app por
+el **número de proyecto** (`setAppId`). Apuntar ✔/✘ y los segundos.
+
+Preparación (antes del cronómetro): página publicada con `config.js` relleno;
+app compilada con `DRIVE_LINK_PAGE_URL`; consentimiento **«En producción»**
+(Google Auth Platform → Público); una cuenta A con vídeos propios, alguno en una
+unidad compartida y alguno en «Compartido conmigo»; una cuenta B.
+
+1. **Vincular** (cuenta A). QR → «Conectar la tele» → Google con el código
+   puesto → aceptar. ¿«Tele vinculada»? ¿Segundos desde aceptar?
+2. **Dos vídeos.** «Elegir mis vídeos» → marcar 2 de «Mi unidad». ¿La tele pasa a
+   «Vídeos encontrados: 2»? **¿En cuántos segundos?** (esperado ≤ 10). **Si se
+   queda en 0 a los 60 s con la misma cuenta, el diseño sin backend NO vale.**
+3. **Unidad compartida.** Pestaña de unidades compartidas → marcar 1. ¿Sube a 3?
+4. **Compartido conmigo.** Marcar 1 archivo que otra persona compartió con A.
+   ¿Sube a 4? (Si el selector no lo enseña o la tele no lo ve, apuntarlo: es un
+   límite a documentar, no un bloqueo.)
+5. **Reproducir.** «Listo» → abrir uno de «Mi unidad» y el de la unidad
+   compartida: ¿arrancan (descarga `alt=media` con el token de la TV)?
+6. **CSP en Chrome de Android.** Con el teléfono por USB, `chrome://inspect` →
+   consola de la página durante los pasos 1-2: ¿algún «Refused to … Content
+   Security Policy»? Copiar la línea.
+7. **Safari de iPhone.** Repetir 1-2. ¿Se abre la ventana de Google al tocar
+   «Elegir mis vídeos»? ¿Sale el selector? (Consola: Mac → Safari → Desarrollo.)
+8. **Cuentas distintas.** «Vincular otra cuenta» → aceptar con B. En la página
+   elegir con A. ¿La tele sigue en «Aún no has elegido ningún vídeo» y enseña la
+   pista de la misma cuenta? (Debe ser 0.)
+9. **Restaurar en otra tele.** Copia con contraseña en la tele 1 (vinculada con
+   A y 2+ vídeos) → restaurar en la tele 2 → «Reconectar» → aceptar con A.
+   ¿Aparecen los vídeos **sin volver a marcarlos**?
+10. **Al día siguiente.** Abrir la app y reproducir: ¿sigue vinculada (renovación
+    con el cliente de TV)? **A los 8 días** otra vez: si pide reconectar, el
+    consentimiento seguía en «Prueba».
+
+Si 2 falla: ver «Alternativas» (backend mínimo). Si 6 o 7 fallan por CSP:
+ampliar la cabecera `Content-Security-Policy` de `index.html` con el origen que
+nombre el error y repetir.
 
 ## Alternativas si algo no es posible
 
@@ -290,10 +365,14 @@ teléfono Android y, si se puede, un iPhone. Apuntar en cada paso ✔/✘.
 21. **Copia de seguridad.** Ajustes → copia en Drive → conectar: el QR abre
     Google con el código ya puesto.
 
-Si el paso 5 falla con la consola del navegador mostrando errores de
-«Content-Security-Policy», el fallo es de la cabecera de `index.html` (no se ha
-podido probar contra el selector real): ampliar la política con el origen que
-indique el error.
+22. **Carpetas enteras.** En una tele que ya leía carpetas enteras, retirar el
+    permiso en Google y pulsar «Reconectar»: debe salir el camino anterior (no
+    el código) y, al terminar, las carpetas siguen ahí.
+23. **Aviso.** En la página, entre el código y «Conectar la tele», se lee el
+    aviso de comprobar el código en la tele.
+
+Los pasos 4-5, 13, 14-16 y 19 coinciden con el «Ensayo real»: si ya se hizo,
+basta apuntar su resultado.
 
 ## Qué hay en el repo
 

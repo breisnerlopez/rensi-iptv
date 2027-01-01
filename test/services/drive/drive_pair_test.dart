@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:rensi_iptv/screens/drive/drive_pair_screen.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
@@ -230,6 +232,43 @@ void main() {
         async.elapse(const Duration(seconds: 3));
         expect(r.ok, hasLength(1));
       });
+    });
+  });
+
+  group('la página: publicada y configurada', () {
+    final page = Uri.parse(pairPage);
+    test('responde y trae el cliente web', () async {
+      expect(await DrivePairScreen.pageReady(fakeHttp(drive), page), isTrue);
+    });
+    test('sin publicar (404) no vale', () async {
+      fakePageConfig = null;
+      expect(await DrivePairScreen.pageReady(fakeHttp(drive), page), isFalse);
+    });
+    test('publicada con el config.js vacío del repositorio no vale', () async {
+      fakePageConfig = fakePageEmpty;
+      expect(await DrivePairScreen.pageReady(fakeHttp(drive), page), isFalse);
+      // El que va en el repositorio, tal cual.
+      fakePageConfig = File('docs/vincular/config.js').readAsStringSync();
+      expect(await DrivePairScreen.pageReady(fakeHttp(drive), page), isFalse);
+    });
+    test('solo se piden la página y su config.js, sin datos', () async {
+      final asked = <http.BaseRequest>[];
+      final client = MockClient((r) async {
+        asked.add(r);
+        return http.Response(fakePageReady, 200);
+      });
+      await DrivePairScreen.pageReady(client, page);
+      expect([for (final r in asked) '${r.method} ${r.url}'],
+          ['GET $pairPage', 'GET ${pairPage}config.js']);
+      for (final r in asked) {
+        expect(r.headers.keys.map((k) => k.toLowerCase()),
+            isNot(contains('authorization')));
+      }
+    });
+    test('un corte de red no es «no disponible»: lanza', () async {
+      final client = MockClient((_) async => throw const SocketException('x'));
+      await expectLater(
+          DrivePairScreen.pageReady(client, page), throwsA(anything));
     });
   });
 

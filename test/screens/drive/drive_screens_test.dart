@@ -81,6 +81,14 @@ class _FakeConsentServer extends DriveConsentServer {
   Future<void> stop() async {}
 }
 
+/// Averiguar la cuenta falla por algo que no es de Google.
+class _BrokenService extends DriveService {
+  _BrokenService({required super.auth, super.library});
+  @override
+  Future<void> onConnected(DriveGrant grant) async =>
+      throw StateError('almacén del sistema');
+}
+
 /// En TV un campo no se edita hasta pulsar OK (aquí, tocarlo).
 Future<void> typeIn(WidgetTester tester, Finder field, String text) async {
   await tester.ensureVisible(field);
@@ -1759,6 +1767,141 @@ void main() {
         expect(find.textContaining('Night Harbor'), findsWidgets);
         await finish(tester);
       });
+    });
+
+    group('quien ya tenía carpetas enteras (lectura de todo el Drive)', () {
+      _FakeConsentServer? server;
+      setUp(() async {
+        server = null;
+        drive.addFolder('pelis', 'Películas');
+        await UserPreferences.setDriveAccountLabel(drive.account);
+        await service.library.load();
+        await service.library.setFolders(const [DriveFolderRef('pelis', 'Películas')]);
+        await service.refresh();
+        expect(service.libraryConnected, isFalse);
+      });
+
+      Widget connect() => DriveLibraryConnectScreen(
+            service: service,
+            createServer: (texts) =>
+                server = _FakeConsentServer(auth: auth, texts: texts),
+            openBrowser: (_) async => false,
+          );
+
+      testWidgets('reconectar va por el camino que lee el Drive entero',
+          (tester) async {
+        await open(tester, connect(), tvSurface);
+        expect(find.byType(DrivePairScreen), findsNothing);
+        expect(server, isNotNull);
+        expect(drive.log.where((l) => l.contains('device/code')), isEmpty);
+        expect([for (final f in service.library.folders) f.id], ['pelis']);
+        await finish(tester);
+      });
+
+      testWidgets('desde la biblioteca: reconectar no cambia las carpetas',
+          (tester) async {
+        await show(
+          tester,
+          DriveLibraryScreen(
+            service: service,
+            onPlay: (_, __) {},
+            connectScreen: (fullOnly) => connect(),
+          ),
+          tvSurface,
+        );
+        await key(tester, _ok);
+        expect(find.byType(DrivePairScreen), findsNothing);
+        expect(server, isNotNull);
+        await back(tester);
+        expect([for (final f in service.library.folders) f.id], ['pelis']);
+        await finish(tester);
+      });
+
+      testWidgets(
+          'sin camino anterior se vincula con código, pero las carpetas no se tocan',
+          (tester) async {
+        auth = fakeAuth(drive,
+            config: const DriveConfig(
+              tvClient: DriveOAuthClient(id: 'tv', secret: 's'),
+              apiBase: 'http://fake',
+              oauthBase: 'http://fake',
+              linkPage: pairPage,
+            ));
+        service = newService();
+        await service.library.load();
+        await show(
+          tester,
+          DriveLibraryScreen(
+            service: service,
+            onPlay: (_, __) {},
+            connectScreen: (fullOnly) => DriveLibraryConnectScreen(
+                service: service, openBrowser: (_) async => false),
+          ),
+          tvSurface,
+        );
+        await key(tester, _ok);
+        expect(find.byType(DrivePairScreen), findsOneWidget);
+        await accept(tester);
+        await key(tester, _ok); // «Listo»
+        await settle(tester);
+        expect(service.picksFiles, isTrue);
+        expect([for (final f in service.library.folders) f.id], ['pelis'],
+            reason: 'no se cambian por «lo elegido en Google»');
+        await finish(tester);
+      });
+    });
+
+    testWidgets(
+        'permiso de «solo lo elegido» del camino anterior: elegir más, sin otro código',
+        (tester) async {
+      // Nació del cliente de escritorio, con el selector de Google.
+      final g = drive.grant();
+      await auth.save(
+        DriveGrant.library,
+        DriveTokens(
+          accessToken: g['access_token'] as String,
+          refreshToken: g['refresh_token'] as String,
+          expiresAt: drive.now().add(const Duration(hours: 1)),
+          scopes: const {DriveScopes.file},
+          account: drive.account,
+        ),
+      );
+      await service.refresh();
+      drive.webPick(['v1']);
+      await open(tester, pair(), tvSurface);
+      expect(find.text('Tele vinculada'), findsOneWidget);
+      expect(count(tester), 'Vídeos encontrados: 1');
+      expect(qr(tester), '$pairPage#l=es');
+      expect(drive.log.where((l) => l.contains('device/code')), isEmpty);
+      expect((await auth.tokens(DriveGrant.library))!.viaDevice, isFalse,
+          reason: 'se sigue renovando con su cliente');
+      await back(tester);
+      expect(result, isTrue);
+      await finish(tester);
+    });
+
+    testWidgets('página publicada sin configurar: se trata como no disponible',
+        (tester) async {
+      fakePageConfig = fakePageEmpty;
+      await open(tester, DrivePairScreen(service: service), tvSurface);
+      expect(find.byKey(const ValueKey('drive-vincular:sin-pagina')),
+          findsOneWidget);
+      expect(qr(tester), startsWith('https://www.google.com/device?user_code='));
+      await finish(tester);
+    });
+
+    testWidgets('un fallo ajeno a Google al guardar la cuenta no deja colgado',
+        (tester) async {
+      final broken = _BrokenService(auth: auth, library: service.library);
+      await open(
+          tester,
+          DrivePairScreen(service: broken, pageResponds: (_) async => true),
+          tvSurface);
+      await accept(tester);
+      expect(find.text('Tele vinculada'), findsOneWidget);
+      expect((await auth.tokens(DriveGrant.library))!.viaDevice, isTrue);
+      broken.scheduler.stop();
+      await finish(tester);
     });
 
     test('copia y restauración: el permiso no viaja; la cuenta y lo elegido, sí',

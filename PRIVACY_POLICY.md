@@ -62,6 +62,11 @@ no switch to turn it off.
 By default, once a day, Rensi asks GitHub whether there is a new version. You can
 change this to weekly or never. A new version is downloaded only if you ask for it.
 
+When you open “Link Google Drive” on a TV, Rensi requests from GitHub Pages the page you
+are about to open on your phone, only to know whether it is available. It sends none of
+your data and not the code on screen; GitHub sees the TV's IP address, as with any
+connection.
+
 ### Trakt (optional)
 
 Only if you connect your account:

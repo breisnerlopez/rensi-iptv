@@ -122,7 +122,11 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
     if (ok == true && mounted) {
       final links = _library.folders.where((f) => f.byLink);
       if (_service.picksFiles) {
-        await _library.setFolders([DriveFolderRef.picked, ...links]);
+        // Quien tenía carpetas enteras las conserva: el permiso mínimo no las
+        // abre, pero cambiarlas por «lo elegido» se las haría perder.
+        if (!_library.hasWholeFolders) {
+          await _library.setFolders([DriveFolderRef.picked, ...links]);
+        }
       } else if (!await _library.adoptPickedFolders()) {
         // Ya se lee todo: las carpetas marcadas en Google se recorren enteras;
         // si no había ninguna, se eligen aquí con el mando.

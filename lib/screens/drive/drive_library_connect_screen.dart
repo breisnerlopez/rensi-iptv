@@ -53,8 +53,25 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    if (_pairs) return;
-    if (ResponsiveHelper.isTenFoot(context)) unawaited(_startServer());
+    unawaited(_decide());
+  }
+
+  /// Null hasta saber qué había elegido: de eso depende por dónde se entra.
+  bool? _wholeFolders;
+
+  Future<void> _decide() async {
+    var whole = false;
+    try {
+      await widget.service.library.load();
+      whole = widget.service.library.hasWholeFolders;
+    } catch (_) {
+      // Sin poder leerlo se sigue como si no hubiera nada elegido.
+    }
+    if (!mounted) return;
+    setState(() => _wholeFolders = whole);
+    if (!_pairs && ResponsiveHelper.isTenFoot(context)) {
+      unawaited(_startServer());
+    }
   }
 
   /// El usuario pidió el camino anterior desde la pantalla del código.
@@ -65,10 +82,12 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
   /// Código corto y QR, sin pegar nada: en la TV siempre que se pueda, y en el
   /// móvil solo si no hay otro camino (allí el navegador ya vuelve solo). Leer
   /// el Drive entero ([DriveLibraryConnectScreen.fullOnly]) no cabe en el
-  /// código de dispositivo: sigue por el camino anterior.
+  /// código de dispositivo: sigue por el camino anterior. Lo mismo quien ya
+  /// tenía carpetas enteras (p. ej. al reconectar): con el código las perdería.
   bool get _pairs {
     if (_oldWay || widget.fullOnly) return false;
     if (!widget.service.config.pairAvailable) return false;
+    if ((_wholeFolders ?? true) && _hasOldWay) return false;
     return ResponsiveHelper.isTenFoot(context) || !_hasOldWay;
   }
 
@@ -154,6 +173,12 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
     final l = context.loc;
     final tv = ResponsiveHelper.isTenFoot(context);
     final error = _error, server = _server;
+    if (_wholeFolders == null) {
+      return DrivePage(
+        title: l.drv_library_connect_title,
+        child: DriveBusy(label: l.drv_preparing),
+      );
+    }
     if (_pairs) {
       return DrivePairScreen(
         service: widget.service,

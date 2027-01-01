@@ -15,7 +15,23 @@ import '../../../tool/fake_drive/fake_google_drive.dart';
 export '../../../tool/fake_drive/fake_google_drive.dart';
 
 /// Conecta el simulado a un cliente HTTP en memoria.
+/// La página «vincular» tal como está publicada: su `config.js`. Null → no
+/// está publicada (404). [resetDriveStorage] la deja publicada y configurada.
+String? fakePageConfig = fakePageReady;
+const fakePageReady =
+    "window.RENSI_VINCULAR = { clientId: '1-a.apps.googleusercontent.com' };";
+const fakePageEmpty = "window.RENSI_VINCULAR = { clientId: '', appId: '' };";
+
 http.Client fakeHttp(FakeGoogleDrive drive) => MockClient((r) async {
+      if (r.url.host == 'rensi.example') {
+        final config = fakePageConfig;
+        if (config == null) return http.Response('no', 404);
+        return http.Response.bytes(
+          utf8.encode(r.url.path.endsWith('config.js') ? config : '<html>'),
+          200,
+          headers: {'content-type': 'text/javascript; charset=utf-8'},
+        );
+      }
       final out = drive.handle(
         r.method,
         r.url,
@@ -67,6 +83,7 @@ DriveAuth fakeAuth(
     );
 
 void resetDriveStorage([Map<String, Object> prefs = const {}]) {
+  fakePageConfig = fakePageReady;
   SharedPreferences.setMockInitialValues(prefs);
   FlutterSecureStorage.setMockInitialValues({});
 }

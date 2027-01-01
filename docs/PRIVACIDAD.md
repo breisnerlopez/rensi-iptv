@@ -63,6 +63,10 @@ hay un ajuste para apagarlo.
 De fábrica, una vez al día, Rensi pregunta a GitHub si hay una versión nueva. Puedes
 cambiarlo a cada semana o a nunca. La versión nueva solo se descarga si tú lo pides.
 
+Al abrir «Vincular Google Drive» en una TV, Rensi pide a GitHub Pages la página que vas a
+abrir en el teléfono, solo para saber si está disponible. No envía ningún dato tuyo ni el
+código de la pantalla; GitHub ve la dirección IP de la TV, como en cualquier conexión.
+
 ### Trakt (opcional)
 
 Solo si conectas tu cuenta:
