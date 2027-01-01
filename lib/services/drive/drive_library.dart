@@ -373,7 +373,7 @@ class DriveIndexStore {
     }
   }
 
-  static const _version = 4;
+  static const _version = 5;
 
   static (DateTime?, List<DriveVideo>) _parse(String text) {
     final j = jsonDecode(text) as Map<String, dynamic>;
