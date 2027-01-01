@@ -199,6 +199,12 @@ enum AssistantDoneKind {
 
   /// El control parental lo paró.
   blocked,
+
+  /// La cuenta no admite otra conexión ahora: no se abrió nada.
+  connectionsFull,
+
+  /// Se cambió a otra lista.
+  sourceSwitched,
 }
 
 @immutable
@@ -277,6 +283,9 @@ enum AssistantChange {
   markWatched,
   markUnwatched,
   changeSetting,
+
+  /// Pasar a otra lista: cierra lo que haya abierto de la actual.
+  switchSource,
 }
 
 abstract interface class AssistantHost {
@@ -293,6 +302,14 @@ abstract interface class AssistantHost {
   Future<bool> confirmChange(AssistantChange change, String subject);
 
   Future<bool> verifyPin();
+
+  /// ¿Están ocupadas todas las conexiones que admite la cuenta, sin contar
+  /// la reproducción en curso (que se cierra al abrir otra)? Con ellas
+  /// ocupadas no se reproduce nada: pasarse puede bloquear la cuenta.
+  Future<bool> connectionsFull();
+
+  /// Pasa a [playlist] como lista activa.
+  Future<bool> switchSource(Playlist playlist);
 
   Future<HostResult> open(AssistantItem item);
 
@@ -478,7 +495,8 @@ class AssistantToolbox {
     }
     final scope = _withSettings.contains(name)
         ? ParentalScope.settings
-        : name == 'list_sources'
+        : name == 'list_sources' ||
+                (name == 'navigate' && args['source'] != null)
             ? ParentalScope.sources
             : null;
     if (scope != null && await _asks(scope)) {
@@ -640,12 +658,15 @@ class AssistantToolbox {
     ),
     ToolSpec(
       'navigate',
-      'Go to a screen of the app.',
+      'Go to a screen of the app. With screen "sources" and "source" (the '
+          'number N of "List N" from list_sources) it switches to that '
+          'playlist instead; the app asks the user to confirm on screen.',
       _schema({
         'screen': _enum([
           'home', 'movies', 'series', 'live', 'my_list', 'settings', 'search',
           'sources', //
         ]),
+        'source': {'type': 'integer', 'minimum': 1},
       }, [
         'screen'
       ]),
@@ -1347,6 +1368,18 @@ class AssistantToolbox {
     if (season != null && item.kind != AssistantKind.series) {
       return ToolOutcome.error('not_a_series');
     }
+    // Nunca una conexión de más: con todas ocupadas no se abre nada.
+    if (await host.connectionsFull()) {
+      return ToolOutcome(
+        {
+          'error': 'connections_full',
+          'hint': 'the provider account has no free connection (downloads '
+              'are using them); tell the user, do not retry',
+        },
+        done: AssistantDone(AssistantDoneKind.connectionsFull,
+            subject: item.title),
+      );
+    }
     return _hosted(await host.play(item, season: season, episode: episode),
         item, AssistantDoneKind.playing);
   }
@@ -1590,6 +1623,12 @@ class AssistantToolbox {
   Future<ToolOutcome> _navigate(Map<String, Object?> args) async {
     final screen = AssistantPlace.parse(args['screen']);
     if (screen == null) return ToolOutcome.error('unknown_screen');
+    if (args['source'] != null) {
+      if (screen != AssistantPlace.sources) {
+        return ToolOutcome.error('invalid_arguments');
+      }
+      return _switchSource(args['source']);
+    }
     return await host.navigate(screen)
         ? ToolOutcome({'ok': true},
             done: AssistantDone(AssistantDoneKind.navigated,
@@ -1603,6 +1642,33 @@ class AssistantToolbox {
     // El nombre es texto libre (a menudo el del proveedor o el de la
     // persona): no viaja.
     return 'List ${index + 1}';
+  }
+
+  /// Cambiar de lista cierra lo abierto de la actual: siempre se pregunta,
+  /// con el nombre de la lista puesto por la app (al modelo no le llega).
+  Future<ToolOutcome> _switchSource(Object? raw) async {
+    final n = raw is int ? raw : null;
+    final all = await PlaylistService.getPlaylists();
+    if (n == null || n < 1 || n > all.length) {
+      return ToolOutcome.error('unknown_source',
+          const {'hint': 'use the number N of "List N" from list_sources'});
+    }
+    final target = all[n - 1];
+    if (target.id == _playlist.id) {
+      return ToolOutcome({'ok': true, 'unchanged': true});
+    }
+    if (_refused ||
+        !await host.confirmChange(
+            AssistantChange.switchSource, label(target.name))) {
+      _refused = true;
+      return _declined(null);
+    }
+    if (!await host.switchSource(target)) return ToolOutcome.error('unavailable');
+    // Las referencias eran de la otra lista.
+    _refs.clear();
+    _refByKey.clear();
+    return ToolOutcome({'ok': true, 'source': 'List $n'},
+        done: const AssistantDone(AssistantDoneKind.sourceSwitched));
   }
 
   Future<ToolOutcome> _sources() async {

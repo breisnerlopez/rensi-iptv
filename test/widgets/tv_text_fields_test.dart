@@ -27,6 +27,8 @@ import '../integration/harness.dart';
 
 /// Archivos con campos que NO se ven en una TV, y por qué.
 const _notOnTv = {
+  'lib/screens/assistant/assistant_screen.dart':
+      'campo del teléfono; en TV se dicta o se escribe con su diálogo',
   'lib/widgets/cast/cast_flow.dart': 'enviar es cosa del teléfono',
   'lib/widgets/cast/cast_remote_screen.dart': 'el teléfono como mando',
   'lib/screens/settings/settings_search.dart': 'Ajustes del teléfono',

@@ -109,5 +109,19 @@
   "asi_confirm_unwatched": "“{title}” izlenmedi olarak işaretlensin mi? İlerlemesi silinir.",
   "asi_confirm_yes": "Evet, yap",
   "asi_confirm_fav_remove": "“{title}” Listem’den çıkarılsın mı?",
-  "asi_confirm_history_one": "“{title}” geçmişten kaldırılsın mı? Bu geri alınamaz."
+  "asi_confirm_history_one": "“{title}” geçmişten kaldırılsın mı? Bu geri alınamaz.",
+  "asi_diag_today": "Bugünkü istekler: {n}",
+  "asi_diag_orders": "Asistanın son işlemleri",
+  "asi_diag_none": "Henüz yok",
+  "asi_diag_note": "Yalnızca her işlemin adı ve nasıl bittiği. Ne istediğin şey ne de anahtar.",
+  "asi_done_connections": "Hesabın şu an daha fazla bağlantıya izin vermiyor. Bir indirmeyi durdur.",
+  "asi_done_source": "Playlist değişti",
+  "asi_confirm_source": "“{name}” playlistine geçilsin mi? Açık olan her şey kapanır.",
+  "asi_help_q1": "Asistan nedir?",
+  "asi_help_a1": "Ne izlemek istediğini kendi sözlerinle söylersin, o da kataloğunda arar. Kendi DeepSeek veya ChatGPT anahtarını kullanır; ücreti o hizmet ayrıca alır.",
+  "asi_help_q2": "Cihazından ne çıkar?",
+  "asi_help_a2": "Yanıt verebilmek için isteğin, başlıklar ve geçmişin. Şifrelerin, playlist adresin ve PIN asla çıkmaz.",
+  "asi_help_q3": "Bir şeyleri silebilir veya değiştirebilir mi?",
+  "asi_help_a3": "Evet, ama geri alınamayan şeyleri önce ekranda sana sorar. Küçük değişikliklerde “Geri al” bulunur.",
+  "asi_repeat": "Tekrar iste"
 }

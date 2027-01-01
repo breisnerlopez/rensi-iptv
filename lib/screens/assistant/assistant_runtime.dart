@@ -34,12 +34,26 @@ class AssistantRuntime {
   /// texto libre y no se escribe.
   static void logOrder(String order, AssistantDoneKind? done) {
     final name = AssistantToolbox.levels.containsKey(order) ? order : '?';
-    DiagnosticLog.instance
-        .info('asistente', done == null ? name : '$name: ${done.name}');
+    final line = done == null ? name : '$name: ${done.name}';
+    DiagnosticLog.instance.info('asistente', line);
+    orders.add((DateTime.now(), line));
+    if (orders.length > 30) orders.removeAt(0);
+    changes.value++;
   }
+
+  /// Lo último que ejecutó, para Diagnóstico: el nombre de la orden y cómo
+  /// acabó. Ni frases, ni títulos, ni la clave. Solo en memoria.
+  static final List<(DateTime, String)> orders = [];
+  static final ValueNotifier<int> changes = ValueNotifier(0);
 
   int _asked = 0;
   int _askedDay = 0;
+
+  /// Peticiones hechas hoy.
+  int get askedToday {
+    final now = DateTime.now();
+    return now.year * 400 + now.month * 31 + now.day == _askedDay ? _asked : 0;
+  }
 
   /// Cuenta las peticiones del día en el registro de diagnóstico: cuántas,
   /// no cuáles.
@@ -52,6 +66,7 @@ class AssistantRuntime {
     }
     _asked++;
     DiagnosticLog.instance.info('asistente', 'peticiones hoy: $_asked');
+    changes.value++;
   }
 
   Locale _locale() {

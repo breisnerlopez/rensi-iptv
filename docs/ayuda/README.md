@@ -49,5 +49,6 @@ contraseñas ni nombres de tus listas. Aun así, léelo antes de publicarlo.
 - [Enviar del móvil a la TV](enviar-a-la-tv.md)
 - [Google Drive](google-drive.md): copia de seguridad y tus vídeos
 - [Trakt](trakt.md)
+- [El asistente](asistente.md)
 - [TV en vivo y guía](tv-en-vivo.md)
 - [Si algo no se ve bien](problemas.md)

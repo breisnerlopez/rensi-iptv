@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
@@ -519,5 +521,121 @@ void main() {
     expect((await run('search_catalog', {'query': 'x'})).result['error'],
         'no_playlist');
     expect((await run('navigate', {'screen': 'sources'})).isError, isFalse);
+  });
+
+  group('conexiones y listas', () {
+    test('con todas las conexiones ocupadas no se abre ninguna más', () async {
+      final ref = await refOf('scream');
+      host.full = true;
+      final o = await run('play', {'ref': ref});
+      expect(o.result['error'], 'connections_full');
+      expect(o.done!.kind, AssistantDoneKind.connectionsFull);
+      // Ni una: la pantalla no llegó a recibir la orden.
+      expect(host.log.where((l) => l.startsWith('play:')), isEmpty);
+
+      host.full = false;
+      expect((await run('play', {'ref': ref})).done!.kind,
+          AssistantDoneKind.playing);
+      expect(host.log.where((l) => l.startsWith('play:')), hasLength(1));
+    });
+
+    test('cambiar de lista: pregunta la app con su nombre; «no» no cambia',
+        () async {
+      final other = Playlist(
+        id: 'pl-otra',
+        name: 'Casa de «Pedro» y mucho más texto del que cabe en una pregunta',
+        type: PlaylistType.m3u,
+        url: 'http://otra.example/l.m3u',
+        createdAt: DateTime(2026),
+      );
+      await PlaylistService.savePlaylist(other);
+      final all = await PlaylistService.getPlaylists();
+      final n = all.indexWhere((p) => p.id == other.id) + 1;
+
+      host.confirmAnswer = false;
+      var o = await run('navigate', {'screen': 'sources', 'source': n});
+      expect(o.result['error'], 'declined');
+      expect(host.switched, isEmpty);
+      final (change, subject) = host.changeQuestions.single;
+      expect(change, AssistantChange.switchSource);
+      // El nombre va acotado y sin comillas: es texto libre.
+      expect(subject.length, lessThanOrEqualTo(41));
+      expect(subject, isNot(contains('«')));
+
+      host.confirmAnswer = true;
+      o = await run('navigate', {'screen': 'sources', 'source': n});
+      expect(o.done!.kind, AssistantDoneKind.sourceSwitched);
+      expect(host.switched, ['pl-otra']);
+      // El nombre no viaja al modelo.
+      expect(jsonEncode(o.result), isNot(contains('Pedro')));
+
+      // La activa, una que no existe y un número con otra pantalla.
+      final mine = all.indexWhere((p) => p.id == assistantPlaylist.id) + 1;
+      expect((await run('navigate', {'screen': 'sources', 'source': mine}))
+          .result['unchanged'], isTrue);
+      expect((await run('navigate', {'screen': 'sources', 'source': 99}))
+          .result['error'], 'unknown_source');
+      expect((await run('navigate', {'screen': 'home', 'source': n})).isError,
+          isTrue);
+      expect(host.switched, hasLength(1));
+    });
+  });
+
+  group('conexiones y listas', () {
+    test('con todas las conexiones ocupadas no se abre ninguna más', () async {
+      final ref = await refOf('scream');
+      host.full = true;
+      final o = await run('play', {'ref': ref});
+      expect(o.result['error'], 'connections_full');
+      expect(o.done!.kind, AssistantDoneKind.connectionsFull);
+      // Ni una: la pantalla no llegó a recibir la orden.
+      expect(host.log.where((l) => l.startsWith('play:')), isEmpty);
+
+      host.full = false;
+      expect((await run('play', {'ref': ref})).done!.kind,
+          AssistantDoneKind.playing);
+      expect(host.log.where((l) => l.startsWith('play:')), hasLength(1));
+    });
+
+    test('cambiar de lista: pregunta la app con su nombre; «no» no cambia',
+        () async {
+      final other = Playlist(
+        id: 'pl-otra',
+        name: 'Casa de «Pedro» y mucho más texto del que cabe en una pregunta',
+        type: PlaylistType.m3u,
+        url: 'http://otra.example/l.m3u',
+        createdAt: DateTime(2026),
+      );
+      await PlaylistService.savePlaylist(other);
+      final all = await PlaylistService.getPlaylists();
+      final n = all.indexWhere((p) => p.id == other.id) + 1;
+
+      host.confirmAnswer = false;
+      var o = await run('navigate', {'screen': 'sources', 'source': n});
+      expect(o.result['error'], 'declined');
+      expect(host.switched, isEmpty);
+      final (change, subject) = host.changeQuestions.single;
+      expect(change, AssistantChange.switchSource);
+      // El nombre va acotado y sin comillas: es texto libre.
+      expect(subject.length, lessThanOrEqualTo(41));
+      expect(subject, isNot(contains('«')));
+
+      host.confirmAnswer = true;
+      o = await run('navigate', {'screen': 'sources', 'source': n});
+      expect(o.done!.kind, AssistantDoneKind.sourceSwitched);
+      expect(host.switched, ['pl-otra']);
+      // El nombre no viaja al modelo.
+      expect(jsonEncode(o.result), isNot(contains('Pedro')));
+
+      // La activa, una que no existe y un número con otra pantalla.
+      final mine = all.indexWhere((p) => p.id == assistantPlaylist.id) + 1;
+      expect((await run('navigate', {'screen': 'sources', 'source': mine}))
+          .result['unchanged'], isTrue);
+      expect((await run('navigate', {'screen': 'sources', 'source': 99}))
+          .result['error'], 'unknown_source');
+      expect((await run('navigate', {'screen': 'home', 'source': n})).isError,
+          isTrue);
+      expect(host.switched, hasLength(1));
+    });
   });
 }

@@ -109,5 +109,19 @@
   "asi_confirm_unwatched": "将“{title}”标记为未看吗？其进度会被删除。",
   "asi_confirm_yes": "是，执行",
   "asi_confirm_fav_remove": "将“{title}”从我的列表中移除吗？",
-  "asi_confirm_history_one": "将“{title}”从历史记录中移除吗？此操作无法撤销。"
+  "asi_confirm_history_one": "将“{title}”从历史记录中移除吗？此操作无法撤销。",
+  "asi_diag_today": "今天的请求：{n}",
+  "asi_diag_orders": "助手最近的操作",
+  "asi_diag_none": "暂时没有",
+  "asi_diag_note": "只有每个操作的名称和结果。不含你说的内容，也不含密钥。",
+  "asi_done_connections": "你的账户现在不能再增加连接。请停止一个下载。",
+  "asi_done_source": "已切换播放列表",
+  "asi_confirm_source": "切换到播放列表“{name}”吗？已打开的内容会关闭。",
+  "asi_help_q1": "助手是什么？",
+  "asi_help_a1": "你用自己的话说想看什么，它就在你的片库里找。它用你自己的 DeepSeek 或 ChatGPT 密钥；费用由该服务另外收取。",
+  "asi_help_q2": "哪些内容会离开你的设备？",
+  "asi_help_a2": "你的请求、片名和历史记录，用来回答你。绝不包括你的密码、播放列表地址或 PIN。",
+  "asi_help_q3": "它能删除或更改东西吗？",
+  "asi_help_a3": "能，但无法撤销的操作会先在屏幕上问你。小改动带有“撤销”。",
+  "asi_repeat": "再问一次"
 }

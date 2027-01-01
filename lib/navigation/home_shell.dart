@@ -728,7 +728,7 @@ class HomeShellState extends State<HomeShell>
                     icon: RensiIcons.search,
                     onSelect: widget.onSearch,
                   ),
-                  if (AssistantSettings.instance.enabled.value)
+                  // Sin clave también: ahí es donde se pone.
                     RailEntry(
                       id: 'assistant',
                       label: context.loc.asi_title,
@@ -832,9 +832,7 @@ class HomeShellState extends State<HomeShell>
                   onSource: _openSources,
                   onDownloads: widget.onDownloads,
                   onSearch: widget.onSearch,
-                  onAssistant: AssistantSettings.instance.enabled.value
-                      ? () => openAssistant(context)
-                      : null,
+                  onAssistant: () => openAssistant(context),
                   onSettings: _openSettingsRoute,
                 ),
               Expanded(

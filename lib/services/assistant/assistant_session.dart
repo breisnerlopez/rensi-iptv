@@ -73,6 +73,7 @@ class AssistantSession extends ChangeNotifier {
     this.maxCallsPerRound = 6,
     this.timeLimit = const Duration(seconds: 30),
     this.maxMessages = 40,
+    this.maxTurns = 8,
     this.onOrder,
   })  : _loadConfig = loadConfig ?? AssistantSettings.instance.load,
         _playlists = playlists ?? PlaylistService.getPlaylists;
@@ -98,6 +99,9 @@ class AssistantSession extends ChangeNotifier {
   /// Mensajes que se mandan como mucho; lo anterior se olvida por peticiones
   /// enteras.
   final int maxMessages;
+
+  /// Peticiones que siguen en la conversación; las anteriores se olvidan.
+  final int maxTurns;
 
   final List<AssistantTurn> turns = [];
   final List<ChatMessage> _messages = [];
@@ -222,7 +226,9 @@ class AssistantSession extends ChangeNotifier {
   }
 
   void _trim() {
-    while (_messages.length > maxMessages) {
+    // Peticiones de la persona que siguen a la vista del modelo.
+    int asked() => _messages.where((m) => m.role == ChatRole.user).length;
+    while (_messages.length > maxMessages || asked() > maxTurns) {
       // Hasta el siguiente mensaje del usuario: una llamada a herramienta
       // nunca se queda sin su respuesta.
       var next = 1;
@@ -239,6 +245,10 @@ class AssistantSession extends ChangeNotifier {
     if (text.isEmpty || busy) return;
     final turn = AssistantTurn(text.length > 500 ? text.substring(0, 500) : text);
     turns.add(turn);
+    // En pantalla queda lo mismo que sigue a la vista del modelo.
+    while (turns.length > maxTurns) {
+      turns.removeAt(0);
+    }
     final cancel = _cancel = AssistantCancel();
     _notify();
 

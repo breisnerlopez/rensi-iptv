@@ -222,6 +222,20 @@ class FakeHost implements AssistantHost {
     return confirmAnswer;
   }
 
+  /// Conexiones de la cuenta ocupadas por descargas.
+  bool full = false;
+  final List<String> switched = [];
+
+  @override
+  Future<bool> connectionsFull() async => full;
+
+  @override
+  Future<bool> switchSource(Playlist playlist) async {
+    switched.add(playlist.id);
+    log.add('source:${playlist.id}');
+    return true;
+  }
+
   @override
   Future<bool> verifyPin() async {
     log.add('pin');

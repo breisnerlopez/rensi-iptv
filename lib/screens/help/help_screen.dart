@@ -7,7 +7,17 @@ import 'package:rensi_iptv/screens/diagnostics/diagnostics_screen.dart';
 import 'package:rensi_iptv/screens/help/remote_buttons.dart';
 import 'package:rensi_iptv/screens/help/remote_hints.dart';
 
-enum HelpTopic { remote, player, lists, video, backup, updates, privacy, more }
+enum HelpTopic {
+  remote,
+  player,
+  lists,
+  video,
+  backup,
+  updates,
+  assistant,
+  privacy,
+  more,
+}
 
 /// Ajustes → Ayuda. También es la ayuda contextual: cualquier pantalla puede
 /// abrirla en su tema con `HelpScreen.route(HelpTopic.video)`.
@@ -98,6 +108,16 @@ class HelpScreen extends StatelessWidget {
           builder: (_) => texts([
             (null, loc.dia_help_updates_a1),
             (null, loc.dia_help_updates_a2),
+          ]),
+        ),
+        RensiSection(
+          id: HelpTopic.assistant.name,
+          icon: RensiIcons.assistant,
+          title: loc.asi_title,
+          builder: (_) => texts([
+            (loc.asi_help_q1, loc.asi_help_a1),
+            (loc.asi_help_q2, loc.asi_help_a2),
+            (loc.asi_help_q3, loc.asi_help_a3),
           ]),
         ),
         RensiSection(

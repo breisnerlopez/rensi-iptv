@@ -109,5 +109,19 @@
   "asi_confirm_unwatched": "Marquer « {title} » comme non vu ? Sa progression est effacée.",
   "asi_confirm_yes": "Oui, le faire",
   "asi_confirm_fav_remove": "Retirer « {title} » de Ma liste ?",
-  "asi_confirm_history_one": "Retirer « {title} » de l’historique ? Action irréversible."
+  "asi_confirm_history_one": "Retirer « {title} » de l’historique ? Action irréversible.",
+  "asi_diag_today": "Demandes aujourd'hui : {n}",
+  "asi_diag_orders": "Dernières actions de l'assistant",
+  "asi_diag_none": "Aucune pour l'instant",
+  "asi_diag_note": "Seulement le nom de chaque action et son résultat. Ni ta demande ni la clé.",
+  "asi_done_connections": "Ton compte n'accepte plus de connexions pour l'instant. Arrête un téléchargement.",
+  "asi_done_source": "Liste de lecture changée",
+  "asi_confirm_source": "Passer à la liste de lecture « {name} » ? Ce qui est ouvert sera fermé.",
+  "asi_help_q1": "C'est quoi, l'assistant ?",
+  "asi_help_a1": "Tu demandes quoi regarder avec tes mots et il cherche dans ton catalogue. Il utilise ta propre clé DeepSeek ou ChatGPT ; ce service la facture à part.",
+  "asi_help_q2": "Qu'est-ce qui sort de ton appareil ?",
+  "asi_help_a2": "Ta demande, des titres et ton historique, pour répondre. Jamais tes mots de passe, l'adresse de ta liste de lecture ni le PIN.",
+  "asi_help_q3": "Peut-il effacer ou modifier des choses ?",
+  "asi_help_a3": "Oui, mais ce qui est irréversible, il te le demande d'abord à l'écran. Les petits changements ont « Annuler l'action ».",
+  "asi_repeat": "Redemander"
 }

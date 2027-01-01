@@ -55,6 +55,7 @@ Object? _sample(PrefKey<Object> key) {
     'auto',
     'always',
     'vod',
+    'openai',
     'https://example.org/guide.xml',
     '[{"id":7}]',
     '{"a":1}',

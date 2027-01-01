@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/input/remote_context.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -15,7 +16,12 @@ import 'package:rensi_iptv/screens/settings/registry/settings_category.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_entry.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:rensi_iptv/screens/settings/settings_store.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/playlist_controller.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/live/live_connections.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
@@ -149,6 +155,41 @@ class AssistantAppHost implements AssistantHost {
   }
 
   @override
+  Future<bool> connectionsFull() async {
+    final playlist = AppState.currentPlaylist;
+    if (playlist == null) return false;
+    final max = await LiveConnections.max(playlist);
+    if (max == null) return false; // el proveedor no lo dice
+    // La reproducción en curso se cierra al abrir otra: no cuenta.
+    final playing = PlayerState.isPlayerActive || PlayerState.replacing ? 1 : 0;
+    return await LiveConnections.inUse() - playing >= max;
+  }
+
+  @override
+  Future<bool> switchSource(Playlist playlist) async {
+    final context = appNavigatorKey.currentContext;
+    if (context == null || _asking) return false;
+    _closePlayer();
+    unawaited(context
+        .read<PlaylistController>()
+        .openPlaylist(context, playlist)
+        .catchError((Object _) {}));
+    return true;
+  }
+
+  /// Una sola vía de reproducción: lo que suena se cierra antes de abrir
+  /// otra cosa, para no tener dos conexiones a la vez.
+  void _closePlayer() {
+    final route = RemoteContextInfo.current().playerRoute;
+    final navigator = route?.navigator;
+    if (route == null || navigator == null || !route.isActive || route.isFirst) {
+      return;
+    }
+    navigator.popUntil((r) => r == route || r.isFirst);
+    navigator.pop();
+  }
+
+  @override
   Future<bool> verifyPin() async {
     final context = _live;
     if (context == null) return false;
@@ -166,7 +207,8 @@ class AssistantAppHost implements AssistantHost {
     if (!await parentalAllowsContent(context, content)) {
       return HostResult.blocked;
     }
-    final again = _live;
+    _closePlayer();
+    final again = _live ?? appNavigatorKey.currentContext;
     if (again == null) return HostResult.unavailable;
     // Con el PIN recién dado, la segunda comprobación ya no pregunta.
     unawaited(go(again).catchError((Object _) {}));

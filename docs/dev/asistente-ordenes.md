@@ -1,0 +1,53 @@
+# Asistente: qué hace cada acción de la app
+
+Cada acción de la app que el asistente puede pedir, con la orden que la cubre, su nivel y
+lo que la frena. Lo que no está cubierto lleva su motivo. Las órdenes viven en
+`lib/services/assistant/assistant_tools.dart` (`AssistantToolbox.specs` y `levels`).
+
+Niveles: **leer** (no cambia nada), **actuar** (abre o reproduce), **cambiar** (con
+«Deshacer») y **destructivo** (pregunta siempre antes).
+
+| Acción de la app | Orden | Nivel | Freno |
+|---|---|---|---|
+| Buscar por título, persona o canal, con filtros de tipo, género, década, nota y estado | `search_catalog` | leer | Control parental: lo oculto y lo bloqueado no sale |
+| Ver qué géneros, décadas y categorías hay | `list_filters` | leer | Control parental |
+| Historial, Seguir viendo, Mi lista, búsquedas recientes, lista de deseos | `get_library` | leer | Control parental |
+| «¿Qué veo?», parecidas a una que tengo | `recommend` | leer | Control parental; solo títulos del catálogo propio |
+| Ficha de un título (sinopsis, reparto, duración) | `get_details` | leer | Textos acotados y sin datos de acceso |
+| Abrir la ficha | `open_title` | actuar | PIN si el título está protegido |
+| Reproducir película, episodio o canal; seguir una serie | `play` | actuar | PIN; no abre nada con todas las conexiones de la cuenta ocupadas; cierra lo que suena antes de abrir |
+| Tráiler | `play_trailer` | actuar | Ninguno |
+| Añadir o quitar de Mi lista | `set_favorite` | cambiar | «Deshacer» 8 s; del segundo cambio de la petición en adelante, pregunta |
+| Marcar visto o no visto | `set_watched` | cambiar | Igual; desmarcar guarda el avance para poder devolverlo |
+| Ver los ajustes y su valor | `list_settings` | leer | PIN si Ajustes está protegido |
+| Cambiar un ajuste (interruptor, opción o número) | `set_setting` | cambiar | «antes → después» y «Deshacer»; pregunta si en la conversación se leyó catálogo; los del control parental piden confirmación y PIN |
+| Ir a Inicio, Películas, Series, En vivo, Mi lista, Ajustes, Buscar, Listas | `navigate` | actuar | Ninguno |
+| Ver qué listas hay | `list_sources` | leer | PIN si Listas está protegido; se envían como «List N», nunca su nombre |
+| Cambiar de lista activa | `navigate` con `screen: "sources"` y `source: N` | destructivo | Pregunta la app con el nombre de la lista; PIN si Listas está protegido |
+| Borrar historial (todo, por tipo, por fechas o un título), Mi lista, búsquedas | `clear_data` | destructivo | Confirmación escrita por la app con la cifra; un título suelto, con «Deshacer» |
+| Quitar de Seguir viendo | `clear_data` con `what: "continue_watching"` | cambiar | «Deshacer» |
+| Desvincular Trakt o Google Drive | `disconnect_account` | destructivo | Confirmación escrita por la app |
+| Cambiar el PIN, restaurar una copia | `protected_action` | actuar | Solo abre Ajustes: lo hace la persona |
+
+## Fuera, y por qué
+
+| Acción | Motivo |
+|---|---|
+| Ajustes de texto (direcciones de guía, nombre del aparato, claves propias) | Son texto libre que puede ser una dirección o una clave: el asistente no los lee ni los escribe. Se cambian en Ajustes |
+| Ajustes que son una tarjeta (Trakt, Google Drive, mando, enviar a la TV, ubicación de descargas, decodificador, asistente) | Son pantallas con varios pasos o permisos del sistema, no un valor. `navigate` lleva a Ajustes |
+| Añadir, editar o borrar una lista | Piden la dirección y la cuenta del proveedor, que nunca pasan por el asistente. `navigate` abre Listas |
+| La clave del asistente y el servicio elegido | El asistente no se configura a sí mismo |
+| Descargas, grabaciones y enviar a otra TV | Son de otras ramas en curso; se añadirán como órdenes cuando estén |
+| Restaurar una copia y cambiar el PIN | Decisión del equipo: el asistente abre la pantalla, no lo ejecuta |
+| Guía de programas (qué echan ahora) | No hay orden todavía: la guía se consulta en En vivo |
+
+## Reglas que valen para todas
+
+- Un «no» en una pregunta cierra las demás preguntas de esa petición.
+- Un cambio sin preguntar por petición; como mucho dos borrados de un título sin preguntar.
+- Cada referencia a un título se revalida contra el control parental en cada uso.
+- Con la app cerrada por PIN no contesta ninguna orden.
+- Topes: 6 vueltas por petición, 6 órdenes por vuelta, 20 resultados, 30 s de espera al
+  servicio, 8 peticiones de conversación.
+- La página para poner la clave es de un solo uso (manda la seguridad): quien la recarga
+  tras guardar ve cómo acabó y que está cerrada.

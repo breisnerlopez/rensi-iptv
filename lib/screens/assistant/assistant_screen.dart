@@ -26,6 +26,15 @@ Future<void> openAssistant(BuildContext context, {String? request}) =>
       builder: (_) => AssistantScreen(initialRequest: request),
     ));
 
+/// El asistente en un panel lateral sobre el vídeo: se pide sin salir de lo
+/// que se está viendo. Reproducir otra cosa desde aquí cierra la actual.
+Future<void> openAssistantPanel(BuildContext context) => showRensiPanel<void>(
+      context,
+      title: context.loc.asi_title,
+      overVideo: true,
+      builder: (_) => const AssistantScreen(panel: true),
+    );
+
 /// Lo mismo desde donde no hay contexto (una tecla del mando).
 void openAssistantFromAnywhere() {
   final navigator = appNavigatorKey.currentState;
@@ -55,6 +64,7 @@ class AssistantScreen extends StatefulWidget {
     this.settings,
     this.dictate,
     this.tv,
+    this.panel = false,
   });
 
   static const routeName = 'asistente';
@@ -73,6 +83,10 @@ class AssistantScreen extends StatefulWidget {
   final AssistantSettings? settings;
   final Future<String?> Function(BuildContext context)? dictate;
   final bool? tv;
+
+  /// Dentro de un panel lateral (sobre el reproductor): sin página propia,
+  /// estrecho y con los títulos en lista.
+  final bool panel;
 
   @override
   State<AssistantScreen> createState() => _AssistantScreenState();
@@ -104,6 +118,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
   TurnState? _lastState;
 
   bool get _tv => widget.tv ?? ResponsiveHelper.isTelevisionDevice;
+
+  /// Poco ancho: teléfono o panel. Los títulos van en lista.
+  bool get _narrow => !_tv || widget.panel;
 
   @override
   void initState() {
@@ -297,24 +314,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
       );
     }
 
-    return PopScope(
-      // ATRÁS con una petición en curso la cancela; después, sale.
-      canPop: !_session.busy,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _session.cancel();
-      },
-      child: RensiScreen(
-        appBar: _tv ? null : AppBar(title: Text(loc.asi_title)),
-        child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: _tv ? RensiSpace.s7 : RensiSpace.s4,
-              vertical: _tv ? RensiSpace.s5 : RensiSpace.s2,
-            ),
-            child: Column(
+    final content = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_tv)
+                if (_tv && !widget.panel)
                   Padding(
                     padding: const EdgeInsets.only(bottom: RensiSpace.s3),
                     child: Row(
@@ -333,10 +336,31 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 Expanded(child: body),
                 if (hasKey) _bar(loc, turns.isNotEmpty),
               ],
+            );
+
+    return PopScope(
+      // ATRÁS con una petición en curso la cancela; después, sale.
+      canPop: !_session.busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _session.cancel();
+      },
+      child: widget.panel
+          ? Padding(
+              padding: const EdgeInsets.all(RensiSpace.s3),
+              child: content,
+            )
+          : RensiScreen(
+              appBar: _tv ? null : AppBar(title: Text(loc.asi_title)),
+              child: SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: _tv ? RensiSpace.s7 : RensiSpace.s4,
+                    vertical: _tv ? RensiSpace.s5 : RensiSpace.s2,
+                  ),
+                  child: content,
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -427,12 +451,32 @@ class _AssistantScreenState extends State<AssistantScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            loc.asi_understood(turn.question),
-            style: t.body.copyWith(color: c.text3),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
+          // En la TV la cabecera coge foco: ARRIBA recorre los turnos aunque
+          // sean solo texto, y OK vuelve a pedir lo mismo.
+          if (_tv)
+            RensiFocusable(
+              key: ValueKey('f:asistente:turno-${_session.turns.indexOf(turn)}'),
+              semanticLabel:
+                  '${loc.asi_understood(turn.question)}. ${loc.asi_repeat}',
+              onPressed: _session.busy ? () {} : () => _send(turn.question),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: RensiSpace.s2, vertical: RensiSpace.s1),
+                child: Text(
+                  loc.asi_understood(turn.question),
+                  style: t.body.copyWith(color: c.text3),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+          else
+            Text(
+              loc.asi_understood(turn.question),
+              style: t.body.copyWith(color: c.text3),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           const SizedBox(height: RensiSpace.s2),
           if (open && turn.text.isEmpty)
             Row(
@@ -573,7 +617,42 @@ class _AssistantScreenState extends State<AssistantScreen> {
     );
   }
 
+  /// Año, género y nota: lo que cabe bajo el título en una fila.
+  static String? _facts(AssistantItem item) {
+    final parts = [
+      if (item.year != null) '${item.year}',
+      if ((item.genre ?? '').isNotEmpty) item.genre!,
+      if (item.rating != null && item.rating! > 0)
+        '★ ${item.rating!.toStringAsFixed(1)}',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  Widget _cardList(AssistantTurn turn, bool last) => RensiRowGroup(
+        flat: true,
+        children: [
+          for (final (i, item) in turn.cards.indexed)
+            RensiListRow(
+              key: ValueKey('f:asistente:tarjeta-${item.ref}'),
+              title: item.title,
+              subtitle: _facts(item),
+              icon: switch (item.kind) {
+                AssistantKind.live => RensiIcons.live,
+                AssistantKind.series => RensiIcons.series,
+                AssistantKind.movie => RensiIcons.movies,
+              },
+              chevron: true,
+              focusNode: last && i == 0 ? _firstCard : null,
+              onPressed: () => unawaited(item.kind == AssistantKind.live
+                  ? _host.play(item)
+                  : _host.open(item)),
+              onLongPress: () => unawaited(_host.play(item)),
+            ),
+        ],
+      );
+
   Widget _cards(BuildContext context, AssistantTurn turn, bool last) {
+    if (_narrow) return _cardList(turn, last);
     final poster = RensiPosterCard.sizeOf(context);
     final wide = RensiLandscapeCard.sizeOf(context);
     final height = turn.cards.any((c) => c.kind != AssistantKind.live)

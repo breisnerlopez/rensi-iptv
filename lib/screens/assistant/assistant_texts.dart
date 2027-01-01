@@ -64,6 +64,8 @@ extension AssistantTexts on AppLocalizations {
       AssistantDoneKind.accountDisconnected => asi_done_disconnected(s),
       AssistantDoneKind.declined => asi_done_declined,
       AssistantDoneKind.blocked => asi_done_blocked(s),
+      AssistantDoneKind.connectionsFull => asi_done_connections,
+      AssistantDoneKind.sourceSwitched => asi_done_source,
     };
   }
 
@@ -83,6 +85,8 @@ extension AssistantTexts on AppLocalizations {
           (asi_confirm_unwatched(subject), asi_confirm_yes),
         AssistantChange.changeSetting =>
           (asi_confirm_setting(subject), asi_confirm_parental_yes),
+        AssistantChange.switchSource =>
+          (asi_confirm_source(subject), asi_confirm_parental_yes),
       };
   }
 

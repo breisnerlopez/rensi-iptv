@@ -109,5 +109,19 @@
   "asi_confirm_unwatched": "Marcar “{title}” como não assistido? O progresso é apagado.",
   "asi_confirm_yes": "Sim, fazer",
   "asi_confirm_fav_remove": "Remover “{title}” de Minha lista?",
-  "asi_confirm_history_one": "Remover “{title}” do histórico? Não dá para desfazer."
+  "asi_confirm_history_one": "Remover “{title}” do histórico? Não dá para desfazer.",
+  "asi_diag_today": "Pedidos de hoje: {n}",
+  "asi_diag_orders": "Últimas ações do assistente",
+  "asi_diag_none": "Nenhuma ainda",
+  "asi_diag_note": "Só o nome de cada ação e como terminou. Nem o que você pediu nem a chave.",
+  "asi_done_connections": "Sua conta não aceita mais conexões agora. Pare um download.",
+  "asi_done_source": "Playlist trocada",
+  "asi_confirm_source": "Trocar para a playlist “{name}”? O que estiver aberto será fechado.",
+  "asi_help_q1": "O que é o assistente?",
+  "asi_help_a1": "Você pede o que quer ver com suas palavras e ele busca no seu catálogo. Usa sua própria chave do DeepSeek ou do ChatGPT; esse serviço cobra à parte.",
+  "asi_help_q2": "O que sai do seu aparelho?",
+  "asi_help_a2": "Seu pedido, títulos e histórico, para responder. Nunca suas senhas, o endereço da sua playlist nem o PIN.",
+  "asi_help_q3": "Ele pode apagar ou mudar coisas?",
+  "asi_help_a3": "Sim, mas o que não tem volta ele pergunta antes na tela. As mudanças pequenas vêm com “Desfazer”.",
+  "asi_repeat": "Pedir de novo"
 }

@@ -109,5 +109,19 @@
   "asi_confirm_unwatched": "¿Marcar «{title}» como no vista? Se borra su avance.",
   "asi_confirm_yes": "Sí, hacerlo",
   "asi_confirm_fav_remove": "¿Quitar «{title}» de Mi lista?",
-  "asi_confirm_history_one": "¿Quitar «{title}» del historial? No se puede deshacer."
+  "asi_confirm_history_one": "¿Quitar «{title}» del historial? No se puede deshacer.",
+  "asi_diag_today": "Peticiones de hoy: {n}",
+  "asi_diag_orders": "Últimas órdenes del asistente",
+  "asi_diag_none": "Ninguna todavía",
+  "asi_diag_note": "Solo el nombre de cada orden y cómo acabó. Ni lo que pediste ni la clave.",
+  "asi_done_connections": "Tu cuenta no admite más conexiones ahora. Cierra una descarga.",
+  "asi_done_source": "Lista cambiada",
+  "asi_confirm_source": "¿Cambiar a la lista «{name}»? Se cierra lo que tengas abierto.",
+  "asi_help_q1": "¿Qué es el asistente?",
+  "asi_help_a1": "Le pides qué ver con tus palabras y busca en tu catálogo. Usa tu propia clave de DeepSeek o de ChatGPT; ese servicio la cobra aparte.",
+  "asi_help_q2": "¿Qué sale de tu aparato?",
+  "asi_help_a2": "Tu petición, títulos e historial, para contestar. Nunca tus contraseñas, la dirección de tu lista ni el PIN.",
+  "asi_help_q3": "¿Puede borrar o cambiar cosas?",
+  "asi_help_a3": "Sí, pero lo que no tiene vuelta atrás te lo pregunta antes en pantalla. Los cambios pequeños traen «Deshacer».",
+  "asi_repeat": "Pedir otra vez"
 }

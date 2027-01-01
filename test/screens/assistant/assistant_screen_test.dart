@@ -296,6 +296,29 @@ void main() {
     expect(find.text('Pedido hace poco'), findsNothing);
   });
 
+  testWidgets('ARRIBA llega a un turno de solo texto y OK lo vuelve a pedir',
+      (tester) async {
+    start([
+      const ChatTurn(text: 'No tienes nada así.'),
+      const ChatTurn(text: 'Sigue sin haber.'),
+    ]);
+    await open(tester, request: 'algo imposible');
+    await settle(tester);
+    // Sin tarjetas, el foco queda en «Dictar»; ARRIBA sube al turno.
+    expect(focusedLabel(), contains('Dictar'));
+    await up(tester);
+    expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<RensiFocusable>()
+            ?.key,
+        const ValueKey('f:asistente:turno-0'));
+    await ok(tester);
+    await settle(tester);
+    expect(session.turns, hasLength(2));
+    expect(session.turns.last.question, 'algo imposible');
+    expect(find.text('Sigue sin haber.'), findsOneWidget);
+  });
+
   testWidgets('sin clave: lo dice y lleva a ponerla', (tester) async {
     start([]);
     await open(tester, withKey: false);
@@ -320,6 +343,12 @@ void main() {
     expect(find.text('Mira estas.'), findsOneWidget);
     expect(find.text('Duna'), findsWidgets);
     expect(tester.takeException(), isNull);
+    // En el teléfono los títulos van en lista, no en carrusel.
+    expect(find.byType(RensiPosterCard), findsNothing);
+    expect(find.byType(RensiListRow), findsNWidgets(3));
+    await tester.tap(find.text('Alien'));
+    await settle(tester);
+    expect(host.log, contains('open:Alien'));
   });
 
   group('la clave', () {

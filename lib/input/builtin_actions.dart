@@ -62,8 +62,13 @@ final Map<RensiAction, BuiltinAction> builtinActions = {
       BuiltinAction(_playlist, (i) => _openSearch(i, voice: true)),
   // Sin clave también abre: ahí es donde se pone.
   RensiAction.goAssistant: BuiltinAction(_playlist, (i) {
-    _closePlayer(i);
-    openAssistantFromAnywhere();
+    final context = appNavigatorKey.currentContext;
+    // Con algo reproduciéndose, en un panel al lado: no corta el vídeo.
+    if (i.context.isPlayer && context != null) {
+      openAssistantPanel(context);
+    } else {
+      openAssistantFromAnywhere();
+    }
   }),
   RensiAction.resumeLast: BuiltinAction(_playlist, (i) => _playFromHistory(i)),
   RensiAction.lastLiveChannel: BuiltinAction(

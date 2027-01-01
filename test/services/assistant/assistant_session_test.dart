@@ -144,6 +144,23 @@ void main() {
     expect(session.messages, isEmpty);
   });
 
+  test('tope de turnos: a la novena petición, la primera ya no viaja',
+      () async {
+    fake.responder = (r) => FakeReply.text('vale ${r.messages.length}');
+    for (var i = 1; i <= 10; i++) {
+      await session.ask('petición número $i');
+    }
+    expect(session.turns, hasLength(8));
+    expect(session.turns.first.question, 'petición número 3');
+    final asked = [
+      for (final m in fake.requests.last.messages)
+        if (m['role'] == 'user') m['content'],
+    ];
+    expect(asked, hasLength(8));
+    expect(asked.first, 'petición número 3');
+    expect(asked.last, 'petición número 10');
+  });
+
   test('tope de vueltas: un modelo en bucle se corta y aun así contesta',
       () async {
     start(maxRounds: 3);

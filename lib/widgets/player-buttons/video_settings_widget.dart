@@ -1,3 +1,6 @@
+import 'package:rensi_iptv/design/rensi_icons.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'dart:async';
@@ -393,6 +396,8 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                         ContentType.liveStream),
                 const SizedBox(height: 16),
                 _buildSpeedSection(context),
+                const SizedBox(height: 16),
+                _buildAssistantRow(context),
               ],
             ),
           ),
@@ -565,6 +570,41 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
 
   /// "Open in external player" row: launches the current stream in VLC/MX via an
   /// ACTION_VIEW intent. Android-only (gated by the caller).
+  /// Abre el asistente en un panel al lado, sin cortar el vídeo.
+  Widget _buildAssistantRow(BuildContext context) {
+    final loc = context.loc;
+    return InkWell(
+      key: const ValueKey('f:reproductor:asistente'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () {
+        final navigator = appNavigatorKey.currentContext;
+        VideoSettingsWidget.hideOverlay();
+        if (navigator != null) openAssistantPanel(navigator);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            const Icon(RensiIcons.assistant, color: Colors.white, size: 20),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                loc.asi_title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: AppThemes.bodySmallSize,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildExternalPlayerRow(BuildContext context) {
     final loc = context.loc;
     return InkWell(
