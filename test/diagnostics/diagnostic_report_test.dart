@@ -185,6 +185,17 @@ void main() {
     expect('$uri', isNot(contains('Secreto')));
   });
 
+  test('el informe exportado lleva lo apuntado en los canales en directo', () {
+    const lines = '2027-01-01 21:03:05.120 descartes vo=+3 dec=+0 tarde=+1\n'
+        '2027-01-01 21:03:07.300 bufer_vacio cache=0.0 espera=no';
+    final text = DiagnosticReport(
+            const DiagnosticData(liveLog: lines), loc)
+        .toText(SensitiveMask());
+    expect(text, contains('## RENSI_LIVE\n$lines'));
+    expect(DiagnosticReport(const DiagnosticData(), loc).toText(SensitiveMask()),
+        isNot(contains('RENSI_LIVE')));
+  });
+
   test('vale con el aparato mudo (escritorio, canal ausente)', () {
     final r = DiagnosticReport(const DiagnosticData(), loc);
     for (final s in DiagSection.values) {

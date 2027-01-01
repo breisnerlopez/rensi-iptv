@@ -264,26 +264,38 @@ void main() {
       end(s);
     });
 
-    testWidgets('en un canal, tras elegir pista el usuario, un silencio no es '
-        'culpa del equipo: ni estéreo ni apuntado; pasado el margen, sí',
-        (t) async {
+    testWidgets('en un canal, tras cambiar de pista en caliente, un silencio '
+        'no es culpa del equipo durante 90 s de reloj; después, sí', (t) async {
       await audioPassthroughPref.write('auto');
       out = _bar;
       final s = await playing(t, live: true);
-      await wait(t, 30);
-      s.audio.userChangedTrack();
+      await wait(t, 30); // ya sonaba: desde aquí se mira cada 10 s
+      s.audio.userSwitchedTrackHot();
       sounds = false;
-      await wait(t, 60); // mpv calla lo que tenía adelantado
+      await wait(t, 80); // mpv calla lo que tenía adelantado
       expect(warned, 0);
       expect(reopenedLive, 0);
       expect(engine.propiedades['ao'], 'audiotrack,opensles');
       expect(await audioSurroundFailedPref.read(), isEmpty);
-      sounds = true;
-      await wait(t, 60);
-      sounds = false; // ya sin margen: esto sí es que no suena
-      await wait(t, 60);
+      // Sigue mudo pasado el margen: esto sí es que no suena. Por reloj, no por
+      // lecturas: a los 90 s + las tres lecturas de siempre, no minutos después.
+      await wait(t, 10 + 10);
       expect(warned, 1);
       expect(reopenedLive, 1);
+      end(s);
+    });
+
+    testWidgets('sin cambio en caliente (canal reabierto, o vuelta de «Sin '
+        'audio») no hay margen: un fallo real se arregla en segundos',
+        (t) async {
+      await audioPassthroughPref.write('auto');
+      out = _bar;
+      sounds = false;
+      final s = await playing(t, live: true);
+      await wait(t, 8);
+      expect(warned, 1);
+      expect(reopenedLive, 1);
+      expect(engine.propiedades['ao'], 'opensles');
       end(s);
     });
 

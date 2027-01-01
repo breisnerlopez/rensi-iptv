@@ -2829,7 +2829,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return _rescueLiveAudio();
     }
     await _silenceLive(false);
-    _cinema.audio.userChangedTrack();
     await UserPreferences.setAudioTrack(track.language ?? 'null');
     final now = await MpvProperties.read(_player, 'aid')
         .timeout(const Duration(seconds: 1), onTimeout: () => '');
@@ -2839,6 +2838,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _liveAudio = auto ? null : (PlayerLinks.recallKey(contentItem), track.id);
     // Reabrir partiría la grabación en curso.
     if (same || DvrService.instance.isRecording) {
+      // Solo si de verdad cambia en caliente: mpv callará lo adelantado.
+      if (!same) _cinema.audio.userSwitchedTrackHot();
       await _player.setAudioTrack(track);
       return _rescueLiveAudio();
     }
