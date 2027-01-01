@@ -22,9 +22,10 @@ void main() {
       'vaciados': lineas('bufer_vacio').length,
     });
     d.siempreASuRitmo(m);
+    d.seVe(m);
     expect(m.parada, greaterThan(1),
         reason: 'no llega lo que se ve: acaba parándose (la prueba lo ve)');
-    expect(m.paradaSinAviso, lessThanOrEqualTo(6),
+    expect(m.paradaSinAviso, lessThanOrEqualTo(sinDecirlo),
         reason: 'parada a rehacer colchón, no congelada sin más');
     expect(m.avance, inInclusiveRange(m.segundos * 0.35, m.segundos * 0.8),
         reason: 'sigue sola, a lo que da el proveedor');

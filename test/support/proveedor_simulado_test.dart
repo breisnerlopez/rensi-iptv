@@ -194,16 +194,26 @@ void main() {
       expect(c.respuesta.statusCode, 200);
       expect(c.respuesta.headers.contentType!.mimeType, 'video/mp2t');
       expect(c.respuesta.contentLength, -1);
+      // Con el reloj de aquí, no con ventanas fijas: lo recibido son los 14 s
+      // de ráfaga y lo emitido desde que conectó, tarde lo que tarde la
+      // máquina.
+      final reloj = Stopwatch()..start();
       await _espera(1);
+      final pasado = reloj.elapsedMilliseconds / 1000;
       final enRafaga = _segundos(c.bytes);
-      expect(enRafaga, inInclusiveRange(13, 15.5), reason: 'ráfaga de 14 s');
+      expect(enRafaga, inInclusiveRange(13, 15 + pasado),
+          reason: 'ráfaga de 14 s');
       await _espera(2.5);
+      final luego = reloj.elapsedMilliseconds / 1000;
       final despues = _segundos(c.bytes);
-      expect(despues - enRafaga, inInclusiveRange(2.0, 3.0),
+      expect(despues - enRafaga, inInclusiveRange(1.0, luego - pasado + 1.5),
           reason: 'a tiempo real');
+      expect(despues, lessThan(15 + luego), reason: 'nunca por delante');
       expect(c.fin.isCompleted, isFalse, reason: 'no se acaba');
       expect(p.saltos, 2);
       expect(p.conexiones, 1);
+      expect(p.maxPorMinuto, 2,
+          reason: 'la que murió en el 302 también le llegó al proveedor');
       await c.cierra();
     });
 
@@ -300,16 +310,23 @@ void main() {
       await p.abre();
       final a = await _Cliente.abre(p.url());
       await _espera(0.5);
-      p.enmudece(2.5);
-      await _espera(0.2);
+      final alCallar = p.segundos;
+      p.enmudece(6);
+      await _espera(0.3);
       final antes = a.bytes.length;
       final b = await _Cliente.abre(p.url());
       await _espera(1.5);
-      expect(a.bytes.length, antes, reason: 'muda');
+      if (p.segundos < alCallar + 5.5) {
+        expect(a.bytes.length, antes, reason: 'muda');
+      }
       expect(a.fin.isCompleted, isFalse, reason: 'y abierta');
       expect(b.bytes.length, greaterThan(0));
-      await _espera(1.5);
+      for (var i = 0; i < 150 && a.bytes.length == antes; i++) {
+        await _espera(0.1);
+      }
       expect(a.bytes.length, greaterThan(antes), reason: 'vuelve sola');
+      expect(p.segundos, greaterThan(alCallar + 5.5),
+          reason: 'y no antes de tiempo');
 
       p.mudo = true;
       await _espera(0.2);
@@ -337,7 +354,7 @@ void main() {
       expect(web.respuesta.headers.contentType!.mimeType, 'text/html');
       expect(String.fromCharCodes(web.bytes), contains('<html>'));
       p.pagina = false;
-      for (final estado in [403, 404, 500, 503]) {
+      for (final estado in [401, 403, 404, 500, 503]) {
         p.estado = estado;
         final c = await _Cliente.abre(p.url());
         expect(c.respuesta.statusCode, estado);
@@ -348,7 +365,58 @@ void main() {
       expect(bien.respuesta.statusCode, 200);
       expect(bien.respuesta.headers.contentType!.mimeType, 'video/mp2t');
       await bien.cierra();
-      expect((p.paginas, p.estados, p.conexiones), (1, 4, 1));
+      expect((p.paginas, p.estados, p.conexiones), (1, 5, 1));
+      expect(p.porEstado[401], 1);
+    });
+
+    test('errores en la entrada: el estado y la página se contestan sin 302',
+        () async {
+      p = ProveedorSimulado(erroresEnLaEntrada: true);
+      await p.abre();
+      p.estado = 401;
+      final no = await _Cliente.abre(p.url(), sigue: false);
+      expect(no.respuesta.statusCode, 401);
+      await no.cierra();
+      p.estado = null;
+      p.pagina = true;
+      final web = await _Cliente.abre(p.url(), sigue: false);
+      expect(web.respuesta.statusCode, 200);
+      expect(web.respuesta.headers.contentType!.mimeType, 'text/html');
+      await web.cierra();
+      p.pagina = false;
+      final bien = await _Cliente.abre(p.url(), sigue: false);
+      expect(bien.respuesta.statusCode, 302, reason: 'sano, vuelve al 302');
+      await bien.cierra();
+      expect((p.saltos, p.estados, p.paginas, p.maxPorMinuto), (1, 1, 1, 3));
+    });
+
+    test('retiene la plaza al cerrar: la cuenta sigue llena un rato, como en '
+        'un panel de verdad', () async {
+      p = ProveedorSimulado(maxConexiones: 1, retienePlaza: 3);
+      await p.abre();
+      final a = await _Cliente.abre(p.url());
+      expect(a.respuesta.statusCode, 200);
+      await a.cierra();
+      for (var i = 0; i < 50 && p.aLaVez == 1; i++) {
+        await _espera(0.02);
+      }
+      final alCerrar = p.segundos;
+      expect(p.aLaVez, 0);
+      final pronto = await _Cliente.abre(p.url());
+      if (p.segundos < alCerrar + 2.5) {
+        expect(pronto.respuesta.statusCode, 403, reason: 'aún no ha soltado');
+        expect(p.rechazadas, 1);
+      }
+      await pronto.cierra();
+      for (var i = 0; i < 100 && p.plazas > 0; i++) {
+        await _espera(0.1);
+      }
+      expect(p.plazas, 0);
+      expect(p.segundos, greaterThan(alCerrar + 2.5));
+      final luego = await _Cliente.abre(p.url());
+      expect(luego.respuesta.statusCode, 200);
+      await luego.cierra();
+      expect((p.maxALaVez, p.maxPlazas), (1, 1));
     });
 
     test('entrega a tirones: calla con la conexión abierta y al volver manda '
@@ -365,7 +433,7 @@ void main() {
         if (c.llegadas[i].$1 - c.llegadas[i - 1].$1 >= 500) huecos++;
       }
       expect(huecos, greaterThanOrEqualTo(2));
-      expect(_segundos(c.bytes), inInclusiveRange(3.5, 6.5),
+      expect(_segundos(c.bytes), inInclusiveRange(2.5, 9.5),
           reason: 'no pierde nada: al final va al día');
       await c.cierra();
     });

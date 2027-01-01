@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart' show Text;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:meta/meta.dart';
@@ -39,6 +39,20 @@ final int minutosLargo =
 /// [largoS] (o todo el escenario).
 double dura(double rapido, [double? largoS]) =>
     largo ? (largoS ?? minutosLargo * 60.0) : rapido;
+
+/// Lo más que puede estar la imagen parada sin que la pantalla lo diga, en
+/// segundos. No es «lo que hoy tarda»: sale del criterio. El dueño pide que
+/// nunca quede congelada SIN MÁS; la app se entera de que la imagen no avanza
+/// mirándola cada 2 s y lo da por cierto a la segunda mirada seguida (4 s:
+/// menos que eso es un tirón, y avisar en cada uno sería peor). A esos 4 s se
+/// suma medio segundo, que es cada cuánto mira esta batería, y otro medio de
+/// holgura para una máquina cargada.
+const sinDecirlo = 5.0;
+
+/// Con el canal entregando (tirones, cortes que se empalman…) el colchón lo
+/// cubre todo y la imagen no tiene por qué pararse: como mucho, el hipo de un
+/// empalme o de un cambio de formato.
+const sinMotivo = 2.0;
 
 /// Lo que se ha visto mientras se miraba el canal ([CanalSimulado.mira]).
 class Medida {
@@ -139,8 +153,30 @@ class CanalSimulado extends DirectoDePrueba {
       double.tryParse(await texto(propiedad)) ?? -1;
 
   /// ¿Está «Reintentando…» en pantalla?
+  /// Y se VE: pintado, con tamaño, y sin nada encima que lo apague (fuera de
+  /// escena, transparente u oculto). No vale `hitTestable`: el aviso pequeño
+  /// va dentro de un `IgnorePointer` (no debe robar el mando) y daría falso.
   bool reintentando() =>
-      find.textContaining('Reintentando').evaluate().isNotEmpty;
+      find.textContaining('Reintentando').evaluate().any(_seVe);
+
+  static bool _seVe(Element e) {
+    final caja = e.renderObject;
+    if (caja is! RenderBox || !caja.attached || !caja.hasSize) return false;
+    if (caja.size.isEmpty) return false;
+    var visible = true;
+    e.visitAncestorElements((a) {
+      final w = a.widget;
+      if ((w is Offstage && w.offstage) ||
+          (w is Opacity && w.opacity == 0) ||
+          (w is AnimatedOpacity && w.opacity == 0) ||
+          (w is FadeTransition && w.opacity.value == 0) ||
+          (w is Visibility && !w.visible)) {
+        visible = false;
+      }
+      return visible;
+    });
+    return visible;
+  }
 
   /// Todo lo que se lee en pantalla.
   String pantalla() => [
@@ -207,8 +243,8 @@ class CanalSimulado extends DirectoDePrueba {
       muestra = t;
       final p = posicion;
       final dicho = reintentando() || error();
-      // El ritmo, cada 5 s o así: leerlo cuesta una vuelta al motor.
-      if (++muestras % 10 == 0) {
+      // El ritmo, cada segundo (leerlo cuesta una vuelta al motor).
+      if (++muestras % 2 == 0) {
         final v = await numero('speed');
         if (v > 0 && v < m.ritmo) m.ritmo = v;
       }
@@ -260,7 +296,9 @@ class CanalSimulado extends DirectoDePrueba {
   /// no se vuelve a abrir desde cero. Y el directo va SIEMPRE a 1,00×: nunca
   /// más despacio para ganar colchón.
   void cumple(Medida m,
-      {double parada = 2, bool sinRecarga = true, int porMinuto = 7}) {
+      {double parada = sinMotivo,
+      bool sinRecarga = true,
+      int porMinuto = 7}) {
     expect(m.atras, lessThanOrEqualTo(0.5), reason: 'la imagen no salta atrás');
     expect(m.paradaSinAviso, lessThanOrEqualTo(parada),
         reason: 'imagen parada sin decirlo en pantalla (criterio del dueño)');
@@ -275,6 +313,19 @@ class CanalSimulado extends DirectoDePrueba {
     }
     expect(error(), isFalse, reason: 'sin pantalla de error');
     siempreASuRitmo(m);
+    seVe(m);
+  }
+
+  /// «La imagen avanza» es la IMAGEN: si la posición (que la lleva el sonido)
+  /// ha avanzado, el vídeo tiene que haber pasado sus cuadros. Un vídeo
+  /// congelado con el sonido siguiendo no vale. Solo se puede contar en un
+  /// rato sin saltos (una recarga o un retroceso reinician la cuenta).
+  void seVe(Medida m) {
+    if (m.avance < 1 || m.atras > 0.5) return;
+    expect(m.cuadros, greaterThanOrEqualTo((m.avance * 25 * 0.8).floor()),
+        reason: 'la posición avanza ${m.avance.toStringAsFixed(1)} s pero el '
+            'vídeo no pasa sus cuadros: imagen congelada con el sonido '
+            'siguiendo');
   }
 
   /// El directo se ve siempre a 1,00×.

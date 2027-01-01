@@ -4,13 +4,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/escenario_directo.dart';
 
-// El proveedor cierra la conexión cada poco (limpio o con RST) y la siguiente
-// vuelve a mandar la ráfaga: contenido ya visto. El relevo lo cose.
+// El proveedor cierra la conexión cada poco y la siguiente vuelve a mandar la
+// ráfaga: contenido ya visto. El relevo lo cose.
+//
+// El simulador alterna cierre limpio (FIN) y RST, pero el relevo NO los
+// distingue: su cliente HTTP da los dos por un final normal cuando la
+// respuesta no lleva longitud. Aquí se prueba, pues, «el proveedor cierra»; la
+// diferencia entre uno y otro solo la vería mpv hablando directo (sin relevo).
 void main() {
   escenario(
       'cortes',
-      'canal 1080 entrelazado con cortes de conexión (cierre limpio y RST '
-          'alternos) y reanudación que repite 12 s ya enviados: se empalma '
+      'canal 1080 entrelazado al que el proveedor cierra la conexión cada '
+          'poco, y cuya reanudación repite 12 s ya enviados: se empalma '
           'sin repetir ni perder, sin recargar, sin aviso y con una conexión '
           'cada vez', (t, r) async {
     final p = ProveedorSimulado(programa: Programa.i1080(), rafaga: 12);
@@ -38,7 +43,7 @@ void main() {
     });
 
     d.cumple(m);
-    expect(d.total.parada, lessThanOrEqualTo(1.5));
+    expect(d.total.parada, lessThanOrEqualTo(sinMotivo));
     expect(d.total.avance, greaterThan(d.total.segundos * 0.9));
     expect(d.total.avisos, 0, reason: 'el colchón cubre los cortes');
     expect((p.cortesLimpios, p.cortesRst), (cortes - cortes ~/ 2, cortes ~/ 2));

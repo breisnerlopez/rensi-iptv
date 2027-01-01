@@ -47,14 +47,16 @@ void main() {
       final callado = largo ? 14.0 + azar.nextInt(46) : 16.0;
       final alCallar = p.segundos;
       p.mudo = true;
-      final primeros = await d.mira(7.5);
+      // El umbral es 8 s; se mira hasta los 6,5 para que una máquina cargada
+      // (que muestrea tarde) no lo confunda.
+      final primeros = await d.mira(6.5);
       expect(primeros.avisos, 0,
           reason: '«Reintentando…» no sale antes de 8 s sin datos');
-      final mudo = await d.mira(callado - 7.5);
+      final mudo = await d.mira(callado - 6.5);
       final llegadas = p.llegadasDesde(alCallar);
       expect(mudo.parada, greaterThan(2),
           reason: 'sin datos la imagen acaba parándose (la prueba lo ve)');
-      expect(mudo.paradaSinAviso, lessThanOrEqualTo(3),
+      expect(mudo.paradaSinAviso, lessThanOrEqualTo(sinDecirlo),
           reason: 'parada, pero diciéndolo');
       expect(d.reintentando(), isTrue, reason: 'y lo sigue diciendo');
       expect(d.error(), isFalse, reason: 'callar no es un rechazo');

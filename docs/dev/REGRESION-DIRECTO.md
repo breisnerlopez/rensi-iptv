@@ -38,8 +38,13 @@ Todo parametrizable desde el constructor o en caliente, con la prueba en marcha:
 - **Página en vez del canal**: `pagina = true` → `200 text/html`, con datos de
   la cuenta dentro para comprobar que se enmascaran.
 - **403 / 404 / 5xx**: `estado = 503`.
+- **403 / 404 / 5xx** también **en la entrada**, antes del 302
+  (`erroresEnLaEntrada`).
 - **Límite de conexiones a la vez** (`maxConexiones`, 3 de fábrica: rechaza la
-  4.ª) y **cuentas**: `maxALaVez`, `maxPorMinuto`, `conexiones`, `rechazadas`…
+  4.ª), con la plaza **retenida unos segundos al cerrar** como en un panel de
+  verdad (`retienePlaza`), y **cuentas**: `maxALaVez`, `maxPlazas`,
+  `maxPorMinuto`, `conexiones`, `rechazadas`… `maxPorMinuto` cuenta cada
+  petición que llega a la entrada, también la que muere en el 302.
 - **Formatos**: `Programa.i1080()` (H.264 con `frame_mbs_only_flag=0`),
   `Programa.p720()`, `Programa.cambiaA1080i(segundos)` (cambio de resolución a
   mitad) y `mbps:` para el caudal (14–20 Mbps).
@@ -60,11 +65,11 @@ Dos avisos para quien lo use:
 | Nombre | Qué fija |
 |---|---|
 | `tirones` | 302, ráfaga y tirones: la imagen no se para, sin avisos; el vigilante de silencio corta una vez, aprende y no pasa de 6/min |
-| `cortes` | Cortes limpios y RST alternos en 1080i: empalme exacto (nada repetido ni perdido), sin recarga, una conexión cada vez |
+| `cortes` | El proveedor cierra la conexión cada poco, en 1080i: empalme exacto (nada repetido ni perdido), sin recarga, una conexión cada vez |
 | `paron` | Calla la conexión → reconecta solo sin notarse. Calla el proveedor → «Reintentando…» nunca antes de 8 s, pocas conexiones, y al volver, imagen sola |
 | `html` | `200 text/html` con el canal viéndose: se dice QUÉ contesta el proveedor, se reintenta, 0 datos privados, vuelve solo |
 | `estados` | 5xx y 404 a mitad (se dice y se sigue) y 403 (pantalla de error, y para) |
-| `zapeo` | 15 cambios seguidos con límite de conexiones: nunca dos a la vez, sin fugas de conexiones ni de servidores locales |
+| `zapeo` | 15 cambios seguidos y 4 con estancia, con límite de conexiones y plaza retenida 2 s: nunca dos a la vez, ninguna rechazada, sin fugas de conexiones ni de servidores locales |
 | `bufer` | Búfer de 60 s como TOPE: el canal va siempre a 1,00× (nunca 0,96), el colchón es el de la ráfaga, sin avisos |
 | `lento` | Proveedor que entrega a 0,6×: no se baja de 1,00×; al vaciarse se para a rehacer colchón y sigue solo, sin recargar |
 | `caida` | Peticiones al proveedor con el canal caído, por causa (página, 503, 404, mudo): primer minuto, segundo y máximo. **Solo en largo** (15 min o más) |
@@ -72,14 +77,41 @@ Dos avisos para quien lo use:
 | `caudal` | 16 Mbps y cambio 720p → 1080i a mitad: sin recargar ni reconectar |
 | `entrelazado` | Detección de entrelazado antes de la imagen; decisión «por copia» y memoria por canal |
 
-En cada uno se mira, dos veces por segundo (`CanalSimulado.mira`): que la
-**imagen avanza** (posición y cuadros), cuánto está **parada sin que la pantalla
-lo diga**, si **salta atrás** (una recarga o un empalme que repite), los avisos
-«Reintentando…», las **recargas completas** y, del lado del proveedor,
-conexiones, **máximo a la vez** y **por minuto**. `CanalSimulado.cumple()`
-exige lo que se pide siempre, y `termina()` que en todo el escenario el canal
-fue **a 1,00×** (nunca más despacio) y que al cerrar no queda nada abierto ni
-en disco.
+En cada uno se mira, dos veces por segundo (`CanalSimulado.mira`):
+
+- que la **imagen avanza**: la posición (que la lleva el sonido) **y los
+  cuadros de vídeo**. `seVe()` exige que, si la posición ha avanzado, el vídeo
+  haya pasado al menos el 80 % de sus cuadros: un vídeo congelado con el sonido
+  siguiendo no pasa. Lo exigen todos los escenarios;
+- cuánto está **parada sin que la pantalla lo diga**;
+- si **salta atrás** (una recarga o un empalme que repite);
+- los avisos «Reintentando…», visibles de verdad: pintados y sin nada que los
+  apague (`Offstage`, opacidad 0…). El mensaje grande de `html`, además,
+  con `hitTestable`;
+- el **ritmo** del motor, cada segundo: siempre 1,00×;
+- las **recargas completas** y, del lado del proveedor, conexiones, **máximo a
+  la vez** y **por minuto**.
+
+`CanalSimulado.cumple()` exige lo que se pide siempre, y `termina()` que en
+todo el escenario el canal fue a 1,00× y que al cerrar no queda nada abierto
+ni en disco.
+
+### Las tolerancias, y de dónde salen
+
+No son «lo que hoy tarda más un poco»: cada una sale del criterio.
+
+| Constante | Valor | Por qué |
+|---|---|---|
+| `sinDecirlo` | 5 s | Lo más que la imagen puede estar parada sin que la pantalla lo diga. La app mira la imagen cada 2 s y la da por parada a la segunda mirada (4 s: menos es un tirón, y avisar de cada uno sería peor); + 0,5 s que es cada cuánto mira la batería + 0,5 s de holgura con la máquina cargada. La usan `paron`, `html`, `estados`, `lento` y `caida` |
+| `sinMotivo` | 2 s | Con el canal entregando el colchón lo cubre todo: la imagen no tiene por qué pararse. Se admite el hipo de un empalme o de un cambio de formato. Es el de `cumple()` |
+| aviso no antes de 8 s | se mira 6,5 s | El umbral es del relevo (8 s sin datos). Se comprueba que a los 6,5 s NO ha salido; el margen es para que una máquina cargada, que muestrea tarde, no lo confunda |
+| por minuto ≤ 7 | — | La conexión del canal más el tope de 6 cortes por minuto del vigilante de silencio |
+| por minuto ≤ 12 con el canal caído | — | Lo medido (10) con holgura; pendiente del tope que decida el dueño (abajo) |
+
+**Ojo con «por minuto» en modo rápido**: un escenario rápido dura 15–35 s, así
+que `max_por_minuto` es ahí el máximo visto en ese rato, no una tasa. El tope
+por minuto solo se comprueba de verdad en modo largo (`caida`, y los demás con
+`--largo`).
 
 ## Cómo se ejecuta
 
@@ -107,6 +139,19 @@ dejan comprimir: las peticiones por minuto con el canal caído (`caida`, con
 15 min o más; en la suite normal sale como omitido), el recorte de disco del
 retroceso (`retroceso`, con 18 min o más: la ventana es de 15) y el 403 que
 acaba en pantalla de error (`estados`), que tarda cerca de un minuto.
+
+### Antes de dar una candidata
+
+```
+tool/regresion_directo_candidata.sh
+```
+
+Unos 55 min, uno detrás de otro: la batería rápida entera y, en largo, lo que
+la suite no puede ver — `caida` (15 min: peticiones con el canal caído),
+`estados` (10 min: acaba con el 403 que para) y `retroceso` (20 min: el
+recorte de disco, que no empieza hasta pasada la ventana de 15). La tabla
+queda en `build/regresion_directo/CANDIDATA.md`. Se pasa una vez por cada
+candidata a versión, con la máquina lo más libre posible (con `pesado`).
 
 Cada escenario, acabe bien o mal, deja una línea `REGRESION <nombre> {…}` en su
 salida y `build/regresion_directo/<nombre>.json`; el lanzador las junta en
@@ -183,6 +228,26 @@ hoy `tope = 12`; cuando el dueño decida el número, se cambia esa constante en
 
 Si lo que falta es un comportamiento del proveedor, se añade al simulador **con
 su prueba** en `proveedor_simulado_test.dart`.
+
+## Lo que este banco no puede ver: la cadencia en la TV
+
+El fallo de cadencia de las TV MediaTek (un canal 1080p a 29,97 por plano
+directo se quedaba en 23 imágenes/s en pantalla de 60 Hz) **no se ve aquí**:
+mpv no cuenta ningún descarte, la posición avanza y los cuadros decodificados
+son todos; las imágenes se pierden en el compositor del televisor. Ningún
+escenario de esta batería lo detecta ni lo detectará.
+
+Lo que sí se puede hacer, y hay que hacer:
+
+- **Cable trampa** (que nadie quite el arreglo sin enterarse): las opciones
+  del arreglo se afirman en `test/playback/player_widget_plane_test.dart`,
+  grupo «cola de imágenes decodificadas» (viene con la rama
+  `fix/cadencia-directo`: puesta en directo por plano directo; no en cine ni
+  por software).
+- **Puerta de salida en la TV**, antes de dar por buena una versión que toque
+  el plano o el decodificador: en un canal a 29,97 por plano directo, durante
+  60 s, **imágenes presentadas ÷ imágenes de la fuente ≥ 0,97** (≥ 29,1 de
+  29,97 por segundo). Por debajo, no sale.
 
 ## Qué no cubre
 

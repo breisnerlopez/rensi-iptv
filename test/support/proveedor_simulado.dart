@@ -379,6 +379,8 @@ class ProveedorSimulado {
     this.estadoDeRechazo = HttpStatus.forbidden,
     this.velocidadDeRafaga = 0,
     this.ritmo = 1,
+    this.retienePlaza = 0,
+    this.erroresEnLaEntrada = false,
     this.tirones,
   }) : programa = programa ?? Programa.p720();
 
@@ -414,6 +416,15 @@ class ProveedorSimulado {
   int maxConexiones;
   int estadoDeRechazo;
 
+  /// Segundos que la cuenta sigue ocupando su plaza después de cerrarse una
+  /// conexión, como los paneles de verdad (tardan en enterarse). Con 0, la
+  /// plaza se libera al momento.
+  final double retienePlaza;
+
+  /// Los errores ([estado]) y la página ([pagina]) se contestan ya en la
+  /// entrada, sin pasar por el 302 (hay paneles que fallan ahí).
+  final bool erroresEnLaEntrada;
+
   /// Entrega a tirones (null = seguido).
   Tirones? tirones;
 
@@ -423,11 +434,9 @@ class ProveedorSimulado {
   /// Contesta `200 text/html` (una página) en vez del canal.
   bool pagina = false;
 
-  /// Parón general: ni las conexiones abiertas ni las nuevas reciben datos.
+  /// Parón general: ni las conexiones abiertas ni las nuevas reciben datos
+  /// (las nuevas, las cabeceras del 200 y nada más).
   bool mudo = false;
-
-  /// En un parón general, las conexiones nuevas no reciben ni las cabeceras.
-  bool mudoSinCabeceras = false;
 
   // ------------------------------------------------------------ cuentas ---
 
@@ -458,10 +467,30 @@ class ProveedorSimulado {
   /// Abiertas ahora mismo.
   int get aLaVez => _abiertas.length;
 
+  /// Plazas de la cuenta ocupadas ahora: las abiertas y las que se cerraron
+  /// hace menos de [retienePlaza] segundos.
+  int get plazas {
+    final t = segundos;
+    _retenidas.removeWhere((hasta) => hasta <= t);
+    return _abiertas.length + _retenidas.length;
+  }
+
+  /// Lo más que ha habido ocupado a la vez, contando las retenidas.
+  int maxPlazas = 0;
+  final _retenidas = <double>[];
+
+  void _suelta(_Conexion c) {
+    if (_abiertas.remove(c) && retienePlaza > 0 && !_cerrado) {
+      _retenidas.add(segundos + retienePlaza);
+    }
+  }
+
   final _llegadas = <double>[];
 
-  /// Lo más que ha llegado al flujo en un minuto cualquiera (aceptadas o no:
-  /// es lo que cuenta un proveedor para echar a alguien).
+  /// Lo más que le ha llegado en un minuto cualquiera: cada petición a la
+  /// entrada, se acepte o no y siga o no el 302 (es lo que cuenta un proveedor
+  /// para echar a alguien). Ojo en una prueba de pocos segundos: es el máximo
+  /// visto en lo que haya durado, no una tasa.
   int get maxPorMinuto {
     var max = 0, desde = 0;
     for (var i = 0; i < _llegadas.length; i++) {
@@ -551,7 +580,10 @@ class ProveedorSimulado {
     final enFlujo = tramos.length == 3 && tramos.first == 'flujo';
     final o = r.response;
     o.persistentConnection = false;
-    if (redirige && !enFlujo) {
+    // Lo que cuenta un proveedor: cada petición que le llega a la entrada,
+    // siga o no el 302 (una que muere ahí también cuenta).
+    if (!(redirige && enFlujo)) _llegadas.add(segundos);
+    if (redirige && !enFlujo && !(erroresEnLaEntrada && _falla)) {
       saltos++;
       final ruta = '/flujo/${++_fichas}/$canal';
       o.statusCode = HttpStatus.found;
@@ -560,7 +592,6 @@ class ProveedorSimulado {
       o.close().ignore();
       return;
     }
-    _llegadas.add(segundos);
     if (estado case final codigo?) {
       estados++;
       porEstado[codigo] = (porEstado[codigo] ?? 0) + 1;
@@ -577,7 +608,7 @@ class ProveedorSimulado {
       o.close().ignore();
       return;
     }
-    if (_abiertas.length >= maxConexiones) {
+    if (plazas >= maxConexiones) {
       rechazadas++;
       o.statusCode = estadoDeRechazo;
       o.headers.contentType = ContentType.html;
@@ -593,9 +624,10 @@ class ProveedorSimulado {
     // Cuenta como abierta desde ya, no cuando el bucle se entere.
     _abiertas.add(c);
     if (_abiertas.length > maxALaVez) maxALaVez = _abiertas.length;
+    if (plazas > maxPlazas) maxPlazas = plazas;
     unawaited(o.detachSocket(writeHeaders: false).then((socket) {
       void fuera() {
-        _abiertas.remove(c);
+        _suelta(c);
         socket.destroy();
       }
 
@@ -603,9 +635,9 @@ class ProveedorSimulado {
       c.socket = socket;
       socket.listen((_) {}, onDone: fuera, onError: (_) => fuera());
       socket.done.catchError((_) {}).ignore();
-      if (!(mudo && mudoSinCabeceras)) _cabeceras(c);
+      _cabeceras(c);
       _entrega();
-    }, onError: (_) => _abiertas.remove(c)));
+    }, onError: (_) => _suelta(c)));
   }
 
   /// La página que sirve en vez del canal. Lleva datos de la cuenta, como las
@@ -615,6 +647,8 @@ class ProveedorSimulado {
       '</h1><p>El usuario $usuario ($clave) no puede ver '
       'http://127.0.0.1:$puerto/$usuario/$clave/1 ahora.</p></body></html>';
 
+  bool get _falla => estado != null || pagina;
+
   void _cabeceras(_Conexion c) {
     if (c.cabeceras) return;
     c.cabeceras = true;
@@ -622,7 +656,7 @@ class ProveedorSimulado {
       c.socket!.write('HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n'
           'Connection: close\r\n\r\n');
     } catch (_) {
-      _abiertas.remove(c);
+      _suelta(c);
     }
   }
 
@@ -662,11 +696,11 @@ class ProveedorSimulado {
         // Hasta que no sale, no se le da más: si el otro lado no lee (una
         // pausa), aquí no se amontona.
         socket.flush().then((_) => c.ocupada = false, onError: (_) {
-          _abiertas.remove(c);
+          _suelta(c);
           socket.destroy();
         });
       } catch (_) {
-        _abiertas.remove(c);
+        _suelta(c);
         socket.destroy();
       }
     }
@@ -683,7 +717,7 @@ class ProveedorSimulado {
     rst ? cortesRst++ : cortesLimpios++;
     for (final c in _abiertas.toList()) {
       final socket = c.socket;
-      _abiertas.remove(c);
+      _suelta(c);
       if (socket == null) continue;
       if (rst) {
         try {

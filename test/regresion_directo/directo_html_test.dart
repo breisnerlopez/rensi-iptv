@@ -39,7 +39,7 @@ void main() {
           listo: largo ? null : () => p.paginas >= antes + 5);
       expect(p.paginas, greaterThanOrEqualTo(antes + 5),
           reason: 'sigue reintentando');
-      expect(caida.paradaSinAviso, lessThanOrEqualTo(3),
+      expect(caida.paradaSinAviso, lessThanOrEqualTo(sinDecirlo),
           reason: 'parada, pero diciéndolo');
       expect(d.reintentando(), isTrue, reason: '«Reintentando…» en pantalla');
       expect(d.error(), isFalse, reason: 'una página no es un rechazo: sigue');
@@ -74,6 +74,7 @@ void main() {
       expect(d.error(), isFalse);
       final bien = await d.mira(2.5);
       expect(bien.avance, greaterThan(1.5));
+      d.seVe(bien);
       expect(d.pantalla(), isNot(contains('El proveedor')),
           reason: 'lo que contestó antes ya no se enseña');
       expect(find.text('Intentar de nuevo'), findsNothing);

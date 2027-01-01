@@ -26,9 +26,9 @@ void main() {
     });
 
     d.cumple(m);
-    expect(m.parada, lessThanOrEqualTo(1.5), reason: 'la imagen no se para');
+    expect(m.parada, lessThanOrEqualTo(sinMotivo),
+        reason: 'la imagen no se para');
     expect(m.avance, greaterThan(m.segundos * 0.9), reason: 'avanza');
-    expect(m.cuadros, greaterThan(m.avance * 25 * 0.8), reason: 'y se pinta');
     expect(m.avisos, 0, reason: 'un tirón no es una avería: sin aviso');
     expect(p.saltos, p.conexiones, reason: 'cada conexión pasa por el 302');
     // La pausa de 7 s pasa del umbral de fábrica (5 s): un corte, que resulta

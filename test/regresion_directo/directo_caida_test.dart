@@ -49,7 +49,7 @@ void main() {
         final segundo = p.llegadasDesde(t0) - primero;
         r['${causa}_min1'] = primero;
         r['${causa}_min2'] = segundo;
-        expect(caido.paradaSinAviso, lessThanOrEqualTo(3),
+        expect(caido.paradaSinAviso, lessThanOrEqualTo(sinDecirlo),
             reason: '$causa: parada, pero diciéndolo');
         expect(d.reintentando(), isTrue, reason: '$causa: lo dice');
         expect(d.error(), isFalse, reason: '$causa: no es un rechazo');
@@ -64,6 +64,7 @@ void main() {
         await d.mira(75,
             listo: () => !d.reintentando() && d.posicion.inSeconds >= 3);
         expect(d.reintentando(), isFalse, reason: '$causa: vuelve sola');
+        d.seVe(await d.mira(3));
         expect(d.error(), isFalse);
       }
       vueltas++;

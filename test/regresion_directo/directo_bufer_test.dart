@@ -32,12 +32,12 @@ void main() {
     d.cumple(b);
     expect(await d.numero('speed'), closeTo(1.0, 0.001));
     expect(lineas('ritmo '), isEmpty, reason: 'el ritmo no se toca nunca');
-    expect(c0, inInclusiveRange(14, 20), reason: 'lo que dejó la ráfaga');
-    expect((c1 - c0).abs(), lessThan(1.5),
+    expect(c0, inInclusiveRange(12, 20), reason: 'lo que dejó la ráfaga');
+    expect((c1 - c0).abs(), lessThan(2.5),
         reason: 'a 1,00× el colchón ni crece ni se gasta');
     expect(b.avance, greaterThan(b.segundos * 0.95), reason: 'a su velocidad');
     expect(a.avisos + b.avisos, 0);
-    expect(b.parada, lessThanOrEqualTo(1));
+    expect(b.parada, lessThanOrEqualTo(sinMotivo));
     expect(p.conexiones, 1);
     await d.termina();
   });

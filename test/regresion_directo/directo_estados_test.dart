@@ -38,8 +38,8 @@ void main() {
                   d.reintentando() && (p.porEstado[404] ?? 0) > antes404 + 1);
       expect(d.reintentando(), isTrue, reason: '«Reintentando…» en pantalla');
       expect(d.error(), isFalse, reason: 'ni 5xx ni 404 son un rechazo');
-      expect(caido.paradaSinAviso, lessThanOrEqualTo(3));
-      expect(falta.paradaSinAviso, lessThanOrEqualTo(3),
+      expect(caido.paradaSinAviso, lessThanOrEqualTo(sinDecirlo));
+      expect(falta.paradaSinAviso, lessThanOrEqualTo(sinDecirlo),
           reason: 'parada, pero diciéndolo');
       expect(p.estados, greaterThanOrEqualTo(antes + 3),
           reason: 'sigue reintentando');
@@ -57,6 +57,7 @@ void main() {
       expect(d.error(), isFalse);
       final bien = await d.mira(2.5);
       expect(bien.avance, greaterThan(1.5));
+      d.seVe(bien);
     } while (reloj.elapsedMilliseconds < total * 1000);
     r.addAll({
       ...d.cuenta(),

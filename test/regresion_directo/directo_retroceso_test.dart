@@ -57,6 +57,7 @@ void main() {
       d.enPausa = false;
       final sigue = await d.mira(3);
       expect(sigue.avance, greaterThan(1.5), reason: 'sigue desde ahí');
+      d.seVe(sigue);
       expect(estado()!.atLive, isFalse);
       expect(estado()!.behind.inSeconds,
           inInclusiveRange(largo ? 25 : 3, largo ? 40 : 8),
@@ -85,6 +86,7 @@ void main() {
       final directo = await d.mira(5);
       expect(estado()!.atLive, isTrue, reason: 'de vuelta en el directo');
       expect(directo.parada, lessThanOrEqualTo(2.5));
+      d.seVe(await d.mira(2));
       expect(d.recargas, 0, reason: 'sin reabrir el canal');
       expect(p.conexiones, 1, reason: 'con la misma conexión de siempre');
       expect(p.maxALaVez, 1);

@@ -27,7 +27,7 @@ void main() {
     expect(campos1, hasLength(1), reason: 'se sabe antes de la primera imagen');
     expect(campos1.single,
         allOf(contains('entrelazado=1'), contains('alto=1088'), contains('primero=1')));
-    await d.mira(dura(3, 60));
+    d.seVe(await d.mira(dura(3, 60)));
     expect(await d.texto('video-dec-params/h'), '1080');
     expect(await d.texto('deinterlace'), 'yes');
 
@@ -72,7 +72,7 @@ void main() {
     // recordaba entrelazado se olvida y vuelve al directo.
     EventBus().emit('player_content_item_index_changed', 1);
     await d.mira(15, listo: () => lineas('campos').length >= 2);
-    await d.mira(dura(2.5, 60));
+    d.seVe(await d.mira(dura(2.5, 60)));
     final campos2 = lineas('campos');
     expect(campos2, hasLength(2));
     expect(campos2.last,
