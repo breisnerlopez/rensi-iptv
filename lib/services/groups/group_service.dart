@@ -859,11 +859,8 @@ class GroupService extends ChangeNotifier {
       throw const GroupException(GroupError.notOwner);
     }
     await _running?.catchError((_) => false);
-    // Antes, quién está de verdad: un aparato suyo que aún no se hubiera
-    // visto se quedaría dentro, y más tarde recibiría la clave nueva.
-    if (!await sync(full: true)) {
-      throw GroupException(_error ?? GroupError.offline);
-    }
+    // No depende de poder leer lo que esa persona haya subido: quién está lo
+    // dice el servicio ([_finishExpelling]).
     // Lo primero, que no haya por dónde volver: la invitación viva se anula
     // antes de quitarle, no después.
     await revokeInvite();
@@ -885,33 +882,25 @@ class GroupService extends ChangeNotifier {
     for (final person in _memory.expelling.toList()) {
       var done = false;
       for (var round = 0; round < 3 && !done; round++) {
-        final devices = [
+        // Quién está de verdad, según el servicio: de qué persona es cada
+        // aparato va en claro en su cabecera, no hace falta abrir nada. Así
+        // también sale el que metiera con un código propio justo antes.
+        final all = await _ask((b) => b.read(m.groupId));
+        final devices = {
+          for (final d in all)
+            if (d.part == GroupPart.head &&
+                d.memberId != m.memberId &&
+                (d.person == person || d.memberId == person))
+              d.memberId,
           for (final p in _memory.peers.values)
             if (p.personId == person) p.id,
-          // Alguien de quien aún no se leyó la cabecera.
-          if (_memory.peers[person] case final p? when !p.hasHead) p.id,
-        ];
+        };
         for (final id in devices) {
           await _ask((b) => b.remove(m.groupId, id, ban: true));
           _memory = _memory.copyWith(peers: {..._memory.peers}..remove(id));
           await store.write(_memory);
         }
-        // ¿Seguro que no queda ninguno? Pudo meter otro aparato suyo con un
-        // código propio justo antes.
-        if (await _ask((b) => b.seat(m.groupId, person)) == null) {
-          done = true;
-          break;
-        }
-        final all = await _ask((b) => b.read(m.groupId));
-        _memory = _memory.copyWith(peers: {
-          ..._memory.peers,
-          for (final d in all)
-            if (d.part == GroupPart.head &&
-                d.memberId != m.memberId &&
-                !_memory.peers.containsKey(d.memberId))
-              d.memberId: GroupPeer(
-                  id: d.memberId, hasHead: true, person: d.person),
-        });
+        done = await _ask((b) => b.seat(m.groupId, person)) == null;
       }
       // Si aún quedara alguno, sigue apuntado: se repite en la siguiente.
       if (!done) continue;
@@ -1456,18 +1445,10 @@ class GroupService extends ChangeNotifier {
     // demás), ni más registros de los que un aparato honrado sube, ni
     // contenidos enormes. La hora de referencia es la que puso el servicio
     // al documento, no la de nadie.
-    final latest =
-        (doc.written > 0 ? doc.written : _now) + _futureSlack.inMilliseconds;
-    bool sane(SyncRecord r) =>
-        r.at <= latest &&
-        r.del <= latest &&
-        r.rev <= latest &&
-        (r.data == null || jsonEncode(r.data).length <= _maxRecord);
-    SyncRecords valid(Object? raw, bool Function(String) ok, int limit) =>
-        _newest({
+    final written = doc.written > 0 ? doc.written : _now;
+    SyncRecords valid(Object? raw, _Kind kind, int limit) => _newest({
           for (final e in decodeRecords(raw).entries)
-            if (e.key.length <= 200 && ok(e.key) && sane(e.value))
-              e.key: e.value,
+            if (_sane(kind, e.key, e.value, written)) e.key: e.value,
         }, limit);
     switch (doc.part) {
       case GroupPart.head:
@@ -1487,17 +1468,12 @@ class GroupService extends ChangeNotifier {
         );
       case GroupPart.progress:
         return base.copyWith(
-            progress: valid(j['records'], GroupContent.isValid, maxProgress));
+            progress: valid(j['records'], _Kind.progress, maxProgress));
       case GroupPart.list:
         return base.copyWith(
-          list: valid(j['records'], _isListKey, maxList),
-          marks: valid(j['marks'], _isListKey, maxList),
-          dates: {
-            for (final e
-                in valid(j['dates'], GroupContent.isValid, maxDates).entries)
-              if (!e.value.isAlive || e.value.data?['t'] is int)
-                e.key: e.value,
-          },
+          list: valid(j['records'], _Kind.list, maxList),
+          marks: valid(j['marks'], _Kind.mark, maxList),
+          dates: valid(j['dates'], _Kind.date, maxDates),
         );
       case GroupPart.keys:
         return base;
@@ -1511,8 +1487,78 @@ class GroupService extends ChangeNotifier {
   /// mal puestos al ver algo) sin dejar de creerla.
   static const _futureSlack = Duration(days: 1);
 
-  /// Lo más que ocupa el contenido de un registro ajeno.
-  static const _maxRecord = 2000;
+  /// El único sitio donde se decide si un registro que subió OTRO se acepta.
+  /// Nada de lo que trae se da por bueno: ni las fechas, ni los tipos, ni los
+  /// tamaños. [written] es la hora que el servicio puso al documento.
+  ///
+  /// - Las tres fechas del registro: entre 0 y [written] + un día.
+  /// - El contenido: un mapa plano; cada campo de su tipo, con su tipo y su
+  ///   rango (textos cortos; años de cuatro cifras;
+  ///   posiciones y duraciones entre 0 y [_maxMedia]; la hora de una cita,
+  ///   entre un año antes y un año después). Nada anidado: un contenido con
+  ///   miles de niveles no llega a recorrerse.
+  @visibleForTesting
+  static bool saneRecord(String kind, String key, SyncRecord r, int written) =>
+      _sane(_Kind.values.byName(kind), key, r, written);
+
+  static bool _sane(_Kind kind, String key, SyncRecord r, int written) {
+    final latest = written + _futureSlack.inMilliseconds;
+    if (key.length > 200) return false;
+    if (r.at < 0 || r.del < 0 || r.rev < 0) return false;
+    if (r.at > latest || r.del > latest || r.rev > latest) return false;
+    final keyOk = switch (kind) {
+      _Kind.progress || _Kind.date => GroupContent.isValid(key),
+      _Kind.list || _Kind.mark => _isListKey(key),
+    };
+    if (!keyOk) return false;
+    final data = r.data;
+    if (data == null) return true;
+    bool text(Object? v, int max, {bool required = false}) =>
+        v == null ? !required : v is String && v.length <= max;
+    bool whole(Object? v, int min, int max, {bool required = false}) =>
+        v == null ? !required : v is int && v >= min && v <= max;
+    // Un campo que esta versión no conoce (lo añadió una posterior) no
+    // invalida el registro, pero tampoco se acepta cualquier cosa en él:
+    // pocos, de nombre corto y con un valor simple y acotado.
+    bool only(Set<String> fields) =>
+        data.length <= 12 &&
+        data.entries.every((e) =>
+            fields.contains(e.key) ||
+            (e.key.length <= 16 &&
+                (e.value == null ||
+                    e.value is bool ||
+                    (e.value is String && (e.value as String).length <= 300) ||
+                    (e.value is int &&
+                        (e.value as int) >= -_maxSafe &&
+                        (e.value as int) <= _maxSafe))));
+    const year = 365 * 24 * 3600 * 1000;
+    return switch (kind) {
+      _Kind.progress => only(const {'n', 'y', 'p', 'd', 'w'}) &&
+          text(data['n'], 300) &&
+          whole(data['y'], 1800, 2300) &&
+          whole(data['p'], 0, _maxMedia, required: true) &&
+          whole(data['d'], 0, _maxMedia, required: true) &&
+          whole(data['w'], 0, 1),
+      _Kind.list => only(const {'n', 'y', 'i', 'by'}) &&
+          text(data['n'], 300) &&
+          whole(data['y'], 1800, 2300) &&
+          text(data['i'], 200) &&
+          text(data['by'], 60),
+      _Kind.mark =>
+        only(const {'m'}) && (data['m'] == 's' || data['m'] == 'i'),
+      _Kind.date => only(const {'n', 'y', 't', 'by'}) &&
+          text(data['n'], 300) &&
+          whole(data['y'], 1800, 2300) &&
+          whole(data['t'], written - year, written + year, required: true) &&
+          text(data['by'], 60),
+    };
+  }
+
+  /// Enteros que cualquier plataforma representa sin pérdida.
+  static const _maxSafe = 9007199254740991;
+
+  /// Lo más que dura algo que se ve: dos días, en milisegundos.
+  static const _maxMedia = 2 * 24 * 3600 * 1000;
 
   /// Lo que se recuerda de la lista y de las citas, por mucho que llegue.
   static const _maxKept = 4;
@@ -1558,7 +1604,16 @@ class GroupService extends ChangeNotifier {
       // Llevar el grupo puede llegarme (me lo pasan) o irse (lo recogió otro
       // tras mucho sin dar señal).
       if (m.isOwner != (ownerId == m.memberId)) {
-        m = m.copyWith(isOwner: ownerId == m.memberId);
+        final mine = ownerId == m.memberId;
+        // Si ya no lo llevo, mi invitación dejó de valer.
+        m = mine
+            ? m.copyWith(isOwner: true)
+            : m.copyWith(
+                isOwner: false,
+                inviteCode: '',
+                inviteId: '',
+                inviteExpires: 0,
+              );
         await _save(m);
       }
       meta = info.meta;
@@ -1629,7 +1684,24 @@ class GroupService extends ChangeNotifier {
       if (open) since = max(since, d.at);
       if (d.memberId == m.memberId || d.part == GroupPart.keys) continue;
       if (whole && !present.contains(d.memberId)) continue;
-      peers[d.memberId] = await _read(m, d, peers[d.memberId]);
+      try {
+        peers[d.memberId] = await _read(m, d, peers[d.memberId]);
+      } catch (_) {
+        // Un documento que no se puede ni interpretar (hecho a propósito
+        // para romper: demasiado anidado, por ejemplo) no para a los demás:
+        // se da por leído y su aparato queda como «dañado». Vale también
+        // para los errores que no son excepciones (pila agotada).
+        final old = peers[d.memberId] ??
+            GroupPeer(id: d.memberId, hasHead: false, person: d.person);
+        peers[d.memberId] = d.part == GroupPart.head
+            ? old.copyWith(
+                hasHead: true,
+                state: GroupPeerState.damaged,
+                person: d.person.isNotEmpty ? d.person : null,
+                headAt: d.written,
+              )
+            : old;
+      }
     }
 
     // ¿Sin dueño? Si quien lo lleva ya no está o lleva demasiado sin dar
@@ -1783,12 +1855,19 @@ class GroupService extends ChangeNotifier {
       } else {
         final sealed = await crypto.seal(
             {'name': m.name}, m.key, _context(m.groupId, 'meta'));
-        await _ask((b) => b.setMeta(m.groupId, sealed));
-        _memory = _memory.copyWith(
-          uploaded: {..._memory.uploaded, 'meta': named},
-          // Ese cambio es mío: no hace falta releer a todos por él.
-          gen: _memory.gen + 1,
-        );
+        try {
+          await _ask((b) => b.setMeta(m.groupId, sealed));
+          _memory = _memory.copyWith(
+            uploaded: {..._memory.uploaded, 'meta': named},
+            // Ese cambio es mío: no hace falta releer a todos por él.
+            gen: _memory.gen + 1,
+          );
+        } on GroupException catch (e) {
+          // Demasiado seguido (dos cambios de clave en un minuto): sube en
+          // la siguiente pasada.
+          if (e.error != GroupError.server) rethrow;
+          pending = true;
+        }
       }
     }
     _pending = pending;
@@ -1831,3 +1910,6 @@ class GroupService extends ChangeNotifier {
     return {for (final k in keys..sort()) k: records[k]!};
   }
 }
+
+/// Los tipos de registro que sube otro miembro.
+enum _Kind { progress, list, mark, date }

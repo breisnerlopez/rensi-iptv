@@ -12,7 +12,7 @@
          font: 18px/1.5 system-ui, sans-serif; background: #101114; color: #f2f2f3; }
   main { max-width: 26rem; padding: 2rem 1.25rem; text-align: center; }
   h1 { font-size: 1.35rem; margin: 0 0 1rem; }
-  #code { font: 700 2.6rem/1.2 ui-monospace, monospace; letter-spacing: .12em;
+  #code { font: 700 1.9rem/1.2 ui-monospace, monospace; letter-spacing: .06em;
           padding: 1rem; border: 2px solid #5b8cff; border-radius: 14px;
           user-select: all; direction: ltr; unicode-bidi: isolate; }
   button { margin-top: 1.25rem; font: inherit; font-weight: 600; padding: .8rem 1.4rem;
@@ -51,8 +51,8 @@ const t = T[lang] || T.es;
 document.documentElement.lang = T[lang] ? lang : "es";
 if (lang === "ar") document.documentElement.dir = "rtl";
 const raw = decodeURIComponent(location.hash.slice(1)).toUpperCase().replace(/[^0-9A-Z]/g, "");
-const ok = /^[0-9A-HJKMNP-TV-Z]{8}$/.test(raw);
-const shown = ok ? raw.slice(0, 4) + "-" + raw.slice(4) : "";
+const ok = /^[0-9A-HJKMNP-TV-Z]{12}$/.test(raw);
+const shown = ok ? raw.match(/.{4}/g).join("-") : "";
 const $ = (id) => document.getElementById(id);
 $("title").textContent = ok ? t[0] : t[4];
 $("code").textContent = shown;

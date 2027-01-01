@@ -8,6 +8,7 @@
 // escrituras de la cuota del día, y borra todo lo que crea):
 //   GRUPOS_REAL=1 GRUPOS_PROJECT_ID=… GRUPOS_API_KEY=… flutter test \
 //     test/services/groups/group_real_rules_test.dart
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -73,7 +74,42 @@ class _RealLab extends RulesLab {
   bool get canWait =>
       isEmulator || Platform.environment['GRUPOS_ESPERA'] == '1';
   @override
-  bool get canTravel => false;
+  bool get canTravel => isEmulator;
+
+  /// Solo en el emulador: su acceso de administración (`Bearer owner`) se
+  /// salta las reglas, y con él se atrasan las fechas que estas miran.
+  @override
+  Future<void> age(String groupId, List<String> devices, Duration time) async {
+    if (!isEmulator) throw StateError('solo en el emulador');
+    const admin = {
+      'Authorization': 'Bearer owner',
+      'Content-Type': 'application/json',
+    };
+    Future<void> back(String path, String field) async {
+      final uri = config.doc(path);
+      final got = await client.get(uri, headers: admin);
+      if (got.statusCode != 200) return;
+      final value = ((jsonDecode(got.body) as Map)['fields'] as Map?)?[field];
+      final raw = value is Map ? value['timestampValue'] : null;
+      if (raw is! String) return;
+      final to = DateTime.parse(raw).subtract(time).toUtc().toIso8601String();
+      final put = await client.patch(
+        uri.replace(queryParameters: {'updateMask.fieldPaths': field}),
+        headers: admin,
+        body: jsonEncode({
+          'fields': {
+            field: {'timestampValue': to},
+          },
+        }),
+      );
+      expect(put.statusCode, 200, reason: put.body);
+    }
+
+    await back('groups/$groupId', 'since');
+    for (final d in devices) {
+      await back('groups/$groupId/members/$d', 'at');
+    }
+  }
   @override
   bool get canCrowd => isEmulator;
 }

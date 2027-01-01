@@ -36,19 +36,19 @@ void main() {
 
   test('el enlace de invitación lleva el código tras la almohadilla y se '
       'vuelve a leer al pegarlo', () {
-    expect(GroupCode.link('K7QM2XRD'), isNull,
+    expect(GroupCode.link('K7QM2XRD9ABC'), isNull,
         reason: 'sin página publicada se comparte el código');
     final link =
-        GroupCode.link('K7QM2XRD', base: 'https://ejemplo.github.io/grupo/');
-    expect(link, 'https://ejemplo.github.io/grupo/#K7QM-2XRD');
-    expect(GroupCode.parse(link!), 'K7QM2XRD');
-    expect(GroupCode.parse('  $link \n'), 'K7QM2XRD');
+        GroupCode.link('K7QM2XRD9ABC', base: 'https://ejemplo.github.io/grupo/');
+    expect(link, 'https://ejemplo.github.io/grupo/#K7QM-2XRD-9ABC');
+    expect(GroupCode.parse(link!), 'K7QM2XRD9ABC');
+    expect(GroupCode.parse('  $link \n'), 'K7QM2XRD9ABC');
     expect(GroupCode.parse('https://ejemplo.github.io/grupo/'), isNull);
     expect(GroupCode.parse('https://ejemplo.github.io/#no'), isNull);
   });
 
   group('código de invitación', () {
-    test('ocho caracteres de un alfabeto sin letras que se confunden', () {
+    test('doce caracteres de un alfabeto sin letras que se confunden', () {
       expect(GroupCode.alphabet.length, 32);
       expect(GroupCode.alphabet.split('').toSet().length, 32);
       for (final bad in ['O', 'I', 'L', 'U']) {
@@ -57,21 +57,30 @@ void main() {
       final r = Random(3);
       for (var i = 0; i < 200; i++) {
         final code = GroupCode.generate(r);
-        expect(code.length, 8);
+        expect(code.length, 12);
         expect(GroupCode.parse(code), code);
         expect(GroupCode.parse(GroupCode.format(code)), code);
       }
     });
 
     test('se entiende como se escriba: guion, minúsculas, QR, O por 0', () {
-      expect(GroupCode.format('K7QM2XRD'), 'K7QM-2XRD');
-      expect(GroupCode.parse(' k7qm-2xrd '), 'K7QM2XRD');
-      expect(GroupCode.parse('rensi-grupo:K7QM2XRD'), 'K7QM2XRD');
-      expect(GroupCode.parse('OIL12345'), '01112345');
+      expect(GroupCode.format('K7QM2XRD9ABC'), 'K7QM-2XRD-9ABC');
+      expect(GroupCode.parse(' k7qm-2xrd-9abc '), 'K7QM2XRD9ABC');
+      expect(GroupCode.parse('rensi-grupo:K7QM2XRD9ABC'), 'K7QM2XRD9ABC');
+      expect(GroupCode.parse('OIL123456789'), '011123456789');
+      expect(GroupCode.format('K7QM2X'), 'K7QM-2X');
     });
 
     test('lo que no es un código no lo es', () {
-      for (final bad in ['', 'K7QM', 'K7QM2XRDD', 'K7QM2XR!', 'K7QMUXRD']) {
+      for (final bad in [
+        '',
+        'K7QM',
+        // El corto de antes ya no vale.
+        'K7QM2XRD',
+        'K7QM2XRD9ABCD',
+        'K7QM2XRD9AB!',
+        'K7QMUXRD9ABC',
+      ]) {
         expect(GroupCode.parse(bad), isNull, reason: bad);
       }
     });
@@ -79,8 +88,8 @@ void main() {
 
   group('claves del código', () {
     test('el mismo código da lo mismo en cualquier aparato', () async {
-      final a = await fastCrypto(1).keysOf('K7QM2XRD');
-      final b = await fastCrypto(9).keysOf('K7QM2XRD');
+      final a = await fastCrypto(1).keysOf('K7QM2XRD9ABC');
+      final b = await fastCrypto(9).keysOf('K7QM2XRD9ABC');
       expect(a.inviteId, b.inviteId);
       expect(a.wrapKey, b.wrapKey);
       expect(a.inviteId, matches(RegExp(r'^[0-9a-f]{32}$')));
@@ -89,13 +98,13 @@ void main() {
 
     test('otro código, otra invitación y otra clave', () async {
       final c = fastCrypto();
-      final a = await c.keysOf('K7QM2XRD'), b = await c.keysOf('K7QM2XRE');
+      final a = await c.keysOf('K7QM2XRD9ABC'), b = await c.keysOf('K7QM2XRD9ABC9ABE');
       expect(a.inviteId, isNot(b.inviteId));
       expect(a.wrapKey, isNot(b.wrapKey));
     });
 
     test('el identificador no deja ver el código ni la clave', () async {
-      final k = await fastCrypto().keysOf('K7QM2XRD');
+      final k = await fastCrypto().keysOf('K7QM2XRD9ABC');
       expect(k.inviteId.toUpperCase().contains('K7QM'), isFalse);
       final hex = [
         for (final b in k.wrapKey) b.toRadixString(16).padLeft(2, '0'),
@@ -105,12 +114,12 @@ void main() {
     });
 
     test('las vueltas cuentan: con otras, otra clave', () async {
-      final a = await fastCrypto().keysOf('K7QM2XRD');
+      final a = await fastCrypto().keysOf('K7QM2XRD9ABC');
       final b = await GroupCrypto(
         iterations: 51,
         kdf: (code, n) async => pbkdf2Sha256(
             utf8.encode(code), utf8.encode('rensi-grupos-v1'), n),
-      ).keysOf('K7QM2XRD');
+      ).keysOf('K7QM2XRD9ABC');
       expect(a.inviteId, isNot(b.inviteId));
     });
 
@@ -123,10 +132,10 @@ void main() {
     test('se envuelve con el código y solo ese código la abre', () async {
       final c = fastCrypto();
       final key = c.newGroupKey();
-      final good = await c.keysOf('K7QM2XRD');
+      final good = await c.keysOf('K7QM2XRD9ABC');
       final wrapped = await c.wrapKey(key, good);
       expect(await c.unwrapKey(wrapped, good), key);
-      expect(await c.unwrapKey(wrapped, await c.keysOf('K7QM2XRE')), isNull);
+      expect(await c.unwrapKey(wrapped, await c.keysOf('K7QM2XRD9ABC9ABE')), isNull);
       // La envoltura no contiene la clave.
       expect(base64Encode(wrapped).contains(base64Encode(key)), isFalse);
     });

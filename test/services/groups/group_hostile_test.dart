@@ -1,11 +1,24 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/groups/group_person.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
+import 'package:rensi_iptv/services/groups/group_watch.dart';
+import 'package:rensi_iptv/services/sync/merge_rules.dart';
 
 import '../../../tool/fake_grupos/memory_group_backend.dart';
+import 'group_crypto_test.dart' show fastCrypto;
 import 'group_harness.dart';
+
+/// Cifra un JSON ya escrito, tal cual (sin pasar por `jsonEncode`): lo que
+/// haría un cliente modificado.
+Future<Uint8List> sealRaw(String json, Uint8List key, String context) =>
+    fastCrypto().sealBytes(utf8.encode(json), key, context);
 
 Matcher fails(GroupError error) =>
     throwsA(isA<GroupException>().having((e) => e.error, 'error', error));
@@ -121,6 +134,336 @@ void main() {
           .addToList(isShow: false, tmdb: 604, title: 'Matrix Reloaded');
       await settle([ana, caro]);
       expect(titles(caro), ['Matrix Reloaded']);
+    });
+
+    test('el límite exacto: un día por delante de la hora del servicio '
+        'vale; un milisegundo más, no (en cualquiera de las tres fechas)',
+        () async {
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      final g = ana.service.membership!.groupId;
+      final key =
+          MemoryGroupServer.keyOf(beto.deviceOf(beto), GroupPart.list);
+      // La hora que el servicio pondrá al documento: la siguiente a la última.
+      await beto.plant(GroupPart.list, {'v': 1, 'records': {}, 'marks': {}});
+      final written = server.docs[g]![key]!.at + 1;
+      const day = 24 * 3600 * 1000;
+      Map<String, dynamic> alive(String title, int at, {int rev = 0}) => {
+            'a': at,
+            'd': {'n': title, 'by': 'Beto'},
+            if (rev > 0) 'r': rev,
+          };
+      await beto.plant(GroupPart.list, {
+        'v': 1,
+        'records': {
+          'movie|1': alive('Justo', written + day),
+          'movie|2': alive('Pasada', written + day + 1),
+          'movie|3': alive('Reaparecida justo', written, rev: written + day),
+          'movie|4':
+              alive('Reaparecida pasada', written, rev: written + day + 1),
+          'movie|5': {'x': written + day},
+          'movie|6': {'x': written + day + 1},
+        },
+        'marks': <String, dynamic>{},
+      });
+      expect(server.docs[g]![key]!.at, written);
+      await settle([ana]);
+      expect(titles(ana), ['Justo', 'Reaparecida justo']);
+      final kept = (await ana.store.read()).peers[beto.deviceOf(beto)]!.list;
+      expect(kept.keys.toSet(), {'movie|1', 'movie|3', 'movie|5'});
+    });
+
+    test('nada de lo que sube otro llega a la fusión sin pasar el filtro: '
+        'avances, lista, marcas y citas', () async {
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      Map<String, dynamic> bad(Map<String, dynamic> data) => {
+            'a': forever,
+            'd': data,
+            'x': forever - 1,
+            'r': forever,
+          };
+      await beto.plant(GroupPart.progress, {
+        'v': 1,
+        'records': {
+          'm:603': bad({'n': 'Matrix', 'p': 1, 'd': 2}),
+        },
+      });
+      await beto.plant(GroupPart.list, {
+        'v': 1,
+        'records': {
+          'movie|603': bad({'n': 'Matrix', 'by': 'Beto'}),
+        },
+        'marks': {
+          'movie|603': bad({'m': 's'}),
+        },
+        'dates': {
+          'm:603': bad({'n': 'Matrix', 't': shared() + 3600000, 'by': 'Beto'}),
+        },
+      });
+      await settle([ana, caro]);
+      final limit = shared() + 2 * 24 * 3600 * 1000;
+      bool clean(Map<String, dynamic> records) => records.values.every((r) =>
+          r.at <= limit && r.del <= limit && r.rev <= limit);
+      for (final d in [ana, caro]) {
+        final memory = await d.store.read();
+        expect(clean(memory.list), isTrue, reason: d.name);
+        expect(clean(memory.dates), isTrue, reason: d.name);
+        for (final p in memory.peers.values) {
+          for (final family in [p.progress, p.list, p.marks, p.dates]) {
+            expect(clean(family), isTrue, reason: '${d.name}: ${p.id}');
+          }
+        }
+        expect(d.service.activityOf(d.idOf(beto)), isEmpty);
+        expect(d.service.list, isEmpty);
+        expect(d.service.dates, isEmpty);
+        // Ni lo que este aparato vuelve a subir lo lleva.
+        expect('${await d.plain(GroupPart.list)}', isNot(contains('$forever')));
+      }
+    });
+
+    test('en el código, lo ajeno solo se descifra y se interpreta en un '
+        'sitio: el que filtra', () {
+      final source =
+          File('lib/services/groups/group_service.dart').readAsStringSync();
+      expect('decodeRecords('.allMatches(source), hasLength(1));
+      expect('SyncRecord.tryParse'.allMatches(source), isEmpty);
+      final at = source.indexOf('decodeRecords(');
+      final filter = source.substring(at, at + 200);
+      expect(filter, contains('_sane(kind, e.key, e.value, written)'));
+      // Y lo que se abre de otros (`crypto.open` con su contexto) es el
+      // nombre del grupo, su documento en `_read`, y el canal de ver a la vez.
+      expect('crypto.open('.allMatches(source), hasLength(3));
+    });
+
+    test('contenido anidado miles de niveles, en cada parte y en «ver a la '
+        'vez»: ese documento se descarta y los demás siguen sincronizando; '
+        'y a su autor se le puede quitar', () async {
+      await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
+      await together([beto, caro]);
+      await ana.watch('a-17', 0.4);
+      await settle([ana, beto, caro]);
+      // 200 000 niveles en unos cientos de bytes comprimidos. Escrito a
+      // mano: codificarlo con jsonEncode agotaría la pila aquí mismo.
+      final nested = '${'{"d":' * 200000}1${'}' * 200000}';
+      final g = ana.service.membership!.groupId;
+      final b = beto.deviceOf(beto);
+      final key = beto.service.membership!.key;
+      Future<void> put(GroupPart part, String json) async {
+        final context =
+            part == GroupPart.head ? '$g|$b' : '$g|$b|${part.name}';
+        server.docs[g]![MemoryGroupServer.keyOf(b, part)] = GroupDoc(
+          memberId: b,
+          part: part,
+          blob: await sealRaw(json, key, context),
+          at: server.stamp(),
+          person: part == GroupPart.head ? beto.idOf(beto) : '',
+        );
+      }
+
+      await put(GroupPart.progress,
+          '{"v":1,"records":{"m:603":{"a":1,"d":$nested}}}');
+      await put(GroupPart.list,
+          '{"v":1,"records":{"movie|603":{"a":1,"d":$nested}},'
+          '"marks":{"movie|603":{"a":1,"d":$nested}},'
+          '"dates":{"m:603":{"a":1,"d":$nested}}}');
+      await put(GroupPart.head,
+          '{"v":1,"member":{"name":$nested,"device":$nested},"box":$nested}');
+      server.watch[g] = {
+        b: GroupDoc(
+            memberId: b,
+            part: GroupPart.head,
+            blob: await sealRaw(
+                '{"v":1,"k":"m:603","p":$nested,"t":$nested,"s":1}',
+                key,
+                '$g|$b|watch'),
+            at: server.stamp()),
+      };
+      for (final d in [ana, caro]) {
+        clock.advance(const Duration(minutes: 5));
+        expect(await d.sync(full: true), isTrue, reason: d.name);
+        expect(d.service.list, isEmpty);
+        expect(d.service.dates, isEmpty);
+        expect(d.service.activityOf(d.idOf(beto)), isEmpty);
+        expect([for (final m in d.service.members) m.id],
+            contains(beto.idOf(beto)));
+        await d.use();
+        expect(await GroupWatch(d.service, clock: () => d.now).watchers(),
+            isEmpty);
+        // Y no se repite: la siguiente consulta no lo vuelve a traer.
+        clock.advance(const Duration(minutes: 20));
+        final reads = server.reads;
+        expect(await d.sync(auto: true), isTrue, reason: d.name);
+        expect(server.reads - reads, 2, reason: d.name);
+      }
+      expect(caro.service.activityOf(caro.idOf(ana)).single.key, 'm:603');
+      // Quien lleva el grupo le quita sin tener que leer nada suyo.
+      await ana.use();
+      await ana.service.expel(beto.idOf(beto));
+      expect(server.membersOf(g), hasLength(2));
+      await settle([ana, caro]);
+      expect(caro.service.membership!.epoch, 1);
+    });
+
+    test('valores extremos en cada campo de cada tipo de registro: ninguno '
+        'pasa, y lo que pasa se puede enseñar sin que nada falle', () async {
+      const written = 1800000000000; // hora del servicio del documento
+      const day = 24 * 3600 * 1000;
+      final extremes = <Object?>[
+        forever,
+        -forever - 1,
+        -1,
+        9007199254740993,
+        written * 1000,
+        1e300,
+        double.nan,
+        double.infinity,
+        'x' * 5000,
+        true,
+        [1, 2, 3],
+        {'d': {'d': 1}},
+        <String, dynamic>{},
+      ];
+      final good = <String, ({String key, Map<String, dynamic> data})>{
+        'progress': (
+          key: 'm:603',
+          data: {'n': 'Matrix', 'y': 1999, 'p': 1000, 'd': 2000, 'w': 1},
+        ),
+        'list': (
+          key: 'movie|603',
+          data: {'n': 'Matrix', 'y': 1999, 'i': '/p.jpg', 'by': 'Beto'},
+        ),
+        'mark': (key: 'movie|603', data: {'m': 's'}),
+        'date': (
+          key: 'm:603',
+          data: {'n': 'Matrix', 'y': 1999, 't': written + day, 'by': 'Beto'},
+        ),
+      };
+      for (final MapEntry(key: kind, value: g) in good.entries) {
+        SyncRecord record(Map<String, dynamic> data,
+                {int at = written, int del = 0, int rev = 0}) =>
+            SyncRecord(at: at, data: data, del: del, rev: rev);
+        bool ok(SyncRecord r, [String? key]) =>
+            GroupService.saneRecord(kind, key ?? g.key, r, written);
+        expect(ok(record(g.data)), isTrue, reason: kind);
+        // Cada campo, con cada valor imposible.
+        for (final field in g.data.keys) {
+          for (final bad in extremes) {
+            // En un texto, otro texto corto sería válido: aquí no hay.
+            expect(ok(record({...g.data, field: bad})), isFalse,
+                reason: '$kind.$field = ${'$bad'.length > 40 ? bad.runtimeType : bad}');
+          }
+        }
+        // Un campo que esta versión no conoce vale si es simple; si no, no.
+        expect(ok(record({...g.data, 'zz': 1})), isTrue, reason: kind);
+        for (final bad in <Object?>[
+          forever,
+          -forever - 1,
+          1e300,
+          double.nan,
+          'x' * 5000,
+          [1, 2, 3],
+          {'d': {'d': 1}},
+          <String, dynamic>{},
+        ]) {
+          expect(ok(record({...g.data, 'zz': bad})), isFalse,
+              reason: '$kind.zz = ${bad.runtimeType}');
+        }
+        expect(ok(record({...g.data, 'z' * 40: 1})), isFalse, reason: kind);
+        expect(
+            ok(record({
+              ...g.data,
+              for (var i = 0; i < 20; i++) 'z$i': 1,
+            })),
+            isFalse,
+            reason: kind);
+        for (final time in [forever, written + day + 1, -1]) {
+          expect(ok(record(g.data, at: time)), isFalse, reason: '$kind a');
+          expect(ok(record(g.data, del: time)), isFalse, reason: '$kind x');
+          expect(ok(record(g.data, rev: time)), isFalse, reason: '$kind r');
+        }
+        expect(ok(record(g.data), 'k' * 300), isFalse);
+        expect(ok(record(g.data), 'otra cosa'), isFalse);
+      }
+      // La hora de una cita: ni antes ni después de lo que puede ser.
+      Map<String, dynamic> date(int t) =>
+          {'n': 'Matrix', 't': t, 'by': 'Beto'};
+      for (final t in [0, -forever, forever, written + 366 * day]) {
+        expect(
+            GroupService.saneRecord(
+                'date', 'm:603', SyncRecord(at: written, data: date(t)), written),
+            isFalse,
+            reason: 't = $t');
+      }
+      // Y «ver a la vez», campo a campo.
+      final state = {'v': 1, 'k': 'm:603', 'p': 1000, 't': written, 's': 1};
+      expect(GroupWatch.debugAccepts(state, written), isTrue);
+      for (final field in ['k', 'p', 't', 's', 'r', 'v']) {
+        for (final bad in extremes) {
+          expect(GroupWatch.debugAccepts({...state, field: bad}, written),
+              isFalse,
+              reason: 'watch.$field = ${'$bad'.length > 40 ? bad.runtimeType : bad}');
+        }
+      }
+      // En pausa desde hace siglos: tampoco.
+      expect(
+          GroupWatch.debugAccepts({...state, 's': 0, 't': -forever}, written),
+          isFalse);
+      expect(GroupWatch.debugAccepts({...state, 's': 0, 't': 0}, written),
+          isFalse);
+    });
+
+    test('una cita con una hora imposible no rompe la pantalla ni vuelve a '
+        'subir desde los aparatos honrados', () async {
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      for (final t in [forever, -forever, 0]) {
+        await beto.plant(GroupPart.list, {
+          'v': 1,
+          'records': <String, dynamic>{},
+          'marks': <String, dynamic>{},
+          'dates': {
+            'm:603': {
+              'a': shared(),
+              'd': {'n': 'Matrix', 't': t, 'by': 'Beto'},
+            },
+          },
+        });
+        await settle([ana, caro]);
+        for (final d in [ana, caro]) {
+          expect(d.service.dates, isEmpty, reason: '${d.name} t=$t');
+          expect('${await d.plain(GroupPart.list)}', isNot(contains('Matrix')));
+          expect((await d.store.read()).dates, isEmpty);
+        }
+      }
+    });
+
+    test('quien entra con el identificador de una invitación (sin conocer el '
+        'código) no recibe la clave', () async {
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      final g = ana.service.membership!.groupId;
+      // El identificador lo ve cualquier miembro en las cabeceras.
+      final invite = server.invites.values.single.invite;
+      final puppet = MemoryGroupBackend(server);
+      final person = GroupPerson(Uint8List.fromList(List.filled(32, 7)));
+      await puppet.join(invite, Uint8List.fromList(List.filled(64, 1)),
+          GroupSeat(person: person.id, lock: person.lock(0)));
+      expect(server.membersOf(g), hasLength(4));
+      // Hay cambio de clave: se reparte a los de verdad, no al títere.
+      await ana.use();
+      await ana.service.expel(ana.idOf(caro));
+      await settle([ana, beto]);
+      final keys = server
+          .docs[g]![MemoryGroupServer.keyOf(ana.deviceOf(ana), GroupPart.keys)]!;
+      final given = (jsonDecode(utf8.decode(keys.blob))['w'] as Map).keys;
+      expect(given, [beto.deviceOf(beto)]);
+      expect(beto.service.membership!.epoch, 1);
+      // Y quien lleva el grupo lo ve y lo quita.
+      await ana.use();
+      final ghost = ana.service.members.firstWhere((m) => m.id == person.id);
+      await ana.service.expel(ghost.id);
+      expect(server.membersOf(g), hasLength(2));
     });
 
     test('miles de registros y contenidos enormes no desplazan lo de los '
