@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e1116">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no">
+<title>Rensi</title>
+<link rel="icon" href="/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script src="/textos.js" defer></script>
+<script src="/enlace.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<svg class="oculto" aria-hidden="true" focusable="false">
+  <symbol id="i-menu" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+  <symbol id="i-cerrar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-atras" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arriba" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pausa" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></symbol>
+  <symbol id="i-menos10" viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="12" y="16.5" font-size="7" font-weight="700" text-anchor="middle">10</text></symbol>
+  <symbol id="i-mas10" viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="12" y="16.5" font-size="7" font-weight="700" text-anchor="middle">10</text></symbol>
+  <symbol id="i-siguiente" viewBox="0 0 24 24"><path d="M5 5v14l10-7zM17 5h2.5v14H17z"/></symbol>
+  <symbol id="i-teclado" viewBox="0 0 24 24"><path d="M3 6h18v12H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M7 10h1M11 10h1M15 10h1M8 14h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15 15l5.5 5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-mando" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="3.2"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><path d="M3 5h18v12H3zM8 21h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cartel" viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v6l5-3z"/></symbol>
+</svg>
+
+<noscript>
+  <p lang="es">Activa JavaScript en el navegador para usar esta página.</p>
+  <p lang="en">Turn on JavaScript in your browser to use this page.</p>
+  <p lang="fr">Activez JavaScript dans le navigateur pour utiliser cette page.</p>
+  <p lang="de">Aktiviere JavaScript im Browser, um diese Seite zu nutzen.</p>
+  <p lang="pt">Ative o JavaScript no navegador para usar esta página.</p>
+  <p lang="ru">Включите JavaScript в браузере, чтобы пользоваться этой страницей.</p>
+  <p lang="tr">Bu sayfayı kullanmak için tarayıcıda JavaScript’i açın.</p>
+  <p lang="ar" dir="rtl">فعّل JavaScript في المتصفح لاستخدام هذه الصفحة.</p>
+  <p lang="hi">यह पेज इस्तेमाल करने के लिए ब्राउज़र में JavaScript चालू करें।</p>
+  <p lang="zh">请在浏览器中启用 JavaScript 以使用此页面。</p>
+</noscript>
+
+<main id="aviso" class="aviso">
+  <div id="aviso-rueda" class="rueda" aria-hidden="true"></div>
+  <svg id="aviso-icono" class="aviso-icono" aria-hidden="true" focusable="false" hidden><use href="#i-tv"/></svg>
+  <h1 id="aviso-titulo" tabindex="-1"></h1>
+  <p id="aviso-texto"></p>
+  <form id="codigo-form" class="codigo" hidden novalidate>
+    <label for="codigo" data-t="code_label"></label>
+    <input id="codigo" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" dir="ltr" aria-describedby="codigo-error" enterkeyhint="go">
+    <p id="codigo-error" class="error" role="alert"></p>
+    <button type="submit" class="boton primario" data-t="code_connect"></button>
+  </form>
+  <button id="aviso-boton" type="button" class="boton primario" hidden></button>
+  <p id="aviso-ayuda" class="tenue"></p>
+  <p class="idioma-fila">
+    <label for="idioma-aviso" data-t="language"></label>
+    <select id="idioma-aviso" class="idioma"></select>
+  </p>
+</main>
+
+<div id="app" class="app" hidden>
+  <header class="barra">
+    <p id="conexion" class="conexion" role="status" aria-live="polite"><span class="punto" aria-hidden="true"></span><span id="conexion-texto"></span></p>
+    <span id="visita" class="chapa" hidden data-t="guest_badge"></span>
+    <button id="abrir-menu" type="button" class="redondo" data-t-label="menu_open" aria-haspopup="dialog"><svg aria-hidden="true" focusable="false"><use href="#i-menu"/></svg></button>
+  </header>
+
+  <div class="paneles">
+    <section id="panel-escribir" class="panel" aria-labelledby="titulo-escribir" hidden>
+      <h1 id="titulo-escribir" class="solo-lector" data-t="tab_write"></h1>
+      <div id="escribir-campo" hidden>
+        <label id="escribir-rotulo" for="texto" class="rotulo"></label>
+        <div class="campo-fila">
+          <input id="texto" type="text" class="campo" autocomplete="off" autocapitalize="sentences" autocorrect="off" spellcheck="false" maxlength="4096" dir="auto" data-t-ph="write_hint">
+          <button id="texto-borrar" type="button" class="redondo" data-t-label="write_clear" hidden><svg aria-hidden="true" focusable="false"><use href="#i-cerrar"/></svg></button>
+        </div>
+        <p id="escribir-espera" class="tenue" role="status"></p>
+        <p id="escribir-aviso" class="advertencia" hidden data-t="paste_warning"></p>
+        <button id="texto-aceptar" type="button" class="boton primario" data-t="write_submit" hidden></button>
+      </div>
+      <div id="escribir-clave" hidden>
+        <p id="clave-rotulo" class="rotulo"></p>
+        <p class="advertencia" data-t="paste_warning"></p>
+        <form id="clave-form" autocomplete="off" hidden novalidate>
+          <label for="clave" data-t="secret_label"></label>
+          <div class="campo-fila">
+            <input id="clave" type="password" class="campo" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="4096" dir="ltr">
+          </div>
+          <label class="casilla"><input id="clave-ver" type="checkbox"><span data-t="write_show"></span></label>
+          <button id="clave-enviar" type="submit" class="boton primario" data-t="secret_send"></button>
+          <p id="clave-estado" class="tenue" role="status"></p>
+        </form>
+        <p id="clave-solo-app" class="tenue" data-t="secret_app_only" hidden></p>
+      </div>
+      <div id="escribir-vacio" class="vacio" hidden>
+        <svg aria-hidden="true" focusable="false"><use href="#i-teclado"/></svg>
+        <h2 data-t="write_no_field_title"></h2>
+        <p data-t="write_no_field"></p>
+        <button id="ir-buscar" type="button" class="boton" data-t="go_search"></button>
+      </div>
+    </section>
+
+    <section id="panel-buscar" class="panel" aria-labelledby="titulo-buscar" hidden>
+      <h1 id="titulo-buscar" class="solo-lector" data-t="tab_search"></h1>
+      <form id="buscar-form" class="campo-fila" role="search" novalidate>
+        <input id="q" type="search" class="campo" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" dir="auto" maxlength="120" data-t-ph="search_hint" data-t-label="tab_search">
+        <button id="q-borrar" type="button" class="redondo" data-t-label="search_clear" hidden><svg aria-hidden="true" focusable="false"><use href="#i-cerrar"/></svg></button>
+      </form>
+      <p id="buscar-estado" class="tenue" role="status"></p>
+      <div id="buscar-fallo" class="vacio" hidden>
+        <h2 id="buscar-fallo-titulo"></h2>
+        <p id="buscar-fallo-texto"></p>
+        <button id="buscar-reintentar" type="button" class="boton" data-t="retry" hidden></button>
+      </div>
+      <div id="resultados"></div>
+      <div id="biblioteca"></div>
+    </section>
+
+    <section id="panel-mando" class="panel" aria-labelledby="titulo-mando" hidden>
+      <h1 id="titulo-mando" class="solo-lector" data-t="tab_remote"></h1>
+      <p class="tenue centrado" data-t="remote_help"></p>
+      <div class="cruceta" dir="ltr">
+        <button type="button" class="tecla t-arriba" data-tecla="up" data-t-label="key_up"><svg aria-hidden="true" focusable="false"><use href="#i-arriba"/></svg></button>
+        <button type="button" class="tecla t-izquierda" data-tecla="left" data-t-label="key_left"><svg aria-hidden="true" focusable="false"><use href="#i-arriba"/></svg></button>
+        <button type="button" class="tecla t-ok" data-tecla="ok" data-t="key_ok"></button>
+        <button type="button" class="tecla t-derecha" data-tecla="right" data-t-label="key_right"><svg aria-hidden="true" focusable="false"><use href="#i-arriba"/></svg></button>
+        <button type="button" class="tecla t-abajo" data-tecla="down" data-t-label="key_down"><svg aria-hidden="true" focusable="false"><use href="#i-arriba"/></svg></button>
+      </div>
+      <div class="teclas-extra">
+        <button type="button" class="boton" data-tecla="back" data-t="key_back"></button>
+        <button type="button" class="boton" data-tecla="menu" data-t="key_menu"></button>
+      </div>
+    </section>
+  </div>
+
+  <div class="pie">
+    <p id="nota" class="nota" role="status" aria-live="polite"></p>
+    <p id="alerta" class="nota alerta" role="alert"></p>
+    <div id="ahora" class="ahora" hidden>
+      <button id="ahora-abrir" type="button" class="ahora-abrir" aria-haspopup="dialog">
+        <span class="ahora-sobre" data-t="now_playing"></span>
+        <span id="ahora-titulo" class="ahora-titulo"></span>
+      </button>
+      <button id="ahora-pausa" type="button" class="redondo lleno"><svg aria-hidden="true" focusable="false"><use id="ahora-pausa-icono" href="#i-pausa"/></svg></button>
+    </div>
+    <nav class="pestanas" data-t-label="tabs_label">
+      <button id="tab-escribir" type="button" class="pestana" data-panel="escribir"><svg aria-hidden="true" focusable="false"><use href="#i-teclado"/></svg><span data-t="tab_write"></span><span id="tab-escribir-marca" class="marca" hidden><span class="solo-lector" data-t="write_field_ready"></span></span></button>
+      <button id="tab-buscar" type="button" class="pestana" data-panel="buscar"><svg aria-hidden="true" focusable="false"><use href="#i-lupa"/></svg><span data-t="tab_search"></span></button>
+      <button id="tab-mando" type="button" class="pestana" data-panel="mando"><svg aria-hidden="true" focusable="false"><use href="#i-mando"/></svg><span data-t="tab_remote"></span></button>
+    </nav>
+  </div>
+</div>
+
+<dialog id="video" class="hoja" aria-labelledby="video-titulo">
+  <div class="hoja-cabeza">
+    <h2 id="video-titulo" tabindex="-1"></h2>
+    <button id="video-cerrar" type="button" class="redondo" data-t-label="close"><svg aria-hidden="true" focusable="false"><use href="#i-cerrar"/></svg></button>
+  </div>
+  <p id="video-sub" class="tenue"></p>
+  <p id="video-estado" class="tenue" role="status"></p>
+  <div id="video-tiempo" class="tiempo">
+    <input id="barra" type="range" min="0" max="0" step="1000" value="0" dir="ltr" data-t-label="position">
+    <p class="tiempo-fila" dir="ltr"><span id="video-pos"></span><span id="video-dur"></span></p>
+  </div>
+  <div class="transporte" dir="ltr">
+    <button id="v-menos" type="button" class="redondo grande" data-t-label="back10"><svg aria-hidden="true" focusable="false"><use href="#i-menos10"/></svg></button>
+    <button id="v-pausa" type="button" class="redondo enorme lleno"><svg aria-hidden="true" focusable="false"><use id="v-pausa-icono" href="#i-pausa"/></svg></button>
+    <button id="v-mas" type="button" class="redondo grande" data-t-label="forward10"><svg aria-hidden="true" focusable="false"><use href="#i-mas10"/></svg></button>
+  </div>
+  <div class="opciones">
+    <button id="v-siguiente" type="button" class="boton" data-t="next" hidden></button>
+    <button id="v-audio" type="button" class="boton" data-t="audio" aria-haspopup="dialog" hidden></button>
+    <button id="v-subs" type="button" class="boton" data-t="subtitles" aria-haspopup="dialog" hidden></button>
+    <button id="v-velocidad" type="button" class="boton" data-t="speed" aria-haspopup="dialog" hidden></button>
+    <button id="v-pasar" type="button" class="boton" data-t="move" aria-haspopup="dialog" hidden></button>
+    <button id="v-guardar" type="button" class="boton" aria-pressed="false" data-t="save" hidden></button>
+    <button id="v-detener" type="button" class="boton peligro" data-t="stop" hidden></button>
+  </div>
+  <p class="hoja-nota" role="status" aria-live="polite"></p>
+  <p class="hoja-alerta error" role="alert"></p>
+</dialog>
+
+<dialog id="hoja" class="hoja" aria-labelledby="hoja-titulo">
+  <div class="hoja-cabeza">
+    <button id="hoja-atras" type="button" class="redondo" data-t-label="back" hidden><svg class="gira" aria-hidden="true" focusable="false"><use href="#i-atras"/></svg></button>
+    <h2 id="hoja-titulo" tabindex="-1"></h2>
+    <button id="hoja-cerrar" type="button" class="redondo" data-t-label="close"><svg aria-hidden="true" focusable="false"><use href="#i-cerrar"/></svg></button>
+  </div>
+  <div id="hoja-cuerpo" class="hoja-cuerpo"></div>
+  <p class="hoja-nota" role="status" aria-live="polite"></p>
+  <p class="hoja-alerta error" role="alert"></p>
+</dialog>
+</body>
+</html>
