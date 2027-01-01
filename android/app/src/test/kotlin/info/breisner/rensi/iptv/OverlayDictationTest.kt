@@ -44,4 +44,28 @@ class OverlayDictationTest {
         assertEquals("una", dictation.take(below))
         assertTrue(dictation.begin(above, "otra") {})
     }
+
+    @Test
+    fun `the same text by the other way is an echo, once and only for a while`() {
+        val dictation = OverlayDictation<String>()
+        // Result first, then Google's search intent with the same words.
+        dictation.answered("Dune", 1_000)
+        assertTrue(dictation.echoes(" dune ", 1_500))
+        assertFalse(dictation.echoes("dune", 1_600))
+        // Another text is a search of its own, and so is the same one much later.
+        dictation.answered("Dune", 2_000)
+        assertFalse(dictation.echoes("Alien", 2_100))
+        dictation.answered("Dune", 3_000)
+        assertFalse(dictation.echoes("Dune", 3_001 + OverlayDictation.ECHO_WINDOW_MS))
+        // Nothing answered: nothing to echo.
+        assertFalse(OverlayDictation<String>().echoes("Dune", 0))
+    }
+
+    @Test
+    fun `BACK is repeated by who took over a dictation, also when re-created`() {
+        assertTrue(OverlayDictation.repeatsBack(true, false, true))
+        assertTrue(OverlayDictation.repeatsBack(false, true, true))
+        assertFalse(OverlayDictation.repeatsBack(false, false, true))
+        assertFalse(OverlayDictation.repeatsBack(true, true, false))
+    }
 }
