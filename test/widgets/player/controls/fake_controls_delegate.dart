@@ -293,6 +293,23 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   @override
   void playQueueIndex(int i) {
     log.add('index $i');
+    if (holdSwitch) {
+      held = i;
+      return;
+    }
+    _switchTo(i);
+  }
+
+  /// Verdadero: el cambio de canal no ocurre hasta [release] (un PIN, p. ej.).
+  bool holdSwitch = false;
+  int? held;
+  void release() {
+    final i = held;
+    held = null;
+    if (i != null) _switchTo(i);
+  }
+
+  void _switchTo(int i) {
     if (_kind == PlayerContentKind.live) previousIndex = _index;
     _index = i;
     paused = false;

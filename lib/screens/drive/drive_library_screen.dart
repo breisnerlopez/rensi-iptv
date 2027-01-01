@@ -369,6 +369,8 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
                       child: RensiListRow(
                         key: ValueKey('f:drive:$id'),
                         title: label,
+                        // El panel es estrecho: entero en dos líneas, no «…».
+                        titleLines: 2,
                         icon: icon,
                         onPressed: action,
                       ),

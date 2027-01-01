@@ -468,10 +468,21 @@ class MainActivity : AudioServiceActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         // Read before super.onCreate: that is what calls configureFlutterEngine.
         restoredFromState = savedInstanceState != null
+        val restoredTookOver =
+            savedInstanceState?.getBoolean(OverlayDictation.STATE_TOOK_OVER) == true
         super.onCreate(savedInstanceState)
-        // Only for the instance that took over a dictation: Dart said it to the
-        // one below and won't repeat it, and Android 16 would close the app on BACK.
-        if (tookOverDictation && dartHandlesBack) setFrameworkHandlesBack(true)
+        // Only for the instance that took over a dictation, or its re-creation
+        // by the system: Dart said it to the one below and won't repeat it, and
+        // Android 16 would close the app on BACK.
+        if (OverlayDictation.repeatsBack(tookOverDictation, restoredTookOver, dartHandlesBack)) {
+            tookOverDictation = true
+            setFrameworkHandlesBack(true)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: android.os.Bundle) {
+        super.onSaveInstanceState(outState)
+        if (tookOverDictation) outState.putBoolean(OverlayDictation.STATE_TOOK_OVER, true)
     }
 
     // Just remembers what Dart last said.
@@ -695,9 +706,13 @@ class MainActivity : AudioServiceActivity() {
     // leaving its overlay in front: that text is the answer, once.
     private fun searchEndsDictation(intent: Intent?): Boolean {
         val text = assistantSearch.queryOf(intent) ?: return false
-        val pending = overlayDictation.claim() ?: return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        // Nobody waiting: a plain search, unless the overlay's own result
+        // already brought this same text.
+        val pending = overlayDictation.claim() ?: return overlayDictation.echoes(text, now)
         tookOverDictation = pending.owner !== this
         pending.close(this)
+        overlayDictation.answered(text, now)
         pending.result.success(text)
         return true
     }
@@ -708,16 +723,27 @@ class MainActivity : AudioServiceActivity() {
         val pending = overlayDictation.take(this)
         val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.takeIf { it.isNotBlank() }
+        val now = android.os.SystemClock.elapsedRealtime()
         if (pending == null) {
-            // The activity was re-created with the overlay on top.
-            if (resultCode == Activity.RESULT_OK && text != null) {
+            // The activity was re-created with the overlay on top. Not when a
+            // search intent already answered with this same text.
+            if (resultCode == Activity.RESULT_OK && text != null &&
+                !overlayDictation.echoes(text, now)
+            ) {
+                // Also an answer: its search intent, if it comes, is an echo.
+                overlayDictation.answered(text, now)
                 assistantSearch.onOrphanDictation(text)
             }
             return
         }
         when (resultCode) {
             Activity.RESULT_OK ->
-                if (text != null) pending.success(text) else pending.error("no_match", null, null)
+                if (text != null) {
+                    overlayDictation.answered(text, now)
+                    pending.success(text)
+                } else {
+                    pending.error("no_match", null, null)
+                }
             RecognizerIntent.RESULT_NO_MATCH -> pending.error("no_match", null, null)
             RecognizerIntent.RESULT_NETWORK_ERROR -> pending.error("network", null, null)
             RecognizerIntent.RESULT_AUDIO_ERROR,

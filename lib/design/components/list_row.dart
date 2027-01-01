@@ -35,6 +35,7 @@ class RensiListRow extends StatelessWidget {
     this.subtitleLines = 1,
     this.largeSubtitle = false,
     this.oneLine = false,
+    this.titleLines = 1,
   });
 
   /// Interruptor: OK lo cambia.
@@ -54,6 +55,7 @@ class RensiListRow extends StatelessWidget {
     this.subtitleLines = 1,
   })  : largeSubtitle = false,
         oneLine = false,
+        titleLines = 1,
         onPressed = onChanged == null ? null : (() => onChanged(!on)),
         enabled = onChanged != null,
         leading = null,
@@ -82,6 +84,7 @@ class RensiListRow extends StatelessWidget {
   })  : subtitleLines = 1,
         largeSubtitle = false,
         oneLine = false,
+        titleLines = 1,
         enabled = onPressed != null,
         icon = null,
         leading = RensiRadioMark(on: on),
@@ -110,6 +113,7 @@ class RensiListRow extends StatelessWidget {
   })  : subtitleLines = 1,
         largeSubtitle = false,
         oneLine = false,
+        titleLines = 1,
         enabled = true,
         semanticValue = value,
         leading = null,
@@ -145,6 +149,9 @@ class RensiListRow extends StatelessWidget {
 
   /// La lista fija el alto de la fila (`itemExtent`): nada de crecer.
   final bool oneLine;
+
+  /// Líneas del título. Con más de una no se desplaza al enfocarlo: se parte.
+  final int titleLines;
   final IconData? icon;
 
   /// En lugar de [icon]: logo, radio…
@@ -223,7 +230,12 @@ class RensiListRow extends StatelessWidget {
                       children: [
                         // Con el mando, lo que no cabe se desplaza al
                         // enfocarlo; al tacto no hay foco: pasa a otra línea.
-                        if (m.isTv || oneLine)
+                        if (titleLines > 1)
+                          Text(title,
+                              maxLines: titleLines,
+                              overflow: TextOverflow.ellipsis,
+                              style: style)
+                        else if (m.isTv || oneLine)
                           RensiMarquee(
                             title,
                             active: tone.focused && subtitle == null,
