@@ -1,0 +1,194 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
+import 'package:rensi_iptv/services/assistant/assistant_session.dart';
+import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
+import 'package:rensi_iptv/services/assistant/openai_compatible_provider.dart';
+import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/asistente_commands.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
+
+import '../../../tool/fake_assistant/fake_assistant.dart';
+import '../assistant/assistant_harness.dart';
+
+/// Las órdenes del asistente, por el registro común.
+void main() {
+  late AppDatabase db;
+  late FakeHost host;
+  late AssistantToolbox tools;
+  late AppCommands registry;
+
+  setUp(() async {
+    db = await seedAssistantCatalog();
+    host = FakeHost();
+    tools = AssistantToolbox(host: host, database: db);
+    registry = AppCommands()..install(assistantArea(tools));
+    TvOnlyPrompts.reset();
+  });
+  tearDown(() async {
+    TvOnlyPrompts.reset();
+    AppState.currentPlaylist = null;
+    await db.close();
+  });
+
+  Future<ToolOutcome> run(String name, [Map<String, Object?> args = const {}]) {
+    tools.beginRequest();
+    return runAssistantOrder(tools, name, jsonEncode(args), registry: registry);
+  }
+
+  test('cada orden del asistente está en el registro, y solo para su papel',
+      () {
+    expect(registry.namesFor(CommandRole.assistant),
+        [...AssistantCommands.names]..sort());
+    expect(AssistantCommands.names, hasLength(AssistantToolbox.levels.length));
+    for (final role in CommandRole.values) {
+      if (role == CommandRole.assistant) continue;
+      expect(registry.namesFor(role), isEmpty,
+          reason: '${role.name} no puede pedir órdenes del asistente');
+    }
+    for (final c in registry.all) {
+      final tool = c.name.substring(AssistantCommands.prefix.length);
+      final reads = AssistantToolbox.levels[tool] == CommandLevel.read;
+      expect(c.mutates, !reads, reason: c.name);
+      expect(c.yieldsToPrompts, !reads, reason: c.name);
+    }
+  });
+
+  test('otra TV, el móvil, la página o un invitado: prohibido, y no se hace '
+      'nada', () async {
+    for (final role in CommandRole.values) {
+      if (role == CommandRole.assistant) continue;
+      for (final name in AssistantCommands.names) {
+        final r = await registry.dispatch(CommandContext(role: role), name,
+            const {'what': 'history', 'ref': 't1', 'account': 'trakt'});
+        expect(r.error, CommandError.forbidden, reason: '${role.name} $name');
+      }
+    }
+    expect(host.log, isEmpty);
+    expect(host.confirmations, isEmpty);
+  });
+
+  test('por el registro sale lo mismo que directamente: tarjetas y «lo hice»',
+      () async {
+    final found = await run('search_catalog', {'query': 'duna'});
+    expect(found.cards.map((c) => c.title), contains('Duna'));
+    final ref = (found.result['items'] as List).first['ref'] as String;
+    final played = await run('play', {'ref': ref});
+    expect(played.done!.kind, AssistantDoneKind.playing);
+    expect(host.log, ['play:Duna']);
+    // Errores de la orden, tal cual.
+    expect((await run('play', {'ref': 'zz'})).isError, isTrue);
+    expect((await run('orden_inventada')).result['error'], 'unknown_tool');
+    expect(
+        (await runAssistantOrder(tools, 'play', '{no es json',
+                registry: registry))
+            .result['error'],
+        'invalid_arguments');
+  });
+
+  test('con una pregunta solo-TV en pantalla, el asistente no actúa por '
+      'detrás: leer sí, abrir, cambiar o borrar no', () async {
+    final ref = ((await run('search_catalog', {'query': 'duna'}))
+        .result['items'] as List).first['ref'] as String;
+    final prompt = TvOnlyPrompts.enter('¿Recibir la configuración?');
+    for (final (order, args) in <(String, Map<String, Object?>)>[
+      ('play', {'ref': ref}),
+      ('open_title', {'ref': ref}),
+      ('play_trailer', {'ref': ref}),
+      ('navigate', {'screen': 'settings'}),
+      ('navigate', {'screen': 'sources', 'source': 1}),
+      ('protected_action', {'action': 'change_pin'}),
+      ('set_favorite', {'ref': ref, 'favorite': true}),
+      ('set_watched', {'ref': ref, 'watched': true}),
+      ('set_setting', {'id': 'theme', 'value': 'light'}),
+      ('clear_data', {'what': 'history'}),
+      ('disconnect_account', {'account': 'trakt'}),
+    ]) {
+      final o = await run(order, args);
+      expect(o.result['error'], 'busy', reason: order);
+      expect(o.done, isNull);
+      expect(o.cards, isEmpty);
+    }
+    expect(host.log, isEmpty, reason: 'nada llegó a la pantalla');
+    expect(host.confirmations, isEmpty,
+        reason: 'ni una pregunta suya encima de la otra');
+    expect(host.changeQuestions, isEmpty);
+    // Leer no pulsa nada.
+    expect((await run('search_catalog', {'query': 'duna'})).isError, isFalse);
+    TvOnlyPrompts.leave(prompt);
+    expect((await run('play', {'ref': ref})).isError, isFalse);
+  });
+
+  test('con la app cerrada por PIN, el registro no deja pasar ninguna',
+      () async {
+    registry.locked = () async => true;
+    for (final tool in AssistantToolbox.levels.keys) {
+      final o = await run(tool, const {'query': 'duna'});
+      expect(o.result['error'], 'parental_lock', reason: tool);
+    }
+    expect(host.log, isEmpty);
+  });
+
+  test('el asistente no tiene ninguna orden que escriba texto, ponga claves o '
+      'toque listas y credenciales', () {
+    for (final name in registry.namesFor(CommandRole.assistant)) {
+      expect(
+          name,
+          isNot(matches(RegExp(
+              r'text|type|input|key|secret|credential|password|playlist|'
+              r'source_|add_|edit_|pin$|backup'))),
+          reason: name);
+    }
+    for (final spec in AssistantToolbox.specs) {
+      final properties =
+          (spec.parameters['properties'] as Map? ?? const {}).keys;
+      for (final p in properties) {
+        expect('$p', isNot(matches(RegExp('url|password|username|api_key|pin'))),
+            reason: '${spec.name}.$p');
+      }
+    }
+  });
+
+  test('una conversación entera por el registro: buscar y reproducir',
+      () async {
+    final fake = await FakeAssistant.start(dialect: FakeDialect.deepseek);
+    addTearDown(fake.stop);
+    final session = AssistantSession(
+      toolbox: tools,
+      context: () => const AssistantContext(languageName: 'Spanish', isTv: true),
+      providerFor: OpenAiCompatibleProvider.new,
+      loadConfig: () async => AssistantConfig(
+          preset: AssistantPreset.deepseek,
+          baseUrl: fake.baseUrl,
+          model: AssistantPreset.deepseek.defaultModel,
+          apiKey: fake.apiKey),
+      runOrder: (name, args) =>
+          runAssistantOrder(tools, name, args, registry: registry),
+    );
+    addTearDown(session.dispose);
+    var step = 0;
+    fake.responder = (r) {
+      step++;
+      if (step == 1) {
+        return const FakeReply.tools(
+            [FakeToolCall('search_catalog', {'query': 'duna'})]);
+      }
+      if (step == 2) {
+        final ref = ((jsonDecode(r.last['content'] as String) as Map)['items']
+                as List)
+            .first['ref'] as String;
+        return FakeReply.tools([
+          FakeToolCall('play', {'ref': ref})
+        ]);
+      }
+      return const FakeReply.text('Ya está.');
+    };
+    await session.ask('pon duna');
+    expect(session.turns.single.text, 'Ya está.');
+    expect(host.log, ['play:Duna']);
+    expect(session.turns.single.cards, isNotEmpty);
+  });
+}

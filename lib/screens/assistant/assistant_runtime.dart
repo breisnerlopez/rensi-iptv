@@ -8,6 +8,8 @@ import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
 import 'package:rensi_iptv/services/assistant/assistant_session.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
 import 'package:rensi_iptv/services/assistant/openai_compatible_provider.dart';
+import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/asistente_commands.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
 /// La conversación en curso. Vive mientras la app está abierta: salir del
@@ -22,8 +24,17 @@ class AssistantRuntime {
   late final AssistantAppHost host = AssistantAppHost(
       () => anchor ?? appNavigatorKey.currentContext!);
 
+  late final AssistantToolbox toolbox = () {
+    final box = AssistantToolbox(host: host);
+    // Sus órdenes, en el registro común: todo lo que pide el modelo pasa por
+    // la misma puerta que lo que piden otra TV o el móvil.
+    AppCommands.instance.install(assistantArea(box));
+    return box;
+  }();
+
   late final AssistantSession session = AssistantSession(
-    toolbox: AssistantToolbox(host: host),
+    toolbox: toolbox,
+    runOrder: (name, args) => runAssistantOrder(toolbox, name, args),
     context: () => AssistantContext(
       languageName: _languageName(_locale()),
       isTv: ResponsiveHelper.isTelevisionDevice,

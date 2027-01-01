@@ -77,6 +77,7 @@ class AssistantSession extends ChangeNotifier {
     this.maxRequestChars = 24000,
     this.onOrder,
     this.onModelGone,
+    this.runOrder,
   })  : _loadConfig = loadConfig ?? AssistantSettings.instance.load,
         _playlists = playlists ?? PlaylistService.getPlaylists;
 
@@ -87,6 +88,11 @@ class AssistantSession extends ChangeNotifier {
   /// de la orden y el tipo de resultado, nunca sus datos.
   final void Function(String order, AssistantDoneKind? done)? onOrder;
   final AssistantProvider Function(AssistantConfig config) providerFor;
+
+  /// Cómo se ejecuta una orden del modelo. En la app, por el registro común
+  /// (`runAssistantOrder`); null, directamente en [toolbox].
+  final Future<ToolOutcome> Function(String name, String rawArguments)?
+      runOrder;
 
   /// El servicio dice que el modelo guardado ya no existe: devuelve con qué
   /// seguir (otro modelo, ya guardado) o null. Se intenta una vez por petición.
@@ -364,7 +370,7 @@ class AssistantSession extends ChangeNotifier {
               ..state = TurnState.working
               ..activity = call.name;
             _notify();
-            outcome = await toolbox.run(call.name, call.arguments);
+            outcome = await (runOrder ?? toolbox.run)(call.name, call.arguments);
             acted = true;
             onOrder?.call(call.name, outcome.done?.kind);
           }

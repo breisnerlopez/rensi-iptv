@@ -43,6 +43,15 @@ Niveles: **leer** (no cambia nada), **actuar** (abre o reproduce), **cambiar** (
 
 ## Reglas que valen para todas
 
+- En la app, cada orden se ejecuta POR el registro común (`AppCommands`), con el nombre
+  `assistant.<orden>` y el papel `assistant` (`lib/services/commands/areas/asistente_commands.dart`,
+  `runAssistantOrder`). Ninguna otra cara (otra TV, el móvil, la página, un invitado) puede
+  pedirlas. Lo que abre, cambia o borra cede ante una pregunta que solo se contesta con el
+  mando (`TvOnlyPrompts`): contesta `busy` y no hace nada. Las preguntas del propio
+  asistente (confirmaciones y PIN) se declaran también solo-TV, así que nadie de fuera las
+  contesta por la persona. El asistente no tiene ninguna orden que escriba texto en un
+  formulario, ni de listas ni de credenciales.
+
 - Un «no» en una pregunta cierra las demás preguntas de esa petición.
 - Un cambio sin preguntar por petición; como mucho dos borrados de un título sin preguntar.
 - Cada referencia a un título se revalida contra el control parental en cada uso. Lo

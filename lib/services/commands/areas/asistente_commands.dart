@@ -1,0 +1,103 @@
+// Las órdenes del asistente, en el registro común (`AppCommands`): lo que el
+// modelo pide pasa por la misma puerta que lo que piden otra TV o el móvil
+// —papel, bloqueo de la app, preguntas que solo se contestan delante de la
+// TV y la barrera de direcciones y credenciales—, con el papel `assistant`.
+import 'dart:convert';
+
+import '../../assistant/assistant_tools.dart';
+import '../app_commands.dart';
+
+abstract final class AssistantCommands {
+  static const prefix = 'assistant.';
+
+  /// `assistant.search_catalog`, `assistant.play`…: una por orden del
+  /// asistente ([AssistantToolbox.levels]).
+  static String nameOf(String tool) => '$prefix$tool';
+
+  static List<String> get names =>
+      [for (final tool in AssistantToolbox.levels.keys) nameOf(tool)];
+
+  /// Quién las puede pedir: solo el asistente, que corre dentro de la app.
+  /// Ni otra TV, ni el móvil, ni la página del navegador.
+  static const roles = {CommandRole.assistant};
+
+  /// Con qué se presenta el asistente ante el registro.
+  static const context = CommandContext(role: CommandRole.assistant);
+}
+
+/// El área para `AppCommands.install`.
+CommandArea assistantArea(AssistantToolbox toolbox) =>
+    CommandArea(AssistantCommands.names, () => assistantCommands(toolbox));
+
+List<AppCommand> assistantCommands(AssistantToolbox toolbox) => [
+      for (final MapEntry(key: tool, value: level)
+          in AssistantToolbox.levels.entries)
+        AppCommand(
+          name: AssistantCommands.nameOf(tool),
+          roles: AssistantCommands.roles,
+          mutates: level != CommandLevel.read,
+          // Todo lo que abre, cambia o borra cede ante una pregunta que solo
+          // se contesta con el mando («¿Recibir la configuración?», el código
+          // de emparejar, el PIN): el asistente no actúa por detrás de ella.
+          yieldsToPrompts: level != CommandLevel.read,
+          run: (_, args) async {
+            final outcome = await toolbox.run(tool, jsonEncode(args));
+            toolbox.lastOutcome = outcome;
+            final data = Map<String, dynamic>.from(outcome.result);
+            final error = data.remove('error');
+            return error is String
+                ? CommandResult.error(error, data)
+                : CommandResult.ok(data);
+          },
+        ),
+    ];
+
+/// Ejecuta una orden del modelo POR el registro. Devuelve lo mismo que
+/// [AssistantToolbox.run] (con sus tarjetas y su «lo hice»), salvo que el
+/// registro la frene: entonces, su código y nada más.
+Future<ToolOutcome> runAssistantOrder(
+  AssistantToolbox toolbox,
+  String name,
+  String rawArguments, {
+  AppCommands? registry,
+}) async {
+  final Map<String, dynamic> args;
+  try {
+    final decoded =
+        jsonDecode(rawArguments.trim().isEmpty ? '{}' : rawArguments);
+    if (decoded is! Map) return toolbox.run(name, rawArguments);
+    args = decoded.cast<String, dynamic>();
+  } catch (_) {
+    // Argumentos ilegibles: la propia orden lo dice, sin hacer nada.
+    return toolbox.run(name, rawArguments);
+  }
+  if (!AssistantToolbox.levels.containsKey(name)) {
+    return ToolOutcome.error('unknown_tool');
+  }
+  toolbox.lastOutcome = null;
+  final result = await (registry ?? AppCommands.instance)
+      .dispatch(AssistantCommands.context, AssistantCommands.nameOf(name), args);
+  final outcome = toolbox.lastOutcome;
+  toolbox.lastOutcome = null;
+  final stopped = switch (result.error) {
+    CommandError.locked => ToolOutcome.error('parental_lock'),
+    CommandError.busy => ToolOutcome.error('busy', const {
+        'hint': 'a question is open on the TV and only the remote can answer '
+            'it; tell the user to answer it first. Do not retry',
+      }),
+    CommandError.unknown ||
+    CommandError.forbidden ||
+    CommandError.off =>
+      ToolOutcome.error('unavailable'),
+    _ => null,
+  };
+  if (stopped != null && outcome == null) return stopped;
+  // La orden corrió. Si la última barrera del registro tachó su resultado
+  // (llevaba algo con pinta de dirección o credencial), tampoco sale de aquí.
+  if (outcome == null ||
+      (result.error == CommandError.failed &&
+          outcome.result['error'] != CommandError.failed)) {
+    return ToolOutcome.error('failed');
+  }
+  return outcome;
+}

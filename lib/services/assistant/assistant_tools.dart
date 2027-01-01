@@ -540,6 +540,10 @@ class AssistantToolbox {
 
   AssistantItem? item(String ref) => _refs[ref];
 
+  /// El resultado entero de la última orden, para quien la ejecuta a través
+  /// del registro común (`runAssistantOrder`), que solo devuelve datos.
+  ToolOutcome? lastOutcome;
+
   /// Qué puede tocar cada orden. Lo destructivo pasa siempre por
   /// [AssistantHost.confirm]; lo que abre una pantalla no ejecuta nada.
   static const levels = <String, CommandLevel>{

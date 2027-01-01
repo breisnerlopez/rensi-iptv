@@ -24,6 +24,7 @@ import 'package:rensi_iptv/services/live/live_handover.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/trailer_service.dart';
@@ -100,6 +101,9 @@ class AssistantAppHost implements AssistantHost {
   Future<bool> _ask(BuildContext context, String question, String yes) async {
     if (_asking) return false; // una pregunta cada vez
     _asking = true;
+    // Solo la contesta quien está delante de la TV: ni otra TV, ni el móvil,
+    // ni la página pulsan «sí» por él.
+    final prompt = TvOnlyPrompts.enter('asistente: confirmación');
     final loc = context.loc;
     final navigator = Navigator.of(context, rootNavigator: true);
     final answer = Completer<bool>();
@@ -150,6 +154,7 @@ class AssistantAppHost implements AssistantHost {
       return await answer.future;
     } finally {
       timer?.cancel();
+      TvOnlyPrompts.leave(prompt);
       _asking = false;
     }
   }
@@ -210,7 +215,12 @@ class AssistantAppHost implements AssistantHost {
   Future<bool> verifyPin() async {
     final context = _live;
     if (context == null) return false;
-    return showParentalPinDialog(context, always: true);
+    final prompt = TvOnlyPrompts.enter('asistente: PIN');
+    try {
+      return await showParentalPinDialog(context, always: true);
+    } finally {
+      TvOnlyPrompts.leave(prompt);
+    }
   }
 
   // --- Abrir y reproducir -----------------------------------------------------
