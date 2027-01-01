@@ -14,6 +14,7 @@ import '../playlist_service.dart';
 import '../service_locator.dart';
 import 'backup_format.dart';
 import 'backup_tables.dart';
+import 'device_fit.dart';
 import 'device_model.dart';
 import '../drive/drive_link.dart';
 
@@ -194,8 +195,12 @@ abstract final class BackupCollector {
     SharedPreferences prefs,
   ) async {
     final model = await DeviceModel.current();
-    final own =
-        PrefsRegistry.exportValues(prefs, scope: PrefScope.backupPerModel);
+    final own = {
+      // Para las apps de antes (ver [DeviceFit.formerlyPerModel]).
+      for (final e in PrefsRegistry.exportValues(prefs).entries)
+        if (DeviceFit.formerlyPerModel.contains(e.key)) e.key: e.value,
+      ...PrefsRegistry.exportValues(prefs, scope: PrefScope.backupPerModel),
+    };
     return {
       ...otherModels(prefs)..remove(model),
       if (own.isNotEmpty) model: own,

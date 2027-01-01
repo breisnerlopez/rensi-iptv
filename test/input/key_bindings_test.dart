@@ -209,6 +209,60 @@ void main() {
       expect(other.confirm(unknown), isTrue);
       expect(other.actionOf(vod, unknown, short), RensiAction.sleepTimer);
     });
+
+    test('confirmarla en el segundo televisor no la apaga en el primero', () {
+      b.learn(const LearnedKey(id: 'k291', alias: 'star', model: 'TV 65'));
+      final en55 = KeyBindings.decode(b.encode(), deviceModel: 'TV 55');
+      expect(en55.canonical(unknown), unknown);
+      expect(en55.confirm(unknown), isTrue);
+      expect(en55.confirm(unknown), isFalse, reason: 'ya estaba');
+      expect(en55.canonical(unknown), RemoteKeys.star);
+
+      // La copia de la 55 vuelve a la 65: la tecla sigue siendo la estrella.
+      final en65 = KeyBindings.decode(en55.encode(), deviceModel: 'TV 65');
+      expect(en65.canonical(unknown), RemoteKeys.star);
+      expect(en65.learned.single.model, 'TV 65');
+      expect(en65.learned.single.also, ['TV 55']);
+      // Y en un tercero, que nadie ha confirmado, no.
+      expect(
+          KeyBindings.decode(en55.encode(), deviceModel: 'Otro')
+              .isActive(unknown),
+          isFalse);
+    });
+
+    test('volver a identificarla en otro televisor conserva el primero', () {
+      b.learn(const LearnedKey(id: 'k291', alias: 'star', model: 'TV 65'));
+      final en55 = KeyBindings.decode(b.encode(), deviceModel: 'TV 55')
+        ..learn(const LearnedKey(
+            id: 'k291', alias: 'netflix', model: 'TV 55', remote: 'RC'));
+      expect(en55.canonical(unknown), RemoteKeys.netflix);
+      final en65 = KeyBindings.decode(en55.encode(), deviceModel: 'TV 65');
+      expect(en65.canonical(unknown), RemoteKeys.netflix);
+    });
+
+    test('la lista de televisores de una tecla tiene tope y no admite basura',
+        () {
+      var key = const LearnedKey(id: 'k291', model: 'TV 0');
+      for (var i = 1; i <= 20; i++) {
+        key = key.confirmedOn('TV $i');
+      }
+      expect(key.also, hasLength(LearnedKey.maxAlso));
+      expect(key.activeOn('TV 0'), isTrue);
+      expect(key.activeOn('TV 20'), isTrue);
+      expect(key.activeOn('TV 1'), isFalse, reason: 'los más antiguos salen');
+
+      final read = LearnedKey.fromJson({
+        'id': 'k291',
+        'model': 'TV 0',
+        'also': ['TV 1', 7, '', 'TV 0', 'TV 1', null, 'x' * 200],
+      })!;
+      expect(read.also, ['TV 1', 'x' * 80]);
+      expect(
+          LearnedKey.fromJson({'id': 'k291', 'also': 'TV 1'})!.also, isEmpty);
+      // Una copia de antes de este cambio, sin la lista.
+      expect(LearnedKey.fromJson({'id': 'k291', 'model': 'TV 0'})!.toJson(),
+          {'id': 'k291', 'model': 'TV 0'});
+    });
   });
 
   group('serialización', () {

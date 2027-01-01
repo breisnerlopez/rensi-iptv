@@ -545,7 +545,7 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             : error != null
                 ? c.onlineErrorText(error)
                 : loc.rep_online_none,
-        hint: left == null ? loc.rep_online_daily : loc.rep_online_left('$left'),
+        hint: left == null ? loc.rep_online_daily : loc.rep_online_left(left),
         rows: [
           for (final r in results ?? const <OnlineSubtitle>[])
             TvPanelRow(

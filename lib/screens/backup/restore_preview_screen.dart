@@ -104,6 +104,7 @@ class _RestorePreviewScreenState extends State<RestorePreviewScreen> {
         ].join(' · '),
         if (_asksAccess) loc.bak_no_access_note,
         if (report.invalidItems > 0) loc.bak_damaged(report.invalidItems),
+        if (report.adjustedForDevice.isNotEmpty) loc.bak_fit_note,
         if (report.canUndo) loc.bak_done_undo,
       ].join('\n\n'),
       actions: [

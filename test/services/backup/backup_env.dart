@@ -7,7 +7,9 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/services/backup/backup_restorer.dart';
+import 'package:rensi_iptv/services/backup/device_fit.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,12 +34,19 @@ Directory mockSupportDirectory({bool autoDelete = true}) {
 class BackupEnv {
   late AppDatabase db;
   late Directory support;
+  late Future<DeviceVideoFacts?> Function() _facts;
+  late bool Function() _expectsFacts;
 
   Future<void> setUp() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     support = mockSupportDirectory(autoDelete: false);
     DeviceModel.override = 'Hisense 65';
     BackupRestorer.debugScheduleReminder = (_) async => true;
+    // Aquí no hay aparato al que preguntar; cada prueba pone el suyo.
+    _facts = DeviceFit.facts;
+    _expectsFacts = DeviceFit.expectsFacts;
+    DeviceFit.facts = () async => null;
+    DeviceFit.expectsFacts = () => false;
     await getIt.reset();
     db = createTestDatabase();
     getIt.registerSingleton<AppDatabase>(db);
@@ -48,6 +57,8 @@ class BackupEnv {
     DeviceModel.override = null;
     BackupRestorer.debugScheduleReminder = null;
     BackupRestorer.debugStep = null;
+    DeviceFit.facts = _facts;
+    DeviceFit.expectsFacts = _expectsFacts;
     PrefsRegistry.debugReset();
     PlaylistService.invalidateCache();
     await getIt.reset();
