@@ -65,6 +65,7 @@ class SeCorta extends DirectoDePrueba {
       fuera = true;
     }));
     final abierta = Stopwatch()..start();
+    var contada = true;
     try {
       while (abierta.elapsed.inSeconds < corte && !fuera && !_fin) {
         // Tres segundos por delante del reloj, y ni un byte repetido.
@@ -79,10 +80,14 @@ class SeCorta extends DirectoDePrueba {
         await Zone.root.run(
             () => Future<void>.delayed(const Duration(milliseconds: 100)));
       }
+      // Hasta aquí emite. Terminar de cerrar tarda un instante, y el otro lado
+      // ya ha visto el final y puede estar llamando de nuevo.
+      aLaVez--;
+      contada = false;
       if (!fuera) await r.response.close();
     } catch (_) {
     } finally {
-      aLaVez--;
+      if (contada) aLaVez--;
     }
   }
 }

@@ -253,22 +253,68 @@ class _Channel {
       ..connectionTimeout = _patience
       // Como el reproductor, que no comprueba el certificado.
       ..badCertificateCallback = (_, __, ___) => true;
+    client.connectionFactory = _connect;
+    _dnsMs = 0;
+    _hops = 0;
+    final clock = Stopwatch()..start();
     try {
       final call = await client.getUrl(Uri.parse(url)).timeout(_patience);
       call.headers
         ..removeAll(HttpHeaders.acceptEncodingHeader)
         ..set(HttpHeaders.acceptHeader, '*/*');
       final response = await call.close().timeout(_patience);
+      // Dónde se va el tiempo de abrir, sin nombres ni direcciones.
+      _note('abre', {
+        'estado': response.statusCode,
+        'ms': clock.elapsedMilliseconds,
+        'dns_ms': _dnsMs,
+        'conexiones': _hops,
+      });
       if (response.statusCode != HttpStatus.ok) {
         final code = response.statusCode;
         client.close(force: true);
         return code;
       }
       return response;
-    } catch (_) {
+    } catch (e) {
+      _note('abre', {
+        'estado': 'fallo',
+        'ms': clock.elapsedMilliseconds,
+        'dns_ms': _dnsMs,
+        'conexiones': _hops,
+      });
       client.close(force: true);
       return null;
     }
+  }
+
+  int _dnsMs = 0, _hops = 0;
+
+  /// Direcciones ya resueltas (de todos los canales del relevo).
+  static final _resolved = <String, InternetAddress>{};
+
+  /// Cada conexión con el proveedor, también la de una redirección a otro
+  /// servidor. Se pide solo la dirección IPv4 y se recuerda: en algunas TV la
+  /// primera consulta que incluye IPv6 tarda segundos en vencer, y eso eran 3 s
+  /// de más al abrir por primera vez un canal que redirige.
+  Future<ConnectionTask<Socket>> _connect(
+      Uri uri, String? proxyHost, int? proxyPort) async {
+    _hops++;
+    if (uri.isScheme('https')) {
+      return SecureSocket.startConnect(uri.host, uri.port,
+          onBadCertificate: (_) => true);
+    }
+    var address = _resolved[uri.host] ?? InternetAddress.tryParse(uri.host);
+    if (address == null) {
+      final clock = Stopwatch()..start();
+      try {
+        final found = await InternetAddress.lookup(uri.host,
+            type: InternetAddressType.IPv4);
+        if (found.isNotEmpty) address = _resolved[uri.host] = found.first;
+      } catch (_) {}
+      _dnsMs += clock.elapsedMilliseconds;
+    }
+    return Socket.startConnect(address ?? uri.host, uri.port);
   }
 
   Future<void> run() async {
