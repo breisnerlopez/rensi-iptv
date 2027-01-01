@@ -1757,7 +1757,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .on<AudioTrack>('audio_track_changed')
         .listen((AudioTrack data) async {
           _player.setAudioTrack(data);
-          await UserPreferences.setAudioTrack(data.language ?? 'null');
+          final wanted =
+              audioPreferenceFor(id: data.id, language: data.language);
+          if (wanted != null) await UserPreferences.setAudioTrack(wanted);
         });
 
     subtitleTrackSubscription = EventBus()

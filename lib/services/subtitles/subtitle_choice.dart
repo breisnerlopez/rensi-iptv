@@ -121,3 +121,12 @@ SubtitleTrack chooseSubtitle({
       (wants ? of(preferred, onlyForced: true) : null) ??
       SubtitleTrack.no();
 }
+
+/// Qué apuntar como «Audio preferido» al elegir una pista en el reproductor, o
+/// null si la pista no dice su idioma: entonces se deja la preferencia como
+/// estaba (antes se guardaba la palabra «null», y se veía en Ajustes).
+String? audioPreferenceFor({required String id, String? language}) {
+  if (id == 'auto') return 'auto';
+  final lang = language?.trim() ?? '';
+  return const {'', 'und', 'null'}.contains(lang.toLowerCase()) ? null : lang;
+}

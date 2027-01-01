@@ -4,6 +4,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/widgets/player/controls/track_labels.dart';
 
 import '../settings_dialogs.dart';
 import '../settings_store.dart';
@@ -158,17 +159,32 @@ class ChoiceEntry<T extends Object> extends SettingsEntry {
     await onChanged(context, store, chosen);
   }
 
+  /// Un valor guardado que no está entre las opciones (el reproductor apunta el
+  /// idioma de la pista elegida, que puede ser cualquiera o no venir): su
+  /// nombre si es un idioma y, si no dice nada, la opción por defecto. Nunca
+  /// «null».
+  String? _unlisted(AppLocalizations loc, T current) {
+    final Object? value = current;
+    final text = switch (value) {
+      final String code => languageName(code),
+      null => null,
+      _ => '$value',
+    };
+    return text ?? options.firstOrNull?.label(loc);
+  }
+
   @override
   Widget build(BuildContext context, SettingsStore store, EntryHost host) {
     final loc = context.loc;
     final current = value(store);
     final label =
-        options.where((o) => o.value == current).firstOrNull?.label(loc);
+        options.where((o) => o.value == current).firstOrNull?.label(loc) ??
+            _unlisted(loc, current);
     final color = swatch?.call(current);
     return RensiListRow(
       title: title(loc),
       subtitle: subtitle?.call(loc, store),
-      value: color == null ? label ?? '$current' : null,
+      value: color == null ? label : null,
       semanticValue: label,
       trailing: color == null ? null : SettingSwatch(color: color, label: label),
       enabled: isEnabled(store),
