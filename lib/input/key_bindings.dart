@@ -127,12 +127,12 @@ class LearnedKey {
   }
 
   Map<String, Object> toJson() => {
-    'id': id,
-    if (alias != null) 'as': alias!,
-    if (model.isNotEmpty) 'model': model,
-    if (also.isNotEmpty) 'also': also,
-    if (remote.isNotEmpty) 'remote': remote,
-  };
+        'id': id,
+        if (alias != null) 'as': alias!,
+        if (model.isNotEmpty) 'model': model,
+        if (also.isNotEmpty) 'also': also,
+        if (remote.isNotEmpty) 'remote': remote,
+      };
 
   static LearnedKey? fromJson(Object? raw) {
     if (raw is! Map) return null;
@@ -151,11 +151,10 @@ class LearnedKey {
       also: [
         // Sin modelo principal la tecla vale en todos: no hay nada que sumar.
         if (model.isNotEmpty && also is List)
-          for (final m in {
+          ...{
             for (final item in also)
               if (_short(item) case final m when m.isNotEmpty && m != model) m,
-          }.take(maxAlso))
-            m,
+          }.take(maxAlso),
       ],
       remote: _short(raw['remote']),
     );
@@ -183,11 +182,7 @@ class KeyBindings {
   // --- Consulta -------------------------------------------------------------
 
   /// Acción de [key] en [context]. El contexto gana siempre a Global.
-  ResolvedBinding resolve(
-    RemoteContext context,
-    RemoteKey key,
-    KeyPress press,
-  ) {
+  ResolvedBinding resolve(RemoteContext context, RemoteKey key, KeyPress press) {
     final k = canonical(key);
     if (press == KeyPress.long && !k.acceptsLong) {
       return const ResolvedBinding(RensiAction.none, BindingSource.factory);
@@ -222,7 +217,8 @@ class KeyBindings {
     RemoteContext context,
     RemoteKey key,
     KeyPress press,
-  ) => KeyBindings().actionOf(context, canonical(key), press);
+  ) =>
+      KeyBindings().actionOf(context, canonical(key), press);
 
   /// ¿Ha cambiado el usuario algo de esta tecla que valga en [context]?
   bool isCustomized(RemoteContext context, RemoteKey key) =>
@@ -252,20 +248,21 @@ class KeyBindings {
 
   /// Teclas añadidas que no son un botón del catálogo.
   List<RemoteKey> get customKeys => [
-    for (final l in _learned.values)
-      if (l.alias == null) RemoteKey.parse(l.id)!,
-  ];
+        for (final l in _learned.values)
+          if (l.alias == null) RemoteKey.parse(l.id)!,
+      ];
 
   /// Catálogo más las añadidas.
   List<RemoteKey> get allKeys => [...RemoteKeys.known, ...customKeys];
 
   /// Pulsaciones que ejecutan [action] en [context].
   List<KeySlot> slotsOf(RemoteContext context, RensiAction action) => [
-    for (final key in allKeys)
-      if (isActive(key))
-        for (final press in KeyPress.values)
-          if (actionOf(context, key, press) == action) (key: key, press: press),
-  ];
+        for (final key in allKeys)
+          if (isActive(key))
+            for (final press in KeyPress.values)
+              if (actionOf(context, key, press) == action)
+                (key: key, press: press),
+      ];
 
   static bool isProtected(
     RemoteContext context,
@@ -279,9 +276,9 @@ class KeyBindings {
   /// Acciones que se pueden poner en esta pulsación, sin mirar las reglas que
   /// dependen del resto del mapa.
   static List<RensiAction> actionsFor(RemoteContext context) => [
-    for (final a in RensiAction.values)
-      if (a.assignable && a.validIn(context)) a,
-  ];
+        for (final a in RensiAction.values)
+          if (a.assignable && a.validIn(context)) a,
+      ];
 
   // --- Cambios --------------------------------------------------------------
 
@@ -321,8 +318,7 @@ class KeyBindings {
     final ka = canonical(a.key), kb = canonical(b.key);
     final actionA = actionOf(context, ka, a.press);
     final actionB = actionOf(context, kb, b.press);
-    final error =
-        _check(context, ka, a.press, actionB) ??
+    final error = _check(context, ka, a.press, actionB) ??
         _check(context, kb, b.press, actionA);
     if (error != null) return error;
     final undo = _snapshot();
@@ -438,8 +434,9 @@ class KeyBindings {
   ) {
     _remove(context, key, press);
     if (actionOf(context, key, press) == action) return;
-    _user.putIfAbsent(context, () => {}).putIfAbsent(key.id, () => {})[press] =
-        action;
+    _user
+        .putIfAbsent(context, () => {})
+        .putIfAbsent(key.id, () => {})[press] = action;
   }
 
   void _remove(RemoteContext context, RemoteKey key, KeyPress press) {
@@ -476,7 +473,10 @@ class KeyBindings {
   /// a mano): devuelve a fábrica cruceta, OK y ATRÁS de los reproductores.
   void _repair(Set<RemoteKey> reachable) {
     if (_brokenRule(reachable) == null) return;
-    for (final context in [RemoteContext.vodPlayer, RemoteContext.livePlayer]) {
+    for (final context in [
+      RemoteContext.vodPlayer,
+      RemoteContext.livePlayer,
+    ]) {
       for (final k in RemoteKeys.known) {
         if (k.group != KeyGroup.core) continue;
         for (final p in KeyPress.values) {
@@ -487,9 +487,9 @@ class KeyBindings {
   }
 
   Map<RemoteContext, Map<String, Map<KeyPress, RensiAction>>> _snapshot() => {
-    for (final c in _user.entries)
-      c.key: {for (final k in c.value.entries) k.key: Map.of(k.value)},
-  };
+        for (final c in _user.entries)
+          c.key: {for (final k in c.value.entries) k.key: Map.of(k.value)},
+      };
 
   void _restore(
     Map<RemoteContext, Map<String, Map<KeyPress, RensiAction>>> snapshot,
@@ -502,18 +502,18 @@ class KeyBindings {
   // --- Copia ----------------------------------------------------------------
 
   String encode() => jsonEncode({
-    'v': formatVersion,
-    if (deviceModel.isNotEmpty) 'model': deviceModel,
-    'bindings': {
-      for (final c in _user.entries)
-        c.key.name: {
-          for (final k in c.value.entries)
-            k.key: {for (final p in k.value.entries) p.key.name: p.value.name},
+        'v': formatVersion,
+        if (deviceModel.isNotEmpty) 'model': deviceModel,
+        'bindings': {
+          for (final c in _user.entries)
+            c.key.name: {
+              for (final k in c.value.entries)
+                k.key: {for (final p in k.value.entries) p.key.name: p.value.name},
+            },
         },
-    },
-    if (_learned.isNotEmpty)
-      'learned': [for (final l in _learned.values) l.toJson()],
-  });
+        if (_learned.isNotEmpty)
+          'learned': [for (final l in _learned.values) l.toJson()],
+      });
 
   /// Lee un mapa guardado. Descarta lo que no entiende o no está permitido en
   /// vez de fallar: puede venir de una copia editada o de otra versión.
@@ -545,9 +545,8 @@ class KeyBindings {
             if (action == null) continue;
             if (result._check(context, key, press, action) != null) continue;
             result._user
-                    .putIfAbsent(context, () => {})
-                    .putIfAbsent(key.id, () => {})[press] =
-                action;
+                .putIfAbsent(context, () => {})
+                .putIfAbsent(key.id, () => {})[press] = action;
           }
         }
       }
