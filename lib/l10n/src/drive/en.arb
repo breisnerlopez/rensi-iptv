@@ -249,9 +249,9 @@
   },
   "drv_unknown_device": "Unknown device",
   "drv_unverified_note": "Google may warn that it has not verified the app. Tap “Advanced” and then “Go to Rensi IPTV”.",
-  "drv_sync": "Sync between devices",
-  "drv_sync_help": "Favorites, My list, progress and settings, through your Drive. Sources and their logins are added on each device. Only what you delete on purpose is deleted on the others",
-  "drv_sync_now": "Sync now",
+  "drv_sync": "Continue on another device",
+  "drv_sync_help": "What you start here shows up in Continue watching on your other devices. It uses your Google Drive.",
+  "drv_sync_now": "Update now",
   "drv_link_action": "Add a shared link (preview)",
   "drv_link_add": "Add folder",
   "drv_link_help": "In Google Drive, share the folder with “Anyone with the link” and copy the link. No account is needed here.",
@@ -324,18 +324,25 @@
     }
   },
   "drv_devices_title": "My devices",
-  "drv_dev_intro": "Start a film on one TV and carry on watching on another. Turn it on on each device, with the same Google account",
-  "drv_dev_off_short": "Sync is off",
-  "drv_dev_last": "Last sync: {date}",
-  "@drv_dev_last": {
+  "drv_dev_off_short": "Off",
+  "drv_dev_never": "On. Not up to date yet",
+  "drv_dev_failed": "Could not get up to date. {reason}",
+  "drv_dev_newer": "Another device runs a newer version of Rensi. Update this one to keep up with it.",
+  "drv_dev_this": "This device",
+  "drv_dev_none": "No other devices yet. Turn on “Continue on another device” on your other TV or your phone, with this same Google account.",
+  "drv_dev_state_newer": "Runs a newer version of Rensi. Update this device.",
+  "drv_dev_state_damaged": "What it saved cannot be read. It fixes itself the next time it is used.",
+  "drv_dev_rename_help": "This is how your other devices will show it.",
+  "drv_dev_unnamed": "Unnamed device",
+  "drv_dev_ok": "Up to date · {ago}",
+  "@drv_dev_ok": {
     "placeholders": {
-      "date": {
+      "ago": {
         "type": "String"
       }
     }
   },
-  "drv_dev_never": "Not synced yet",
-  "drv_dev_failed": "Could not sync. {reason}",
+  "drv_dev_offline": "No connection to Drive. It will retry on its own.",
   "@drv_dev_failed": {
     "placeholders": {
       "reason": {
@@ -343,40 +350,82 @@
       }
     }
   },
-  "drv_dev_newer": "Another device runs a newer version of Rensi. Update this one to sync with it",
-  "drv_dev_this": "This device",
-  "drv_dev_others": "Other devices",
-  "drv_dev_none": "No other devices yet. Turn sync on on your other TV or on your phone",
-  "drv_dev_items": "Titles: {n}",
-  "@drv_dev_items": {
+  "drv_dev_seen": "Last seen: {ago}",
+  "@drv_dev_seen": {
     "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "drv_dev_state_newer": "Runs a newer version of Rensi",
-  "drv_dev_state_damaged": "Its file cannot be read. Sync from that device to repair it",
-  "drv_dev_rename": "Name of this device",
-  "drv_dev_rename_help": "This is how your other devices and the backup list will show it",
-  "drv_dev_rename_default": "Use “{model}”",
-  "@drv_dev_rename_default": {
-    "placeholders": {
-      "model": {
+      "ago": {
         "type": "String"
       }
     }
   },
-  "drv_dev_remove_title": "Remove “{name}”?",
-  "@drv_dev_remove_title": {
+  "drv_dev_where_tv": "Where is this TV?",
+  "drv_dev_where_phone": "What is this device called?",
+  "drv_room_living": "Living room",
+  "drv_room_bedroom": "Bedroom",
+  "drv_room_kitchen": "Kitchen",
+  "drv_room_office": "Office",
+  "drv_room_kids": "Kids' room",
+  "drv_room_guest": "Guest room",
+  "drv_room_terrace": "Terrace",
+  "drv_name_phone": "My phone",
+  "drv_name_tablet": "My tablet",
+  "drv_dev_other_name": "Another name…",
+  "drv_dev_name_field": "Name",
+  "drv_dev_forget": "Forget this device",
+  "drv_dev_forget_title": "Forget {name}?",
+  "@drv_dev_forget_title": {
     "placeholders": {
       "name": {
         "type": "String"
       }
     }
   },
-  "drv_dev_remove_body": "What that device saved is deleted from your Drive. What already reached the others stays. If it syncs again, it will come back",
-  "drv_dev_remove": "Remove",
-  "drv_dev_removed": "Device removed",
-  "drv_dev_unnamed": "Unnamed device"
+  "drv_dev_forget_body": "It stops showing here and what it saved is deleted from your Drive. What you already received stays. If it is used again with this account, it will come back.",
+  "drv_dev_forgotten": "{name} is no longer one of your devices.",
+  "@drv_dev_forgotten": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_dev_privacy": "Anything locked with a PIN is not shared with other devices.",
+  "drv_dev_settings_note": "Your settings also travel to your other devices.",
+  "drv_dev_connect_first": "First connect your Google Drive: scan the code with your phone, nothing to type.",
+  "drv_from_device": "From {device} · {ago}",
+  "@drv_from_device": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_ago_now": "just now",
+  "drv_ago_min": "{n} min ago",
+  "@drv_ago_min": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_ago_h": "{n} h ago",
+  "@drv_ago_h": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_ago_days": "{n} d ago",
+  "@drv_ago_days": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

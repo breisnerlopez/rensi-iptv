@@ -141,10 +141,9 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
         if (s.config.backupAvailable || s.backupConnected)
           RensiListRow(
             key: const ValueKey('f:ajustes:drive-aparatos'),
-            title: l.drv_devices_title,
-            subtitle: s.backupConnected
-                ? driveSyncSummary(context, s.sync, on: _syncOn)
-                : l.drv_dev_off_short,
+            title: l.drv_sync,
+            subtitle: driveSyncSummary(context, s.sync,
+                on: _syncOn && s.backupConnected),
             chevron: true,
             onPressed: () => _open((s) => DriveDevicesScreen(service: s)),
           ),

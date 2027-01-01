@@ -14,6 +14,7 @@ import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart' show castSourceKey;
+import 'package:rensi_iptv/services/sync/history_origin.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
@@ -73,6 +74,7 @@ class _Device {
       last.secrets = await const FlutterSecureStorage().readAll();
     }
     on = this;
+    HistoryOrigin.debugReset();
     SharedPreferences.setMockInitialValues(prefs);
     FlutterSecureStorage.setMockInitialValues(secrets);
     PlaylistService.invalidateCache();
@@ -163,10 +165,13 @@ void main() {
         title: 'Título $id',
       ));
 
-  Future<int?> minutes(String playlist, String id) async =>
-      (await WatchHistoryService().getWatchHistory(playlist, id))
-          ?.watchDuration
-          ?.inMinutes;
+  /// Al minuto más cercano: lo que llega de otro aparato se guarda diez
+  /// segundos antes, para retomar sin perder la última frase.
+  Future<int?> minutes(String playlist, String id) async {
+    final d = (await WatchHistoryService().getWatchHistory(playlist, id))
+        ?.watchDuration;
+    return d == null ? null : (d.inSeconds + 30) ~/ 60;
+  }
 
   Iterable<FakeFile> syncFiles() =>
       drive.files.values.where((f) => f.properties['rensi_kind'] == 'sync');
@@ -215,9 +220,18 @@ void main() {
       await cuarto.run();
       final resume = await WatchHistoryService().getContinueWatching('b');
       expect(
-        {for (final h in resume) h.streamId: h.watchDuration!.inMinutes},
-        {'7': 40, 'e3': 12},
+        {for (final h in resume) h.streamId: h.watchDuration},
+        {
+          '7': const Duration(minutes: 39, seconds: 50),
+          'e3': const Duration(minutes: 11, seconds: 50),
+        },
+        reason: 'se retoma diez segundos antes',
       );
+      // Y se sabe de dónde viene cada uno.
+      for (final h in resume) {
+        expect(HistoryOrigin.of(h)?.device, 'Tele del salón');
+        expect(HistoryOrigin.of(h)?.at, clock);
+      }
       expect(resume.firstWhere((h) => h.streamId == 'e3').seriesId, '55');
 
       // Se sigue en el cuarto y se vuelve al salón: manda lo último.
@@ -226,6 +240,69 @@ void main() {
       await cuarto.run();
       await sala.run();
       expect(await minutes('a', '7'), 75);
+    });
+
+    test('ir y volver entre teles no va restando: el punto no retrocede',
+        () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      for (var i = 0; i < 3; i++) {
+        later();
+        await cuarto.run();
+        await sala.run();
+      }
+      expect((await WatchHistoryService().getWatchHistory('a', '7'))!
+          .watchDuration, const Duration(minutes: 40));
+      await cuarto.use();
+      expect((await WatchHistoryService().getWatchHistory('b', '7'))!
+          .watchDuration, const Duration(minutes: 39, seconds: 50));
+      expect(utf8.decode(fileOf('tv-cuarto').bytes), contains('"p":2400000'),
+          reason: 'lo que se publica es el punto real');
+    });
+
+    test('lo visto aquí después ya no dice «Desde…»; al desvincular se olvida',
+        () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      var row = (await WatchHistoryService().getWatchHistory('b', '7'))!;
+      expect(HistoryOrigin.of(row), isNotNull);
+      later();
+      await watch('b', '7', 50);
+      row = (await WatchHistoryService().getWatchHistory('b', '7'))!;
+      expect(HistoryOrigin.of(row), isNull);
+      // Al volver a abrir la app se recuerda lo recibido.
+      await cuarto.run();
+      await sala.run();
+      row = (await WatchHistoryService().getWatchHistory('a', '7'))!;
+      expect(HistoryOrigin.of(row)?.device, 'Tele del cuarto');
+      HistoryOrigin.debugReset();
+      expect(HistoryOrigin.of(row), isNull);
+      await HistoryOrigin.load();
+      expect(HistoryOrigin.of(row)?.device, 'Tele del cuarto');
+      await sala.sync.forgetLocal();
+      expect(HistoryOrigin.of(row), isNull);
+    });
+
+    test('lo terminado llega terminado, sin restarle nada', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 100);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      final h = (await WatchHistoryService().getWatchHistory('b', '7'))!;
+      expect(h.watchDuration, const Duration(minutes: 100));
+      expect(h.isFinished, isTrue);
     });
 
     test('terminarla en una la quita de «Seguir viendo» a medias en la otra',
@@ -670,6 +747,19 @@ void main() {
       expect(await minutes('b', '2'), 20);
     });
 
+    test('olvidar avisa a quien guarde algo más de ese aparato, y su fallo '
+        'no lo impide', () async {
+      await both();
+      final told = <String>[];
+      DriveSync.onForget
+        ..add((id) async => told.add(id))
+        ..add((id) async => throw StateError('ajeno'));
+      addTearDown(DriveSync.onForget.clear);
+      expect(await cuarto.sync.removeDevice('tv-sala'), isNull);
+      expect(told, ['tv-sala']);
+      expect([for (final d in cuarto.sync.devices) d.id], ['tv-cuarto']);
+    });
+
     test('un aparato quitado que vuelve a sincronizar reaparece con lo suyo',
         () async {
       await both();
@@ -1073,6 +1163,24 @@ void main() {
       drive.log.clear();
       expect(await sala.sync.run(force: true), isFalse);
       expect(drive.log, isEmpty);
+    });
+
+    test('la tele que ya tenía nombre para recibir envíos lo conserva',
+        () async {
+      await sala.use();
+      await UserPreferences.setCastTvName('Salón de abajo');
+      expect((await DriveDevice.current()).name, 'Salón de abajo');
+      await DriveDevice.rename('Cocina');
+      expect((await DriveDevice.current()).name, 'Cocina');
+    });
+
+    test('el QR de conectar lleva el código: se aprueba sin teclear',
+        () async {
+      await sala.use();
+      final code = await sala.auth.requestDeviceCode();
+      final qr = Uri.parse(code.qrUrl);
+      expect('${qr.origin}${qr.path}', code.verificationUrl);
+      expect(qr.queryParameters['user_code'], code.userCode);
     });
 
     test('poner nombre a este aparato lo guarda y lo publica', () async {

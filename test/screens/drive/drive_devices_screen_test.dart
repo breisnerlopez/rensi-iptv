@@ -5,9 +5,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:clock/clock.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/screens/drive/drive_backup_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
+import 'package:rensi_iptv/services/sync/history_origin.dart';
 import 'package:rensi_iptv/screens/drive/drive_devices_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
@@ -30,7 +38,6 @@ import 'memory_stores.dart';
 const _down = LogicalKeyboardKey.arrowDown;
 const _up = LogicalKeyboardKey.arrowUp;
 const _right = LogicalKeyboardKey.arrowRight;
-const _left = LogicalKeyboardKey.arrowLeft;
 const _ok = LogicalKeyboardKey.select;
 
 void main() {
@@ -105,7 +112,7 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 10)));
       await tester.pump(const Duration(milliseconds: 20));
     }
-    expect(until(), isTrue);
+    expect(until(), isTrue, reason: 'atascado en: ${service.sync.debugStage}');
     await settle(tester);
   }
 
@@ -193,7 +200,8 @@ void main() {
         for (var i = 0; i < 2000 && service.sync.isRunning; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
-        expect(service.sync.isRunning, isFalse);
+        expect(service.sync.isRunning, isFalse,
+            reason: 'atascado en: ${service.sync.debugStage}');
       });
 
   const toggle = 'f:drive-aparatos:sincronizar';
@@ -203,30 +211,55 @@ void main() {
   Finder row(String k) => find.byKey(ValueKey(k));
 
   group('TV con mando', () {
-    testWidgets('apagada de fábrica: se enciende con OK, sincroniza y enseña '
-        'la otra tele', (tester) async {
+    testWidgets('apagado de fábrica: se enciende con OK, pregunta dónde está '
+        'la tele sin teclado y enseña la otra', (tester) async {
       otherTv();
       await grant();
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
       expect(focused(), toggle);
-      expect(find.textContaining('Empieza una película en una tele'),
+      expect(find.text('Apagado'), findsOneWidget);
+      expect(find.textContaining('aparece en Seguir viendo de tus otros'),
           findsOneWidget);
       expect(row(now), findsNothing);
       expect(row(other), findsNothing);
       expect(drive.log.where((l) => l.contains('/drive/v3/files')), isEmpty,
-          reason: 'apagada no pregunta nada a Drive');
+          reason: 'apagado no pregunta nada a Drive');
 
       await key(tester, _ok);
       await idle(tester);
       expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
-      expect(find.textContaining('Última sincronización: hoy'), findsOneWidget);
+      // Primera vez: «¿Dónde está esta tele?», de una lista.
+      expect(find.text('¿Dónde está esta tele?'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing,
+          reason: 'en la tele no se abre el teclado');
+      expect(find.text('Otro nombre…'), findsNothing);
+      expect(focused(), startsWith('f:drive-aparatos-nombre:'),
+          reason: 'el foco está en la lista');
+      await tester.tap(find.text('Dormitorio'));
+      await settle(tester);
+      await idle(tester);
+      expect((await DriveDevice.current()).name, 'Dormitorio');
+
+      expect(find.textContaining('Al día · '), findsOneWidget);
+      expect(find.text('Dormitorio'), findsOneWidget);
       expect(find.text('Tele del cuarto'), findsOneWidget);
-      expect(find.textContaining('Títulos: 2'), findsOneWidget);
-      expect(find.text(model), findsOneWidget);
+      expect(find.textContaining('Última vez: hace 3 d'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Recorrido con el mando: de arriba abajo y vuelta, sin saltarse nada.
+      await tester.tap(row(toggle), warnIfMissed: false);
+      await settle(tester);
+      await idle(tester);
+      await tester.tap(row(toggle), warnIfMissed: false);
+      await settle(tester);
+      await idle(tester);
+      expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
+      expect(find.text('¿Dónde está esta tele?'), findsNothing,
+          reason: 'ya tiene nombre: no se vuelve a preguntar');
+      await key(tester, _up);
+      await key(tester, _up);
+      await key(tester, _up);
       expect(focused(), toggle);
       await key(tester, _down);
       expect(focused(), now);
@@ -236,14 +269,40 @@ void main() {
       expect(focused(), other);
       await key(tester, _down);
       expect(focused(), other, reason: 'es la última');
-      await key(tester, _up);
-      await key(tester, _up);
-      await key(tester, _up);
+      await finish(tester);
+    });
+
+    testWidgets('sin Drive conectado, encender lleva al código QR; al '
+        'aprobarlo en el teléfono queda encendido', (tester) async {
+      await show(tester, DriveDevicesScreen(service: service), tvSurface);
+      expect(find.textContaining('Primero conecta tu Google Drive'),
+          findsOneWidget);
+      expect(focused(), toggle);
+      await key(tester, _ok);
+      expect(find.byType(DriveConnectScreen), findsOneWidget);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
+      drive.approveDevices();
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      await idle(tester);
+      expect(service.backupConnected, isTrue);
+      expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
+      await finish(tester);
+    });
+
+    testWidgets('ATRÁS en el código QR no enciende nada', (tester) async {
+      await show(tester, DriveDevicesScreen(service: service), tvSurface);
+      await key(tester, _ok);
+      expect(find.byType(DriveConnectScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
+      expect(find.byType(DriveDevicesScreen), findsOneWidget);
       expect(focused(), toggle);
       await finish(tester);
     });
 
-    testWidgets('quitar un aparato: pregunta con el foco en Cancelar, y solo '
+    testWidgets('olvidar un aparato: pregunta con el foco en Cancelar, y solo '
         'al confirmar lo borra', (tester) async {
       otherTv();
       await grant();
@@ -256,16 +315,25 @@ void main() {
       expect(focused(), other);
 
       await key(tester, _ok);
-      expect(find.text('¿Quitar «Tele del cuarto»?'), findsOneWidget);
-      expect(find.textContaining('Si vuelve a sincronizar, reaparecerá'),
-          findsOneWidget);
+      expect(find.text('¿Olvidar Tele del cuarto?'), findsOneWidget);
+      expect(find.textContaining('aparecerá de nuevo'), findsOneWidget);
       expect(focused(), 'f:dialogo:0');
       await key(tester, _ok);
-      expect(find.text('¿Quitar «Tele del cuarto»?'), findsNothing);
+      expect(find.text('¿Olvidar Tele del cuarto?'), findsNothing);
       expect(drive.files.containsKey('archivo-tv-2'), isTrue,
           reason: 'cancelar no borra');
       expect(focused(), other, reason: 'el foco vuelve a la fila');
 
+      // ATRÁS también cierra sin borrar.
+      await key(tester, _ok);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(drive.files.containsKey('archivo-tv-2'), isTrue);
+      expect(focused(), other);
+
+      final told = <String>[];
+      DriveSync.onForget.add((id) async => told.add(id));
+      addTearDown(DriveSync.onForget.clear);
       await key(tester, _ok);
       await key(tester, _right);
       if (focused() != 'f:dialogo:1') await key(tester, _down);
@@ -274,93 +342,56 @@ void main() {
       await settleReal(
           tester, () => !drive.files.containsKey('archivo-tv-2'));
       expect(row(other), findsNothing);
-      expect(find.text('Aparato quitado'), findsOneWidget);
-      expect(find.textContaining('Todavía no hay otros aparatos'),
+      expect(told, ['tv-2']);
+      expect(find.text('Tele del cuarto ya no está en tus aparatos.'),
           findsOneWidget);
+      expect(find.textContaining('Aún no hay más aparatos'), findsOneWidget);
       expect(focused(), isNotNull, reason: 'el mando no se queda sin foco');
       await finish(tester);
     });
 
-    testWidgets('poner nombre a este aparato y volver al de fábrica',
+    testWidgets('cambiar de habitación con el mando; ATRÁS no cambia nada',
         (tester) async {
       await grant();
       await enable(tester);
+      await service.renameDevice('Salón');
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
       await key(tester, _down);
       await key(tester, _down);
       expect(focused(), mine);
       await key(tester, _ok);
-      expect(find.text('Nombre de este aparato'), findsWidgets);
-      final field = row('f:drive-aparatos-nombre:campo');
-      expect(tester.widget<TextField>(field).controller!.text, model);
-      await tester.tap(field);
-      await tester.pump();
-      await tester.pump();
-      await tester.enterText(field, '  Tele   del salón ');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await settle(tester);
-      await idle(tester);
-      expect(find.text('Tele del salón'), findsOneWidget);
-      expect((await DriveDevice.current()).name, 'Tele del salón');
-      final file = drive.files.values
-          .firstWhere((f) => f.properties['rensi_device'] == 'tv-1');
-      expect(file.properties['rensi_device_name'], 'Tele del salón');
-
-      // Con el mando: OK en la fila, bajar hasta «Usar «Hisense 65»».
-      await tester.tap(row(mine));
-      await settle(tester);
-      await tester.tap(row('f:drive-aparatos-nombre:modelo'));
-      await settle(tester);
-      await idle(tester);
-      expect((await DriveDevice.current()).name, model);
-      expect(find.text(model), findsOneWidget);
-      await finish(tester);
-    });
-
-    testWidgets('en la pantalla del nombre el mando llega a los tres botones '
-        'y ATRÁS cancela', (tester) async {
-      await grant();
-      await show(tester, DriveDevicesScreen(service: service), tvSurface);
-      await key(tester, _down);
-      expect(focused(), mine);
-      await key(tester, _ok);
-      expect(find.byKey(const ValueKey('f:drive-aparatos-nombre:campo')),
-          findsOneWidget);
-      await key(tester, _down);
-      final seen = <String?>{focused()};
-      for (var i = 0; i < 3; i++) {
-        await key(tester, _right);
-        seen.add(focused());
-      }
-      for (var i = 0; i < 3; i++) {
-        await key(tester, _left);
-        seen.add(focused());
-      }
-      expect(
-        seen,
-        containsAll([
-          'f:drive-aparatos-nombre:aceptar',
-          'f:drive-aparatos-nombre:modelo',
-          'f:drive-aparatos-nombre:cancelar',
-        ]),
-      );
+      expect(find.text('¿Dónde está esta tele?'), findsOneWidget);
+      expect(focused(), 'f:drive-aparatos-nombre:0',
+          reason: 'el foco nace en el nombre actual');
       await tester.binding.handlePopRoute();
       await settle(tester);
-      expect(find.byType(DriveDevicesScreen), findsOneWidget);
+      expect((await DriveDevice.current()).name, 'Salón');
       expect(focused(), mine);
-      expect((await DriveDevice.current()).name, model);
+
+      await key(tester, _ok);
+      await key(tester, _down);
+      expect(focused(), 'f:drive-aparatos-nombre:1');
+      await key(tester, _ok);
+      await idle(tester);
+      expect((await DriveDevice.current()).name, 'Dormitorio');
+      expect(find.text('Dormitorio'), findsOneWidget);
+      final file = drive.files.values
+          .firstWhere((f) => f.properties['rensi_device'] == 'tv-1');
+      expect(file.properties['rensi_device_name'], 'Dormitorio');
       await finish(tester);
     });
 
-    testWidgets('sin red: dice qué pasa con palabras, y conserva la última '
-        'vez y los aparatos', (tester) async {
+    testWidgets('sin red: lo dice con palabras y conserva los aparatos',
+        (tester) async {
       otherTv();
       await grant();
       await enable(tester);
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
-      expect(find.byKey(const ValueKey('drive-aparatos:error')), findsNothing);
+      Text status() => tester
+          .widget<Text>(find.byKey(const ValueKey('drive-aparatos:estado')));
+      expect(status().data, startsWith('Al día · '));
       for (var i = 0; i < 4; i++) {
         drive.failures.add(('/drive/v3/files', FakeResponse(0, const [])));
       }
@@ -368,41 +399,54 @@ void main() {
       expect(focused(), now);
       await key(tester, _ok);
       await idle(tester);
-      final error = tester.widget<Text>(
-          find.byKey(const ValueKey('drive-aparatos:error')));
-      expect(error.data,
-          'No se pudo sincronizar. Sin conexión con Google. Revisa la red.');
-      expect(find.textContaining('Última sincronización: hoy'), findsOneWidget);
+      expect(status().data, 'Sin conexión con Drive. Se reintentará sola.');
       expect(find.text('Tele del cuarto'), findsOneWidget);
+      // El lector de pantalla lo anuncia sin mover el foco.
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('drive-aparatos:estado'))),
+        matchesSemantics(
+            label: 'Sin conexión con Drive. Se reintentará sola.',
+            isLiveRegion: true),
+      );
+      expect(focused(), now);
       // Al volver la red, el aviso se va.
       await key(tester, _ok);
       await idle(tester);
-      expect(find.byKey(const ValueKey('drive-aparatos:error')), findsNothing);
+      expect(status().data, startsWith('Al día · '));
       await finish(tester);
     });
 
-    testWidgets('otra tele con una versión más nueva, y otra con el archivo '
-        'dañado: se dice en su fila', (tester) async {
+    testWidgets('otra tele con una versión más nueva, y otra con lo guardado '
+        'ilegible: se dice en su fila', (tester) async {
       otherTv(marks: {'rensi_sync_v': '7'});
       otherTv(id: 'tv-3', name: 'Teléfono', content: 'roto');
       await grant();
       await enable(tester);
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
-      expect(find.text('Usa una versión más nueva de Rensi'), findsOneWidget);
-      expect(find.textContaining('Actualiza este para sincronizar'),
+      expect(find.textContaining('Usa una versión más nueva de Rensi'),
           findsOneWidget);
-      expect(find.textContaining('Su archivo no se puede leer'), findsOneWidget);
+      expect(find.textContaining('Actualiza este para seguir al día'),
+          findsOneWidget);
+      expect(find.textContaining('No se puede leer lo que guardó'),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
       await finish(tester);
     });
 
-    testWidgets('sin cuenta de Drive ofrece conectarla', (tester) async {
+    testWidgets('otras funciones pueden añadir su fila bajo «Mis aparatos»',
+        (tester) async {
+      DriveDevicesScreen.extraRows.add((context) => RensiListRow(
+            key: const ValueKey('f:drive-aparatos:conectar-movil'),
+            title: 'Conectar el móvil',
+            onPressed: () {},
+          ));
+      addTearDown(DriveDevicesScreen.extraRows.clear);
+      await grant();
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
-      expect(find.text('Mis aparatos'), findsWidgets);
-      expect(row(toggle), findsNothing);
-      expect(find.textContaining('Empieza una película'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      await key(tester, _down);
+      await key(tester, _down);
+      expect(focused(), 'f:drive-aparatos:conectar-movil');
       await finish(tester);
     });
   });
@@ -415,20 +459,21 @@ void main() {
       testWidgets('se enciende sin contraseña de copia y sin teclear nada',
           (tester) async {
         await grant();
+        await service.renameDevice('Salón');
         expect(await auth.store.readPassphrase(), isNull);
         await show(tester, DriveDevicesScreen(service: service), surface);
         await tester.tap(row(toggle));
         await settle(tester);
         await idle(tester);
         expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
-        expect(find.textContaining('Última sincronización: hoy'),
-            findsOneWidget);
+        expect(find.textContaining('Al día · '), findsOneWidget);
         expect(find.byType(TextField), findsNothing);
         expect(tester.takeException(), isNull);
         await finish(tester);
       });
 
-      testWidgets('apagarla deja de sincronizar y lo dice', (tester) async {
+      testWidgets('apagarlo deja de preguntar a Drive y lo dice',
+          (tester) async {
         otherTv();
         await grant();
         await enable(tester);
@@ -438,6 +483,7 @@ void main() {
         await tester.tap(row(toggle));
         await settle(tester);
         expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
+        expect(find.text('Apagado'), findsOneWidget);
         expect(row(now), findsNothing);
         expect(row(other), findsNothing);
         drive.log.clear();
@@ -447,7 +493,7 @@ void main() {
         await finish(tester);
       });
 
-      testWidgets('Ajustes: la fila dice apagada, la última vez o el fallo',
+      testWidgets('Ajustes: la fila dice apagado, al día o el fallo',
           (tester) async {
         await grant();
         await show(
@@ -461,20 +507,19 @@ void main() {
         );
         final entry = row('f:ajustes:drive-aparatos');
         expect(entry, findsOneWidget);
-        expect(find.text('Sincronización apagada'), findsOneWidget);
+        expect(find.text('Continuar en otro aparato'), findsOneWidget);
+        expect(find.text('Apagado'), findsOneWidget);
 
-        await tester.runAsync(() => service.setSyncEnabled(true));
+        await enable(tester);
         await idle(tester);
-        expect(find.textContaining('Última sincronización: hoy'),
-            findsOneWidget);
+        expect(find.textContaining('Al día · '), findsOneWidget);
 
         for (var i = 0; i < 4; i++) {
           drive.failures.add(('/drive/v3/files', FakeResponse(0, const [])));
         }
         await tester.runAsync(() => service.sync.run(force: true));
         await idle(tester);
-        expect(
-            find.textContaining('No se pudo sincronizar. Sin conexión con Google'),
+        expect(find.text('Sin conexión con Drive. Se reintentará sola.'),
             findsOneWidget);
 
         await tester.ensureVisible(entry);
@@ -486,15 +531,140 @@ void main() {
         await finish(tester);
       });
 
-      testWidgets('la pantalla de copias ya no lleva «vista previa» ni la '
-          'sincronización', (tester) async {
+      testWidgets('la pantalla de copias ya no lleva «vista previa» ni esta '
+          'función', (tester) async {
         await grant();
         await show(tester, DriveBackupScreen(service: service), surface);
         expect(find.text('Vista previa'), findsNothing);
-        expect(find.text('Sincronizar entre aparatos'), findsNothing);
+        expect(find.text('Continuar en otro aparato'), findsNothing);
         expect(tester.takeException(), isNull);
+        await finish(tester);
+      });
+
+      testWidgets('textos largos (ruso, letra al 130 %) y árabe en espejo: '
+          'sin desbordes', (tester) async {
+        otherTv(name: 'Очень длинное название');
+        await grant();
+        await enable(tester);
+        for (final locale in const [Locale('ru'), Locale('de'), Locale('ar')]) {
+          await pumpDesign(
+            tester,
+            MediaQuery(
+              data: MediaQueryData(
+                size: surface,
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: DriveDevicesScreen(service: service),
+            ),
+            surface: surface,
+            raw: true,
+            locale: locale,
+          );
+          await settle(tester);
+          await idle(tester);
+          expect(tester.takeException(), isNull, reason: '$locale');
+        }
         await finish(tester);
       });
     });
   }
+
+  testWidgets('teléfono: además de la lista, se puede escribir otro nombre',
+      (tester) async {
+    await grant();
+    await show(tester, DriveDevicesScreen(service: service), phoneSurface);
+    await tester.tap(row(mine));
+    await settle(tester);
+    expect(find.text('¿Cómo se llama este aparato?'), findsOneWidget);
+    expect(find.text('Mi teléfono'), findsOneWidget);
+    expect(find.text('Salón'), findsNothing);
+    await tester.tap(find.text('Otro nombre…'));
+    await settle(tester);
+    final field = row('f:drive-aparatos-nombre:campo');
+    await tester.enterText(field, '  Móvil   de Ana ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect((await DriveDevice.current()).name, 'Móvil de Ana');
+    expect(find.text('Móvil de Ana'), findsOneWidget);
+    await finish(tester);
+  });
+
+  group('«Seguir viendo»', () {
+    WatchHistory entry(DateTime at) => WatchHistory(
+          playlistId: 'p',
+          contentType: ContentType.vod,
+          streamId: '7',
+          watchDuration: const Duration(minutes: 40),
+          totalDuration: const Duration(minutes: 100),
+          lastWatched: at,
+          title: 'Siete',
+        );
+
+    testWidgets('lo que llegó de otra tele dice de cuál y cuándo; lo propio, '
+        'cuánto queda', (tester) async {
+      final seen = DateTime(2026, 5, 1, 12);
+      HistoryOrigin.debugReset();
+      await HistoryOrigin.record([
+        (playlistId: 'p', streamId: '7', device: 'Salón', at: seen),
+      ]);
+      addTearDown(HistoryOrigin.debugReset);
+      late String received, own;
+      await withClock(Clock.fixed(seen.add(const Duration(minutes: 5))),
+          () async {
+        await pumpDesign(
+          tester,
+          Builder(builder: (context) {
+            received = watchCaption(context, entry(seen), null);
+            own = watchCaption(
+                context, entry(seen.add(const Duration(minutes: 3))), null);
+            return const SizedBox();
+          }),
+          raw: true,
+        );
+      });
+      expect(received, 'Desde Salón · hace 5 min');
+      expect(own, 'Quedan 1 h 0 min');
+    });
+  });
+
+  test('en español no se cuelan las palabras vetadas por el equipo', () async {
+    final loc = await AppLocalizations.delegate.load(const Locale('es'));
+    final texts = [
+      loc.drv_sync,
+      loc.drv_sync_help,
+      loc.drv_sync_now,
+      loc.drv_devices_title,
+      loc.drv_dev_off_short,
+      loc.drv_dev_never,
+      loc.drv_dev_ok('x'),
+      loc.drv_dev_offline,
+      loc.drv_dev_failed('x'),
+      loc.drv_dev_newer,
+      loc.drv_dev_this,
+      loc.drv_dev_none,
+      loc.drv_dev_seen('x'),
+      loc.drv_dev_state_newer,
+      loc.drv_dev_state_damaged,
+      loc.drv_dev_where_tv,
+      loc.drv_dev_where_phone,
+      loc.drv_dev_rename_help,
+      loc.drv_dev_forget,
+      loc.drv_dev_forget_title('x'),
+      loc.drv_dev_forget_body,
+      loc.drv_dev_forgotten('x'),
+      loc.drv_dev_privacy,
+      loc.drv_dev_settings_note,
+      loc.drv_dev_connect_first,
+      loc.drv_from_device('x', 'y'),
+    ];
+    for (final text in texts) {
+      expect(
+        RegExp('sincron|emparej|relevo|dispositivo|instantáne',
+                caseSensitive: false)
+            .hasMatch(text),
+        isFalse,
+        reason: text,
+      );
+    }
+  });
 }

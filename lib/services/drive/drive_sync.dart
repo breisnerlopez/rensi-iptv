@@ -17,6 +17,7 @@ import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/sync/history_origin.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
@@ -334,6 +335,10 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   static const kind = 'sync';
 
+  /// Quien guarda algo más de un aparato (el pase de la red de casa) se
+  /// apunta aquí: «Olvidar este aparato» es uno solo. Recibe su id.
+  static final List<Future<void> Function(String deviceId)> onForget = [];
+
   /// Marcas del archivo de cada aparato, además de las de las copias.
   static const syncedKey = 'rensi_synced';
   static const formatKey = 'rensi_sync_v';
@@ -395,6 +400,10 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   /// Este aparato primero; los demás, del más reciente al más antiguo.
   List<SyncDevice> get devices => _status.devices;
 
+  /// Por dónde va la pasada en curso: para saber dónde se atasca una prueba.
+  @visibleForTesting
+  String debugStage = '';
+
   /// Cuántos reintentos seguidos lleva (0 = el último intento fue bien).
   @visibleForTesting
   int get failures => _failures;
@@ -424,6 +433,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     if (_timer != null) return;
     WidgetsBinding.instance.addObserver(this);
     unawaited(load());
+    unawaited(HistoryOrigin.load());
     _first = Timer(timing.start, () => unawaited(run()));
     _timer = Timer.periodic(timing.interval, (_) => unawaited(run()));
     for (final name in _changeEvents) {
@@ -498,6 +508,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     await store.clear();
     await driveSyncJournal.remove();
     await driveSyncState.remove();
+    await HistoryOrigin.clear();
     _status = const DriveSyncStatus();
   }
 
@@ -523,12 +534,17 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<bool> _guarded(bool force) async {
+    debugStage = 'inicio';
     if ((!force && _isBusy()) || !await driveSyncEnabled.read()) return false;
+    debugStage = 'bloqueo';
     // Con la app cerrada con PIN no sale ni entra nada.
     if (await AppLock.blocksPlayback()) return false;
+    debugStage = 'permiso';
     final grant = await auth.backupGrant();
     if (grant == null) return false;
+    debugStage = 'estado';
     await load();
+    debugStage = 'pasada';
     _lastAttempt = DateTime.now();
     DriveError error;
     try {
@@ -592,6 +608,13 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         }
         _cache.remove(f.id);
       }
+      for (final forget in onForget) {
+        try {
+          await forget(deviceId);
+        } catch (_) {
+          // Lo de otros no impide olvidarlo aquí.
+        }
+      }
       await load();
       await _setStatus(DriveSyncStatus(
         lastAt: _status.lastAt,
@@ -616,8 +639,11 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   Future<({bool newer, List<SyncDevice> devices})?> _sync(
       DriveClient client, bool force) async {
     final memory = await store.read();
+    debugStage = 'aparato';
     final device = await _device();
+    debugStage = 'lista';
     final files = await client.listAll(_query, limit: 100);
+    debugStage = 'descargas';
 
     // Todas las fechas van en la hora de Google, que es la misma para todos.
     final skew = _skew(client.clockSkew.inMilliseconds, memory.skewMs);
@@ -626,6 +652,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         : DateTime.fromMillisecondsSinceEpoch(shared - skew);
 
     final others = <Map<String, SyncRecords>>[];
+    final otherNames = <String>[];
     final seenDevices = <String, SyncDevice>{};
     final mines = <DriveFile>[];
     final alive = <String>{};
@@ -651,6 +678,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
             _cache[f.id] = cached;
           }
           others.add(cached.records);
+          otherNames.add(f.properties[DriveBackupEntry.deviceNameKey] ?? '');
           items = _count(cached.records);
         } on _NewerFormat {
           state = SyncDeviceState.newer;
@@ -702,7 +730,9 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     if (!force && _isBusy()) return null;
 
     final now = auth.now().millisecondsSinceEpoch + skew;
+    debugStage = 'diario';
     final removals = await SyncJournal.read();
+    debugStage = 'colecciones';
     // Queda anotada en el aparato aunque la app muriera al restaurar.
     final restoredAt =
         (await RestoreHooks.epoch())?.millisecondsSinceEpoch ?? 0;
@@ -768,11 +798,20 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         // Lo que se pone aquí no es un cambio de este aparato: no debe
         // provocar otra subida.
         _applying++;
+        c.origins = {
+          for (final MapEntry(:key, value: r) in changes.entries)
+            if (r.isAlive)
+              for (var i = 0; i < theirs.length; i++)
+                if (theirs[i][key] case final t?
+                    when t.data != null && t.at == r.at)
+                  key: otherNames[i],
+        };
         try {
           applied =
               await SyncJournal.silenced(() => c.apply(changes, sources));
           if (applied.isNotEmpty) c.announce();
         } finally {
+          c.origins = const {};
           // Los avisos se reparten después de este turno.
           Timer.run(() => _applying--);
         }
@@ -794,8 +833,10 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       uploaded: mine == null ? '' : memory.uploaded,
       skewMs: skew,
     );
+    debugStage = 'memoria';
     await store.write(next);
     await SyncJournal.forget(removals);
+    debugStage = 'subida';
 
     final published = {
       for (final c in collections)

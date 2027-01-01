@@ -5,15 +5,18 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/screens/drive/drive_ago.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
+import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
-/// Una línea para Ajustes: apagada, cuándo fue la última o qué falló.
+/// Una línea para Ajustes y para la cabecera: apagado, al día o qué falla.
 String driveSyncSummary(
   BuildContext context,
   DriveSync sync, {
@@ -21,19 +24,33 @@ String driveSyncSummary(
 }) {
   final l = context.loc;
   if (!on) return l.drv_dev_off_short;
-  if (sync.error != null) {
-    return l.drv_dev_failed(driveErrorText(l, sync.error!));
-  }
+  final error = sync.error;
+  if (error == DriveError.offline) return l.drv_dev_offline;
+  if (error != null) return l.drv_dev_failed(driveErrorText(l, error));
   final at = sync.lastAt;
-  return at == null ? l.drv_dev_never : l.drv_dev_last(driveDate(context, at));
+  return at == null ? l.drv_dev_never : l.drv_dev_ok(driveAgo(l, at));
 }
 
-/// «Mis aparatos»: encender la sincronización, ver cómo va, poner nombre a
-/// este aparato y quitar los que ya no se usan.
+/// Abre «Continuar en otro aparato» desde cualquier pantalla.
+Future<void> openDriveDevices(BuildContext context) async {
+  final service = await DriveService.instance();
+  if (!context.mounted) return;
+  await Navigator.of(context).push<void>(MaterialPageRoute(
+    builder: (_) => DriveDevicesScreen(service: service),
+  ));
+}
+
+/// «Continuar en otro aparato»: encenderlo, ver cómo va y «Mis aparatos»
+/// (cómo se llama este, cuándo se vio cada uno, olvidar el que ya no se usa).
+/// Es la única lista de aparatos de la casa.
 class DriveDevicesScreen extends StatefulWidget {
   const DriveDevicesScreen({super.key, required this.service});
 
   final DriveService service;
+
+  /// Filas que otras funciones añaden bajo «Mis aparatos» (p. ej. «Conectar
+  /// el móvil» de la red de casa), sin que esta pantalla las conozca.
+  static final List<Widget Function(BuildContext)> extraRows = [];
 
   @override
   State<DriveDevicesScreen> createState() => _DriveDevicesScreenState();
@@ -80,15 +97,21 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
     });
   }
 
-  Future<void> _connect() async {
-    await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => DriveConnectScreen(service: _service),
-    ));
-  }
-
+  /// Un solo gesto: si falta conectar Drive se conecta (con el QR, sin
+  /// teclear), se enciende y, si el aparato aún no tiene nombre, se pregunta.
   Future<void> _toggle(bool on) async {
+    if (on && !_service.backupConnected) {
+      await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => DriveConnectScreen(service: _service),
+      ));
+      if (!mounted || !_service.backupConnected) return;
+    }
     await _service.setSyncEnabled(on);
     await _load();
+    if (!on || !mounted) return;
+    final named = (await driveDeviceName.read()).isNotEmpty ||
+        (await UserPreferences.getCastTvName()).trim().isNotEmpty;
+    if (!named && mounted) await _rename();
   }
 
   Future<void> _syncNow() async {
@@ -113,16 +136,17 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
   String _nameOf(AppLocalizations l, SyncDevice d) =>
       d.name.isEmpty ? l.drv_dev_unnamed : d.name;
 
-  Future<void> _remove(SyncDevice device) async {
+  Future<void> _forget(SyncDevice device) async {
     final l = context.loc;
+    final name = _nameOf(l, device);
     final ok = await showRensiDialog<bool>(
       context,
-      title: l.drv_dev_remove_title(_nameOf(l, device)),
-      message: l.drv_dev_remove_body,
+      title: l.drv_dev_forget_title(name),
+      message: l.drv_dev_forget_body,
       actions: [
         RensiDialogAction(label: l.drv_cancel, value: false, autofocus: true),
         RensiDialogAction(
-          label: l.drv_dev_remove,
+          label: l.drv_dev_forget,
           value: true,
           style: RensiButtonStyle.destructive,
         ),
@@ -133,23 +157,18 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
     if (!mounted) return;
     RensiToast.show(
       context,
-      error == null ? l.drv_dev_removed : driveErrorText(l, error),
+      error == null ? l.drv_dev_forgotten(name) : driveErrorText(l, error),
       isError: error != null,
       icon: error == null ? RensiIcons.check : null,
     );
   }
 
-  String _deviceLine(BuildContext context, SyncDevice d) {
-    final l = context.loc;
-    return switch (d.state) {
-      SyncDeviceState.newer => l.drv_dev_state_newer,
-      SyncDeviceState.damaged => l.drv_dev_state_damaged,
-      SyncDeviceState.ok => [
-          if (d.at != null) driveDate(context, d.at!),
-          l.drv_dev_items(d.items),
-        ].join(' · '),
-    };
-  }
+  String _deviceLine(AppLocalizations l, SyncDevice d) => switch (d.state) {
+        SyncDeviceState.newer => l.drv_dev_state_newer,
+        SyncDeviceState.damaged => l.drv_dev_state_damaged,
+        SyncDeviceState.ok =>
+          d.at == null ? '' : l.drv_dev_seen(driveAgo(l, d.at!)),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -159,50 +178,35 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
     final Widget body;
     if (!_loaded) {
       body = const SizedBox.shrink();
-    } else if (!_service.backupConnected) {
-      body = RensiStateView.empty(
-        icon: DriveIcons.sync,
-        title: l.drv_devices_title,
-        message: '${l.drv_dev_intro}\n${l.drv_sync_help}',
-        messageLines: 12,
-        actionLabel: l.drv_connect_action,
-        onAction: _connect,
-      );
     } else {
-      final on = _on;
-      final mine = [
-        for (final d in _sync.devices)
-          if (d.isThis) d,
-      ].firstOrNull;
+      final connected = _service.backupConnected;
+      final on = _on && connected;
       final others = [
         for (final d in _sync.devices)
           if (!d.isThis) d,
       ];
-      final error = _sync.error;
+      final failed = on && _sync.error != null;
+      final status = driveSyncSummary(context, _sync, on: on);
       body = DriveSettingsList(children: [
         Padding(
           padding: const EdgeInsets.only(bottom: RensiSpace.s4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                !on
-                    ? l.drv_dev_intro
-                    : _sync.lastAt == null
-                        ? l.drv_dev_never
-                        : l.drv_dev_last(driveDate(context, _sync.lastAt!)),
-                key: const ValueKey('drive-aparatos:estado'),
-                style: t.bodyLarge,
-              ),
-              if (on && error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: RensiSpace.s2),
+              Text(l.drv_sync_help, style: t.bodyLarge),
+              Padding(
+                padding: const EdgeInsets.only(top: RensiSpace.s2),
+                // El lector lo dice cuando cambia, sin mover el foco.
+                child: Semantics(
+                  liveRegion: true,
                   child: Text(
-                    l.drv_dev_failed(driveErrorText(l, error)),
-                    key: const ValueKey('drive-aparatos:error'),
-                    style: t.label.copyWith(color: c.errorText),
+                    connected || _on ? status : l.drv_dev_connect_first,
+                    key: const ValueKey('drive-aparatos:estado'),
+                    style: t.label
+                        .copyWith(color: failed ? c.errorText : c.text2),
                   ),
                 ),
+              ),
               if (on && _sync.newerSeen)
                 Padding(
                   padding: const EdgeInsets.only(top: RensiSpace.s2),
@@ -215,8 +219,6 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
           RensiListRow.toggle(
             key: const ValueKey('f:drive-aparatos:sincronizar'),
             title: l.drv_sync,
-            subtitle: l.drv_sync_help,
-            subtitleLines: 4,
             icon: DriveIcons.sync,
             autofocus: true,
             on: on,
@@ -232,55 +234,125 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
             ),
         ]),
         const SizedBox(height: RensiSpace.s4),
-        RensiRowGroup(title: l.drv_dev_this, children: [
+        RensiRowGroup(title: l.drv_devices_title, children: [
           RensiListRow(
             key: const ValueKey('f:drive-aparatos:este'),
             title: _device?.name ?? '',
-            subtitle: mine == null || !on
-                ? l.drv_dev_rename
-                : '${l.drv_dev_rename} · ${l.drv_dev_items(mine.items)}',
+            subtitle: l.drv_dev_this,
             icon: RensiIcons.edit,
             chevron: true,
             onPressed: _rename,
           ),
+          if (on)
+            for (final d in others)
+              RensiListRow(
+                key: ValueKey('f:drive-aparatos:otro:${d.id}'),
+                title: _nameOf(l, d),
+                subtitle: _deviceLine(l, d),
+                subtitleLines: 2,
+                chevron: true,
+                onPressed: () => _forget(d),
+              ),
+          for (final row in DriveDevicesScreen.extraRows) row(context),
         ]),
-        if (on) ...[
-          const SizedBox(height: RensiSpace.s4),
-          if (others.isEmpty)
-            Text(l.drv_dev_none,
+        // Nunca una lista vacía sin más: qué hacer para que haya otro.
+        if (on && others.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: RensiSpace.s3),
+            child: Text(l.drv_dev_none,
                 key: const ValueKey('drive-aparatos:ninguno'),
-                style: t.label.copyWith(color: c.text2))
-          else
-            RensiRowGroup(title: l.drv_dev_others, children: [
-              for (final d in others)
-                RensiListRow(
-                  key: ValueKey('f:drive-aparatos:otro:${d.id}'),
-                  title: _nameOf(l, d),
-                  subtitle: _deviceLine(context, d),
-                  subtitleLines: 2,
-                  value: l.drv_dev_remove,
-                  onPressed: () => _remove(d),
-                ),
-            ]),
-        ],
+                style: t.label.copyWith(color: c.text2)),
+          ),
+        const SizedBox(height: RensiSpace.s4),
+        Text(l.drv_dev_privacy, style: t.label.copyWith(color: c.text2)),
+        const SizedBox(height: RensiSpace.s1),
+        Text(l.drv_dev_settings_note, style: t.label.copyWith(color: c.text2)),
       ]);
     }
-    return DrivePage(title: l.drv_devices_title, child: body);
+    return DrivePage(title: l.drv_sync, child: body);
   }
 }
 
-/// Pide el nombre de este aparato. Devuelve el elegido, o null si se canceló.
-class _DeviceNameScreen extends StatefulWidget {
+/// «¿Dónde está esta tele?»: se elige de una lista, sin teclado. En el
+/// teléfono, además, se puede escribir otro nombre.
+class _DeviceNameScreen extends StatelessWidget {
   const _DeviceNameScreen({required this.current, required this.model});
 
   final String current;
   final String model;
 
   @override
-  State<_DeviceNameScreen> createState() => _DeviceNameScreenState();
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    final tv = RensiMetrics.of(context).isTv;
+    final names = <String>{
+      if (tv) ...[
+        l.drv_room_living,
+        l.drv_room_bedroom,
+        l.drv_room_kitchen,
+        l.drv_room_office,
+        l.drv_room_kids,
+        l.drv_room_guest,
+        l.drv_room_terrace,
+      ] else ...[
+        l.drv_name_phone,
+        l.drv_name_tablet,
+      ],
+      model,
+    }.toList();
+    // Un nombre puesto a mano (desde el teléfono) también sale, marcado.
+    if (!names.contains(current)) names.insert(0, current);
+    return DrivePage(
+      title: tv ? l.drv_dev_where_tv : l.drv_dev_where_phone,
+      child: DriveSettingsList(children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: RensiSpace.s4),
+          child: Text(l.drv_dev_rename_help,
+              style: RensiType.of(context).bodyLarge),
+        ),
+        RensiRowGroup(children: [
+          for (final (i, name) in names.indexed)
+            RensiListRow(
+              key: ValueKey('f:drive-aparatos-nombre:$i'),
+              title: name,
+              selected: name == current,
+              autofocus: name == current,
+              trailing:
+                  name == current ? const Icon(RensiIcons.check) : null,
+              onPressed: () => Navigator.of(context).pop(name),
+            ),
+          if (!tv)
+            RensiListRow(
+              key: const ValueKey('f:drive-aparatos-nombre:otro'),
+              title: l.drv_dev_other_name,
+              chevron: true,
+              onPressed: () async {
+                final typed = await Navigator.of(context)
+                    .push<String>(MaterialPageRoute(
+                  builder: (_) => _DeviceNameField(current: current),
+                ));
+                if (typed != null && context.mounted) {
+                  Navigator.of(context).pop(typed);
+                }
+              },
+            ),
+        ]),
+      ]),
+    );
+  }
 }
 
-class _DeviceNameScreenState extends State<_DeviceNameScreen> {
+/// Solo en el teléfono: escribir un nombre cualquiera.
+class _DeviceNameField extends StatefulWidget {
+  const _DeviceNameField({required this.current});
+
+  final String current;
+
+  @override
+  State<_DeviceNameField> createState() => _DeviceNameFieldState();
+}
+
+class _DeviceNameFieldState extends State<_DeviceNameField> {
   late final _name = TextEditingController(text: widget.current);
 
   @override
@@ -291,18 +363,15 @@ class _DeviceNameScreenState extends State<_DeviceNameScreen> {
 
   void _submit() {
     final name = DriveDevice.cleanName(_name.text);
-    Navigator.of(context).pop(name.isEmpty ? widget.model : name);
+    Navigator.of(context).pop(name.isEmpty ? null : name);
   }
 
   @override
   Widget build(BuildContext context) {
     final l = context.loc;
-    final t = RensiType.of(context);
     return DrivePage(
-      title: l.drv_dev_rename,
+      title: l.drv_dev_where_phone,
       child: DriveSettingsList(children: [
-        Text(l.drv_dev_rename_help, style: t.bodyLarge),
-        const SizedBox(height: RensiSpace.s4),
         Padding(
           padding: const EdgeInsets.only(bottom: RensiSpace.s3),
           child: TvFieldTraversal(
@@ -313,7 +382,7 @@ class _DeviceNameScreenState extends State<_DeviceNameScreen> {
               maxLength: DriveDevice.maxNameLength,
               textInputAction: TextInputAction.done,
               textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(labelText: l.drv_dev_rename),
+              decoration: InputDecoration(labelText: l.drv_dev_name_field),
               onSubmitted: (_) => _submit(),
             ),
           ),
@@ -323,11 +392,6 @@ class _DeviceNameScreenState extends State<_DeviceNameScreen> {
             key: const ValueKey('f:drive-aparatos-nombre:aceptar'),
             label: l.drv_accept,
             onPressed: _submit,
-          ),
-          RensiButton(
-            key: const ValueKey('f:drive-aparatos-nombre:modelo'),
-            label: l.drv_dev_rename_default(widget.model),
-            onPressed: () => Navigator.of(context).pop(widget.model),
           ),
           RensiButton(
             key: const ValueKey('f:drive-aparatos-nombre:cancelar'),

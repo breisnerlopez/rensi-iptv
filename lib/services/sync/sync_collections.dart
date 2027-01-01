@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
@@ -16,11 +17,13 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/sync/history_origin.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_library.dart';
 import 'package:rensi_iptv/services/trakt/trakt_store.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/source_privacy.dart';
 import 'package:uuid/uuid.dart';
@@ -64,6 +67,10 @@ abstract class SyncCollection {
 
   /// Fecha de lo que se ve por primera vez y no debe imponerse a los demás.
   int? get firstSeenAt => null;
+
+  /// De qué aparato viene cada cambio que se va a aplicar (clave → nombre).
+  /// Lo pone la sincronización justo antes de [apply].
+  Map<String, String> origins = const {};
 
   /// Cuántos elementos, los más recientes, se publican. Es un límite de tamaño
   /// del archivo: lo que no cabe no se da por borrado.
@@ -248,6 +255,10 @@ class HistorySync extends SyncCollection {
   @override
   int get publishLimit => 3000;
 
+  /// Lo que llega de otro aparato se retoma un poco antes: al cambiar de
+  /// habitación se pierde la última frase.
+  static const resumeBack = Duration(seconds: 10);
+
   /// La clave de una entrada, o null si no se puede saber.
   static Future<String?> keyOf(
       SyncSources sources, String playlistId, String streamId) async {
@@ -330,6 +341,8 @@ class HistorySync extends SyncCollection {
     );
     final service = WatchHistoryService();
     final done = <String>{};
+    final received =
+        <({String playlistId, String streamId, String device, DateTime at})>[];
     String? idOf(String k) {
       final source = _part(k, 0), raw = _decode(_part(k, 1));
       return sources.isM3u(source)
@@ -381,6 +394,17 @@ class HistorySync extends SyncCollection {
         final existing = await service.getWatchHistory(playlistId, id);
         final series = d['s'] as String? ?? existing?.seriesId;
         final at = sources.toLocal(r.at);
+        final total = d['d'] as int? ?? 0;
+        var position = d['p'] as int? ?? 0;
+        final from = origins[k];
+        if (from != null) {
+          // Lo terminado sigue terminado; lo demás, diez segundos antes.
+          if (!isFinished(position, total)) {
+            position = max(0, position - resumeBack.inMilliseconds);
+          }
+          received.add(
+              (playlistId: playlistId, streamId: id, device: from, at: at));
+        }
         // Antes de guardarla: quien la vea ya sabe que no es de aquí.
         if (existing == null ||
             existing.lastWatched.difference(at).inSeconds != 0) {
@@ -391,8 +415,8 @@ class HistorySync extends SyncCollection {
           contentType: ContentType.values[type],
           streamId: id,
           seriesId: series,
-          watchDuration: Duration(milliseconds: d['p'] as int? ?? 0),
-          totalDuration: Duration(milliseconds: d['d'] as int? ?? 0),
+          watchDuration: Duration(milliseconds: position),
+          totalDuration: Duration(milliseconds: total),
           lastWatched: at,
           imagePath: d['i'] as String? ??
               existing?.imagePath ??
@@ -409,6 +433,8 @@ class HistorySync extends SyncCollection {
       }
       done.add(k);
     }
+    // Antes de avisar: quien repinte ya sabe de dónde viene cada avance.
+    await HistoryOrigin.record(received);
     return done;
   }
 

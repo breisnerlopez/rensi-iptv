@@ -140,10 +140,13 @@ void main() {
         title: 'Película $id',
       ));
 
-  Future<int?> minutes(String playlist, String id) async =>
-      (await WatchHistoryService().getWatchHistory(playlist, id))
-          ?.watchDuration
-          ?.inMinutes;
+  /// Al minuto más cercano: lo que llega de otro aparato se guarda diez
+  /// segundos antes, para retomar sin perder la última frase.
+  Future<int?> minutes(String playlist, String id) async {
+    final d = (await WatchHistoryService().getWatchHistory(playlist, id))
+        ?.watchDuration;
+    return d == null ? null : (d.inSeconds + 30) ~/ 60;
+  }
 
   Future<void> favorite(AppDatabase db, String playlist, String id) =>
       db.insertFavorite(Favorite(
@@ -716,7 +719,7 @@ void main() {
         for (final f in await db.getAllFavorites())
           'f ${f.streamId} ${f.name} ${f.imagePath} ${f.updatedAt}',
         for (final h in await WatchHistoryService().getAllWatchHistory())
-          'h ${h.streamId} ${h.title} ${h.watchDuration} ${h.lastWatched}',
+          'h ${h.streamId} ${h.title} ${((h.watchDuration?.inSeconds ?? 0) + 30) ~/ 60} ${h.lastWatched}',
         for (final l in await PlaylistService.getPlaylists())
           'l ${l.name} ${l.url}',
         for (final k in UserPreferences.driveSyncedKeys) 'a $k ${p.get(k)}',
@@ -873,7 +876,7 @@ void main() {
           seen.add([
             for (final f in await favorites()) 'f${f.streamId}',
             for (final h in await WatchHistoryService().getAllWatchHistory())
-              'h${h.streamId}${h.watchDuration}',
+              'h${h.streamId}${((h.watchDuration?.inSeconds ?? 0) + 30) ~/ 60}',
             '${await wished()}',
             '${p.get('subtitle_track')}',
           ].sorted((a, b) => a.compareTo(b)).join());
