@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
+import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 import 'player_controls_delegate.dart';
@@ -1213,12 +1214,16 @@ class TvPlayerController extends ChangeNotifier {
     _zapTimer?.cancel();
     _pendingChannel = null;
     _expectedChange = false;
+    _dropProgrammesAfterOpen();
     _notify();
   }
 
   void _goToChannel(int index, {bool wait = false}) {
     _pendingChannel = index;
     _zapTimer?.cancel();
+    // Otro zapeo: la guía del canal que se deja ya no se pide.
+    _dropProgrammesAfterOpen();
+    _programmeTimer?.cancel();
     void commit() {
       // La cola pudo correrse mientras se esperaba (ver [_onSnapshot]).
       final index = _pendingChannel;
@@ -1226,10 +1231,12 @@ class TvPlayerController extends ChangeNotifier {
       _expectedChange = true;
       if (index != _snap.queueIndex) {
         delegate.playQueueIndex(index);
+        // Su guía, cuando ya se vea: que no compita con la apertura.
+        _loadProgrammesAfterOpen(index);
       } else {
         _pendingChannel = null;
+        _loadProgrammes(index);
       }
-      _loadProgrammes(index);
     }
 
     if (wait) {
@@ -1247,6 +1254,8 @@ class TvPlayerController extends ChangeNotifier {
   void _loadProgrammes(int index, {bool wait = false}) {
     _programmeTimer?.cancel();
     if (!_snap.isLive) return;
+    // El canal que se está abriendo (o al que se va) la pide él, a su hora.
+    if (index == _epgAfterOpen || index == _pendingChannel) return;
     void load() {
       delegate.programmesFor(index).then((list) {
         if (_disposed) return;
@@ -1257,6 +1266,65 @@ class TvPlayerController extends ChangeNotifier {
     }
 
     wait ? _programmeTimer = Timer(const Duration(milliseconds: 450), load) : load();
+  }
+
+  // --- Guía del canal recién puesto ------------------------------------------
+  //
+  // Preguntar al proveedor por la programación a la vez que se abre el flujo
+  // puede retrasar la apertura: se pide con la imagen ya en marcha, o pasado
+  // [epgOpenGrace] si no llega. Solo la del canal en el que se acaba: zapear
+  // otra vez la descarta. Hasta entonces la ficha enseña lo que ya se supiera.
+
+  static const Duration epgOpenGrace = Duration(milliseconds: 2500);
+
+  /// Canal cuya guía espera a su primera imagen.
+  int? _epgAfterOpen;
+  Timer? _epgAfterOpenTimer;
+  DateTime? _epgOpenedAt;
+
+  /// Posición al verse por primera vez el canal nuevo: que avance es la imagen.
+  Duration? _epgBaseline;
+
+  void _loadProgrammesAfterOpen(int index) {
+    _dropProgrammesAfterOpen();
+    _programmeTimer?.cancel();
+    if (!_snap.isLive) return;
+    _epgAfterOpen = index;
+    _epgOpenedAt = _now();
+    // Si el reproductor ya dice que está en él, lo que marque ahora es viejo.
+    if (_snap.queueIndex == index) _epgBaseline = delegate.progress.value.position;
+    _epgAfterOpenTimer = Timer(epgOpenGrace, _askProgrammesAfterOpen);
+  }
+
+  void _dropProgrammesAfterOpen() {
+    _epgAfterOpenTimer?.cancel();
+    _epgAfterOpenTimer = null;
+    _epgAfterOpen = null;
+    _epgBaseline = null;
+  }
+
+  /// Con cada novedad del reproductor: ¿se ve ya el canal nuevo?
+  void _checkProgrammesAfterOpen() {
+    final index = _epgAfterOpen;
+    if (index == null || _snap.queueIndex != index) return;
+    final position = delegate.progress.value.position;
+    final baseline = _epgBaseline ??= position;
+    if (_snap.buffering || delegate.phase != PlayerPhase.ready) return;
+    if (position > Duration.zero && position != baseline) {
+      _askProgrammesAfterOpen();
+    }
+  }
+
+  void _askProgrammesAfterOpen() {
+    final index = _epgAfterOpen;
+    final since = _epgOpenedAt;
+    _dropProgrammesAfterOpen();
+    if (index == null || _disposed || !_snap.isLive) return;
+    LiveEvents.instance.note('epg pedida', {
+      'ms_desde_apertura':
+          since == null ? '?' : _now().difference(since).inMilliseconds,
+    });
+    _loadProgrammes(index);
   }
 
   // --- Dígitos ----------------------------------------------------------------------------
@@ -1794,6 +1862,7 @@ class TvPlayerController extends ChangeNotifier {
 
   void _onProgress() {
     final p = delegate.progress.value;
+    _checkProgrammesAfterOpen();
     final landing = _landing;
     if (landing != null &&
         (p.position - landing).abs() < const Duration(seconds: 3)) {
@@ -1854,6 +1923,9 @@ class TvPlayerController extends ChangeNotifier {
         final to = moved + _snap.queueIndex - old.queueIndex;
         _pendingChannel = to >= 0 && to < _snap.queueLength ? to : null;
       }
+      if (_epgAfterOpen != null) {
+        _epgAfterOpen = _pendingChannel ?? _snap.queueIndex;
+      }
       _programmes.clear();
     }
     if (_pendingChannel != null && _pendingChannel == _snap.queueIndex) {
@@ -1878,6 +1950,7 @@ class TvPlayerController extends ChangeNotifier {
       _arm(); // en el final no caduca nada; al seguir, sí
     }
     _relocatePanelFocus(old, focusedRow);
+    _checkProgrammesAfterOpen();
     _notify();
   }
 
@@ -2031,7 +2104,7 @@ class TvPlayerController extends ChangeNotifier {
       _seekTimer, _landingTimer, _skipIntroTimer, _zapTimer, _programmeTimer,
       _numberTimer, _toastTimer, _hideTimer, _pauseInfoTimer, _dimTimer,
       _exitTimer, _holdTimer, _backHoldTimer, _backToLiveTimer,
-      _exitConfirmTimer, //
+      _exitConfirmTimer, _epgAfterOpenTimer, //
     ]) {
       t?.cancel();
     }

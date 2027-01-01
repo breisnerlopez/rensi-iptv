@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart';
@@ -888,6 +889,91 @@ void main() {
       await send(t, [down, down, down, down]);
       await t.pump(s(0.6));
       expect(d.log.where((x) => x.startsWith('epg')), ['epg 9']);
+    });
+  });
+
+  group('la guía del canal nuevo no compite con su apertura', () {
+    Iterable<String> epg(FakeControlsDelegate d) =>
+        d.log.where((x) => x.startsWith('epg'));
+    Iterable<String> opened(FakeControlsDelegate d) =>
+        d.log.where((x) => x.startsWith('index'));
+    const chUp = LogicalKeyboardKey.channelUp;
+
+    run('zapeo A→B→C rápido: ni A ni B; C, con su primera imagen',
+        FakeControlsDelegate.live, (t, h, d) async {
+      LiveEvents.instance
+        ..clear()
+        ..active = true;
+      addTearDown(() => LiveEvents.instance
+        ..active = false
+        ..clear());
+      // A se llega a abrir; B y C se pasan antes de que A enseñe nada.
+      await send(t, [chUp]);
+      await t.pump(s(0.4));
+      final a = d.snapshot.value.queueIndex;
+      expect(opened(d), ['index $a']);
+      await send(t, [chUp, chUp]);
+      final c = h.c.bannerIndex;
+      await t.pump(s(0.4));
+      expect(opened(d), ['index $a', 'index $c'], reason: 'B solo se pasó');
+      expect(epg(d), isEmpty, reason: 'abriendo C');
+      await t.pump(s(1));
+      expect(epg(d), isEmpty, reason: 'C aún sin imagen');
+      expect(h.c.programmesOf(c), isNull);
+      // La imagen de C echa a andar.
+      final n = DateTime.now();
+      d.programmes = [
+        PlayerProgramme(title: 'Ahora mismo', start: n.subtract(s(600)), end: n.add(s(600))),
+      ];
+      d.at(s(0.2));
+      await t.pump(s(0.1));
+      expect(epg(d), ['epg $c']);
+      expect(h.c.programmesOf(c)!.single.title, 'Ahora mismo',
+          reason: 'la ficha se pone al día al llegar');
+      await t.pump(s(3));
+      d.at(s(3));
+      await t.pump(s(0.1));
+      expect(epg(d), ['epg $c'], reason: 'una sola consulta');
+      final line = LiveEvents.instance.lines
+          .singleWhere((l) => l.contains('epg pedida'));
+      expect(line, matches(RegExp(r'epg pedida ms_desde_apertura=\d+$')));
+      expect(line, isNot(contains('http')));
+    });
+
+    run('sin imagen, a los 2,5 s', FakeControlsDelegate.live, (t, h, d) async {
+      await send(t, [chUp]);
+      await t.pump(s(0.4));
+      final a = d.snapshot.value.queueIndex;
+      await t.pump(s(2.0));
+      expect(epg(d), isEmpty);
+      await t.pump(s(0.6));
+      expect(epg(d), ['epg $a']);
+    });
+
+    run('con «Preparando…» o cargando búfer todavía no hay imagen',
+        FakeControlsDelegate.live, (t, h, d) async {
+      await send(t, [chUp]);
+      await t.pump(s(0.4));
+      d.phase = PlayerPhase.loading;
+      d.at(s(0.2));
+      await t.pump(s(0.1));
+      expect(epg(d), isEmpty);
+      d.phase = PlayerPhase.ready;
+      d.at(s(0.4));
+      await t.pump(s(0.1));
+      expect(epg(d), hasLength(1));
+    });
+
+    run('volver a zapear antes de la imagen descarta la del canal que se deja',
+        FakeControlsDelegate.live, (t, h, d) async {
+      await send(t, [chUp]);
+      await t.pump(s(2.0));
+      await send(t, [chUp]);
+      final b = h.c.bannerIndex;
+      await t.pump(s(1.0));
+      expect(epg(d), isEmpty, reason: 'los 2,5 s de A ya no cuentan');
+      await t.pump(s(2.0));
+      expect(epg(d), ['epg $b']);
     });
   });
 
