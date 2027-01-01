@@ -76,7 +76,8 @@ final dlSmart = PrefKey<bool>(
   ),
 );
 
-/// `internal` o el nombre de la unidad (`1A2B-3C4D`). Las unidades conectadas
+/// `internal` o el nombre de la unidad (`1A2B-3C4D`): es de este aparato y
+/// solo vuelve a él. Las unidades conectadas
 /// se conocen al preguntar: la pinta `DownloadLocationRow`, no el registro.
 const dlLocation = PrefKey<String>(
   'dl_location',
