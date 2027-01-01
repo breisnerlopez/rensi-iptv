@@ -1,3 +1,52 @@
+## [2.24.2](https://github.com/breisnerlopez/rensi-iptv/compare/v2.24.1...v2.24.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **Trakt, «Solo descargar»:** si al vincular elegiste «Solo descargar», la 2.24.1 apagaba por error «Enviar a Trakt lo que veo». Ya no ocurre, y si te pasó Rensi pregunta una vez si quieres volver a encenderlo. Lo visto mientras estuvo apagado no se envía
+* **Trakt, «Registrar lo que veo» apagado:** quien lo tenía apagado podía quedar con el envío encendido al restaurar una copia o al vincular Trakt. Corregido
+* **Al saltar dentro de una película,** la imagen ya no se congela un instante ni se reabre
+* **TV en vivo, cortes de conexión:** si el servidor deja de contestar, Rensi avisa «Se perdió la conexión. Reintentando…» y el canal vuelve solo. Solo se detiene si el proveedor rechaza el acceso; un canal que no existe acaba en error con «Intentar de nuevo» <!-- CONFIRMAR: el último commit de fix/directo-avisos (401 y canal inexistente) sin fusionar -->
+* **TV en vivo, canales mudos:** si la imagen llega sin audio, lo dice: «Sin sonido en esta emisión»
+* **Películas y series:** ante un error temporal, Rensi reintenta sola y conserva el punto <!-- CONFIRMAR: fix/vod-reintentos no está en origin ni fusionada -->
+* **Inicio:** las filas aparecen según llegan, y con la actualización manual ya no dice que la lista está vacía
+* **Tráiler:** si un vídeo no está disponible, prueba otro y, si no hay, lo abre en YouTube <!-- CONFIRMAR: fix/trailer-candidatos sin fusionar -->
+* **Ventana «Preparando»:** ya no muestra datos vacíos <!-- CONFIRMAR: fix/preparando-velocidad sin fusionar -->
+* **Foco en los diálogos:** un solo resaltado en los botones, sin bordes cortados
+* **Control parental:** recién escrito el PIN, no lo vuelve a pedir en cada interruptor durante esa visita <!-- CONFIRMAR: fix/pin-y-bienvenida sin fusionar -->
+* **Letras que faltaban en algunas TV:** Rensi lo detecta y lo corrige sola
+* **Decodificador por software en TV MediaTek:** ya da imagen; con 4K avisa de que puede ir a saltos
+* **Nombres limpios:** canales, categorías y títulos se ven sin las marcas del proveedor, igual en toda la app. En la gestión de categorías sigue el nombre original
+* **Ajustes más coherentes:** todas las secciones usan las mismas filas, y los nombres largos y los textos pequeños se leen mejor en la TV
+* **Imágenes a su tamaño:** logos y carátulas enteros en cualquier tarjeta
+* **Trakt:** un título que vuelve desde tu lista de seguimiento se puede quitar otra vez, también de allí
+* **Trakt con varios aparatos:** si sincronizas con Google Drive, Rensi pide permiso antes de subir a Trakt títulos de Mi lista que pudieron llegar de otro aparato
+* **Historial compartido entre aparatos:** deja fuera lo oculto, lo bloqueado y lo de adultos
+* **Diagnóstico:** los registros ocultan mejor direcciones, claves y sesiones
+
+
+### Features
+
+* **Buscar por voz dentro de la propia pantalla:** ves las palabras mientras hablas. El permiso del micrófono se pide solo al pulsar el micrófono; Rensi no graba ni guarda el audio: lo procesa el servicio de voz del aparato <!-- CONFIRMAR: fix/buscar-voz no está en origin ni fusionada -->
+* **Política de privacidad dentro de la app** <!-- CONFIRMAR: no hay pantalla de política en integración; hoy «Acerca de» abre el enlace -->
+
+
+### Performance
+
+* **Películas y episodios en la TV abren antes:** con menos conexiones a tu proveedor. En la TV de pruebas, un MKV pasó de 7–9 segundos a 1,4
+* **Los MP4 vuelven a abrirse más rápido:** en la TV de pruebas, de 10,4 a 5 segundos. La primera vez tardan lo mismo que antes
+* **Ajustes en la TV:** más fluido al mantener la tecla. Al bajar aún puede notarse algo
+
+
+### Problemas conocidos
+
+* Los subtítulos de imagen (PGS y DVB) no están disponibles: en desarrollo
+* El sonido envolvente se mezcla a los altavoces de la TV; no hay paso directo a un receptor o barra
+* La primera vez que se abre, un MP4 puede tardar unos 10–14 segundos
+* Las teclas Guía y TV en vivo del mando las usa el sistema del televisor y no llegan a Rensi
+* Google Drive: la app aún no está verificada por Google, que puede avisarlo al conectar y limita el número de usuarios
+
+
 ## [2.24.1](https://github.com/breisnerlopez/rensi-iptv/compare/v2.24.0...v2.24.1) (2026-12-31)
 
 
