@@ -297,10 +297,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   bool get _providerSpeaks => _response != null && (_providerNotice || hasError);
 
   void _forgetResponse() {
+    final shown = _response != null;
     _response = null;
     _diagnosed = false;
     // Lo que contestó antes ya no vale para lo que se abra ahora.
     ProviderResponses.instance.forget(contentItem.url);
+    // El aviso estaba pintado: se quita ya, no cuando toque repintar.
+    if (shown && mounted && !_playerDisposed) setState(() {});
   }
 
   /// La última respuesta apuntada de lo que se está viendo, si es de ahora.
@@ -5020,6 +5023,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             _previousChannelKey = recallIdAfterSwitch(_previousChannelKey,
                 PlayerLinks.recallKey(contentItem), PlayerLinks.recallKey(item));
             contentItem = item;
+            // Lo que contestara el proveedor era del canal que se deja: su
+            // aviso se va con él, y el nuevo empieza sin nada apuntado.
+            _forgetResponse();
             _externalSubtitle = false;
             _queue = updatedQueue; // Queue'yu güncelle
 
@@ -5437,8 +5443,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (isLive) {
         LiveRelay.onEvent = (event, data) {
           if (event == 'respuesta') {
-            // Ya apuntada (enmascarada) por quien la recibió.
-            _noteResponse(ProviderResponses.instance.recent.lastOrNull);
+            // Ya apuntada (enmascarada) por quien la recibió. Solo cuenta la
+            // de ESTE canal: la de otro (el que se acaba de dejar) no es de
+            // lo que se ve. Y si aún queda colchón, la imagen sigue: se dirá
+            // cuando falte (el relevo la repite en cada intento).
+            if (_wasPlaying && (_liveBuffer?.covers ?? false)) return;
+            _noteResponse(ProviderResponses.instance.of(contentItem.url));
             return;
           }
           LiveEvents.instance.note('relevo $event', data);
