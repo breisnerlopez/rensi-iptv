@@ -25,11 +25,12 @@ void main() {
     expect(StorePref.parse('internal'), StorePref.internal);
   });
 
-  test('viaja en la copia la preferencia, tal cual y a cualquier aparato; '
-      'nunca el volumen', () {
+  test('es de cada aparato: no viaja en la copia («USB» restaurado en una TV '
+      'sin USB dejaría el retroceso en un minuto)', () {
     final key = PrefsRegistry.find('store_place')!;
-    expect(key.scope, PrefScope.backup);
-    expect(key.scope.travels, isTrue);
+    expect(key.scope, PrefScope.device);
+    expect(key.scope.travels, isFalse);
+    expect(key.reason, isNotEmpty);
     // Lo único que se guarda es una de tres palabras.
     expect(StorePref.values.map((p) => p.name), ['auto', 'internal', 'usb']);
     // Lo de pruebas no viaja.
@@ -89,7 +90,7 @@ void main() {
         l.alm_now_memory, l.alm_why_no_usb, l.alm_why_usb_small,
         l.alm_why_usb_slow, l.alm_why_usb_failed, l.alm_why_slow,
         l.alm_why_failed, l.alm_usb_rotates, l.alm_rotated, l.alm_lost,
-        l.alm_slow, l.ret_loc_follow, //
+        l.alm_slow, //
       ]) {
         expect(text.trim(), isNotEmpty, reason: code);
       }

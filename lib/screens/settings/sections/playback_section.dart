@@ -51,12 +51,8 @@ Future<void> _chooseRecordingFolder(
       for (final (path, volume, free) in targets)
         (
           path,
-          // Sin carpeta elegida, las grabaciones van adonde el retroceso
-          // (ajuste «Dónde guardar…»).
-          volume == null
-              ? loc.ret_loc_follow
-              : '${loc.ret_loc_external(volume)}'
-                  ' · ${loc.ret_free(_gb(free, loc.localeName))}',
+          '${volume == null ? loc.ret_loc_internal : loc.ret_loc_external(volume)}'
+              ' · ${loc.ret_free(_gb(free, loc.localeName))}',
         ),
     ],
     current: targets.any((t) => t.$1 == current) ? current : '',
@@ -113,7 +109,7 @@ final playbackEntries = <SettingsEntry>[
     title: (loc) => loc.ret_rec_location,
     help: (loc) => loc.ret_rec_location_help,
     value: (loc, s) =>
-        s.value('rec_location', '') == '' ? loc.ret_loc_follow : null,
+        s.value('rec_location', '') == '' ? loc.ret_loc_internal : null,
     subtitle: (loc, s) {
       final path = '${s.value('rec_location', '')}';
       return path == '' ? null : path;

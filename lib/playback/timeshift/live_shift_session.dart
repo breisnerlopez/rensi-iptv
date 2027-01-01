@@ -172,10 +172,13 @@ class LiveShiftSession {
   /// En TODOS los volúmenes montados: la memoria de la app y la carpeta de la
   /// app en cada USB (también uno que se enchufó después con restos de otra
   /// sesión).
-  static Future<void> sweep() async {
+  ///
+  /// [usb] falso (al abrir un canal con «Memoria interna» elegida): solo la
+  /// memoria de la app, sin preguntar siquiera qué hay enchufado.
+  static Future<void> sweep({bool usb = true}) async {
     List<Directory> roots;
     try {
-      roots = await LiveStore.shiftRoots(await _root());
+      roots = await LiveStore.shiftRoots(await _root(), usb: usb);
     } catch (_) {
       return;
     }
@@ -271,6 +274,7 @@ class LiveShiftSession {
   static Future<void> refresh({required int minutes, StorePref? pref}) async {
     if (minutes <= 0) return;
     try {
+      LiveStore.forget();
       final target = await _resolve(minutes: minutes, pref: pref);
       liveShiftLimit.value = target.limit;
     } catch (_) {}
@@ -290,11 +294,12 @@ class LiveShiftSession {
   }) async {
     if (minutes <= 0) return null;
     try {
-      await sweep();
+      final place = pref ?? await _pref();
+      await sweep(usb: place != StorePref.internal);
       // En qué volumen: el USB o la memoria de la app, según el ajuste.
       final target = await _resolve(
           minutes: minutes,
-          pref: pref,
+          pref: place,
           freeSpace: freeSpace,
           canPunch: canPunch);
       liveShiftLimit.value = target.limit;
@@ -302,9 +307,18 @@ class LiveShiftSession {
         onNotice?.call(LiveShiftNotice.storageSlow);
       }
       if (target.kind == StoreKind.memory) {
-        if (target.limit == LiveShiftLimit.noSpace) {
-          onNotice?.call(LiveShiftNotice.noSpace);
-        }
+        // Se queda en un minuto: siempre se dice por qué (una vez).
+        final notice = switch (target.why) {
+          _ when target.limit == LiveShiftLimit.noSpace =>
+            LiveShiftNotice.noSpace,
+          // Se pidió el USB a propósito y no lo hay, falló o está lleno.
+          StoreWhy.usbSmall when place == StorePref.usb =>
+            LiveShiftNotice.noSpace,
+          StoreWhy.noUsb || StoreWhy.usbFailed when place == StorePref.usb =>
+            LiveShiftNotice.storageLost,
+          _ => null,
+        };
+        if (notice != null) onNotice?.call(notice);
         return LiveShiftSession.memory(
             engine: engine, minutes: minutes, onNotice: onNotice);
       }
@@ -566,7 +580,14 @@ class LiveShiftSession {
     _exhausted = true;
     _exhaustedTicks = 0;
     state.value = null;
-    if (!lost) liveShiftLimit.value = LiveShiftLimit.noSpace;
+    if (!lost) {
+      liveShiftLimit.value = LiveShiftLimit.noSpace;
+      storeLog({
+        'sin_sitio': volume == null ? 'interna' : 'usb',
+        'archivoMB': trimmer.fileLength ~/ (1024 * 1024),
+        'topeMB': trimmer.budgetBytes ~/ (1024 * 1024),
+      });
+    }
     onNotice?.call(
         lost ? LiveShiftNotice.storageLost : LiveShiftNotice.noSpace);
     await _restoreOptions();
@@ -677,17 +698,43 @@ class LiveShiftSession {
     if (_disposed) return true;
     if (writable && cache.fileBytes >= fileLimitFloor) {
       // El volumen escribe, pero ESTE archivo no crece más: es el tamaño
-      // máximo de archivo de su sistema. Se recuerda y se empieza otro.
+      // máximo de archivo de su sistema. Se recuerda; empezar otro lo decide
+      // el vigilante del tope, que respeta la pausa y lo que se está viendo.
       LiveStore.learnFileLimit(_volumeId, cache.fileBytes);
-      _rotate(now, 'limite-archivo');
-      return true;
+      storeLog({
+        'limite_aprendido_MB': cache.fileBytes ~/ (1024 * 1024),
+        'volumen': LiveStore.shortId(_volumeId),
+      });
+      return false;
     }
     await _lost('escritura');
     return true;
   }
 
+  /// Tamaño del archivo cuando se pidió empezar otro; null = no hay rotación
+  /// pendiente. La reapertura puede descartarse (había otra en curso): hasta
+  /// ver un archivo más pequeño se insiste, para que el tope sea de verdad.
+  int? _rotatingFrom;
+  int _rotatingTicks = 0;
+
+  /// Verdadero mientras no se vea el archivo nuevo.
+  bool _rotationPending(CacheState cache) {
+    final from = _rotatingFrom;
+    if (from == null) return false;
+    // Ya es otro archivo; o no hay con qué comparar; o se insistió de sobra
+    // (no se reabre un canal sin fin): sigue la vigilancia de siempre.
+    if (from <= 0 || cache.fileBytes < from || _rotatingTicks >= 40) {
+      _rotatingFrom = null;
+      return false;
+    }
+    if (++_rotatingTicks % 8 == 0) engine.reopen();
+    return true;
+  }
+
   void _rotate(DateTime now, String cause) {
     _restartedAt = now;
+    _rotatingFrom = trimmer.fileLength;
+    _rotatingTicks = 0;
     storeLog({
       'rotacion': cause,
       'archivoMB': trimmer.fileLength ~/ (1024 * 1024),
@@ -858,6 +905,7 @@ class LiveShiftSession {
     );
 
     if (await _storageTrouble(cache, now)) return;
+    if (_rotationPending(cache)) return;
 
     // En pausa no se reanuda sola (puede estar la app en segundo plano): al
     // llenarse lo guardado se deja de recibir, y se avisa una vez.
@@ -880,6 +928,9 @@ class LiveShiftSession {
     if (_ticks % 20 == 0) await _tuneIndex(cache);
   }
 
+  /// El tope calculado al abrir: el de ahora puede bajar si falta sitio.
+  late final int _fullBudget = trimmer.budgetBytes;
+
   /// El archivo se acota empezando uno nuevo, no devolviendo trozos: el
   /// volumen no sabe (FAT32, exFAT) o el archivo tiene un tamaño máximo.
   bool get _rotates => !holes || _fileCeiling != null;
@@ -896,9 +947,17 @@ class LiveShiftSession {
       (_fileCeiling != null && trimmer.fileLength >= _fileCeiling!);
 
   Future<void> _watchSpace(DateTime now, bool paused, Duration behind) async {
+    final fullBudget = _fullBudget; // se fija en la primera pasada
     if (_ticks % 15 == 0) {
       final free = await _freeSpace(directory!.path);
       if (_disposed) return;
+      if (free != null && free >= reserveBytes) {
+        // El bajón de lo libre pasó: el tope vuelve a lo que cabe ahora, sin
+        // pasar del que se calculó al abrir.
+        final room = trimmer.liveBytes + (free - reserveBytes);
+        trimmer.budgetBytes = math.max(
+            trimmer.budgetBytes, math.min(fullBudget, room));
+      }
       if (free != null && free < reserveBytes) {
         final budget = trimmer.liveBytes - (reserveBytes - free);
         trimmer.budgetBytes = math.min(trimmer.budgetBytes, math.max(0, budget));

@@ -104,6 +104,5 @@
   "alm_usb_rotates": "On the same channel, what is saved starts over every so often.",
   "alm_rotated": "What was saved for rewinding starts over: the file on the USB drive reached its limit.",
   "alm_lost": "The USB drive is no longer available: the channel keeps playing and only the last minute can be rewound.",
-  "alm_slow": "The USB drive writes too slowly for live rewind: it will not be used.",
-  "ret_loc_follow": "Same as live rewind"
+  "alm_slow": "The USB drive writes too slowly for live rewind: it will not be used."
 }

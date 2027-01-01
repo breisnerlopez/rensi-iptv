@@ -148,8 +148,8 @@ interfaz nunca deja saltar a lo liberado.
 
 ## Almacén: dónde se guarda (USB o memoria de la app)
 
-Ajuste «Dónde guardar el retroceso y las grabaciones» (`store_place`, viaja en la copia tal cual; QUÉ unidad es se
-decide en cada aparato y no se guarda nunca). Código: `lib/playback/timeshift/live_store.dart` (`LiveStore`).
+Ajuste «Dónde guardar el retroceso y las grabaciones» (`store_place`; es de cada aparato y NO viaja en la copia: «USB»
+restaurado en una TV sin USB dejaría el retroceso en un minuto; QUÉ unidad es tampoco se guarda nunca). Código: `lib/playback/timeshift/live_store.dart` (`LiveStore`).
 
 | Valor | Qué hace |
 |---|---|
@@ -186,7 +186,7 @@ Al elegir, en la carpeta de la app del volumen:
 | Prueba | Cómo | Para qué |
 |---|---|---|
 | Huecos | `fallocate(PUNCH_HOLE)` sobre 64 KB | con huecos: recorte de siempre; sin ellos: reinicio controlado |
-| Máximo por archivo | `fallocate(KEEP_SIZE)` de un bloque más allá de 4 GB en un archivo vacío: el núcleo contesta `EFBIG` sin tocar el disco si no llega. Si eso no está admitido y el nombre no ayuda, `ftruncate` a 4 GB + 4 KB y vuelta a cero | FAT32 → 4 GB − 1 |
+| Máximo por archivo | `fallocate(KEEP_SIZE)` de un bloque más allá de 4 GB en un archivo vacío: el núcleo contesta `EFBIG` sin tocar el disco si no llega. No se prueba de otro modo (alargar con `ftruncate` reservaría 4 GB de verdad en exFAT): sin respuesta, decide el nombre y, sin nombre, se supone FAT32 | FAT32 → 4 GB − 1 |
 | Velocidad | 4 MiB con `fsync`, una vez por volumen y arranque (`LiveStore.measureWrite`) | menos de 2,5 MiB/s = lento |
 
 El nombre (`/proc/mounts`, el montaje de `/mnt/media_rw/<UUID>`: las apps ven el volumen detrás de FUSE) solo es una
@@ -199,7 +199,7 @@ max_archivo=4095MB huecos=no escritura_mb_s=25`), mpv escribe su archivo en
 `/storage/<UUID>/Android/data/<paquete>/cache/live_shift/…` y, con el tope bajado a 40 MB, rota a los 36.
 
 Todo queda en una línea para leerla en la TV:
-`RENSI_LIVE almacen volumen=1A2B-3C4D fs=vfat max_archivo=4095MB huecos=no escritura_mb_s=6.3`, seguida de
+`RENSI_LIVE almacen volumen=1A2B fs=vfat max_archivo=4095MB huecos=no escritura_mb_s=6.3`, seguida de
 `RENSI_LIVE almacen sitio=usb pref=auto huecos=no libreMB=… topeMB=…` (con `motivo=` si no se guarda donde se pidió).
 
 ### Recorte sin huecos: reinicio controlado
@@ -274,9 +274,16 @@ folder.volume        // id (UUID), label, fs
 LiveStore.markFailed(folder.volume!.id)   // si la escritura falla: nadie lo usa hasta que se vuelva a poner
 ```
 
-`DvrService.target()` ya lo consulta cuando «Carpeta de grabaciones» (`rec_location`) está vacía («La misma que el
-retroceso»); una carpeta elegida a mano sigue mandando. Con «Almacenamiento USB» y sin unidad devuelve null: una
-grabación la pide el usuario, mejor en la interna que perderla.
+Solo devuelve un USB montado, que no ha fallado, que no es lento y con sitio (512 MB además del margen). Con
+«Almacenamiento USB» y sin unidad devuelve null: una grabación la pide el usuario, mejor en la interna que perderla.
+`LiveStore.recordingFolders()` da las carpetas de grabaciones de TODOS los USB montados (para listar lo grabado
+aunque el ajuste diga ahora «interna» o se haya enchufado otra unidad).
+
+**Nadie la consume todavía**: `DvrService` sigue grabando en la memoria de la app (o en `rec_location`). Mandar
+grabaciones al USB exige antes, en `lib/services/dvr*` (rama de grabar): partir por debajo de `maxFileBytes` (en
+FAT32 el archivo deja de crecer a 4 GB); atender `LiveStore.watchEject` mientras haya un archivo abierto (si no,
+`vold` mata la app al sacar el USB); y cerrar el trozo cuando el retroceso reabre el canal (avisos `rotated`,
+`restarted`, `storageLost`, `noSpace` de `LiveShiftNotice`: llegan ANTES de la reapertura).
 
 ### Pruebas sin USB (solo app de pruebas)
 

@@ -66,6 +66,8 @@ class LiveShiftHost {
       // Vuelve a caber en disco: si más adelante se acaba el sitio otra vez,
       // se dice otra vez.
       if (!session.inMemory) _toldNoSpace = false;
+      // Y vuelve a guardarse en el USB: una segunda retirada se dice también.
+      if (session.volume != null) _toldStore = false;
       // Por si el canal no llega a dar imagen: lo pendiente se dice igual.
       _late = Timer(lateAfter, _ready);
       _session = session;

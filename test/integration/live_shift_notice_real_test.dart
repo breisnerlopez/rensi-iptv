@@ -147,5 +147,27 @@ void main() {
     }
     expect(u.$3, [LiveShiftNotice.noSpace]);
     await close(u);
-  }, timeout: const Timeout(Duration(seconds: 150)));
+
+    // 5. Se saca el USB con el canal abierto: se dice. Se vuelve a poner, se
+    // vuelve a guardar en él y se saca otra vez: se dice OTRA vez.
+    free = 50 * gb;
+    for (var time = 0; time < 2; time++) {
+      final scan = LiveStore.scanOverride;
+      LiveStore.debugReset(); // como volver a enchufarlo
+      LiveStore.scanOverride = scan;
+      LiveStore.speedOverride = (_) async => 20.0 * mb;
+      LiveStore.limitProbeOverride = (_) async => false;
+      final r = await channel();
+      await wait(5);
+      expect(r.$2.active, isTrue, reason: 'vez ${time + 1}');
+      expect(LiveStore.status.value!.kind, StoreKind.usb);
+      expect(r.$3, isEmpty);
+      LiveStore.debugEject();
+      for (var i = 0; i < 80 && r.$3.isEmpty; i++) {
+        await wait(0.25);
+      }
+      expect(r.$3, [LiveShiftNotice.storageLost], reason: 'vez ${time + 1}');
+      await close(r);
+    }
+  }, timeout: const Timeout(Duration(seconds: 240)));
 }

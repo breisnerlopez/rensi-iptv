@@ -221,8 +221,31 @@ class LiveStore {
   /// Dónde se guarda ahora y por qué; null hasta la primera mirada.
   static final ValueNotifier<StoreStatus?> status = ValueNotifier(null);
 
+  /// En pruebas, lo que hay montado. Cambiarlo olvida lo último mirado.
   @visibleForTesting
-  static Future<StoreScan> Function()? scanOverride;
+  static Future<StoreScan> Function()? get scanOverride => _scanOverride;
+  static set scanOverride(Future<StoreScan> Function()? value) {
+    _scanOverride = value;
+    _lastScan = null;
+  }
+
+  static Future<StoreScan> Function()? _scanOverride;
+
+  /// Cada cuánto se vuelve a preguntar al sistema qué hay montado: zapear no
+  /// cuesta una llamada nativa por canal, y un USB recién enchufado se ve en
+  /// el canal siguiente.
+  static const scanTtl = Duration(seconds: 10);
+
+  /// Lo que puede tardar el sistema en contestar; pasado, vale lo último.
+  static const scanPatience = Duration(seconds: 2);
+
+  static (StoreScan, DateTime)? _lastScan;
+
+  /// La próxima vez se pregunta al sistema aunque se acabe de preguntar:
+  /// tras un fallo, una expulsión o al entrar en Ajustes.
+  static void forget() => _lastScan = null;
+  static bool _adopted = false;
+  static final Map<String, String?> _fsNames = {};
 
   /// Bytes por segundo que escribe [root]; null = no se pudo medir.
   @visibleForTesting
@@ -233,7 +256,12 @@ class LiveStore {
 
   static final Map<String, DateTime> _failed = {};
   static final Map<String, bool> _slow = {};
-  static final Map<String, int> _learned = {};
+  static final Map<String, (int, DateTime)> _learned = {};
+
+  /// Lo aprendido de un archivo que dejó de crecer caduca: si fue un tropiezo
+  /// y no el máximo del sistema de archivos, no se arrastra hasta que se
+  /// desenchufe. Si era de verdad, se vuelve a aprender.
+  static const learnedFor = Duration(hours: 2);
   static final Map<String, int?> _limits = {};
 
   /// En pruebas: lo que contesta la pregunta de los 4 GB por archivo.
@@ -253,6 +281,8 @@ class LiveStore {
     _unwatch();
     status.value = null;
     scanOverride = null;
+    _adopted = false;
+    _fsNames.clear();
     speedOverride = null;
     clock = DateTime.now;
   }
@@ -274,11 +304,22 @@ class LiveStore {
 
   static const qaVolumeId = 'QA00-0000';
 
-  static Future<StoreScan> scan() async {
-    var found = const StoreScan();
-    try {
-      found = await (scanOverride ?? _platformScan)();
-    } catch (_) {}
+  /// Qué hay montado. Se pregunta al sistema como mucho cada [scanTtl]
+  /// ([fresh] lo salta) y nunca se espera más de [scanPatience].
+  static Future<StoreScan> scan({bool fresh = false}) async {
+    final last = _lastScan;
+    var found = last?.$1 ?? const StoreScan();
+    if (fresh ||
+        last == null ||
+        clock().difference(last.$2).abs() >= scanTtl) {
+      try {
+        found = await (_scanOverride ?? _platformScan)()
+            .timeout(scanPatience);
+      } catch (_) {
+        // No contesta: lo último que se supo (nada, si nunca contestó).
+      }
+      _lastScan = (found, clock());
+    }
     final qa = await _qa();
     if (qa.isNotEmpty) {
       var usb = found.usb;
@@ -302,14 +343,17 @@ class LiveStore {
     }
     // Lo que ya no está montado deja de estar en cuarentena y se vuelve a
     // medir: al enchufarlo de nuevo, se usa en el siguiente canal.
+    _adopted = found.internalAdopted;
     final present = {for (final v in found.usb) v.id, StoreVolume.internalId};
     final now = clock();
     _failed.removeWhere(
         (id, until) => !present.contains(id) || !now.isBefore(until));
     _slow.removeWhere((id, _) => !present.contains(id));
     _rates.removeWhere((id, _) => !present.contains(id));
-    _learned.removeWhere((id, _) => !present.contains(id));
+    _learned.removeWhere((id, l) =>
+        !present.contains(id) || now.difference(l.$2) > learnedFor);
     _limits.removeWhere((id, _) => !present.contains(id));
+    _fsNames.removeWhere((id, _) => !present.contains(id));
     return found;
   }
 
@@ -317,13 +361,32 @@ class LiveStore {
     if (!Platform.isAndroid) return const StoreScan();
     final raw = await SystemBridge.instance.storage();
     if (raw == null) return const StoreScan();
-    var mounts = '';
-    try {
-      mounts = await File('/proc/mounts')
-          .readAsString()
-          .timeout(const Duration(seconds: 2));
-    } catch (_) {}
-    return parseScan(raw, mounts: mounts);
+    final first = parseScan(raw);
+    // `/proc/mounts` solo se lee cuando aparece un volumen que no se conocía.
+    if (first.usb.any((v) => !_fsNames.containsKey(v.id))) {
+      var mounts = '';
+      try {
+        mounts = await File('/proc/mounts')
+            .readAsString()
+            .timeout(const Duration(seconds: 1));
+      } catch (_) {}
+      for (final v in first.usb) {
+        _fsNames[v.id] = fsTypeOf(v.id, mounts);
+      }
+    }
+    return StoreScan(
+      internalAdopted: first.internalAdopted,
+      usb: [
+        for (final v in first.usb)
+          StoreVolume(
+            id: v.id,
+            label: v.label,
+            cachePath: v.cachePath,
+            filesPath: v.filesPath,
+            fs: _fsNames[v.id],
+          ),
+      ],
+    );
   }
 
   /// Lo que contesta el lado nativo (`StorageVolumes.kt`), ya con tipos.
@@ -370,6 +433,7 @@ class LiveStore {
   /// poner, o pase [hold] (un rato largo si falló; corto si solo se fue).
   static void markFailed(String id, {Duration hold = quarantine}) {
     _failed[id] = clock().add(hold);
+    forget();
     final now = status.value;
     status.value = StoreStatus(
       kind: StoreKind.memory,
@@ -382,14 +446,15 @@ class LiveStore {
 
   /// Un archivo dejó de crecer al llegar a [bytes] aunque el volumen sigue
   /// escribiendo: ese es su límite por archivo.
-  static void learnFileLimit(String id, int bytes) => _learned[id] = bytes;
+  static void learnFileLimit(String id, int bytes) =>
+      _learned[id] = (bytes, clock());
 
   /// Tamaño máximo de un archivo en [volume] (null = la memoria de la app),
   /// según lo ya probado ([probeFileLimit]) y lo aprendido; null = sin límite
   /// conocido.
   static int? fileLimit(StoreVolume? volume) {
     final id = volume?.id ?? StoreVolume.internalId;
-    final learned = _learned[id];
+    final learned = _learned[id]?.$1;
     final known = _limits[id];
     if (learned == null) return known;
     return known == null || learned < known ? learned : known;
@@ -411,12 +476,7 @@ class LiveStore {
       if ((await _qa()).contains('fat32')) {
         fat = true;
       } else {
-        final probe = limitProbeOverride ??
-            // Si reservar no contesta y el nombre tampoco ayuda, se pregunta
-            // alargando el archivo (ver `probesFourGbLimit`).
-            (String d) =>
-                probesFourGbLimit(d, stretch: volume.fatByName == null);
-        fat = await probe(directory.path);
+        fat = await (limitProbeOverride ?? probesFourGbLimit)(directory.path);
         fat ??= volume.fatByName ?? !holes;
       }
       _limits[volume.id] = fat ? kFat32MaxFileBytes : null;
@@ -452,7 +512,9 @@ class LiveStore {
   static void _logVolume(StoreVolume? volume, {required bool holes}) {
     final id = volume?.id ?? StoreVolume.internalId;
     _log({
-      'volumen': id,
+      // Sin el identificador entero de la unidad: esta línea acaba en el
+      // informe de diagnóstico.
+      'volumen': shortId(id),
       'fs': volume?.fs ?? '?',
       'max_archivo': switch (fileLimit(volume)) {
         final int limit => '${limit ~/ (1024 * 1024)}MB',
@@ -503,6 +565,13 @@ class LiveStore {
 
   // --- Elegir ----------------------------------------------------------------
 
+  /// El volumen en los registros: `interna` o las cuatro primeras letras.
+  static String shortId(String id) => id == StoreVolume.internalId
+      ? 'interna'
+      : id.length <= 4
+          ? id
+          : id.substring(0, 4);
+
   /// Dónde guardar el retroceso de [minutes] minutos según [pref].
   ///
   /// [internalRoot]: carpeta `live_shift` de la app. [canPunch] prueba si una
@@ -515,7 +584,11 @@ class LiveStore {
     required Future<int?> Function(String path) freeSpace,
     required Future<bool> Function(Directory root) canPunch,
   }) async {
-    final found = await scan();
+    // Con «Memoria interna» no se mira ni se toca el USB al abrir un canal:
+    // igual que antes de existir este ajuste.
+    final found = pref == StorePref.internal
+        ? StoreScan(internalAdopted: _adopted)
+        : await scan();
     final qa = await _qa();
     StoreWhy? why;
     StoreTarget? target;
@@ -669,7 +742,11 @@ class LiveStore {
 
   /// Carpetas `live_shift` de todos los volúmenes montados (para barrer los
   /// restos de otra sesión, también en un USB que se enchufó más tarde).
-  static Future<List<Directory>> shiftRoots(Directory internalRoot) async {
+  static Future<List<Directory>> shiftRoots(
+    Directory internalRoot, {
+    bool usb = true,
+  }) async {
+    if (!usb) return [internalRoot];
     final found = await scan();
     return [
       internalRoot,
@@ -682,12 +759,21 @@ class LiveStore {
 
   /// La «carpeta de almacén» para grabar según el ajuste [pref]: la carpeta
   /// `recordings` de la app en el USB elegido, ya creada y comprobado que se
-  /// puede escribir. Null = no hay USB que valga (o se eligió la interna):
-  /// quien graba usa su carpeta de la memoria de la app.
+  /// puede escribir, que no es lento y que le queda sitio. Null = no hay USB
+  /// que valga (o se eligió la interna): quien graba usa su carpeta de la
+  /// memoria de la app.
   ///
   /// Con [StorePref.usb] y sin unidad también es null: una grabación la pide
   /// el usuario a propósito, y es mejor guardarla en la interna que perderla.
-  static Future<StoreFolder?> recordingsFolder(StorePref pref) async {
+  ///
+  /// Quien grabe en ella DEBE: partir los archivos por debajo de
+  /// `maxFileBytes`; atender [watchEject] mientras tenga un archivo abierto
+  /// (si no, sacar el USB mata la app); y llamar a [markFailed] si la
+  /// escritura falla. Para listar lo grabado, [recordingFolders].
+  static Future<StoreFolder?> recordingsFolder(
+    StorePref pref, {
+    int minFreeBytes = 512 * 1024 * 1024,
+  }) async {
     if (pref == StorePref.internal) return null;
     final found = await scan();
     StoreFolder? best;
@@ -703,14 +789,21 @@ class LiveStore {
             .writeAsString('ok', flush: true)
             .timeout(const Duration(seconds: 3));
         await probe.delete();
+        // Las sondas, en la carpeta de caché del volumen (que se barre): en
+        // la de grabaciones no se deja nada que no sea una grabación.
+        await v.shiftRoot
+            .create(recursive: true)
+            .timeout(const Duration(seconds: 3));
       } catch (_) {
         continue;
       }
       final free = await freeBytes(dir.path);
+      if (free != null && free - usbReserveBytes < minFreeBytes) continue;
+      if (await isSlow(v.id, v.shiftRoot)) continue;
       if ((free ?? 0) > bestFree) {
         bestFree = free ?? 0;
         // Sin saber si devuelve trozos, lo prudente: ante la duda, FAT32.
-        final limit = await probeFileLimit(v, dir, holes: false);
+        final limit = await probeFileLimit(v, v.shiftRoot, holes: false);
         best = (
           directory: dir,
           internal: false,
@@ -722,6 +815,25 @@ class LiveStore {
       }
     }
     return best;
+  }
+
+  /// Las carpetas de grabaciones de TODOS los USB montados que ya tienen una
+  /// (no crea ninguna): para listar lo grabado aunque ahora el ajuste diga
+  /// «interna» o se haya enchufado otra unidad.
+  static Future<List<Directory>> recordingFolders() async {
+    final found = await scan();
+    final out = <Directory>[];
+    for (final v in found.usb) {
+      final files = v.filesPath;
+      if (files == null) continue;
+      final dir = Directory('$files/$recordingsFolderName');
+      try {
+        if (await dir.exists().timeout(const Duration(seconds: 2))) {
+          out.add(dir);
+        }
+      } catch (_) {}
+    }
+    return out;
   }
 
   /// En pruebas, lo libre que se finge.
@@ -755,9 +867,11 @@ class LiveStore {
     int? limit;
     if (volume != null) {
       try {
-        await directory.create(recursive: true)
+        // La sonda, en la carpeta de caché del volumen: nada en [directory].
+        await volume.shiftRoot
+            .create(recursive: true)
             .timeout(const Duration(seconds: 3));
-        limit = await probeFileLimit(volume, directory, holes: false);
+        limit = await probeFileLimit(volume, volume.shiftRoot, holes: false);
       } catch (_) {
         limit = fileLimit(volume);
       }
@@ -829,6 +943,7 @@ class LiveStore {
   }
 
   static void _eject(String cause) {
+    forget();
     for (final lost in _onEject.toList()) {
       lost(cause);
     }

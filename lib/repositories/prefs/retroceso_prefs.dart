@@ -68,11 +68,16 @@ const recordingsLocation = PrefKey<String>(
 
 /// Dónde se guardan el retroceso y las grabaciones: `auto` (el USB si hay uno
 /// con sitio; si no, la memoria de la app), `internal` o `usb` ([StorePref]).
-/// Es una elección del usuario y viaja tal cual; QUÉ unidad es se decide en
-/// cada aparato y nunca se guarda.
+///
+/// Es de cada aparato y NO viaja en la copia: «Almacenamiento USB» restaurado
+/// en una TV sin USB dejaría el retroceso en memoria (un minuto) sin que
+/// nadie lo hubiera pedido ahí. QUÉ unidad es tampoco se guarda nunca.
 final storePlace = PrefKey<String>(
   'store_place',
   defaultValue: 'auto',
+  scope: PrefScope.device,
+  reason: 'depende de si ESTE aparato tiene un USB: en otro dejaría el '
+      'retroceso sin disco',
   normalize: (v) => StorePref.values.any((p) => p.name == v) ? v : null,
 );
 

@@ -53,6 +53,5 @@
   "alm_usb_rotates": "Sur la même chaîne, l’enregistré repart de zéro de temps en temps.",
   "alm_rotated": "Ce qui était enregistré pour le retour en arrière repart de zéro : le fichier sur la clé USB a atteint sa limite.",
   "alm_lost": "La clé USB n’est plus disponible : la chaîne continue et seul le retour sur la dernière minute est possible.",
-  "alm_slow": "La clé USB écrit trop lentement pour le retour en arrière : elle n’est pas utilisée.",
-  "ret_loc_follow": "Le même que le retour en arrière"
+  "alm_slow": "La clé USB écrit trop lentement pour le retour en arrière : elle n’est pas utilisée."
 }
