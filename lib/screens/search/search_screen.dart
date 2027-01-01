@@ -21,7 +21,10 @@ import 'package:rensi_iptv/screens/search/search_model.dart';
 import 'package:rensi_iptv/screens/search/search_results.dart';
 import 'package:rensi_iptv/screens/search/tmdb_key_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/commands/areas/text_commands.dart';
 import 'package:rensi_iptv/services/voice_search_service.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_notice.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart' show handoffName;
 
 /// Buscar, a pantalla completa.
 ///
@@ -151,7 +154,33 @@ class _SearchScreenState extends State<SearchScreen>
         _goToResults = _isTv;
       }
       if (widget.startWithVoice) unawaited(_startVoice());
+      _offerRemoteText();
     });
+  }
+
+  Object? _remoteText;
+
+  /// En la TV el texto se compone con el teclado en pantalla, sin campo real:
+  /// se apunta para que el móvil conectado pueda escribir aquí.
+  void _offerRemoteText() {
+    if (!_isTv || _remoteText != null) return;
+    _remoteText = RemoteTextTargets.push(RemoteTextTarget(
+      identity: this,
+      kind: RemoteTextKind.search,
+      label: context.loc.search,
+      read: () => _model.query,
+      write: (value, {required from}) {
+        if (!mounted) return;
+        _setQuery(value);
+        if (from.isNotEmpty) {
+          AppHandoffNotices.instance.info(
+              (c) => c.loc.env_phone_typing(handoffName(from)));
+        }
+      },
+      submit: () {
+        if (mounted) _enterResults();
+      },
+    ));
   }
 
   @override
@@ -170,6 +199,8 @@ class _SearchScreenState extends State<SearchScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    final remoteText = _remoteText;
+    if (remoteText != null) RemoteTextTargets.remove(remoteText);
     _injected?.cancel();
     if (voiceSearchService.searchOnTop == _isOnTop) {
       voiceSearchService.searchOnTop = null;
@@ -204,6 +235,8 @@ class _SearchScreenState extends State<SearchScreen>
 
   void _onModel() {
     if (!mounted) return;
+    // El móvil conectado ve lo que se escribe aquí con el mando.
+    if (_remoteText != null) RemoteTextTargets.notifyChanged();
     final hadFocus = _resultsColumn.hasFocus;
     final focused = FocusManager.instance.primaryFocus;
     final spot = hadFocus && focused?.context != null ? focused!.rect : null;

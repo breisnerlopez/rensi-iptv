@@ -666,7 +666,8 @@ void main() {
     await pumpTv(tester, const SettingsScreen());
     for (final (section, row) in [
       ('Mando', 'Probar mando'),
-      ('Enviar a la TV', 'Teléfonos emparejados'),
+      // La lista de teléfonos vive en «Conectar el móvil»: aquí, su fila.
+      ('Enviar a la TV', 'Conectar el móvil'),
       ('Reproducción', 'Decodificación de vídeo'),
       ('Cuentas', 'Subtítulos en línea'),
     ]) {

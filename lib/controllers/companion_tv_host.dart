@@ -39,6 +39,7 @@ import '../widgets/player-buttons/video_next_episode_widget.dart'
     show hasNextEpisode;
 
 bool _areaAdded = false;
+CastReceiverRuntime? _started;
 StreamSubscription<void>? _textChanges;
 Timer? _textDebounce;
 
@@ -55,11 +56,16 @@ void registerCompanionArea() {
   CastReceiverRuntime.areas.add(CommandArea(
     CompanionCommands.names,
     () => appCompanionCommands(
-        enabled: () => CastReceiverRuntime.instance.companionOn),
+        // El interruptor del receptor que de verdad está en marcha (el de la
+        // app; en las pruebas, el suyo).
+        enabled: () =>
+            (_started ?? CastReceiverRuntime.instance).companionOn),
   ));
-  CastReceiverRuntime.beforeStart.add((runtime) => defineCompanionTopics(
-      AppCommands.instance.events,
-      enabled: () => runtime.companionOn));
+  CastReceiverRuntime.beforeStart.add((runtime) {
+    _started = runtime;
+    defineCompanionTopics(AppCommands.instance.events,
+        enabled: () => runtime.companionOn);
+  });
   publishTextChanges();
 }
 

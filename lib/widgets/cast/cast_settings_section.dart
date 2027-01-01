@@ -12,11 +12,19 @@ import '../../utils/responsive_helper.dart';
 import '../tv/tv_field_traversal.dart';
 import 'cast_flow.dart';
 import 'cast_receiver_runtime.dart';
+import '../../screens/companion/companion_screen.dart';
+import '../../screens/devices/conectar_movil_screen.dart';
 import 'handoff_sheet.dart';
 
 class CastSettingsSection extends StatelessWidget {
   const CastSettingsSection({super.key, this.runtime});
   final CastReceiverRuntime? runtime;
+
+  /// Cómo se abre «Manejar la TV» desde su fila del teléfono. Las pruebas
+  /// ponen otro para no salir a buscar televisores por la red.
+  @visibleForTesting
+  static Future<void> Function(BuildContext context) openCompanionScreen =
+      openCompanion;
 
   @override
   Widget build(BuildContext context) => ResponsiveHelper.isTelevisionDevice
@@ -96,20 +104,15 @@ class _TvCastSettings extends StatelessWidget {
               _OpenAloneTile(runtime.background),
             ],
             const _HandoffRows(),
-            _Trusted(
-              title: loc.cst_trusted_phones,
-              note: loc.cst_trusted_note,
-              onForgetAll: runtime.forgetAll,
-              entries: [
-                for (final p in phones)
-                  (
-                    p.name.isEmpty
-                        ? MaterialLocalizations.of(context)
-                            .formatMediumDate(p.pairedAt)
-                        : p.name,
-                    () => runtime.forget(p)
-                  ),
-              ],
+            // Una sola lista de teléfonos: el código para conectar otro, el
+            // último uso de cada uno, lo que puede hacer y «Olvidar» están en
+            // su pantalla. Aquí se ve cuántos hay.
+            RensiListRow(
+              key: const ValueKey('cast_connect_phone'),
+              title: loc.env_phone_title,
+              value: phones.isEmpty ? loc.cst_none_trusted : '${phones.length}',
+              chevron: true,
+              onPressed: () => openConectarMovil(context, runtime: runtime),
             ),
           ],
         );
@@ -250,6 +253,15 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
           chevron: true,
           onPressed: () => startCastRemote(context),
         ),
+        // «Manejar la TV»: escribir, buscar y manejarla desde el teléfono.
+        RensiListRow(
+          key: const ValueKey('cast_companion'),
+          title: loc.mtv_title,
+          subtitle: loc.mtv_entry_subtitle,
+          subtitleLines: 2,
+          chevron: true,
+          onPressed: () => CastSettingsSection.openCompanionScreen(context),
+        ),
         RensiListRow.toggle(
           title: loc.cst_volume_keys,
           subtitle: loc.cst_volume_keys_sub,
@@ -268,7 +280,7 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
             UserPreferences.setCastAutoNext(v);
           },
         ),
-        const _HandoffRows(outgoing: false),
+        const _HandoffRows(),
         _Trusted(
           title: loc.cst_trusted_tvs,
           entries: [
@@ -287,19 +299,16 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
   }
 }
 
-/// «Traer aquí» y, en la TV, los aparatos a los que esta envía (en el teléfono
-/// ya están en «TVs emparejadas»: es el mismo almacén).
+/// «Traer aquí», si «Enviar a otro aparato y traer aquí» está encendido. Los
+/// aparatos de la casa no se listan aquí: están en «Mis aparatos».
 class _HandoffRows extends StatefulWidget {
-  const _HandoffRows({this.outgoing = true});
-  final bool outgoing;
+  const _HandoffRows();
   @override
   State<_HandoffRows> createState() => _HandoffRowsState();
 }
 
 class _HandoffRowsState extends State<_HandoffRows> {
-  static const _trust = CastTrustStore();
   bool _on = false;
-  List<TrustedTv> _sentTo = const [];
 
   @override
   void initState() {
@@ -309,20 +318,14 @@ class _HandoffRowsState extends State<_HandoffRows> {
 
   Future<void> _load() async {
     final on = await handoffEnabled();
-    var sentTo = const <TrustedTv>[];
-    try {
-      if (widget.outgoing) sentTo = await _trust.all();
-    } catch (_) {/* almacén seguro no disponible */}
     if (!mounted) return;
-    setState(() {
-      _on = on;
-      _sentTo = sentTo;
-    });
+    setState(() => _on = on);
   }
 
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
+    final myDevices = HandoffLinks.openMyDevices;
     return RensiRowGroup(
       flat: true,
       children: [
@@ -333,24 +336,14 @@ class _HandoffRowsState extends State<_HandoffRows> {
             subtitle: loc.env_bring_help,
             subtitleLines: 2,
             chevron: true,
-            onPressed: () async {
-              await showHandoffSheet(context);
-              if (mounted) await _load();
-            },
+            onPressed: () => bringHere(context),
           ),
-        if (_sentTo.isNotEmpty)
-          _Trusted(
-            title: loc.env_trusted_out,
-            entries: [
-              for (final t in _sentTo)
-                (
-                  t.name.isEmpty ? loc.env_unknown_device : t.name,
-                  () async {
-                    await _trust.forget(t.tvId);
-                    await _load();
-                  }
-                ),
-            ],
+        if (_on && myDevices != null)
+          RensiListRow(
+            key: const ValueKey('cast_handoff_devices'),
+            title: loc.env_my_devices,
+            chevron: true,
+            onPressed: () => myDevices(context),
           ),
       ],
     );
@@ -358,36 +351,20 @@ class _HandoffRowsState extends State<_HandoffRows> {
 }
 
 class _Trusted extends StatelessWidget {
-  const _Trusted(
-      {required this.title,
-      required this.entries,
-      this.note,
-      this.onForgetAll});
+  const _Trusted({required this.title, required this.entries});
   final String title;
-  final String? note;
-  final VoidCallback? onForgetAll;
   final List<(String, VoidCallback)> entries;
 
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-    final m = RensiMetrics.of(context);
     return RensiRowGroup(
       flat: true,
       title: entries.isEmpty ? null : title,
       children: [
         if (entries.isEmpty)
           RensiListRow(
-              title: title, value: loc.cst_none_trusted, onPressed: null)
-        else if (note != null)
-          Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-                m.rowPadding, 0, m.rowPadding, RensiSpace.s1),
-            child: Text(note!,
-                style: RensiType.of(context)
-                    .caption
-                    .copyWith(color: RensiColors.of(context).text2)),
-          ),
+              title: title, value: loc.cst_none_trusted, onPressed: null),
         // La fila entera se activa con OK: un botón al final obligaría a
         // apuntar con la cruceta.
         for (final (name, forget) in entries)
@@ -396,12 +373,6 @@ class _Trusted extends StatelessWidget {
             value: loc.cst_forget,
             destructive: true,
             onPressed: forget,
-          ),
-        if (onForgetAll != null && entries.length > 1)
-          RensiListRow(
-            title: loc.cst_forget_all,
-            destructive: true,
-            onPressed: onForgetAll,
           ),
       ],
     );

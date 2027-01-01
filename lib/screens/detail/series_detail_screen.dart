@@ -808,7 +808,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           DetailMenuItem(
             id: 'enviar-aparato',
             icon: RensiIcons.cast,
-            label: loc.env_send_to,
+            label: handoffSendLabel(loc),
             onSelected: () => sendFromDetail(
               context,
               e.content,
