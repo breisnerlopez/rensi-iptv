@@ -375,6 +375,67 @@ void main() {
     expect(recordingRoughTime(const Duration(minutes: 45), l('es')), '45 min');
   });
 
+  for (final (name, size, scale) in [
+    ('TV 960×540, letra ×1,3', const Size(960, 540), 1.3),
+    ('teléfono 360 dp, letra ×2', const Size(360, 760), 2.0),
+  ]) {
+    testWidgets('no se desborda ni se corta en los 10 idiomas ($name); en '
+        'árabe va en espejo', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      rec('La_1', 21,
+          bytes: 3 * 1024 * 1024,
+          card: const RecordingCard(
+              channel: 'La 1 HD',
+              program: 'Telediario segunda edición, con el tiempo',
+              end: RecordingEnd.fileLimit,
+              watched: Duration(minutes: 12)));
+      rec('Canal_Dos', 20, card: const RecordingCard(seen: true));
+      for (final locale in AppLocalizations.supportedLocales) {
+        await t.pumpWidget(MaterialApp(
+          key: ValueKey(locale),
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: const RecordingsScreen(),
+        ));
+        await settle(t);
+        expect(t.takeException(), isNull, reason: '$locale');
+        final loc = lookupAppLocalizations(locale);
+        expect(find.text(loc.ret_rec_manage), findsOneWidget,
+            reason: '$locale');
+        final row = find.byKey(ValueKey('recording:${file('La_1', 21)}'));
+        expect(row, findsOneWidget);
+        final r = t.getRect(row);
+        expect(r.left >= 0 && r.right <= size.width, isTrue, reason: '$locale');
+        if (locale.languageCode == 'ar') {
+          // En espejo: el título a la derecha, el tamaño a la izquierda.
+          final title = t.getCenter(find.descendant(
+              of: row, matching: find.textContaining('Telediario')));
+          final value = t.getCenter(find.descendant(
+              of: row, matching: find.text(recordingSize(3 * 1024 * 1024, loc))));
+          expect(title.dx, greaterThan(value.dx));
+        }
+        // Eligiendo varias tampoco.
+        await t.tap(find.text(loc.ret_rec_manage));
+        await t.pumpAndSettle();
+        await t.tap(find.text(loc.ret_rec_pick));
+        await settle(t);
+        await t.tap(row);
+        await t.pumpAndSettle();
+        expect(find.text(loc.ret_rec_delete_n(1)), findsOneWidget,
+            reason: '$locale');
+        expect(t.takeException(), isNull, reason: '$locale eligiendo');
+      }
+    });
+  }
+
   testWidgets('vacía: dice cómo grabar', (t) async {
     await pump(t);
     expect(find.text('Aún no hay grabaciones. Abre un canal y pulsa «Grabar».'),

@@ -1,9 +1,12 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/screens/recordings_screen.dart';
+import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -413,8 +416,36 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('live_options')));
       await tester.pumpAndSettle();
       expect(find.text('Ocultos'), findsOneWidget);
+      expect(find.text('Grabaciones'), findsNothing,
+          reason: 'aquí no hay con qué grabar');
       expect(tester.takeException(), isNull);
       expect(played, isEmpty);
+    });
+
+    testWidgets('«Opciones» lleva a «Grabaciones» cuando la app graba',
+        (tester) async {
+      DvrService.relayOffered = true;
+      final dir = Directory.systemTemp.createTempSync('grab_vivo');
+      DvrService.instance.internalDirectory = () async => dir;
+      addTearDown(() {
+        DvrService.relayOffered = null;
+        DvrService.instance.internalDirectory = null;
+        dir.deleteSync(recursive: true);
+      });
+      await seed(tester);
+      await pumpLive(tester, phone390);
+      await tester.tap(find.byKey(const ValueKey('live_options')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Grabaciones'));
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(RecordingsScreen), findsOneWidget);
+      expect(find.textContaining('Aún no hay grabaciones'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

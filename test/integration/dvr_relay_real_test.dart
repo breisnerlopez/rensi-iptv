@@ -341,4 +341,39 @@ void main() {
     expect(await dvr.stop(player, why: DvrProblem.paused), path);
     expect(RecordingCard.read(path)!.end, RecordingEnd.paused);
   });
+
+  test('privacidad: ni el usuario ni la clave del proveedor acaban en un '
+      'nombre de archivo, una ficha o una marca', () async {
+    const secret = 'http://proveedor.example:8080/live/USUARIO_SECRETO/'
+        'CLAVE_SECRETA/7.ts?token=TOKEN_SECRETO';
+    expect(
+        await dvr.record(player,
+            channelName: 'Canal', programName: 'Programa', relayUrl: secret),
+        isNull);
+    expect(started.single.$1, secret, reason: 'al relevo sí: es su canal');
+    void scan(String when) {
+      for (final f in dir.listSync(recursive: true).whereType<File>()) {
+        final all = '${f.path}\n${String.fromCharCodes(f.readAsBytesSync())}';
+        for (final bad in [
+          'USUARIO_SECRETO',
+          'CLAVE_SECRETA',
+          'TOKEN_SECRETO',
+          'proveedor.example',
+        ]) {
+          expect(all, isNot(contains(bad)), reason: '$when: ${f.path}');
+        }
+      }
+    }
+
+    scan('grabando');
+    expect(
+        dir.listSync().map((f) => f.path.split('/').last).toSet(),
+        hasLength(3),
+        reason: 'el vídeo, su ficha y la marca de «grabando»');
+    await dvr.stop(player);
+    scan('parada');
+    final list = await dvr.list();
+    expect('${list.single.path} ${list.single.name} ${list.single.channel}',
+        isNot(contains('SECRET')));
+  });
 }

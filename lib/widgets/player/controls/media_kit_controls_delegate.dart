@@ -534,11 +534,17 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   // --- Guía ----------------------------------------------------------------------
 
   @override
-  Future<List<PlayerProgramme>> programmesFor(int queueIndex) async {
+  Future<List<PlayerProgramme>> programmesFor(int queueIndex) {
     final q = queue();
     final item = q != null && queueIndex >= 0 && queueIndex < q.length
         ? q[queueIndex]
         : content();
+    return programmesOf(item);
+  }
+
+  /// La guía de [item] desde ahora (también sin controles de TV: el
+  /// reproductor táctil la usa para poner nombre a una grabación).
+  static Future<List<PlayerProgramme>> programmesOf(ContentItem item) async {
     // Primero la guía completa (XMLTV) si está cargada: no cuesta red.
     final channelId = item.liveStream?.epgChannelId ?? item.m3uItem?.tvgId ?? '';
     final playlistId = AppState.currentPlaylist?.id;

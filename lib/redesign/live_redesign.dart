@@ -10,6 +10,8 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/epg_entry.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/screens/recordings_screen.dart';
+import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/focus_edge.dart';
 import 'package:rensi_iptv/input/input.dart';
@@ -730,9 +732,14 @@ class LiveRedesignState extends State<LiveRedesign> {
       canOrderFavorites: (favorites?.count ?? 0) > 1,
       preview: wide ? _previewOn : null,
       allSources: _playlists.length > 1 ? _allSources : null,
+      recordings: DvrService.instance.offered,
     );
     if (action == null || !mounted) return;
     switch (action) {
+      case LiveGroupAction.recordings:
+        await Navigator.of(context).push<void>(MaterialPageRoute(
+            settings: const RouteSettings(name: 'grabaciones'),
+            builder: (_) => const RecordingsScreen()));
       case LiveGroupAction.lastChannel:
         await _play(last!);
       case LiveGroupAction.pin:

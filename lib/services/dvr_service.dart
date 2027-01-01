@@ -425,6 +425,25 @@ class DvrService {
     return out;
   }
 
+  /// Cuánto cabe, más o menos, donde se graba: lo libre menos el margen, a
+  /// lo que ocupa un canal HD corriente, y sin pasar de la duración máxima de
+  /// Ajustes. Null si no se sabe lo libre.
+  Future<Duration?> fits() async {
+    try {
+      final (dir, internal) = await target();
+      final free = await freeSpace(dir.path);
+      if (free == null) return null;
+      final room = free - dvrReserveFor(internal: internal);
+      if (room <= 0) return Duration.zero;
+      var minutes = room ~/ kLiveShiftTypicalBytesPerMinute;
+      final max = await recordingMaxMinutes.read();
+      if (max > 0 && minutes > max) minutes = max;
+      return Duration(minutes: minutes);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Lo libre en la carpeta donde se graba ahora; null si no se sabe.
   Future<int?> freeInTarget() async {
     try {

@@ -28,6 +28,8 @@ import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
+import 'package:rensi_iptv/utils/recording_text.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_recording_mark.dart';
 import 'package:rensi_iptv/widgets/player/opening_status.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/input/player_remote_actions.dart';
@@ -5338,7 +5340,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
           return;
         }
         setState(() => _recording = true);
-        _tellRecording(loc.dvr_recording);
+        final fits = await DvrService.instance.fits();
+        if (!mounted) return;
+        _tellRecording(fits == null
+            ? loc.dvr_recording
+            : '${loc.dvr_recording} '
+                '${loc.ret_rec_fits(recordingRoughTime(fits, loc))}');
       }
     } finally {
       _dvrBusy = false;
@@ -5348,12 +5355,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// El programa que la guía dice que se emite ahora en este canal; vacío si
   /// no hay guía (o tarda: grabar no espera por un nombre).
   Future<String> _programNow() async {
-    final delegate = _tvDelegate;
-    if (delegate == null) return '';
     try {
       final now = DateTime.now();
-      final list = await delegate
-          .programmesFor(_currentItemIndex)
+      final list = await MediaKitControlsDelegate.programmesOf(contentItem)
           .timeout(const Duration(seconds: 2));
       for (final p in list) {
         if (!p.start.isAfter(now) && p.end.isAfter(now)) return p.title.trim();
@@ -6889,7 +6893,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
           // Experimental DVR: record-while-watching a live channel (opt-in flag).
           // En TV, grabar está en las opciones del mando (OK › Más).
-          if (_canRecord &&
+          if ((_canRecord || _recordBlocked) &&
               !ResponsiveHelper.isTenFoot(context) &&
               contentItem.contentType == ContentType.liveStream)
             ValueListenableBuilder<bool>(
@@ -6905,18 +6909,46 @@ class _PlayerWidgetState extends State<PlayerWidget>
                     (ResponsiveHelper.isTenFoot(context)
                         ? 0
                         : MediaQuery.paddingOf(context).left),
-                child: IconButton(
-                  onPressed: _toggleRecording,
-                  tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
-                  icon: Icon(
-                    _recording
-                        ? Icons.stop_circle
-                        : Icons.fiber_manual_record,
-                    color: _recording ? Colors.red : Colors.white,
-                    size: 24,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    key: const ValueKey('player_record_button'),
+                    // Un canal que no se puede grabar: apagado, y al tocarlo
+                    // dice por qué.
+                    onPressed: _canRecord
+                        ? _toggleRecording
+                        : () => _tellRecording(context.loc.ret_rec_why_format),
+                    tooltip: !_canRecord
+                        ? '${context.loc.dvr_record}: '
+                            '${context.loc.ret_rec_chip_off}'
+                        : _recording
+                            ? context.loc.dvr_stop
+                            : context.loc.dvr_record,
+                    // Diana de 48 dp.
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    icon: Icon(
+                      _recording
+                          ? Icons.stop_circle
+                          : Icons.fiber_manual_record,
+                      color: !_canRecord
+                          ? Colors.white38
+                          : _recording
+                              ? Colors.red
+                              : Colors.white,
+                      size: 24,
+                    ),
+                    style:
+                        IconButton.styleFrom(backgroundColor: Colors.black54),
                   ),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                ),
+                  if (_recording && DvrService.instance.since.value != null) ...[
+                    const SizedBox(width: 8),
+                    TvRecordingMark(
+                      since: DvrService.instance.since.value!,
+                      label: context.loc.ret_rec,
+                      spoken: context.loc.ret_rec_sr_recording,
+                    ),
+                  ],
+                ]),
               ),
             ),
 

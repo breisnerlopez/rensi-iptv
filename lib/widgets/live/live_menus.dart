@@ -94,6 +94,7 @@ enum LiveGroupAction {
   hidden,
   preview,
   allSources,
+  recordings,
 }
 
 /// Menú de grupos: OK mantenido o MENÚ sobre uno, y el botón «Opciones», que
@@ -111,6 +112,9 @@ Future<LiveGroupAction?> showLiveGroupMenu(
 
   /// Null = solo hay una lista.
   bool? allSources,
+
+  /// «Grabaciones»: lo grabado de los canales, a mano desde donde se ven.
+  bool recordings = false,
 }) {
   final loc = context.loc;
   final category = group?.kind == LiveGroupKind.category;
@@ -123,6 +127,11 @@ Future<LiveGroupAction?> showLiveGroupMenu(
             label: loc.vivo_last_channel(lastChannel),
             icon: RensiIcons.history,
             value: LiveGroupAction.lastChannel),
+      if (recordings)
+        RensiMenuItem(
+            label: loc.ret_recordings,
+            icon: RensiIcons.record,
+            value: LiveGroupAction.recordings),
       if (category) ...[
         RensiMenuItem(
             label: group!.pinned ? loc.vivo_unpin_group : loc.vivo_pin_group,

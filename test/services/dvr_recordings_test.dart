@@ -107,6 +107,24 @@ void main() {
     expect(File('${dir.path}/ajeno.mp4').existsSync(), isTrue);
   });
 
+  test('«caben unas…»: lo libre menos el margen, a lo que ocupa un canal '
+      'corriente, sin pasar de la duración máxima', () async {
+    const gb = 1024 * 1024 * 1024;
+    final real = dvr.freeSpace;
+    addTearDown(() => dvr.freeSpace = real);
+    int? free = 1 * gb + 90 * 45 * 1024 * 1024; // margen + 90 min
+    dvr.freeSpace = (_) async => free;
+    expect(await dvr.fits(), const Duration(minutes: 90));
+    free = 200 * gb;
+    expect(await dvr.fits(), const Duration(minutes: 180), reason: '3 h de fábrica');
+    SharedPreferences.setMockInitialValues({'rec_max_minutes': 0});
+    expect((await dvr.fits())!.inHours, greaterThan(50), reason: 'sin límite');
+    free = 500 * 1024 * 1024;
+    expect(await dvr.fits(), Duration.zero, reason: 'por debajo del margen');
+    free = null;
+    expect(await dvr.fits(), isNull, reason: 'no se sabe: no se dice');
+  });
+
   test('destino: la carpeta elegida; si no se puede crear, la de la app',
       () async {
     expect((await dvr.target()).$2, isTrue);

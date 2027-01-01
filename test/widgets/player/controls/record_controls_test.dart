@@ -61,6 +61,7 @@ void main() {
         findsOneWidget);
     expect(find.descendant(of: chip, matching: find.text('No disponible')),
         findsOneWidget);
+    expect(t.getSemantics(chip).label, contains('No disponible'));
     d.log.clear();
     await send(t, [ok]);
     await t.pump();
@@ -102,10 +103,20 @@ void main() {
     expect(mark, findsOneWidget);
     expect(find.descendant(of: mark, matching: find.text('REC 00:00')),
         findsOneWidget);
+    // Quien no ve la pantalla oye palabras, no «REC 00:00».
+    final spoken = find.ancestor(of: mark, matching: find.byType(Semantics)).first;
+    String said() => t.getSemantics(spoken).label;
+    // (El lector junta lo que hay en pantalla; la marca es una de sus líneas.)
+    expect(said().split('\n'), contains('Grabando'));
+    expect(said(), isNot(contains('REC')));
     // La duración corre.
     await t.pump(const Duration(seconds: 65));
     expect(find.descendant(of: mark, matching: find.text('REC 01:05')),
         findsOneWidget);
+    expect(said().split('\n'), contains('Grabando, 1 minuto'));
+    await t.pump(const Duration(seconds: 120));
+    expect(said().split('\n'), contains('Grabando, 3 minutos'));
+    expect(said(), isNot(contains('REC')));
 
     // Las fichas se fueron solas; la marca sigue. OK las vuelve a abrir.
     if (h.c.layer != TvPlayerLayer.options) await send(t, [ok]);

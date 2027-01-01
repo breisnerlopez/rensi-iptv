@@ -19,10 +19,15 @@ class TvRecordingMark extends StatefulWidget {
     super.key,
     required this.since,
     required this.label,
+    this.spoken,
     this.now = DateTime.now,
   });
   final DateTime since;
   final String label;
+
+  /// Lo que oye quien usa un lector de pantalla, con los minutos que lleva
+  /// («Grabando, 12 minutos»): «REC 12:03» leído en voz alta no dice nada.
+  final String Function(int minutes)? spoken;
 
   /// El reloj (las pruebas llevan el suyo).
   final DateTime Function() now;
@@ -50,8 +55,12 @@ class _TvRecordingMarkState extends State<TvRecordingMark> {
   @override
   Widget build(BuildContext context) {
     final elapsed = recordingElapsed(widget.now().difference(widget.since));
+    final minutes = widget.now().difference(widget.since).inMinutes;
     return Semantics(
-      label: '${widget.label} $elapsed',
+      label: widget.spoken?.call(minutes < 0 ? 0 : minutes) ??
+          '${widget.label} $elapsed',
+      // El texto pintado no se lee además: ya está dicho.
+      excludeSemantics: true,
       child: Container(
         key: const ValueKey('player_recording_mark'),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
