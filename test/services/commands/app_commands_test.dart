@@ -1,12 +1,15 @@
 // El registro de órdenes: quién puede qué, y que nada falle en silencio ni
 // lance hacia la puerta por la que llegó.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/cast/cast_handoff.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/handoff_commands.dart';
+import 'package:rensi_iptv/services/local_hub/hub_events.dart';
 
 class _Host implements HandoffHost {
   HandoffReply? playing;
@@ -241,4 +244,217 @@ void main() {
       expect(host.releasedTo, 'Dormitorio');
     });
   });
+
+  group('app cerrada con PIN', () {
+    test('nadie de fuera pide nada: todas las órdenes contestan «locked»',
+        () async {
+      var locked = true;
+      commands.locked = () async => locked;
+      for (final name in HandoffCommands.names) {
+        expect(
+            (await commands.dispatch(
+                    _as(CommandRole.device), name, {'ref': _ref()}))
+                .error,
+            CommandError.locked,
+            reason: name);
+      }
+      expect(host.opened, isEmpty);
+      expect(host.releasedTo, isNull);
+      locked = false;
+      expect(
+          (await commands.dispatch(_as(CommandRole.device),
+                  HandoffCommands.open, {'ref': _ref()}))
+              .ok,
+          isTrue);
+    });
+
+    test('ni recibe avisos', () async {
+      var locked = true;
+      commands.locked = () async => locked;
+      commands.events.define(HubTopic.player, (_) => true);
+      final got = <Map<String, dynamic>>[];
+      final c = CommandContext(role: CommandRole.device);
+      commands.events.subscribe(
+          1, c, (ev, d) async => got.add(d), [HubTopic.player]);
+      await commands.events.publish(HubTopic.player, (_) => {'pos': 1});
+      expect(got, isEmpty);
+      locked = false;
+      await commands.events.publish(HubTopic.player, (_) => {'pos': 1});
+      expect(got, hasLength(1));
+    });
+  });
+
+  group('avisos: permiso e interruptor de cada tema', () {
+    late Set<String> allowed;
+    late bool alive;
+    CommandContext ctx() => CommandContext(
+        role: CommandRole.web,
+        allowed: allowed,
+        connection: 1,
+        send: (_, __) async {},
+        refresh: () => alive ? ctx() : null);
+
+    setUp(() {
+      allowed = {'bring'};
+      alive = true;
+      commands
+        ..registerAll(eventCommands(commands.events))
+        ..events.define(HubTopic.player, (c) => on && c.can('bring'));
+    });
+
+    test('sin el permiso del tema no hay suscripción (lo que player.now '
+        'niega, el aviso también)', () async {
+      allowed = {};
+      expect((await commands.dispatch(ctx(), HandoffCommands.now)).error,
+          CommandError.forbidden);
+      expect(
+          (await commands.dispatch(ctx(), EventCommands.subscribe, {
+            'topics': [HubTopic.player]
+          }))
+              .error,
+          CommandError.forbidden);
+      expect(commands.events.hasSubscribers(HubTopic.player), isFalse);
+    });
+
+    test('con el interruptor apagado tampoco; ni un tema que nadie declaró',
+        () async {
+      on = false;
+      expect(
+          (await commands.dispatch(ctx(), EventCommands.subscribe, {
+            'topics': [HubTopic.player]
+          }))
+              .error,
+          CommandError.forbidden);
+      on = true;
+      expect(
+          (await commands.dispatch(ctx(), EventCommands.subscribe, {
+            'topics': [HubTopic.text]
+          }))
+              .error,
+          CommandError.forbidden);
+    });
+
+    test('quitar el permiso, apagar u olvidar DESPUÉS de suscribirse corta los '
+        'avisos desde el siguiente', () async {
+      final got = <Map<String, dynamic>>[];
+      commands.events.subscribe(
+          1, ctx(), (ev, d) async => got.add(d), [HubTopic.player]);
+      var n = 0;
+      Future<void> emit() =>
+          commands.events.publish(HubTopic.player, (_) => {'pos': ++n});
+      await emit();
+      expect(got, hasLength(1));
+      allowed = {'send'};
+      await emit();
+      expect(got, hasLength(1), reason: 'permiso retirado');
+      allowed = {'bring'};
+      on = false;
+      await emit();
+      expect(got, hasLength(1), reason: 'interruptor apagado');
+      on = true;
+      await emit();
+      expect(got, hasLength(2));
+      alive = false;
+      await emit();
+      expect(got, hasLength(2), reason: 'pase olvidado');
+      expect(commands.events.hasSubscribers(HubTopic.player), isFalse);
+    });
+  });
+
+  group('canario: nada del proveedor sale por una orden ni por un aviso', () {
+    const user = 'usuario-canario', pass = 'clave-canario-9';
+    const server = 'proveedor-canario.example';
+    setUp(() => commands.secrets = () => [user, pass, server]);
+
+    AppCommand leaking(String name, Map<String, dynamic> data) => AppCommand(
+        name: name,
+        roles: CommandRoles.everyone,
+        run: (_, __) => CommandResult.ok(data));
+
+    test('una orden que devolviera una dirección, el usuario, la clave o el '
+        'servidor contesta «falló» en vez de enviarlo', () async {
+      final cases = {
+        'fuga.url': {'url': 'http://$server/movie/$user/$pass/7.mkv'},
+        'fuga.usuario': {'a': {'b': ['x', user]}},
+        'fuga.clave': {'nota': 'clave=$pass'},
+        'fuga.servidor': {'host': server},
+        'fuga.otra': {'u': 'rtsp://camara.example/stream'},
+      };
+      for (final MapEntry(key: name, value: data) in cases.entries) {
+        commands.register(leaking(name, data));
+        for (final role in [CommandRole.device, CommandRole.web]) {
+          final r = await commands.dispatch(_as(role), name);
+          expect(r.error, CommandError.failed, reason: '$name $role');
+          expect('${r.toJson()}', isNot(contains('canario')));
+        }
+      }
+    });
+
+    test('lo normal sale: referencias, títulos y carátulas de TMDB', () async {
+      commands.register(leaking('bien.dato', {
+        'ref': _ref(),
+        'title': 'Una película: 2ª parte',
+        'art': 'https://image.tmdb.org/t/p/w500/abc.jpg',
+      }));
+      expect((await commands.dispatch(_as(CommandRole.web), 'bien.dato')).ok,
+          isTrue);
+    });
+
+    test('las órdenes del relevo no devuelven ninguna dirección', () async {
+      host.playing = HandoffReply(HandoffCode.playing,
+          ref: HandoffRef.fromJson(_ref()), posMs: 5);
+      for (final name in HandoffCommands.names) {
+        final r = await commands.dispatch(
+            _as(CommandRole.device), name, {'ref': _ref()});
+        expect(r.ok, isTrue, reason: name);
+        expect('${r.toJson()}', isNot(contains('://')));
+      }
+    });
+
+    test('un aviso con algo del proveedor no se envía', () async {
+      commands.events.define(HubTopic.player, (_) => true);
+      final got = <Map<String, dynamic>>[];
+      commands.events.subscribe(1, _as(CommandRole.device),
+          (ev, d) async => got.add(d), [HubTopic.player]);
+      await commands.events.publish(
+          HubTopic.player, (_) => {'url': 'http://$server/live/$user/$pass/1.ts'});
+      expect(got, isEmpty);
+      await commands.events.publish(HubTopic.player, (_) => {'pos': 1});
+      expect(got, hasLength(1));
+    });
+  });
+
+  test('item.open: de una en una y pocas por minuto, entre todos', () async {
+    final slow = _SlowHost();
+    final c = AppCommands()..registerAll(handoffCommands(slow));
+    final first = c.dispatch(
+        _as(CommandRole.device), HandoffCommands.open, {'ref': _ref()});
+    await Future<void>.delayed(Duration.zero);
+    expect(
+        (await c.dispatch(
+                _as(CommandRole.web), HandoffCommands.open, {'ref': _ref()}))
+            .error,
+        HandoffCode.busy);
+    slow.go.complete();
+    expect((await first).ok, isTrue);
+    var rate = 0;
+    for (var i = 0; i < 12; i++) {
+      final r = await c.dispatch(
+          _as(CommandRole.device), HandoffCommands.open, {'ref': _ref()});
+      if (r.error == CommandError.rate) rate++;
+    }
+    expect(rate, 12 - (HandoffCommands.maxOpensPerMinute - 1));
+  });
+}
+
+class _SlowHost extends _Host {
+  final go = Completer<void>();
+  @override
+  Future<String> open(HandoffRef ref,
+      {required int posMs,
+      required String Function(String url) urlKey,
+      String from = ''}) async {
+    await go.future;
+    return HandoffCode.opened;
+  }
 }

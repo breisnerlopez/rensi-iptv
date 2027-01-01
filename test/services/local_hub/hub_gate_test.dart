@@ -9,6 +9,7 @@ import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
 import 'package:rensi_iptv/services/local_hub/hub_events.dart';
 import 'package:rensi_iptv/services/local_hub/hub_gate.dart';
+import 'package:rensi_iptv/services/local_hub/hub_pages.dart';
 import 'package:rensi_iptv/services/local_hub/hub_sessions.dart';
 import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 import 'package:rensi_iptv/services/local_hub/local_hub.dart';
@@ -49,6 +50,8 @@ void main() {
           roles: CommandRoles.devices,
           run: (_, __) => const CommandResult.ok({'secreto': 1})));
     commands.registerAll(eventCommands(commands.events));
+    commands.events
+        .define(HubTopic.player, (c) => c.can(HubPermission.control));
     late final HubGate g;
     sessions = HubSessions(now: () => now, onRevoked: (t) => g.dropToken(t));
     gate = g = HubGate(
@@ -289,6 +292,189 @@ void main() {
       expect(commands.events.hasSubscribers(HubTopic.player), isFalse);
     });
 
+    test('un pase sin el permiso del tema no puede suscribirse; y si se lo '
+        'quitan después, deja de recibir', () async {
+      final ws = await socket(await pair());
+      final got = <Map<String, dynamic>>[];
+      final replies = <Map<String, dynamic>>[];
+      ws.listen((d) {
+        final j = jsonDecode(d as String) as Map<String, dynamic>;
+        (j.containsKey('ev') ? got : replies).add(j);
+      });
+      Future<void> settle(bool Function() ok) async {
+        for (var i = 0; i < 100 && !ok(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      }
+
+      final id = sessions.all.single.id;
+      sessions.setAllowed(id, {});
+      ws.add(jsonEncode({
+        'i': 1,
+        'm': EventCommands.subscribe,
+        'a': {
+          'topics': [HubTopic.player]
+        }
+      }));
+      await settle(() => replies.length == 1);
+      expect(replies.single['e'], 'forbidden');
+
+      sessions.setAllowed(id, {HubPermission.control});
+      ws.add(jsonEncode({
+        'i': 2,
+        'm': EventCommands.subscribe,
+        'a': {
+          'topics': [HubTopic.player]
+        }
+      }));
+      await settle(() => replies.length == 2);
+      expect(replies.last['ok'], isTrue);
+      await commands.events.publish(HubTopic.player, (c) => {'pos': 1});
+      await settle(() => got.isNotEmpty);
+      expect(got, hasLength(1));
+      sessions.setAllowed(id, {HubPermission.send});
+      await commands.events.publish(HubTopic.player, (c) => {'pos': 2});
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(got, hasLength(1));
+      await ws.close();
+    });
+
+    test('apagar el interruptor corta los sockets ya abiertos: ni órdenes ni '
+        'avisos', () async {
+      final ws = await socket(await pair());
+      final frames = <Map<String, dynamic>>[];
+      final closed = Completer<void>();
+      ws.listen((d) => frames.add(jsonDecode(d as String) as Map<String, dynamic>),
+          onDone: closed.complete);
+      ws.add(jsonEncode({
+        'i': 1,
+        'm': EventCommands.subscribe,
+        'a': {
+          'topics': [HubTopic.player]
+        }
+      }));
+      for (var i = 0; i < 100 && frames.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      on = false;
+      await commands.events.publish(HubTopic.player, (c) => {'pos': 9});
+      ws.add(jsonEncode({'i': 2, 'm': 'item.open'}));
+      await closed.future.timeout(const Duration(seconds: 2));
+      expect(frames, hasLength(1), reason: 'solo la respuesta de antes');
+      expect(calls, isEmpty);
+    });
+
+    test('LocalHub.sync con el interruptor apagado cierra los sockets',
+        () async {
+      var web = true;
+      final hub = LocalHub(
+          commands: commands,
+          sessions: sessions,
+          webEnabled: () => web,
+          port: 0,
+          addresses: [InternetAddress.loopbackIPv4]);
+      addTearDown(hub.stop);
+      final invite = (await hub.invite())!;
+      final req = await http.postUrl(invite.uri.replace(path: '/api/v1/pair', fragment: ''));
+      final o = 'http://${invite.uri.host}:${invite.uri.port}';
+      req.headers
+        ..set('origin', o)
+        ..set('content-type', 'application/json');
+      req.add(utf8.encode(jsonEncode({'code': invite.code})));
+      final res = await req.close();
+      expect(res.statusCode, 200);
+      final cookie = res.headers[HttpHeaders.setCookieHeader]!.first.split(';').first;
+      await res.drain<void>();
+      final ws = await WebSocket.connect(
+          'ws://${invite.uri.host}:${invite.uri.port}/api/v1/ws',
+          headers: {'cookie': cookie, 'origin': o});
+      final done = ws.drain<void>();
+      hub.closeInvite();
+      web = false;
+      await hub.sync();
+      await done.timeout(const Duration(seconds: 2));
+      expect(hub.listening, isFalse);
+    });
+
+    test('volver a emparejar desde un navegador con pase retira el viejo; '
+        'una cookie con el pase de un aparato no retira nada', () async {
+      final first = await pair();
+      final invite = gate.invite();
+      final (status, _, set) =
+          await post('/api/v1/pair', {'s': invite.secret}, cookie: first);
+      expect(status, 200);
+      expect(sessions.all, hasLength(1));
+      expect(set!.split(';').first, isNot(first));
+      sessions.add('pase-de-tv');
+      final again = gate.invite();
+      await post('/api/v1/pair', {'s': again.secret},
+          cookie: '${HubGate.cookieName}=pase-de-tv');
+      expect(sessions.find('pase-de-tv'), isNotNull);
+    });
+
+    test('/api/v1/me: 200 con pase, 401 olvidado, 404 apagado', () async {
+      gate.deviceName = () => 'Salón';
+      Future<(int, String)> me(String? cookie) async {
+        final req = await http.getUrl(base.replace(path: '/api/v1/me'));
+        if (cookie != null) req.headers.set('cookie', cookie);
+        final res = await req.close();
+        return (res.statusCode, await utf8.decodeStream(res));
+      }
+
+      final cookie = await pair();
+      final (status, body) = await me(cookie);
+      expect(status, 200);
+      final r = (jsonDecode(body) as Map)['r'] as Map;
+      expect(r['role'], 'web');
+      expect(r['tv'], 'Salón');
+      expect(r['commands'], isNot(contains('backup.read')));
+      expect(body, isNot(contains(cookie.split('=').last)));
+      expect((await me(null)).$1, 401);
+      sessions.add('pase-de-tv');
+      expect((await me('${HubGate.cookieName}=pase-de-tv')).$1, 401);
+      sessions.forget(sessions.all.first.id);
+      expect((await me(cookie)).$1, 401);
+      on = false;
+      expect((await me(cookie)).$1, 404);
+    });
+
+    test('un mismo pase no acapara la puerta: dos pestañas como mucho',
+        () async {
+      final cookie = await pair();
+      final a = await socket(cookie), b = await socket(cookie);
+      await expectLater(socket(cookie), throwsA(anything));
+      await a.close();
+      await b.close();
+    });
+
+    test('canario: una orden con algo del proveedor no sale por el socket',
+        () async {
+      commands
+        ..secrets = (() => ['clave-canario-9'])
+        ..register(AppCommand(
+            name: 'fuga.total',
+            roles: CommandRoles.everyone,
+            run: (_, __) => const CommandResult.ok(
+                {'u': 'http://proveedor.example/live/u/clave-canario-9/1.ts'})));
+      final ws = await socket(await pair());
+      final it = StreamIterator<dynamic>(ws);
+      ws.add(jsonEncode({'i': 1, 'm': 'fuga.total'}));
+      await it.moveNext();
+      expect(it.current, isNot(contains('canario')));
+      expect(it.current, isNot(contains('://')));
+      expect((jsonDecode(it.current as String) as Map)['e'], 'failed');
+      await ws.close();
+    });
+
+    test('app cerrada con PIN: por la web tampoco', () async {
+      commands.locked = () async => true;
+      final ws = await socket(await pair());
+      final it = StreamIterator<dynamic>(ws);
+      expect((await ask(it, ws, {'i': 1, 'm': 'item.open'}))['e'], 'locked');
+      expect(calls, isEmpty);
+      await ws.close();
+    });
+
     test('demasiadas órdenes seguidas: se frenan', () async {
       final ws = await socket(await pair());
       final out = <Map<String, dynamic>>[];
@@ -386,6 +572,78 @@ void main() {
       expect((await get(t.address)).$1, 404);
     });
 
+    test('un reintento con página: el navegador ve el formulario otra vez, en '
+        'la misma dirección y con las mismas cabeceras', () async {
+      final s = gate.publishOnce(
+          base: base,
+          page: const OneTimePage(html: '<form>uno</form>', fields: {'code': 8}),
+          maxTries: 2,
+          onSubmit: (f) async => f['code'] == 'bien'
+              ? const OneTimeReply.done()
+              : const OneTimeReply.retry('badCode', '<form>otra vez</form>'))!;
+      Future<HttpClientResponse> send(String body) async {
+        final req = await http.postUrl(s.address);
+        req.headers
+          ..set('origin', origin())
+          ..set('content-type', 'application/x-www-form-urlencoded');
+        req.write(body);
+        return req.close();
+      }
+
+      final res = await send('code=mal');
+      expect(res.statusCode, 422);
+      expect(res.headers.contentType!.mimeType, 'text/html');
+      expect(res.headers.value('content-security-policy'),
+          contains("default-src 'none'"));
+      expect(res.headers.value('cache-control'), 'no-store');
+      expect(await utf8.decodeStream(res), '<form>otra vez</form>');
+      expect((await get(s.address)).$1, 200, reason: 'sigue viva');
+      // Cuenta el intento: era el primero de dos; el bueno aún entra.
+      final ok = await send('code=bien');
+      expect(ok.statusCode, 204);
+      await ok.drain<void>();
+      expect((await get(s.address)).$1, 404);
+    });
+
+    test('un campo más largo que su tope se descarta entero, no se recorta',
+        () async {
+      final got = <Map<String, String>>[];
+      final s = gate.publishOnce(
+          base: base,
+          page: const OneTimePage(html: 'x', fields: {'code': 4, 'nick': 8}),
+          onSubmit: (f) async {
+            got.add(f);
+            return const OneTimeReply.done();
+          })!;
+      await post(s.address.path, 'code=12345&nick=Ana',
+          type: 'application/x-www-form-urlencoded');
+      expect(got.single, {'nick': 'Ana'});
+    });
+
+    test('doble envío: mientras se atiende uno, el otro recibe 403 sin llamar '
+        'ni gastar intento', () async {
+      var n = 0;
+      final gateOpen = Completer<void>();
+      final s = gate.publishOnce(
+          base: base,
+          page: const OneTimePage(html: 'x', fields: {'code': 8}),
+          maxTries: 1,
+          onSubmit: (f) async {
+            n++;
+            await gateOpen.future;
+            return const OneTimeReply.done();
+          })!;
+      const form = 'application/x-www-form-urlencoded';
+      final first = post(s.address.path, 'code=1', type: form);
+      for (var i = 0; i < 100 && n == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect((await post(s.address.path, 'code=1', type: form)).$1, 403);
+      gateOpen.complete();
+      expect((await first).$1, 204);
+      expect(n, 1);
+    });
+
     test('como mucho cuatro a la vez; lo enviado no vuelve en la respuesta',
         () async {
       final all = [
@@ -450,6 +708,64 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await hub.sync();
       expect(hub.listening, isFalse);
+    });
+  });
+
+  group('HubPages', () {
+    test('solo rutas exactas; «/» es el índice; CSP con el socket de ESTA '
+        'dirección', () async {
+      gate.pages = HubPages({
+        '/index.html': HubPage('text/html; charset=utf-8', utf8.encode('<p>hola')),
+        '/app.js': HubPage('text/javascript', utf8.encode('1')),
+      }).call;
+      Future<HttpClientResponse> get(String path) async =>
+          (await http.getUrl(Uri.parse('${base.toString()}$path'))).close();
+      final index = await get('/');
+      expect(index.statusCode, 200);
+      expect(index.headers.contentType!.mimeType, 'text/html');
+      final csp = index.headers.value('content-security-policy')!;
+      expect(csp, contains("connect-src 'self' ws://${base.host}:${base.port};"));
+      expect(csp, contains("default-src 'none'"));
+      expect(index.headers.value('cache-control'), 'no-store');
+      expect(await utf8.decodeStream(index), '<p>hola');
+      for (final path in [
+        '/app.js/',
+        '/x/../app.js',
+        '/APP.JS',
+        '//app.js',
+        '/%2e%2e/app.js',
+        '/otro.js',
+        '/api/x',
+      ]) {
+        final res = await get(path);
+        // `/x/../app.js` lo normaliza el cliente: llega `/app.js`, que sí existe.
+        // y `%2e%2e` igual. No hay disco detrás: lo que no es una clave exacta
+        // del mapa no existe.
+        expect(res.statusCode,
+            path == '/x/../app.js' || path == '/%2e%2e/app.js' ? 200 : 404,
+            reason: path);
+        await res.drain<void>();
+      }
+      // Comprimido solo si el navegador lo pide y compensa.
+      gate.pages = HubPages({
+        '/index.html': HubPage('text/html', utf8.encode('a' * 5000)),
+      }).call;
+      final client = HttpClient()..autoUncompress = false;
+      addTearDown(() => client.close(force: true));
+      final req = await client.getUrl(base);
+      req.headers.set('accept-encoding', 'gzip');
+      final packed = await req.close();
+      expect(packed.headers.value('content-encoding'), 'gzip');
+      final body = await packed.fold<List<int>>([], (a, b) => a..addAll(b));
+      expect(body.length, lessThan(500));
+      expect(utf8.decode(gzip.decode(body)), 'a' * 5000);
+      final plainReq = await client.getUrl(base);
+      plainReq.headers.removeAll('accept-encoding');
+      final plain = await plainReq.close();
+      expect(plain.headers.value('content-encoding'), isNull);
+      await plain.drain<void>();
+      on = false;
+      expect((await get('/')).statusCode, 404);
     });
   });
 }

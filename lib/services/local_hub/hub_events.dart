@@ -25,6 +25,9 @@ abstract final class HubTopic {
   static const all = {player, state, notice, text};
 }
 
+/// Quién puede escuchar un tema, mirado al suscribirse Y en cada envío.
+typedef TopicRule = bool Function(CommandContext context);
+
 typedef HubSend = Future<void> Function(String event, Map<String, dynamic> data);
 
 class _Subscriber {
@@ -43,6 +46,34 @@ class HubEvents {
   /// Conexiones suscritas a la vez; una más no entra.
   final int maxSubscribers;
 
+  final Map<String, TopicRule> _rules = {};
+
+  /// Declara el tema [topic] y quién puede escucharlo (su permiso y su
+  /// interruptor). Un tema sin declarar no lo escucha nadie.
+  void define(String topic, TopicRule rule) => _rules[topic] = rule;
+
+  /// La app está cerrada con PIN: no sale ningún aviso.
+  Future<bool> Function()? locked;
+
+  /// Filtro de última barrera (AppCommands.leaks).
+  bool Function(Map<String, dynamic> data)? leaks;
+
+  /// [context] puede escuchar [topic] ahora.
+  bool allows(String topic, CommandContext context) {
+    if (context.role == CommandRole.guest) return false;
+    try {
+      return _rules[topic]?.call(context) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// El contexto del suscrito como está ahora; null si su pase ya no vale.
+  CommandContext? _current(_Subscriber sub) {
+    final refresh = sub.context.refresh;
+    return refresh == null ? sub.context : refresh();
+  }
+
   final Map<Object, _Subscriber> _subs = {};
   final _changed = StreamController<void>.broadcast();
 
@@ -55,7 +86,7 @@ class HubEvents {
   /// Suscribe la conexión [connection] a [topics]. false si no caben más.
   bool subscribe(Object connection, CommandContext context, HubSend send,
       Iterable<String> topics) {
-    final wanted = topics.where(HubTopic.all.contains).toSet();
+    final wanted = topics.where((t) => allows(t, context)).toSet();
     if (wanted.isEmpty) return false;
     var sub = _subs[connection];
     if (sub == null) {
@@ -90,15 +121,28 @@ class HubEvents {
     String topic,
     FutureOr<Map<String, dynamic>?> Function(CommandContext context) build,
   ) async {
+    if (await (locked?.call() ?? Future.value(false))) return;
     for (final MapEntry(key: connection, value: sub)
         in _subs.entries.toList()) {
       if (!sub.topics.contains(topic)) continue;
+      // El pase se relee en cada envío: «Olvidar», quitar un permiso o apagar
+      // el interruptor valen desde ya.
+      final context = _current(sub);
+      if (context == null) {
+        unsubscribe(connection);
+        continue;
+      }
+      if (!allows(topic, context)) {
+        sub.last.remove(topic);
+        continue;
+      }
       Map<String, dynamic> data;
       try {
-        data = await build(sub.context) ?? const {};
+        data = await build(context) ?? const {};
       } catch (_) {
         continue;
       }
+      if (leaks?.call(data) ?? false) continue;
       final print = jsonEncode(data);
       if (sub.last[topic] == print || !_subs.containsKey(connection)) continue;
       sub.last[topic] = print;

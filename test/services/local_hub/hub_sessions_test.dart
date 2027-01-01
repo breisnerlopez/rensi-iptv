@@ -112,19 +112,15 @@ void main() {
     expect(s.tokens, containsAll(['w0', 'w6', 'tv1', 'tv2']));
   });
 
-  test('al identificarse, un aparato que volvió a emparejarse deja atrás su '
-      'pase anterior; uno ya identificado no puede echar a otro', () {
-    s.add('viejo');
-    s.identify('viejo', name: 'Dormitorio', deviceId: 'D');
-    s.add('otro');
-    s.identify('otro', name: 'Cocina', deviceId: 'C');
-    s.add('nuevo');
-    s.identify('nuevo', name: 'Dormitorio', deviceId: 'D');
-    expect(revoked, ['viejo']);
-    // «Cocina», ya identificada, dice ahora ser el dormitorio.
-    s.identify('otro', name: 'Dormitorio', deviceId: 'D');
-    expect(revoked, ['viejo']);
-    expect(s.find('nuevo'), isNotNull);
+  test('declarar el id de otro aparato no lo echa: el id lo dice quien llega '
+      'y no da derecho a nada', () {
+    s.add('victima');
+    s.identify('victima', name: 'Dormitorio', deviceId: 'D');
+    s.add('recien-llegado');
+    s.identify('recien-llegado', name: 'Dormitorio', deviceId: 'D');
+    expect(revoked, isEmpty);
+    expect(s.find('victima'), isNotNull);
+    expect(s.find('recien-llegado')!.deviceId, 'D');
   });
 
   test('el id de un pase es estable y no es el pase', () {

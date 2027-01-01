@@ -76,8 +76,10 @@ class OneTimeReply {
   /// Hecho: la página se retira.
   const OneTimeReply.done([this.html = '']) : code = null;
 
-  /// No vale: cuenta como intento fallido.
-  const OneTimeReply.retry(String this.code) : html = '';
+  /// No vale: cuenta como intento fallido y la página sigue en su dirección.
+  /// Con [html], el navegador ve esa página (el formulario otra vez, con el
+  /// aviso) en vez de un JSON; las páginas no llevan scripts.
+  const OneTimeReply.retry(String this.code, [this.html = '']);
   final String? code;
   final String html;
 }
@@ -125,9 +127,15 @@ class HubGate {
 
   /// Quien sirve la página del navegador (archivos estáticos). true si
   /// contestó. Solo recibe GET fuera de `/api/` y `/o/`.
-  final Future<bool> Function(HttpRequest request)? pages;
+  Future<bool> Function(HttpRequest request)? pages;
+
+  /// Nombre de este aparato, para que la página diga con quién habla.
+  String Function()? deviceName;
 
   final int maxSockets;
+
+  /// Pestañas a la vez con un mismo pase: uno solo no acapara la puerta.
+  static const maxSocketsPerPass = 2;
   final int maxCallsPerSecond;
   final int maxCallsPerMinute;
 
@@ -219,6 +227,8 @@ class HubGate {
           return await _leave(request);
         case '/api/v1/ws':
           return await _socket(request);
+        case '/api/v1/me':
+          return await _me(request);
       }
       if (path.startsWith('/api/')) return await _end(request, HttpStatus.notFound);
       if (request.method == 'GET' && await (pages?.call(request) ?? Future.value(false))) {
@@ -280,9 +290,17 @@ class HubGate {
   bool _mayTry(HttpRequest request) {
     final ip = request.connectionInfo?.remoteAddress.address ?? '';
     final now = _now();
-    final times = _pairTries.putIfAbsent(ip, () => [])
-      ..removeWhere((t) => now.difference(t) > const Duration(minutes: 1));
-    if (_pairTries.length > 64) _pairTries.removeWhere((_, t) => t.isEmpty);
+    // Lo viejo se va de todas las direcciones, no solo de esta.
+    _pairTries.removeWhere((_, t) {
+      t.removeWhere((at) => now.difference(at) > const Duration(minutes: 1));
+      return t.isEmpty;
+    });
+    // Además del freno por dirección, uno de todos: cambiar de dirección no
+    // da más intentos contra el código de 6 cifras.
+    if (_pairTries.values.fold<int>(0, (n, t) => n + t.length) >= 20) {
+      return false;
+    }
+    final times = _pairTries.putIfAbsent(ip, () => []);
     if (times.length >= 6) return false;
     times.add(now);
     return true;
@@ -311,7 +329,12 @@ class HubGate {
       return _end(request, HttpStatus.forbidden, {'ok': false, 'e': 'code'});
     }
     _invite = null; // un uso
+    // Un navegador que ya tenía pase y vuelve a emparejarse deja atrás el
+    // viejo. Solo si era de navegador: una cookie no retira el de un aparato.
+    final old = _webPass(request);
+    if (old != null) sessions.revoke(old.token);
     final name = _cleanName(body['name']);
+    final tv = _cleanName(deviceName?.call());
     final session = sessions.add(_random(32),
         role: invite.role, face: CommandFace.web, name: name);
     sessions.notify(HubNotice(HubNotice.connected, id: session.id, name: name));
@@ -321,7 +344,11 @@ class HubGate {
         'Max-Age=${invite.role == CommandRole.guest ? sessions.guestLife.inSeconds : sessions.webIdle.inSeconds}');
     await _end(request, HttpStatus.ok, {
       'ok': true,
-      'r': {'role': session.role.name, 'commands': commands.namesFor(session.role)},
+      'r': {
+        'role': session.role.name,
+        'commands': commands.namesFor(session.role),
+        if (tv.isNotEmpty) 'tv': tv,
+      },
     });
   }
 
@@ -335,22 +362,59 @@ class HubGate {
     await _end(request, HttpStatus.ok, {'ok': true});
   }
 
+  /// El pase de un navegador que vale ahora, o null.
+  HubSession? _webPass(HttpRequest request) {
+    final token = _token(request);
+    final session = token == null ? null : sessions.find(token);
+    if (session == null || !sessions.touch(session.token)) return null;
+    // Por esta puerta solo valen los pases que se dieron por esta puerta: el
+    // de un aparato con la app no sirve en claro aunque alguien lo tuviera.
+    if (session.role != CommandRole.web && session.role != CommandRole.guest) {
+      return null;
+    }
+    return session;
+  }
+
+  /// «¿Sigo teniendo pase?»: la página distingue «me olvidaron» (401) de
+  /// «apagado» (404) y de «no contesta».
+  Future<void> _me(HttpRequest request) async {
+    if (request.method != 'GET') return _end(request, HttpStatus.methodNotAllowed);
+    // Un GET de la propia página no lleva Origin; si lo lleva, que sea este.
+    if (request.headers.value('origin') != null && !_sameOrigin(request)) {
+      return _end(request, HttpStatus.forbidden);
+    }
+    final session = _webPass(request);
+    if (session == null) return _end(request, HttpStatus.unauthorized);
+    final tv = _cleanName(deviceName?.call());
+    await _end(request, HttpStatus.ok, {
+      'ok': true,
+      'r': {
+        'role': session.role.name,
+        'commands': commands.namesFor(session.role),
+        if (tv.isNotEmpty) 'tv': tv,
+      },
+    });
+  }
+
+  bool hasSocket(String token) => _sockets.containsValue(token);
+
+  /// Cierra todos los sockets (al apagar el interruptor).
+  void dropAll() {
+    for (final ws in _sockets.keys.toList()) {
+      unawaited(ws.close(WebSocketStatus.policyViolation));
+    }
+  }
+
   Future<void> _socket(HttpRequest request) async {
     if (!WebSocketTransformer.isUpgradeRequest(request)) {
       return _end(request, HttpStatus.badRequest);
     }
     if (!_sameOrigin(request)) return _end(request, HttpStatus.forbidden);
-    final token = _token(request);
-    final session = token == null ? null : sessions.find(token);
-    if (session == null || !sessions.touch(session.token)) {
-      return _end(request, HttpStatus.unauthorized);
-    }
-    // Por esta puerta solo valen los pases que se dieron por esta puerta: el
-    // de un aparato con la app no sirve en claro aunque alguien lo tuviera.
-    if (session.role != CommandRole.web && session.role != CommandRole.guest) {
-      return _end(request, HttpStatus.unauthorized);
-    }
-    if (_sockets.length >= maxSockets) {
+    final session = _webPass(request);
+    if (session == null) return _end(request, HttpStatus.unauthorized);
+    if (_sockets.length >= maxSockets ||
+        _sockets.values.where((t) => t == session.token).length >=
+            maxSocketsPerPass) {
       return _end(request, HttpStatus.serviceUnavailable);
     }
     final ws = await WebSocketTransformer.upgrade(request);
@@ -358,6 +422,23 @@ class HubGate {
     final times = <DateTime>[];
     Future<void> send(Map<String, dynamic> m) async {
       if (ws.readyState == WebSocket.open) ws.add(jsonEncode(m));
+    }
+
+    // El contexto de este socket como está AHORA; null si el pase ya no vale
+    // o la puerta se apagó. Lo usan cada orden y cada aviso.
+    CommandContext? context() {
+      final current = _on ? sessions.find(session.token) : null;
+      if (current == null) return null;
+      return CommandContext(
+        role: current.role,
+        face: CommandFace.web,
+        deviceId: current.id,
+        deviceName: current.name,
+        allowed: current.allowed,
+        connection: ws,
+        send: (event, d) => send({'ev': event, 'd': d}),
+        refresh: context,
+      );
     }
 
     ws.listen((data) async {
@@ -380,9 +461,10 @@ class HubGate {
         if (times.length > maxCallsPerMinute || burst > maxCallsPerSecond) {
           return unawaited(send({'i': id, 'ok': false, 'e': CommandError.rate}));
         }
-        // El pase se mira en cada orden: «Olvidar» y los permisos valen ya.
-        final current = sessions.find(session.token);
-        if (current == null || !sessions.touch(current.token)) {
+        // El pase y el interruptor se miran en cada orden: «Olvidar», los
+        // permisos y apagar valen ya.
+        final current = context();
+        if (current == null || !sessions.touch(session.token)) {
           return unawaited(ws.close(WebSocketStatus.policyViolation));
         }
         final name = j['m'], args = j['a'];
@@ -390,15 +472,7 @@ class HubGate {
           return unawaited(send({'i': id, 'ok': false, 'e': CommandError.bad}));
         }
         final result = await commands.dispatch(
-          CommandContext(
-            role: current.role,
-            face: CommandFace.web,
-            deviceId: current.id,
-            deviceName: current.name,
-            allowed: current.allowed,
-            connection: ws,
-            send: (event, d) => send({'ev': event, 'd': d}),
-          ),
+          current,
           name,
           args is Map ? Map<String, dynamic>.from(args) : const {},
         );
@@ -475,7 +549,13 @@ class HubGate {
         return await res.close();
       }
       if (--session._tries <= 0) await session.close();
-      await _end(request, HttpStatus.unprocessableEntity, {'ok': false, 'e': reply.code});
+      if (reply.html.isEmpty) {
+        return await _end(request, HttpStatus.unprocessableEntity,
+            {'ok': false, 'e': reply.code});
+      }
+      res.statusCode = HttpStatus.unprocessableEntity;
+      html(reply.html);
+      await res.close();
     } finally {
       session._busy = false;
     }

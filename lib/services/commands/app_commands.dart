@@ -8,6 +8,7 @@
 //
 // Dart puro (sin Flutter). Contrato: docs/dev/servicio-de-control.md
 import 'dart:async';
+import 'dart:convert';
 
 import '../local_hub/hub_events.dart';
 
@@ -90,11 +91,20 @@ class CommandContext {
     this.connection,
     this.send,
     this.allowed,
+    this.refresh,
   });
 
   /// Lo que el dueño deja hacer a este pase (`HubPermission`). Null = todo lo
   /// de su papel.
   final Set<String>? allowed;
+
+  /// Este mismo contexto como está AHORA (papel y permisos del pase releídos),
+  /// o null si el pase ya no vale o su puerta se apagó. Lo usan los avisos,
+  /// que duran más que una orden. Null = no cambia (pruebas, el dueño).
+  final CommandContext? Function()? refresh;
+
+  /// El pase permite [permission] (o no tiene lista: todo lo de su papel).
+  bool can(String permission) => allowed?.contains(permission) ?? true;
 
   final CommandRole role;
   final CommandFace face;
@@ -212,7 +222,58 @@ class AppCommands {
   /// Por dónde avisa un área a quien está suscrito
   /// (`events.publish(HubTopic.text, (c) => {...})`). Lo pone quien sirve las
   /// puertas; sin nadie sirviendo, publicar no hace nada.
-  HubEvents events = HubEvents();
+  HubEvents get events => _events;
+  set events(HubEvents value) {
+    _events = value
+      ..locked = _locked
+      ..leaks = leaks;
+  }
+
+  late HubEvents _events = HubEvents()..leaks = leaks;
+
+  /// La app está cerrada con PIN: nadie de fuera pide nada ni recibe avisos
+  /// ([CommandError.locked]). Lo pone quien arranca el servicio.
+  Future<bool> Function()? get locked => _locked;
+  set locked(Future<bool> Function()? value) {
+    _locked = value;
+    events.locked = value;
+  }
+
+  Future<bool> Function()? _locked;
+
+  /// Cosas que no pueden salir por ninguna puerta, pase lo que pase: usuario,
+  /// clave y servidor de las listas. Lo pone quien arranca el servicio. Una
+  /// respuesta o un aviso que las contenga no se envía.
+  Iterable<String> Function()? get secrets => _secrets;
+  set secrets(Iterable<String> Function()? value) {
+    _secrets = value;
+    events.leaks = leaks;
+  }
+
+  Iterable<String> Function()? _secrets;
+
+  /// Sitios de los que SÍ puede salir una dirección (carátulas).
+  static const publicHosts = {'image.tmdb.org'};
+  static final _url = RegExp(r'[a-zA-Z][a-zA-Z0-9+.\-]*://([^/\s"\\?#]*)');
+
+  /// [data] lleva algo que no debe salir: un secreto apuntado o una dirección
+  /// que no es de [publicHosts].
+  bool leaks(Map<String, dynamic> data) {
+    if (data.isEmpty) return false;
+    final String text;
+    try {
+      text = jsonEncode(data);
+    } catch (_) {
+      return true; // lo que no se puede mirar no sale
+    }
+    for (final m in _url.allMatches(text)) {
+      if (!publicHosts.contains(m.group(1))) return true;
+    }
+    for (final s in _secrets?.call() ?? const <String>[]) {
+      if (s.length >= 4 && text.contains(s)) return true;
+    }
+    return false;
+  }
 
   /// Apunta (o vuelve a apuntar) las órdenes de un área entera.
   void install(CommandArea area) {
@@ -274,7 +335,16 @@ class AppCommands {
       }
     }
     try {
-      return await command.run(context, args);
+      if (context.role != CommandRole.owner &&
+          await (_locked?.call() ?? Future.value(false))) {
+        return const CommandResult.error(CommandError.locked);
+      }
+      final result = await command.run(context, args);
+      // Última barrera: ninguna orden saca direcciones ni credenciales.
+      if (context.role != CommandRole.owner && leaks(result.data)) {
+        return const CommandResult.error(CommandError.failed);
+      }
+      return result;
     } catch (_) {
       return const CommandResult.error(CommandError.failed);
     }

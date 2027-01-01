@@ -254,22 +254,14 @@ class HubSessions {
     return session;
   }
 
-  /// El otro aparato dijo quién es. Si ya tenía otro pase (volvió a
-  /// emparejarse), el anterior se retira; solo al estrenar este, porque el id
-  /// lo declara él y uno ya conocido podría dar el de otro para echarlo.
+  /// El otro aparato dijo quién es. El id lo declara él, así que no da
+  /// derecho a nada: NO retira el pase de otro que diga el mismo (cualquier
+  /// recién emparejado podría echar así a un aparato ajeno). Si un aparato
+  /// vuelve a emparejarse, su pase viejo se queda hasta «Olvidar».
   void identify(String token, {required String name, required String deviceId}) {
-    final at = _all.indexWhere((s) => s.token == token);
-    if (at < 0) return;
-    final current = _all[at];
-    if (current.deviceId.isEmpty && deviceId.isNotEmpty) {
-      for (final other in _all
-          .where((s) => s.token != token && s.deviceId == deviceId)
-          .toList()) {
-        _drop(other);
-      }
-    }
     final i = _all.indexWhere((s) => s.token == token);
-    _all[i] = current.copyWith(name: name, deviceId: deviceId, lastSeen: _now());
+    if (i < 0) return;
+    _all[i] = _all[i].copyWith(name: name, deviceId: deviceId, lastSeen: _now());
     onChanged?.call();
   }
 

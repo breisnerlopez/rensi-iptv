@@ -41,6 +41,9 @@ class _Host implements HandoffHost {
   final List<String> m3u;
   bool parental = false;
   HandoffReply? playing;
+
+  /// Abre pero no llega a verse nada.
+  bool stuck = false;
   final opened = <({HandoffRef ref, int posMs, String from})>[];
   int released = 0, paused = 0, resumed = 0;
   String releasedTo = '';
@@ -66,7 +69,10 @@ class _Host implements HandoffHost {
     if (code != HandoffCode.opened) return code;
     if (parental) return HandoffCode.parental;
     opened.add((ref: ref, posMs: posMs, from: from));
-    playing = HandoffReply(HandoffCode.playing, ref: ref, posMs: posMs);
+    playing = HandoffReply(HandoffCode.playing,
+        ref: ref,
+        posMs: posMs,
+        state: stuck ? HandoffReply.opening : HandoffReply.nowPlaying);
     return code;
   }
 
@@ -126,6 +132,7 @@ class _Device {
     commands
       ..registerAll(handoffCommands(this.host, enabled: () => on))
       ..registerAll(eventCommands(events));
+    events.define(HubTopic.player, (c) => on && c.can('bring'));
     feed = PlayerFeed(events, (_) => this.host.playing?.toJson(),
         interval: const Duration(milliseconds: 40));
     server.onPeerGone.listen(events.unsubscribe);
@@ -151,7 +158,7 @@ class _Device {
   final issued = <String>[];
   final requests = <String>[];
   final commands = AppCommands();
-  final events = HubEvents();
+  late final events = commands.events;
   late final PlayerFeed feed;
 
   /// El papel del pase de quien llama.
@@ -667,6 +674,73 @@ void main() {
       expect(r['e'], CommandError.forbidden);
       expect(salon.events.hasSubscribers(HubTopic.player), isFalse);
       await client.close();
+    });
+  });
+
+  group('el origen solo suelta cuando el destino YA reproduce', () {
+    test('mientras el destino dice «abriendo», el envío no se da por hecho',
+        () async {
+      final client = dormitorio.client();
+      await client.connect(salon.asDevice);
+      await client.pair('111111');
+      var done = false;
+      salon.host.stuck = true;
+      final sent = client
+          .push(_movie(), every: const Duration(milliseconds: 20))
+          .then((r) {
+        done = true;
+        return r;
+      });
+      for (var i = 0; i < 50 && salon.host.opened.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      salon.host.playing = HandoffReply(HandoffCode.playing,
+          ref: _movie(), state: HandoffReply.opening);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(done, isFalse, reason: 'aún no se ve nada allí');
+      salon.host.playing = HandoffReply(HandoffCode.playing,
+          ref: _movie(), state: HandoffReply.nowPlaying);
+      expect((await sent).code, HandoffCode.opened);
+      expect(salon.host.released, 0);
+      await client.close();
+    });
+
+    test('si no llega a verse a tiempo: se le pide que lo suelte y el origen '
+        'sigue con lo suyo', () async {
+      final client = dormitorio.client();
+      await client.connect(salon.asDevice);
+      await client.pair('111111');
+      salon.host.stuck = true;
+      final r = await client.push(_movie(),
+          confirmWithin: const Duration(milliseconds: 200),
+          every: const Duration(milliseconds: 20));
+      expect(r.code, HandoffCode.timeout);
+      expect(salon.host.released, 1);
+      await client.close();
+    });
+  });
+
+  group('canario por el canal cifrado', () {
+    test('una orden o un aviso con algo del proveedor no cruza el cable',
+        () async {
+      const secret = 'clave-canario-9';
+      salon.commands
+        ..secrets = (() => [secret])
+        ..register(AppCommand(
+            name: 'fuga.total',
+            roles: CommandRoles.everyone,
+            run: (_, __) => const CommandResult.ok(
+                {'u': 'http://proveedor.example/live/u/clave-canario-9/1.ts'})));
+      final raw = await _Raw.connect(salon.server.port);
+      expect(await raw.pair('111111'), isTrue);
+      raw.ws.add(await raw.frame(1, body: {'m': 'fuga.total'}));
+      final clear = await HandoffCodec.open(
+          raw.key!, await raw.next(MsgType.cmdResult),
+          dir: HandoffCodec.response, after: 0);
+      expect(clear['ok'], isFalse);
+      expect('$clear', isNot(contains('canario')));
+      expect('$clear', isNot(contains('://')));
+      await raw.ws.close();
     });
   });
 

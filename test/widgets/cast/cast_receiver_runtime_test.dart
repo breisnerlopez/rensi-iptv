@@ -535,13 +535,20 @@ void main() {
     await shutdown(t);
   });
 
-  testWidgets('volver a emparejarse anula el token anterior', (t) async {
+  // Antes, volver a emparejarse retiraba el pase anterior del mismo id. El
+  // id lo declara quien llega: cualquiera recién emparejado podía echar así a
+  // otro aparato. Ahora el pase viejo se queda hasta «Olvidar».
+  testWidgets('volver a emparejarse no anula el pase de nadie', (t) async {
     await boot(t);
     final first = await phone(t);
     await live(t, () => tv.trustedPhones.any((p) => p.name == 'Pixel'), '1');
     final second = await phone(t);
-    await live(t, () => tv.trustedPhones.length == 1 &&
-        tv.trustedPhones.single.token == second.issuedToken, '2');
+    await live(
+        t,
+        () => tv.trustedPhones
+            .any((p) => p.token == second.issuedToken && p.name == 'Pixel'),
+        '2');
+    expect(tv.trustedPhones, hasLength(2));
     final accepted = await t.runAsync(() async {
       final ch = CastSenderChannel();
       await ch.connect('127.0.0.1', tv.port);
@@ -549,7 +556,7 @@ void main() {
       await ch.close();
       return ok;
     });
-    expect(accepted, isFalse);
+    expect(accepted, isTrue);
     await t.runAsync(first.close);
     await shutdown(t, second);
   });
