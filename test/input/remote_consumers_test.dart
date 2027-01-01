@@ -225,8 +225,11 @@ void main() {
     await settle(tester);
     int listened() => calls.where((c) => c == 'startVoiceSearch').length;
     expect(listened(), 1);
+    // El instante en que se descarta el OK que cerró la anterior.
+    await tester.pump(const Duration(milliseconds: 700));
     expect(run(RensiAction.voiceSearch), isTrue);
     await settle(tester);
     expect(listened(), 2);
+    await tester.pump(const Duration(seconds: 7)); // el aviso
   });
 }

@@ -121,8 +121,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
                     selected: host.favorite,
                     onPressed: host.toggleFavorite,
                   ),
-                  if (host.trailerAvailable)
-                    DetailTouchAction(
+                  DetailTouchAction(
                       key: const ValueKey('f:ficha:trailer'),
                       icon: RensiIcons.trailer,
                       label: loc.trailer,

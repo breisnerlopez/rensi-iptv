@@ -207,11 +207,17 @@ class TmdbVideo {
   final String type;
   final bool official;
 
+  /// ISO-639-1, o vacío.
+  final String language;
+  final String publishedAt;
+
   const TmdbVideo({
     required this.key,
     required this.site,
     required this.type,
     this.official = false,
+    this.language = '',
+    this.publishedAt = '',
   });
 
   String? get youtubeUrl =>
@@ -224,21 +230,36 @@ class TmdbVideo {
         site: json['site'] as String? ?? '',
         type: json['type'] as String? ?? '',
         official: json['official'] as bool? ?? false,
+        language: json['iso_639_1'] as String? ?? '',
+        publishedAt: json['published_at'] as String? ?? '',
       );
 
-  /// Picks the best playable trailer: a YouTube `Trailer`, preferring the
-  /// official one. Returns null when there is no YouTube trailer at all, so the
-  /// caller can fall back to its own source rather than launch a teaser/clip.
-  static TmdbVideo? bestTrailer(List<TmdbVideo> videos) {
-    final trailers = videos
+  bool get isTrailer => type.toLowerCase() == 'trailer';
+
+  /// Tráileres y avances de YouTube, del mejor al peor: tráiler antes que avance,
+  /// en [language] y si no en inglés, oficial, y el más reciente.
+  static List<TmdbVideo> ranked(List<TmdbVideo> videos, String language) {
+    int byLanguage(TmdbVideo v) => v.language == language
+        ? 0
+        : v.language == 'en'
+        ? 1
+        : 2;
+    return videos
         .where((v) =>
-            v.site.toLowerCase() == 'youtube' &&
-            v.type.toLowerCase() == 'trailer' &&
-            v.key.isNotEmpty)
-        .toList();
-    if (trailers.isEmpty) return null;
-    trailers.sort((a, b) => (b.official ? 1 : 0) - (a.official ? 1 : 0));
-    return trailers.first;
+            v.youtubeUrl != null &&
+            (v.isTrailer || v.type.toLowerCase() == 'teaser'))
+        .toList()
+      ..sort((a, b) {
+        for (final c in [
+          (a.isTrailer ? 0 : 1) - (b.isTrailer ? 0 : 1),
+          byLanguage(a) - byLanguage(b),
+          (a.official ? 0 : 1) - (b.official ? 0 : 1),
+        ]) {
+          if (c != 0) return c;
+        }
+        // Fechas ISO: el orden del texto es el del tiempo.
+        return b.publishedAt.compareTo(a.publishedAt);
+      });
   }
 }
 
@@ -309,9 +330,6 @@ class TmdbDetailResult {
         cast: cast,
         videos: videos,
       );
-
-  /// Best YouTube trailer from [videos], or null. See [TmdbVideo.bestTrailer].
-  TmdbVideo? get bestTrailer => TmdbVideo.bestTrailer(videos);
 
   String get posterUrl => posterPath == null || posterPath!.isEmpty
       ? ''

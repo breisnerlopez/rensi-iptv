@@ -16,6 +16,7 @@ import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/screens/search/search_cards.dart';
 import 'package:rensi_iptv/screens/search/search_focus.dart';
 import 'package:rensi_iptv/screens/search/search_keyboard.dart';
+import 'package:rensi_iptv/screens/search/search_listening.dart';
 import 'package:rensi_iptv/screens/search/search_model.dart';
 import 'package:rensi_iptv/screens/search/search_results.dart';
 import 'package:rensi_iptv/screens/search/tmdb_key_screen.dart';
@@ -54,6 +55,9 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
+@visibleForTesting
+void voiceReasonsForgotten() => _SearchScreenState._explained.clear();
+
 class _SearchScreenState extends State<SearchScreen>
     with WidgetsBindingObserver
     implements SearchActions {
@@ -86,6 +90,21 @@ class _SearchScreenState extends State<SearchScreen>
 
   bool _voiceAvailable = false;
   bool _voiceBusy = false;
+
+  /// Recién cerrado un dictado: el OK que se le estaba dando a la pantalla de
+  /// Google no debe abrir otro ni el primer resultado.
+  Timer? _voiceEcho;
+  static const _voiceEchoTime = Duration(milliseconds: 600);
+
+  /// El foco va camino de los resultados de lo que se acaba de dictar.
+  bool _voiceLanding = false;
+
+  /// La tecla Voz no admite otra pulsación: se está escuchando, o lo dictado
+  /// aún no tiene resultados. Otro dictado los taparía.
+  bool get _voiceHeld =>
+      _voiceBusy ||
+      (_voiceEcho?.isActive ?? false) ||
+      (_voiceLanding && _goToResults);
   StreamSubscription<String>? _injected;
 
   /// TV: se está escribiendo con el teclado del sistema.
@@ -145,6 +164,7 @@ class _SearchScreenState extends State<SearchScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // El reconocedor puede haberse instalado o activado entretanto.
     if (state == AppLifecycleState.resumed && !_voiceBusy) _probeVoice();
+    if (state == AppLifecycleState.paused) voiceSearchService.stopListening();
   }
 
   @override
@@ -155,6 +175,9 @@ class _SearchScreenState extends State<SearchScreen>
       voiceSearchService.searchOnTop = null;
     }
     _durationTimer?.cancel();
+    _voiceEcho?.cancel();
+    // Fuera de este fotograma: avisa a quien esté pintando la escucha.
+    if (_voiceBusy) scheduleMicrotask(voiceSearchService.stopListening);
     _model
       ..removeListener(_onModel)
       ..dispose();
@@ -231,6 +254,7 @@ class _SearchScreenState extends State<SearchScreen>
 
   void _tryGoToResults() {
     if (!_goToResults || !_routeIsCurrent) return;
+    if (_voiceEcho?.isActive ?? false) return; // lo repite él al acabar
     final first = SearchColumn.firstResult(_resultsColumn);
     final drill = _model.drill != null;
     final waiting = drill
@@ -238,6 +262,7 @@ class _SearchScreenState extends State<SearchScreen>
         : !_model.localSettled || (first == null && _model.remotePending);
     if (waiting) return;
     _goToResults = false;
+    if (_voiceLanding) setState(() => _voiceLanding = false);
     if (first != null) {
       first.requestFocus();
     } else if (!_enterResults()) {
@@ -251,6 +276,7 @@ class _SearchScreenState extends State<SearchScreen>
   bool _typed = false;
 
   void _setQuery(String value) {
+    voiceSearchService.stopListening(); // quien escribe ya no dicta
     _typed = true;
     if (_text.text != value) {
       _text.value = TextEditingValue(
@@ -271,6 +297,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   void _editWithSystemKeyboard() {
+    voiceSearchService.stopListening();
     setState(() => _editing = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _field.requestFocus();
@@ -294,7 +321,10 @@ class _SearchScreenState extends State<SearchScreen>
   /// dígitos de otros mandos: escriben aunque el foco esté en una tecla.
   KeyEventResult _onRootKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
-    if (event is KeyDownEvent) _goToResults = false;
+    if (event is KeyDownEvent && _goToResults) {
+      _goToResults = false;
+      if (_voiceLanding) setState(() => _voiceLanding = false);
+    }
     if (_editing || !_isTv) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.backspace) {
@@ -319,27 +349,46 @@ class _SearchScreenState extends State<SearchScreen>
   // --- Voz -------------------------------------------------------------------
 
   Future<void> _probeVoice() async {
-    final available = await voiceSearchService.isAvailable();
+    final available =
+        await voiceSearchService.listenState() != ListenState.none ||
+            await voiceSearchService.isAvailable();
     if (mounted && available != _voiceAvailable) {
       setState(() => _voiceAvailable = available);
     }
   }
 
   Future<void> _startVoice() async {
-    if (_voiceBusy) return;
+    if (_voiceHeld) return;
     setState(() => _voiceBusy = true);
-    final locale = Localizations.localeOf(context);
-    final result = await voiceSearchService.dictate(
-      localeTag: _speechTag(locale),
-      prompt: context.loc.search_placeholder,
-    );
-    if (!mounted) return;
-    setState(() => _voiceBusy = false);
+    if (_isTv) {
+      // Con la tecla de voz del mando el foco podía estar en una letra, y un OK
+      // la escribiría en mitad del dictado.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_routeIsCurrent) return;
+        SearchColumn.withKey(
+                _keyboardColumn, const ValueKey('f:buscar:voz'))
+            ?.requestFocus();
+      });
+    }
+    final VoiceResult? result;
+    try {
+      if (_field.hasFocus || _editing) await _closeSystemKeyboard();
+      result = mounted ? await _dictate() : null;
+    } finally {
+      if (mounted) setState(() => _voiceBusy = false);
+    }
+    if (!mounted || result == null) return;
+    setState(() => _voiceLanding =
+        _isTv && result!.outcome == VoiceOutcome.recognized);
     switch (result.outcome) {
       case VoiceOutcome.recognized:
         _useDictation(result.text!);
       case VoiceOutcome.cancelled:
-        break;
+        // Google también vuelve así cuando no oye nada: callar parecería que
+        // la tecla no funciona.
+        if (_routeIsCurrent) {
+          RensiToast.show(context, context.loc.nav_voice_empty);
+        }
       case VoiceOutcome.nothingHeard:
         RensiToast.show(context, context.loc.bus_voice_nothing);
       case VoiceOutcome.offline:
@@ -348,6 +397,103 @@ class _SearchScreenState extends State<SearchScreen>
         RensiToast.show(context, context.loc.bus_voice_failed, isError: true);
     }
   }
+
+  /// Antes de escuchar: el teclado del sistema tiene su propio micrófono y
+  /// escribiría en el campo por detrás.
+  Future<void> _closeSystemKeyboard() async {
+    _field.unfocus();
+    _stopEditing(goToResults: false);
+    WidgetsBinding.instance.ensureVisualUpdate();
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
+  /// Por qué se ha usado ya la pantalla del sistema. Se explica una vez por
+  /// motivo; después lo recuerda el texto que enseña esa pantalla.
+  static final Set<String> _explained = {};
+
+  /// Escucha aquí mismo. Sin servicio de voz, sin permiso o si falla, abre la
+  /// pantalla de dictado del sistema y dice por qué. Null si no hay nada que
+  /// decir.
+  Future<VoiceResult?> _dictate() async {
+    final service = voiceSearchService;
+    final l = context.loc;
+    final tag = _speechTag(Localizations.localeOf(context));
+    var state = await service.listenState();
+    final system = await service.isAvailable();
+    if (!mounted) return null;
+
+    var chosen = false;
+    if (state == ListenState.ask) {
+      final go = await _askVoice(l.nav_voice_mic_title, l.nav_voice_mic_body, [
+        (l.nav_voice_mic_allow, true),
+        (system ? l.nav_voice_use_system : l.nav_voice_mic_later, false),
+      ]);
+      if (go == null || !mounted) return null;
+      if (go) {
+        state = await service.askMicrophone()
+            ? ListenState.granted
+            : ListenState.denied;
+        if (!mounted) return null;
+      } else if (system) {
+        chosen = true;
+      } else {
+        return null;
+      }
+    }
+
+    if (state == ListenState.granted) {
+      final heard = await service.listen(localeTag: tag);
+      if (!mounted || heard.outcome == VoiceOutcome.cancelled) return null;
+      if (heard.outcome != VoiceOutcome.failed) return heard;
+    }
+
+    final denied = state == ListenState.denied;
+    if (!system) {
+      if (!denied) return const VoiceResult(VoiceOutcome.failed);
+      RensiToast.show(context, l.nav_voice_mic_denied, isError: true);
+      return null;
+    }
+    final why = switch (state) {
+      ListenState.denied => l.nav_voice_system_denied,
+      ListenState.granted => l.nav_voice_system_failed,
+      _ => null,
+    };
+    if (why != null && !chosen && _explained.add(state.name)) {
+      final go = await _askVoice(l.nav_voice_mic_title,
+          denied ? '$why ${l.nav_voice_system_fix}' : why,
+          [(l.nav_voice_use_system, true)]);
+      if (go == null || !mounted) return null;
+    }
+    final result = await service.dictate(
+      localeTag: tag,
+      prompt: why ?? l.search_placeholder,
+    );
+    _voiceEcho = Timer(_voiceEchoTime, () {
+      if (!mounted) return;
+      setState(() {});
+      _tryGoToResults();
+    });
+    return result;
+  }
+
+  /// Null si se cierra con ATRÁS: no se hace nada.
+  Future<bool?> _askVoice(
+          String title, String message, List<(String, bool)> options) =>
+      showRensiDialog<bool>(
+        context,
+        title: title,
+        message: message,
+        actions: [
+          for (final (i, (label, value)) in options.indexed)
+            RensiDialogAction(
+              label: label,
+              value: value,
+              autofocus: i == 0,
+              style:
+                  i == 0 ? RensiButtonStyle.primary : RensiButtonStyle.secondary,
+            ),
+        ],
+      );
 
   /// La app sabe el idioma pero no el país; el reconocedor acierta más con el
   /// acento del equipo («es-PE» en vez de «es»).
@@ -366,12 +512,15 @@ class _SearchScreenState extends State<SearchScreen>
     if (!mounted) return;
     if (_editing) _stopEditing(goToResults: false);
     _setQuery(text);
+    _model.searchNow();
     _model.rememberIfFound(text);
     if (_isTv) {
       _goToResults = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _tryGoToResults();
       });
+      // Repetir la misma frase no cambia nada y no pediría fotograma.
+      WidgetsBinding.instance.ensureVisualUpdate();
     } else {
       _field.unfocus();
     }
@@ -641,14 +790,26 @@ class _SearchScreenState extends State<SearchScreen>
   @override
   Widget build(BuildContext context) {
     final drillIsRoute = _enteredByPerson && _model.drill != null;
+    return ValueListenableBuilder(
+      valueListenable: voiceSearchService.listening,
+      builder: (context, heard, _) =>
+          _page(context, drillIsRoute, _voiceBusy ? heard : null),
+    );
+  }
+
+  Widget _page(
+      BuildContext context, bool drillIsRoute, VoiceListening? heard) {
     return PopScope(
-      canPop: !_editing &&
+      canPop: heard == null &&
+          !_editing &&
           !_keepsQuery &&
           !_backToAll &&
           (_model.drill == null || drillIsRoute),
       onPopInvokedWithResult: (popped, _) {
         if (popped) {
           _returnPlaylist();
+        } else if (heard != null) {
+          voiceSearchService.stopListening();
         } else if (_editing) {
           _stopEditing(goToResults: false);
         } else if (_model.drill == null && _backToAll) {
@@ -672,18 +833,19 @@ class _SearchScreenState extends State<SearchScreen>
             return true;
           },
         },
-        child: _root(context),
+        child: _root(context, heard),
       ),
     );
   }
 
-  Widget _root(BuildContext context) => Focus(
+  Widget _root(BuildContext context, VoiceListening? heard) => Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _onRootKey,
         child: RensiScreen(
           child: Builder(
-            builder: (context) => _isTv ? _tv(context) : _touch(context),
+            builder: (context) => 
+                _isTv ? _tv(context, heard) : _touch(context, heard),
           ),
         ),
       );
@@ -718,7 +880,7 @@ class _SearchScreenState extends State<SearchScreen>
         end: end,
       );
 
-  Widget _tv(BuildContext context) {
+  Widget _tv(BuildContext context, VoiceListening? heard) {
     final m = RensiMetrics.of(context);
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return Row(
@@ -737,12 +899,12 @@ class _SearchScreenState extends State<SearchScreen>
               child: SingleChildScrollView(
                 padding: EdgeInsets.only(bottom: m.marginV),
                 child: SearchKeyboard(
-                  query: _model.query,
+                  query: heard?.text ?? _model.query,
                   onKey: (c) => _append(c.toLowerCase()),
                   onBackspace: _backspace,
                   onClear: () => _setQuery(''),
-                  onVoice: _voiceAvailable && !_voiceBusy ? _startVoice : null,
-                  voiceBusy: _voiceBusy,
+                  onVoice: _voiceAvailable && !_voiceHeld ? _startVoice : null,
+                  voiceBusy: _voiceHeld,
                   onSystemKeyboard: _editWithSystemKeyboard,
                   onResults: _enterResults,
                   editor: _editing ? _tvEditor(context) : null,
@@ -777,12 +939,14 @@ class _SearchScreenState extends State<SearchScreen>
                   const SizedBox(height: RensiSpace.s2),
                   Expanded(
                     child: LayoutBuilder(
-                      builder: (_, box) => _results(box.maxWidth),
+                      builder: (_, box) => heard == null
+                          ? _results(box.maxWidth)
+                          : SearchListening(heard: heard),
                     ),
                   ),
                   // Los carriles llevan su línea de datos debajo; una rejilla,
                   // una sola y fija, para no moverla con cada fila.
-                  if (_isGrid)
+                  if (_isGrid && heard == null)
                     Padding(
                       padding: EdgeInsetsDirectional.fromSTEB(
                           8, RensiSpace.s1, m.marginH, m.marginV),
@@ -852,7 +1016,7 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _touch(BuildContext context) {
+  Widget _touch(BuildContext context, VoiceListening? heard) {
     final m = RensiMetrics.of(context);
     return SafeArea(
       bottom: false,
@@ -862,7 +1026,11 @@ class _SearchScreenState extends State<SearchScreen>
           _filters(start: m.marginH, end: m.marginH),
           const SizedBox(height: RensiSpace.s2),
           Expanded(
-            child: LayoutBuilder(builder: (_, box) => _results(box.maxWidth)),
+            child: LayoutBuilder(
+              builder: (_, box) => heard == null
+                  ? _results(box.maxWidth)
+                  : SearchListening(heard: heard),
+            ),
           ),
         ],
       ),
@@ -923,7 +1091,7 @@ class _SearchScreenState extends State<SearchScreen>
                       action(RensiIcons.close, l.bus_clear_query, clearQuery),
                     if (_voiceAvailable)
                       action(RensiIcons.mic, l.search_voice,
-                          _voiceBusy ? null : _startVoice),
+                          _voiceHeld ? null : _startVoice),
                   ],
                 ),
               ),

@@ -62,6 +62,9 @@ class MainActivity : AudioServiceActivity() {
     private val voiceRequestCode = 0x5645 // 'VE'
     private var pendingVoiceResult: MethodChannel.Result? = null
 
+    // Dictation inside the search screen, with no overlay.
+    private var voiceListener: VoiceListener? = null
+
     // Searches coming from the Assistant / Google TV global search.
     private val assistantSearch = AssistantSearch()
 
@@ -196,15 +199,21 @@ class MainActivity : AudioServiceActivity() {
                 }
             })
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, voiceChannel)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
+        val voice = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, voiceChannel)
+        val listener = VoiceListener(this, voice)
+        voiceListener = listener
+        voice.setMethodCallHandler { call, result ->
+                if (!listener.handle(call, result)) when (call.method) {
                     "isVoiceAvailable" -> result.success(isVoiceAvailable())
                     "startVoiceSearch" -> startVoiceSearch(
                         call.argument<String>("locale"),
                         call.argument<String>("prompt"),
                         result,
                     )
+                    "cancelVoiceSearch" -> {
+                        cancelVoiceSearch()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -460,7 +469,22 @@ class MainActivity : AudioServiceActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    override fun onStop() {
+        voiceListener?.onStop()
+        super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        voiceListener?.onPermissionsResult(requestCode, grantResults)
+    }
+
     override fun onDestroy() {
+        voiceListener?.onDestroy()
         // Same for a dictation in flight: its answer, if any, goes to the next
         // instance (see onVoiceResult).
         pendingVoiceResult?.let {
@@ -625,6 +649,9 @@ class MainActivity : AudioServiceActivity() {
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
+            // The words show up in the overlay while they are being said, where
+            // the recognizer supports it.
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             if (!prompt.isNullOrBlank()) {
                 putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
             }
@@ -639,6 +666,18 @@ class MainActivity : AudioServiceActivity() {
             pendingVoiceResult = null
             result.error("unavailable", null, null)
         }
+    }
+
+    // Gives up on the dictation in flight and takes its overlay off the screen.
+    // Its late onActivityResult finds nobody waiting, and closing brings no text.
+    private fun cancelVoiceSearch() {
+        val pending = pendingVoiceResult ?: return
+        pendingVoiceResult = null
+        try {
+            finishActivity(voiceRequestCode)
+        } catch (_: Exception) {
+        }
+        pending.success(null)
     }
 
     // Text, null when the user closed it, or an error code that

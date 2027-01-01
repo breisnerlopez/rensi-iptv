@@ -99,6 +99,8 @@ class MovieDetail {
   final Duration? duration;
   final String? poster;
   final String? backdrop;
+
+  /// El del proveedor, que puede estar retirado. Ver `trailerCandidates`.
   final String? trailerKey;
   final int? tmdbId;
   final MediaTech tech;
@@ -218,10 +220,8 @@ class MovieDetail {
         if (cleanText(tmdb?.backdropPath) != null) tmdb!.backdropUrl,
       ]),
       trailerKey:
-          fixed?.bestTrailer?.key ??
           youtubeKey(text(['youtube_trailer'])) ??
-          youtubeKey(vod?.youtubeTrailer) ??
-          tmdb?.bestTrailer?.key,
+          youtubeKey(vod?.youtubeTrailer),
       tmdbId:
           fixed?.id ??
           positiveInt(info['tmdb_id']) ??

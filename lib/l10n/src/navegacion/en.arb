@@ -127,5 +127,18 @@
   "nav_home_locked_title": "Some content is protected with a PIN",
   "nav_home_locked_hint": "Enter the PIN to see your movies and series here.",
   "nav_settings_no_list_help": "Language, text size, casting, Drive and diagnostics",
-  "nav_home_loading": "Loading your playlist…"
+  "nav_home_loading": "Loading your playlist…",
+  "nav_voice_empty": "Voice input returned no text. Press Voice to try again or use the keyboard.",
+  "nav_voice_opening": "Opening the microphone…",
+  "nav_voice_listening": "Listening…",
+  "nav_voice_hint": "Say a title, a channel or a person. BACK cancels.",
+  "nav_voice_mic_title": "Search by voice",
+  "nav_voice_mic_body": "Android will ask for permission to use the microphone. It only listens when you press Voice. Your device’s speech service processes the audio, not Rensi: Rensi receives the text and does not record or store your voice.",
+  "nav_voice_mic_allow": "Continue",
+  "nav_voice_mic_later": "Not now",
+  "nav_voice_mic_denied": "Rensi does not have microphone permission. Turn it on in Android settings or use the keyboard.",
+  "nav_voice_use_system": "Use Google voice input",
+  "nav_voice_system_denied": "No microphone permission: using Google’s screen.",
+  "nav_voice_system_fix": "To dictate inside Rensi, turn on the microphone in Android settings.",
+  "nav_voice_system_failed": "The speech service is not responding: using Google’s screen."
 }

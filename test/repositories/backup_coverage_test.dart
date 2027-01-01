@@ -510,6 +510,7 @@ const _nativePrefs = {
   'tvhome_posters': 'carteles ya preparados para el Inicio de Google TV',
   'FlutterSharedPreferences':
       'las de Dart: el buscador del sistema solo lee las categorías ocultas',
+  'voice': 'si Android ya no pregunta por el micrófono: es de este aparato',
   'tvhome_retry': 'reintentos pendientes de publicar en el Inicio de este '
       'aparato; se ponen a cero al abrir la app',
 };
