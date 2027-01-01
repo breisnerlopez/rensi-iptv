@@ -1,0 +1,5 @@
+{
+  "buf_live_title": "Puffer für Live-TV",
+  "buf_live_hint": "Du siehst die Sender mit höchstens dieser Verzögerung; dafür übersteht das Bild Verbindungsabbrüche. Der Puffer baut sich nach und nach auf, ohne Wartezeit beim Öffnen des Senders.",
+  "buf_live_seconds": "{n} s"
+}

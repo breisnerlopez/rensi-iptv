@@ -1,0 +1,5 @@
+{
+  "buf_live_title": "Canlı TV arabelleği",
+  "buf_live_hint": "Kanalları en fazla bu kadar gecikmeyle izlersiniz; karşılığında bağlantı kesintilerinde görüntü kaybolmaz. Kanal açılırken beklemeden, yavaş yavaş dolar.",
+  "buf_live_seconds": "{n} sn"
+}

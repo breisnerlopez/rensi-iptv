@@ -1,0 +1,12 @@
+{
+  "buf_live_title": "Live TV buffer",
+  "buf_live_hint": "You watch channels up to that far behind in exchange for riding out connection drops without losing the picture. It builds up gradually, with no wait when a channel opens.",
+  "buf_live_seconds": "{n} s",
+  "@buf_live_seconds": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
+}
