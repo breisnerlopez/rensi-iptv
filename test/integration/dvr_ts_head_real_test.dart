@@ -54,7 +54,12 @@ void main() {
         configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn));
     final problems = <String>[];
     player.stream.log.listen((l) {
-      if (l.prefix.contains('ffmpeg/video')) problems.add(l.text.trim());
+      // Quejas de los decodificadores: de vídeo y de sonido.
+      if (l.prefix.contains('ffmpeg/video') ||
+          l.prefix.contains('ffmpeg/audio') ||
+          l.text.contains('Error decoding')) {
+        problems.add('${l.prefix}: ${l.text.trim()}');
+      }
     });
     final mpv = player.platform as NativePlayer;
     await mpv.setProperty('ao', 'null');
@@ -102,23 +107,29 @@ void main() {
       expect(await tidyTsHead(file.path), TsHeadResult.trimmed);
       final tidy = file.readAsBytesSync();
       expect(tidy.length, original.length, reason: 'no cambia de tamaño');
-      final (video, offset) = firstCleanVideoPacket(original)!;
+      final (:pmt, :video, :offset) = firstCleanVideoPacket(original)!;
       expect(offset, greaterThan(2 * packet));
-      // El último fotograma de vídeo (a medias): también relleno.
-      var lastFrame = 0;
+      // Lo último de cada pista (a medias): también relleno.
+      final lastStart = <int, int>{};
       for (var i = 0; i < original.length; i += packet) {
-        if (pidOf(original, i) == video && original[i + 1] & 0x40 != 0) {
-          lastFrame = i;
+        final pid = pidOf(original, i);
+        if (pid >= 0x20 && pid != pmt && pid != 0x1fff &&
+            original[i + 1] & 0x40 != 0) {
+          lastStart[pid] = i;
         }
       }
+      expect(lastStart.length, 3, reason: 'vídeo y dos pistas de sonido');
+      final lastFrame = lastStart[video]!;
       expect(lastFrame, greaterThan(offset));
       var nulled = 0, tail = 0;
       for (var i = 0; i < tidy.length; i += packet) {
         expect(tidy[i], 0x47);
         final was = pidOf(original, i);
-        if (was == video && (i < offset || i >= lastFrame)) {
-          expect(pidOf(tidy, i), 0x1fff, reason: 'vídeo suelto: relleno');
-          i < offset ? nulled++ : tail++;
+        final loose = was == video && i < offset;
+        final cut = lastStart[was] != null && i >= lastStart[was]!;
+        if (loose || cut) {
+          expect(pidOf(tidy, i), 0x1fff, reason: 'suelto: relleno');
+          loose ? nulled++ : tail++;
         } else {
           // Tablas, sonido y todo lo de en medio, intactos.
           expect(Uint8List.sublistView(tidy, i, i + packet),
@@ -126,7 +137,7 @@ void main() {
         }
       }
       expect(nulled, greaterThan(0));
-      expect(tail, greaterThan(0));
+      expect(tail, greaterThanOrEqualTo(3));
 
       final (after, duration) = await play(file.path);
       expect(after, isEmpty,

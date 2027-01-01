@@ -88,7 +88,7 @@ void main() {
       // Errores del reproductor y cualquier queja del decodificador de vídeo
       // (un principio o un final a medias, un empalme mal cosido).
       player.stream.log.listen((l) {
-        if (l.level == 'error' || l.prefix.contains('ffmpeg/video')) {
+        if (l.level == 'error' || l.prefix.contains('ffmpeg/')) {
           problems.add('${l.prefix}: ${l.text.trim()}');
         }
       });

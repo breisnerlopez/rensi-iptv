@@ -54,8 +54,10 @@ void main() {
     EventBus().emit('player_content_item_index_changed', 1);
     await d.hasta(() => !dvr.isRecording, 10);
     expect(dvr.isRecording, isFalse, reason: 'zapear cierra la grabación');
-    await t.pump();
-    expect(find.textContaining('se cerró al cambiar de canal'), findsOneWidget);
+    // El aviso sale cuando el archivo ya está cerrado y ordenado.
+    final notice = find.textContaining('se cerró al cambiar de canal');
+    await d.hasta(() => notice.evaluate().isNotEmpty, 10);
+    expect(notice, findsOneWidget);
     expect(File(first).lengthSync(), greaterThan(20 * 1024));
     expect(File(first).lengthSync() % 188, 0);
     final size = File(first).lengthSync();

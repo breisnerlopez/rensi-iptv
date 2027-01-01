@@ -42,7 +42,7 @@ Future<TsHeadResult> tidyTsHead(String path, {int scan = kTsHeadScan}) async {
     final head = await file.read(size);
     final cut = firstCleanVideoPacket(head);
     if (cut == null) return TsHeadResult.unknown;
-    final (video, offset) = cut;
+    final (:pmt, :video, :offset) = cut;
     var changed = false;
     for (var i = 0; i < offset; i += _packet) {
       if (_pid(head, i) != video) continue;
@@ -56,7 +56,7 @@ Future<TsHeadResult> tidyTsHead(String path, {int scan = kTsHeadScan}) async {
       await file.setPosition(0);
       await file.writeFrom(head, 0, offset);
     }
-    await _tidyTail(file, length, video, keepFrom: offset);
+    await _tidyTail(file, length, pmt, keepFrom: offset);
     await file.flush();
     return changed ? TsHeadResult.trimmed : TsHeadResult.clean;
   } catch (_) {
@@ -68,10 +68,11 @@ Future<TsHeadResult> tidyTsHead(String path, {int scan = kTsHeadScan}) async {
   }
 }
 
-/// El final: la copia se corta en cualquier paquete, y el último fotograma
-/// queda a medias (otro error de decodificación, justo al acabar). Se anulan
-/// sus paquetes: desde el último comienzo de fotograma de vídeo.
-Future<void> _tidyTail(RandomAccessFile file, int length, int video,
+/// El final: la copia se corta en cualquier paquete, y lo último de cada
+/// pista (un fotograma, un trozo de sonido) queda a medias: otro error de
+/// decodificación, justo al acabar. Se anulan los paquetes de cada pista desde
+/// su último comienzo. Las tablas ([pmt] y las de PID bajo) no se tocan.
+Future<void> _tidyTail(RandomAccessFile file, int length, int pmt,
     {required int keepFrom}) async {
   const span = 2 * 1024 * 1024;
   final whole = length ~/ _packet * _packet;
@@ -81,20 +82,24 @@ Future<void> _tidyTail(RandomAccessFile file, int length, int video,
   if (from >= whole) return;
   await file.setPosition(from);
   final tail = await file.read(whole - from);
-  int? last;
+  bool track(int pid) => pid >= 0x20 && pid != pmt && pid != 0x1fff;
+  final last = <int, int>{};
   for (var i = 0; i + _packet <= tail.length; i += _packet) {
     if (tail[i] != 0x47) return;
-    if (_pid(tail, i) == video && tail[i + 1] & 0x40 != 0) last = i;
+    final pid = _pid(tail, i);
+    if (track(pid) && tail[i + 1] & 0x40 != 0) last[pid] = i;
   }
-  if (last == null) return;
-  for (var i = last; i + _packet <= tail.length; i += _packet) {
-    if (_pid(tail, i) != video) continue;
+  if (last.isEmpty) return;
+  final first = last.values.reduce((a, b) => a < b ? a : b);
+  for (var i = first; i + _packet <= tail.length; i += _packet) {
+    final start = last[_pid(tail, i)];
+    if (start == null || i < start) continue;
     tail[i + 1] = 0x1f;
     tail[i + 2] = 0xff;
     tail[i + 3] = 0x10;
   }
-  await file.setPosition(from + last);
-  await file.writeFrom(tail, last);
+  await file.setPosition(from + first);
+  await file.writeFrom(tail, first);
 }
 
 int _pid(Uint8List d, int i) => ((d[i + 1] & 0x1f) << 8) | d[i + 2];
@@ -108,9 +113,10 @@ int? _payload(Uint8List d, int i) {
   return at < i + _packet ? at : null;
 }
 
-/// El PID de vídeo de [head] y el desplazamiento de su primer paquete que
-/// empieza una imagen completa; null si no se encuentra.
-(int pid, int offset)? firstCleanVideoPacket(Uint8List head) {
+/// Los PID de la tabla de pistas y del vídeo de [head], y el desplazamiento
+/// del primer paquete de vídeo que empieza una imagen completa; null si no se
+/// encuentra.
+({int pmt, int video, int offset})? firstCleanVideoPacket(Uint8List head) {
   if (head.length < _packet || head[0] != 0x47) return null;
   int? pmt, video;
   var type = 0;
@@ -151,7 +157,7 @@ int? _payload(Uint8List d, int i) {
       continue;
     }
     if (pid != video || !starts) continue;
-    if (_entryPoint(head, i, type)) return (video, i);
+    if (_entryPoint(head, i, type)) return (pmt: pmt!, video: video, offset: i);
   }
   return null;
 }
