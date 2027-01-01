@@ -478,6 +478,8 @@ const _files = {
       'escribir cada vez',
   'lib/playback/live_relay/live_relay.dart':
       'la grabación de un canal: un vídeo de este aparato, no un ajuste',
+  'lib/services/dvr/ts_head.dart':
+      'ordena los extremos de una grabación recién cerrada (el propio vídeo)',
   'lib/services/dvr_service.dart':
       'prueba de que se puede escribir en la carpeta de grabaciones; se borra',
   'lib/services/backup_service.dart': 'instantáneas antes de restaurar',
