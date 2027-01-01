@@ -94,5 +94,9 @@
   "trk_unmark_q": "Ce sera aussi retiré de votre historique Trakt",
   "trk_unmark_body": "{count, plural, =0{Trakt effacera toutes les lectures enregistrées, avec leurs dates. Rensi ne pourra pas toutes les rétablir.} other{Trakt effacera toutes les lectures, avec leurs dates : {count} d’après la dernière synchronisation. Rensi ne pourra pas toutes les rétablir.}}",
   "trk_unmark_here": "Ici seulement",
-  "trk_unmark_both": "Ici et sur Trakt"
+  "trk_unmark_both": "Ici et sur Trakt",
+  "trk_send_off_q": "L’envoi vers Trakt est désactivé",
+  "trk_send_off_body": "Rensi l’a peut-être désactivé par erreur lors de la mise à jour. Si vous l’activez, ce que vous regardez à partir de maintenant sera envoyé.",
+  "trk_send_off_keep": "Laisser désactivé",
+  "trk_send_off_on": "Activer"
 }

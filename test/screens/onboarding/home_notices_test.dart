@@ -105,6 +105,44 @@ void main() {
     expect(h.server.plays, isEmpty);
   });
 
+  testWidgets('envío a Trakt apagado al actualizar: pregunta una vez', (
+    tester,
+  ) async {
+    TraktConfig.debugClientId = 'app';
+    addTearDown(() => TraktConfig.debugClientId = null);
+    late final TraktHarness h;
+    addTearDown(() => h.service.dispose());
+    await tester.runAsync(() async {
+      h = TraktHarness(db: GetIt.instance<AppDatabase>());
+      await h.connect();
+      await h.service
+          .updateSettings(() => UserPreferences.setTraktSend(false));
+      h.service.store.askSendOff = true;
+    });
+    await pumpOn(
+      tester,
+      tv: true,
+      RensiScreen(
+        child: ListView(
+          children: [
+            HomeNotices(updater: updater(), trakt: h.service),
+            RensiButton(label: 'Película', autofocus: true, onPressed: () {}),
+          ],
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('El envío a Trakt está apagado'), findsOneWidget);
+    expect(focusedLabel(), 'Película', reason: 'no roba el foco');
+    await up(tester);
+    expect(focusedLabel(), 'Dejarlo apagado');
+    await right(tester);
+    await ok(tester);
+    await real(tester);
+    expect(find.text('El envío a Trakt está apagado'), findsNothing);
+    expect(h.service.settings.send, isTrue);
+  });
+
   testWidgets('Trakt cerró la sesión: lo dice y ofrece volver a conectar', (
     tester,
   ) async {

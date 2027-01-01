@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import '../repositories/user_preferences.dart';
 
 class LocaleProvider extends ChangeNotifier {
@@ -23,6 +24,7 @@ class LocaleProvider extends ChangeNotifier {
     _locale = locale;
     await UserPreferences.setLocale(locale.languageCode);
     notifyListeners();
+    GlyphGuard.newLetters();
   }
 
   Future<void> clearLocale() async {

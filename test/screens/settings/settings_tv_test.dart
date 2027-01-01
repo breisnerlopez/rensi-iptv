@@ -105,6 +105,82 @@ void main() {
       expect(title(last), findsNWidgets(2));
     });
 
+    testWidgets('la primera repetición no monta el panel por el que pasa',
+        (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      const key = LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyDownEvent(key);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.sendKeyRepeatEvent(key);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(focusedLabel(), 'Reproducción');
+      expect(find.text('Reproducción'), findsOneWidget);
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('una sección larga se monta por tandas, y DERECHA no espera a la '
+        'última', (tester) async {
+      await seedSource(tester);
+      await pumpTv(tester, const SettingsScreen());
+      int rows() => find
+          .descendant(
+              of: find.byType(GradualColumn), matching: find.byType(KeyedSubtree))
+          .evaluate()
+          .where((e) => '${e.widget.key}'.contains('f:ajustes:'))
+          .length;
+      await down(tester, times: 2);
+      expect(focusedLabel(), 'Reproducción');
+      final all = rows();
+      expect(all, greaterThan(GradualColumn.first + GradualColumn.more));
+      await up(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      final steps = <int>[rows()];
+      expect(steps.first, lessThanOrEqualTo(GradualColumn.first));
+      while (tester.binding.hasScheduledFrame) {
+        await tester.pump(const Duration(milliseconds: 16));
+        steps.add(rows());
+      }
+      expect(steps.last, all);
+      for (var i = 1; i < steps.length; i++) {
+        expect(steps[i] - steps[i - 1], lessThanOrEqualTo(GradualColumn.more));
+      }
+
+      await up(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await right(tester);
+      expect(rows(), all);
+      expect(focusedLabel(), isNot('Reproducción'), reason: 'ya está dentro');
+    });
+
+    testWidgets('las filas que aparecen después del montaje también salen',
+        (tester) async {
+      Future<int> show(int n) async {
+        await tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            child: GradualColumn(children: [
+              for (var i = 0; i < n; i++) SizedBox(key: ValueKey(i), height: 9),
+            ]),
+          ),
+        ));
+        return find.byType(SizedBox).evaluate().length;
+      }
+
+      expect(await show(6), GradualColumn.first);
+      await show(8); // crece a medio montar
+      await tester.pumpAndSettle();
+      expect(find.byType(SizedBox), findsNWidgets(8));
+      expect(await show(12), 12, reason: 'ya estaban todas');
+      expect(await show(3), 3);
+      expect(await show(7), 7);
+    });
+
     testWidgets('DERECHA antes de que se monte entra en la sección enfocada, '
         'no en la anterior', (tester) async {
       await seedSource(tester);

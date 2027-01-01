@@ -94,5 +94,9 @@
   "trk_unmark_q": "También se quitará de tu historial de Trakt",
   "trk_unmark_body": "{count, plural, =0{Trakt borrará todas las reproducciones que tenga, con sus fechas. Rensi no podrá recuperarlas todas.} other{Trakt borrará todas las reproducciones, con sus fechas: {count} según la última sincronización. Rensi no podrá recuperarlas todas.}}",
   "trk_unmark_here": "Solo aquí",
-  "trk_unmark_both": "Aquí y en Trakt"
+  "trk_unmark_both": "Aquí y en Trakt",
+  "trk_send_off_q": "El envío a Trakt está apagado",
+  "trk_send_off_body": "Rensi pudo apagarlo por error al actualizar. Si lo enciendes, se envía lo que veas a partir de ahora.",
+  "trk_send_off_keep": "Dejarlo apagado",
+  "trk_send_off_on": "Encender"
 }

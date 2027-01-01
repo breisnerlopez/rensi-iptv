@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/input/remote_key_interceptor.dart';
@@ -83,6 +84,7 @@ Future<void> main() async {
   startEpgBackground();
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
+  unawaited(GlyphGuard.install()); // letras que el motor deja en blanco
   runApp(
     MultiProvider(
       providers: [
@@ -221,7 +223,10 @@ class MyApp extends StatelessWidget {
       // Material 3 look so the heavier strokes never bleed into a touch
       // UI that doesn't need them.
       navigatorKey: appNavigatorKey,
-      navigatorObservers: [if (kRensiQa) QaNavObserver()],
+      navigatorObservers: [
+        GlyphGuard.observer,
+        if (kRensiQa) QaNavObserver(),
+      ],
       // Márgenes de pantalla y PIN de la app: alrededor de todo.
       builder: (context, child) => SettingsAppFrame(child: Builder(builder: (context) {
         if (child == null) return const SizedBox.shrink();
