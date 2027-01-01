@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<!-- Solo se carga código de esta página y las dos bibliotecas de Google
+     (identidad y selector). Nada de terceros. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; frame-src https://accounts.google.com https://docs.google.com https://drive.google.com https://content.googleapis.com; connect-src 'self' https://accounts.google.com https://apis.google.com https://www.googleapis.com; img-src 'self' data: https://*.gstatic.com https://*.googleusercontent.com https://*.google.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Rensi IPTV · Google Drive</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+  <p class="marca">Rensi IPTV</p>
+  <h1 data-t="titulo">Vincular Google Drive</h1>
+  <p id="intro" class="intro" data-t="introSolo">Elige los vídeos de tu Google Drive que quieres ver en Rensi.</p>
+
+  <noscript>
+    <p class="aviso">Esta página necesita JavaScript. · This page needs JavaScript.</p>
+  </noscript>
+
+  <section id="paso1" hidden aria-labelledby="paso1-titulo">
+    <h2 id="paso1-titulo"><span class="num" aria-hidden="true">1</span> <span data-t="paso1">Conecta la tele</span></h2>
+    <p class="etiqueta" data-t="codigo">Código de la tele</p>
+    <p id="codigo" class="codigo" translate="no"></p>
+    <a id="conectar" class="boton principal" target="_blank" rel="noopener" data-t="conectar">Conectar la tele</a>
+    <p class="nota" data-t="paso1Nota"></p>
+    <p id="paso1-hecho" class="estado" role="status" hidden data-t="paso1Hecho"></p>
+  </section>
+
+  <section id="paso2" aria-labelledby="paso2-titulo">
+    <h2 id="paso2-titulo"><span id="num2" class="num" aria-hidden="true" hidden>2</span> <span data-t="paso2">Elige tus vídeos</span></h2>
+    <button id="elegir" class="boton" type="button" disabled data-t="elegir">Elegir mis vídeos</button>
+    <p class="nota" data-t="paso2Nota"></p>
+    <div id="resultado" class="estado" role="status" aria-live="polite"></div>
+  </section>
+
+  <footer>
+    <p data-t="soloLee"></p>
+    <p><a href="privacidad.html" data-t="privacidad">Privacidad</a></p>
+  </footer>
+</main>
+<script src="config.js"></script>
+<script src="textos.js"></script>
+<script src="logica.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
