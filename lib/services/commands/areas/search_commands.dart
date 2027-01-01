@@ -45,27 +45,29 @@ class ProviderGate {
   final int perMinute, perSessionPerMinute;
   final DateTime Function() _now;
 
-  final _flying = <String, Future<bool>>{};
+  final _flying = <String, Future<GateReply>>{};
   final _known = <String, (bool, DateTime)>{};
   final _spent = <(String, DateTime)>[];
 
   /// Cuántas consultas han salido de verdad (pruebas, diagnóstico).
   int fetched = 0;
 
-  /// Consulta [key] si toca. true = el proveedor contestó (ahora o hace
-  /// menos de [cacheFor]) y lo que trajo ya está guardado.
-  Future<bool> ask(String key, {String session = ''}) {
+  /// Consulta [key] si toca. [GateReply.yes] = el proveedor contestó (ahora
+  /// o hace menos de [cacheFor]) y lo que trajo ya está guardado;
+  /// [GateReply.no] = contestó que no hay, o falló; [GateReply.limited] = se
+  /// pasó el tope y NO se ha preguntado: que vuelva a intentarlo luego.
+  Future<GateReply> ask(String key, {String session = ''}) {
     final now = _now();
     final known = _known[key];
     if (known != null && now.difference(known.$2) < cacheFor) {
-      return Future.value(known.$1);
+      return Future.value(known.$1 ? GateReply.yes : GateReply.no);
     }
     final flying = _flying[key];
     if (flying != null) return flying;
     _spent.removeWhere((s) => now.difference(s.$2) >= const Duration(minutes: 1));
     if (_spent.length >= perMinute ||
         _spent.where((s) => s.$1 == session).length >= perSessionPerMinute) {
-      return Future.value(false);
+      return Future.value(GateReply.limited);
     }
     _spent.add((session, now));
     fetched++;
@@ -81,9 +83,16 @@ class ProviderGate {
         _known[key] = (ok, _now());
         _flying.remove(key); // ignore: unawaited_futures
       }
-      return ok;
+      return ok ? GateReply.yes : GateReply.no;
     }();
   }
+}
+
+enum GateReply { yes, no, limited }
+
+/// El tope de consultas al proveedor no deja contestar ahora (`rate`).
+class ProviderLimited implements Exception {
+  const ProviderLimited();
 }
 
 /// La búsqueda de la app de la TV.
@@ -117,10 +126,11 @@ abstract class SearchHost {
   });
 
   /// Abre en la TV la ficha de [key]. Devuelve `opened` o un código de
-  /// [CompanionCode] (`not_found`, `parental`, `in_player`, `no_source`).
+  /// [CompanionCode] (`not_found`, `parental`, `in_player`, `no_source`), o
+  /// `rate` si abrirla haría preguntar al proveedor por encima del tope.
   Future<String> showDetail(
       CatalogKey key, String Function(String url) urlKey,
-      {String from = ''});
+      {String from = '', String session = ''});
 }
 
 abstract final class SearchCommands {
@@ -217,7 +227,13 @@ List<AppCommand> searchCommands(SearchHost host) {
         run: (c, a) async {
           final show = ShowKey.fromJson(wireMap(a['show']));
           if (show == null) return const CommandResult.error(CommandError.bad);
-          final items = await host.episodes(show, session: sessionOf(c));
+          final List<CatalogEntry>? items;
+          try {
+            items = await host.episodes(show, session: sessionOf(c));
+          } on ProviderLimited {
+            // No es «sin episodios»: es «ahora no se puede preguntar».
+            return const CommandResult.error(CommandError.rate);
+          }
           if (items == null) {
             return const CommandResult.error(CompanionCode.notFound);
           }
@@ -232,8 +248,12 @@ List<AppCommand> searchCommands(SearchHost host) {
         run: (c, a) async {
           final key = CatalogKey.fromArgs(a);
           if (key == null) return const CommandResult.error(CommandError.bad);
-          final code =
-              await host.showDetail(key, urlKeyOf(c), from: c.deviceName);
+          // Lo que la TV pregunta al que está delante no se tapa con una ficha.
+          if (TvOnlyPrompts.active) {
+            return const CommandResult.error(HandoffCode.busy);
+          }
+          final code = await host.showDetail(key, urlKeyOf(c),
+              from: c.deviceName, session: sessionOf(c));
           return code == SearchCommands.opened
               ? const CommandResult.ok({'code': SearchCommands.opened})
               : CommandResult.error(code);

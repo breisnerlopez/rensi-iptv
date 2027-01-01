@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/companion_tv_host.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
@@ -581,7 +582,52 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('una hoja o un menú no son una pregunta: se recorren',
+    testWidgets('«¿Borrar la lista?» (diálogo de la app, showRensiDialog): OK '
+        'desde fuera no lo confirma', (tester) async {
+      await home(tester);
+      bool? answer;
+      var answered = false;
+      // El foco en «Borrar», como lo dejaría quien va a confirmarlo.
+      unawaited(showRensiDialog<bool>(
+        nav.context,
+        title: '¿Borrar la lista?',
+        message: 'Se borrará de esta TV.',
+        actions: const [
+          RensiDialogAction(label: 'Cancelar', value: false),
+          RensiDialogAction(
+              label: 'Borrar',
+              value: true,
+              style: RensiButtonStyle.destructive,
+              autofocus: true),
+        ],
+      ).then((a) {
+        answered = true;
+        answer = a;
+      }));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('¿Borrar la lista?'), findsOneWidget);
+      await refuses(tester, 'borrar lista');
+      expect(answered, isFalse, reason: 'nadie pulsó «Borrar» desde fuera');
+      expect(answer, isNull);
+      nav.pop(false);
+      await tester.pump(const Duration(seconds: 1));
+      expect(answer, isFalse);
+    });
+
+    testWidgets('un menú emergente tampoco se maneja desde fuera',
+        (tester) async {
+      await home(tester);
+      unawaited(showMenu<int>(
+          context: nav.context,
+          position: RelativeRect.fill,
+          items: const [PopupMenuItem(value: 1, child: Text('Borrar'))]));
+      await tester.pumpAndSettle();
+      await refuses(tester, 'menú');
+      nav.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('una hoja de opciones no es una pregunta: se recorre',
         (tester) async {
       await home(tester);
       unawaited(showModalBottomSheet<void>(
@@ -601,18 +647,20 @@ void main() {
     late List<String> asked;
     late AppSearchHost search;
     late _CountingHandoff handoff;
+    var answer = false;
 
     setUp(() async {
       await setUpHarness();
       AppState.currentPlaylist = await seedXtreamHome(harnessDb);
       await SearchRepository.instance.warmUp();
       asked = [];
+      answer = false;
       handoff = _CountingHandoff();
       search = AppSearchHost(
           handoff: handoff,
           provider: ProviderGate((key) async {
             asked.add(key);
-            return false; // el proveedor no tiene nada (o no contesta)
+            return answer; // false: el proveedor no tiene nada (o no contesta)
           }));
     });
     tearDown(tearDownHarness);
@@ -631,12 +679,20 @@ void main() {
         expect(await search.episodes(real, session: 'guest:'), isEmpty);
       }
       expect(asked, hasLength(1));
+      // Otras series, ya por encima del tope de quien pregunta: lo dice.
+      await search.episodes(ShowKey('series_1_series_2', real.source),
+          session: 'guest:');
+      await expectLater(
+          search.episodes(ShowKey('series_1_series_3', real.source),
+              session: 'guest:'),
+          throwsA(isA<ProviderLimited>()));
+      expect(asked, hasLength(2));
       // Y diez a la vez de otra serie: una.
       final other = ShowKey('series_1_series_1', real.source);
       await Future.wait([
         for (var i = 0; i < 10; i++) search.episodes(other, session: 'web:$i')
       ]);
-      expect(asked, hasLength(2));
+      expect(asked, hasLength(3));
     });
 
     test('«Ver en la TV» con episodios inventados: tope, y no se abre nada',
@@ -646,7 +702,7 @@ void main() {
           .items
           .single
           .source;
-      final codes = <String>{};
+      final codes = <String>[];
       for (var i = 0; i < 30; i++) {
         codes.add(await search.watch(
           HandoffRef(
@@ -659,9 +715,9 @@ void main() {
           session: 'guest:',
         ));
       }
-      expect(codes, {CompanionCode.notFound});
-      expect(asked.length, lessThanOrEqualTo(2),
-          reason: 'tope por quien pregunta');
+      expect(codes.toSet(), {CompanionCode.notFound, CommandError.rate});
+      expect(codes.where((c) => c == CompanionCode.notFound), hasLength(2));
+      expect(asked.length, 2, reason: 'tope por quien pregunta');
       expect(handoff.opened, 0,
           reason: 'lo que no existe no llega a abrirse (abrirlo preguntaría '
               'otra vez al proveedor)');
@@ -680,6 +736,84 @@ void main() {
       }
       expect(asked.where((k) => k.endsWith('series_1_series_0')), hasLength(1));
       expect(handoff.opened, 0);
+    });
+
+    testWidgets('abrir fichas desde fuera: con tope, sin apilar y sin tapar '
+        'una pregunta', (tester) async {
+      await tester.runAsync(() async {
+        await setUpHarness();
+        AppState.currentPlaylist = await seedXtreamHome(harnessDb);
+        await SearchRepository.instance.warmUp();
+      });
+      late NavigatorState nav;
+      await pumpScreen(tester, Builder(builder: (context) {
+        nav = Navigator.of(context);
+        return const Scaffold(body: Text('inicio'));
+      }));
+      final gateAsked = <String>[];
+      final host = AppSearchHost(
+          navigator: () => nav,
+          provider: ProviderGate((key) async {
+            gateAsked.add(key);
+            return false;
+          }));
+      Future<String> detail(CatalogKey k, {String session = 'web:'}) async =>
+          (await tester.runAsync(
+              () => host.showDetail(k, key, session: session)))!;
+      int depth() {
+        var n = 0;
+        nav.popUntil((r) {
+          n++;
+          return true;
+        });
+        // popUntil con true solo mira la de arriba: se cuenta por canPop.
+        return nav.canPop() ? 2 : 1;
+      }
+
+      final source = (await tester.runAsync(() => search.search('breaking',
+              type: CatalogEntry.show, offset: 0, limit: 1, urlKey: key)))!
+          .items
+          .single
+          .source;
+      // Serie sin episodios aquí: pasa por el tope; el proveedor no tiene
+      // nada → no se abre ninguna ficha (abrirla volvería a preguntar).
+      final series = CatalogKey.show(ShowKey('series_1_series_0', source));
+      expect(await detail(series), CompanionCode.notFound);
+      expect(gateAsked, hasLength(1));
+      expect(depth(), 1);
+      // Demasiado seguido.
+      expect(await detail(series), CommandError.rate);
+      // Más series por encima del tope de quien pregunta: `rate`, sin abrir.
+      await tester.pump(const Duration(seconds: 2));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1600)));
+      expect(await detail(CatalogKey.show(ShowKey('series_1_series_1', source))),
+          CompanionCode.notFound);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1600)));
+      expect(await detail(CatalogKey.show(ShowKey('series_1_series_2', source))),
+          CommandError.rate);
+      expect(gateAsked, hasLength(2));
+      expect(depth(), 1);
+      // Con una pregunta abierta en la TV no se abre nada encima.
+      unawaited(showRensiDialog<bool>(nav.context,
+          title: '¿Borrar la lista?',
+          message: 'No se puede deshacer',
+          actions: const [
+            RensiDialogAction(label: 'Borrar', value: true, autofocus: true),
+          ]));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1600)));
+      final movie = (await tester.runAsync(() => search.search('matrix',
+              type: CatalogEntry.vod, offset: 0, limit: 1, urlKey: key)))!
+          .items
+          .single;
+      expect(await detail(CatalogKey.ref(movie.ref!)), HandoffCode.busy);
+      nav.pop();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     });
 
     test('una película que sí está se abre sin preguntar nada al proveedor',

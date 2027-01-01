@@ -30,7 +30,7 @@ class RemoteTextTarget {
     this.secret = false,
     this.maxLength,
     this.identity,
-    this.echo = true,
+    this.echo = false,
   });
 
   /// El texto que tiene ahora.
@@ -53,10 +53,11 @@ class RemoteTextTarget {
   final bool secret;
   final int? maxLength;
 
-  /// El contenido del campo puede contarse a quien escribe. false = nunca
-  /// sale lo que tiene, a nadie (usuario, servidor o dirección de una lista):
-  /// se escribe a ciegas. El campo que ninguna pantalla apuntó va siempre sin
-  /// eco: lo que no se declaró inofensivo no se enseña.
+  /// El contenido del campo puede contarse a quien escribe. Nace en false:
+  /// nunca sale lo que tiene, a nadie (usuario, servidor o dirección de una
+  /// lista), y se escribe a ciegas. Solo la pantalla que sabe que su campo es
+  /// inofensivo (Buscar) lo apunta con `echo: true`; el campo que ninguna
+  /// pantalla apuntó va siempre sin eco.
   final bool echo;
 
   /// Qué campo es, para saber si sigue siendo el mismo tras una espera (el

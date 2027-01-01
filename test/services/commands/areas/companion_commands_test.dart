@@ -397,7 +397,7 @@ void main() {
       test('30 peticiones de la misma serie: una consulta', () async {
         final g = gate();
         for (var i = 0; i < 30; i++) {
-          expect(await g.ask('serie', session: 'visita'), isTrue);
+          expect(await g.ask('serie', session: 'visita'), GateReply.yes);
         }
         expect(asked, 1);
         expect(g.fetched, 1);
@@ -411,16 +411,16 @@ void main() {
         ];
         expect(asked, 1);
         hold!.complete(true);
-        expect(await Future.wait(all), everyElement(isTrue));
+        expect(await Future.wait(all), everyElement(GateReply.yes));
       });
 
       test('«no hay» y el fallo también se recuerdan 10 minutos', () async {
         final g = gate();
-        expect(await g.ask('falla', session: 'a'), isFalse);
-        expect(await g.ask('falla', session: 'b'), isFalse);
+        expect(await g.ask('falla', session: 'a'), GateReply.no);
+        expect(await g.ask('falla', session: 'b'), GateReply.no);
         expect(asked, 1);
         clock = clock.add(const Duration(minutes: 9, seconds: 59));
-        expect(await g.ask('falla', session: 'c'), isFalse);
+        expect(await g.ask('falla', session: 'c'), GateReply.no);
         expect(asked, 1);
         clock = clock.add(const Duration(seconds: 2));
         await g.ask('falla', session: 'c');
@@ -433,8 +433,8 @@ void main() {
           asked++;
           throw StateError('sin red');
         }, now: () => clock);
-        expect(await g.ask('serie', session: 'a'), isFalse);
-        expect(await g.ask('serie', session: 'a'), isFalse);
+        expect(await g.ask('serie', session: 'a'), GateReply.no);
+        expect(await g.ask('serie', session: 'a'), GateReply.no);
         expect(asked, 1);
       });
 
@@ -446,11 +446,13 @@ void main() {
             await g.ask('inventada-$i', session: 'visita')
         ];
         expect(asked, 2);
-        expect(got.where((ok) => ok), hasLength(2));
+        expect(got.where((r) => r == GateReply.yes), hasLength(2));
+        expect(got.where((r) => r == GateReply.limited), hasLength(18),
+            reason: 'pasado el tope se dice, no se confunde con «no hay»');
         // Otro sí puede, hasta el tope de todos.
-        expect(await g.ask('otra', session: 'movil'), isTrue);
+        expect(await g.ask('otra', session: 'movil'), GateReply.yes);
         clock = clock.add(const Duration(seconds: 61));
-        expect(await g.ask('inventada-19', session: 'visita'), isTrue);
+        expect(await g.ask('inventada-19', session: 'visita'), GateReply.yes);
         expect(asked, 4);
       });
 
@@ -462,6 +464,43 @@ void main() {
         }
         expect(asked, 6);
       });
+    });
+
+    test('con el tope alcanzado, los episodios contestan `rate`, no «ninguno»',
+        () async {
+      tv.catalog.limited = true;
+      final r = await call(SearchCommands.episodes, {
+        'show': {'sid': '77', 'src': source}
+      });
+      expect(r.error, CommandError.rate);
+      tv.catalog.limited = false;
+      expect(
+          (await call(SearchCommands.episodes, {
+            'show': {'sid': '77', 'src': source}
+          }))
+              .ok,
+          isTrue);
+    });
+
+    test('abrir una ficha tampoco tapa una pregunta de la TV', () async {
+      final asking = TvOnlyPrompts.enter('prueba');
+      expect(
+          (await call(SearchCommands.detail, {'ref': movieRef().toJson()}))
+              .error,
+          HandoffCode.busy);
+      expect(tv.catalog.detailsOpened, isEmpty);
+      TvOnlyPrompts.leave(asking);
+      expect(
+          (await call(SearchCommands.detail, {'ref': movieRef().toJson()})).ok,
+          isTrue);
+    });
+
+    test('un campo apuntado nace sin eco: hay que declararlo inofensivo', () {
+      final t = RemoteTextTarget(read: () => 'x', write: (v, {required from}) {});
+      expect(t.echo, isFalse);
+      for (final role in CommandRole.values) {
+        expect(textStateOf(t, role).containsKey('value'), isFalse);
+      }
     });
 
     group('pegar con OK en la TV (text.offer)', () {

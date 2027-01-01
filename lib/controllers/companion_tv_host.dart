@@ -213,10 +213,14 @@ RemoteTextTarget? focusedTextTarget() {
   );
 }
 
-/// Hay un diálogo encima de todo. En esta app un diálogo es una pregunta al
-/// que está delante de la TV («¿Recibir la configuración?», el PIN parental,
-/// «¿Sigues ahí?», el código para emparejar, «¿Borrar…?»): no la contesta
-/// nadie desde fuera. Hojas y menús (que no preguntan) sí se recorren.
+/// Hay algo encima de todo que pregunta al que está delante de la TV: un
+/// diálogo de Flutter o de la app (`showRensiDialog`: «¿Borrar la lista?»,
+/// restaurar una copia, «¿Recibir la configuración?», el PIN parental,
+/// «¿Sigues ahí?», el código para emparejar) o un menú. No lo contesta nadie
+/// desde fuera. Se mira por lo que ES la ruta (una ventana emergente con su
+/// barrera), no por una lista de nombres: un diálogo nuevo queda cubierto sin
+/// que nadie se acuerde de apuntarlo. Lo único emergente que sí se recorre
+/// desde fuera son las hojas de opciones de Flutter, que no confirman nada.
 bool tvDialogOnTop([NavigatorState? navigator]) {
   final nav = navigator ?? appNavigatorKey.currentState;
   if (nav == null) return false;
@@ -225,7 +229,7 @@ bool tvDialogOnTop([NavigatorState? navigator]) {
     top = r;
     return true;
   });
-  return top is RawDialogRoute;
+  return top is PopupRoute && top is! ModalBottomSheetRoute;
 }
 
 // ── Teclas ──────────────────────────────────────────────────────────────────
@@ -428,8 +432,14 @@ class AppSearchHost implements SearchHost {
     var all = await db.getEpisodesBySeriesId(show.id, list.id);
     // Una serie que aquí nunca se abrió: sus episodios se piden al proveedor
     // con la cuenta de ESTE aparato, por el paso con tope.
-    if (all.isEmpty && await _provider.ask(_gateKey(show.id), session: session)) {
-      all = await db.getEpisodesBySeriesId(show.id, list.id);
+    if (all.isEmpty) {
+      switch (await _provider.ask(_gateKey(show.id), session: session)) {
+        case GateReply.limited:
+          throw const ProviderLimited();
+        case GateReply.yes:
+          all = await db.getEpisodesBySeriesId(show.id, list.id);
+        case GateReply.no:
+      }
     }
     return [
       for (final e in all)
@@ -466,8 +476,13 @@ class AppSearchHost implements SearchHost {
     if (ref.contentType == 'series' && ref.seriesId.isNotEmpty) {
       var known = await resolveHandoff(ref, urlKey, catalog: _c.catalog);
       if (known.code == HandoffCode.notFound) {
-        if (!await _provider.ask(_gateKey(ref.seriesId), session: session)) {
-          return CompanionCode.notFound;
+        switch (
+            await _provider.ask(_gateKey(ref.seriesId), session: session)) {
+          case GateReply.limited:
+            return CommandError.rate;
+          case GateReply.no:
+            return CompanionCode.notFound;
+          case GateReply.yes:
         }
         known = await resolveHandoff(ref, urlKey, catalog: _c.catalog);
         if (known.code == HandoffCode.notFound) return CompanionCode.notFound;
@@ -480,21 +495,70 @@ class AppSearchHost implements SearchHost {
         .open(ref, posMs: posMs, urlKey: urlKey, from: from);
   }
 
+  /// La ficha que se abrió desde fuera la última vez, mientras siga encima.
+  Route<Object?>? _remoteDetail;
+  DateTime _lastDetail = DateTime.fromMillisecondsSinceEpoch(0);
+
+  static Route<Object?>? _top(NavigatorState nav) {
+    Route<Object?>? top;
+    nav.popUntil((r) {
+      top = r;
+      return true;
+    });
+    return top;
+  }
+
   @override
   Future<String> showDetail(
       CatalogKey key, String Function(String url) urlKey,
-      {String from = ''}) async {
+      {String from = '', String session = ''}) async {
     if (_c.active == null) return CompanionCode.noSource;
     // Una ficha encima taparía el vídeo: antes se deja de ver.
     if (PlayerState.isPlayerActive) return CompanionCode.inPlayer;
+    if (tvDialogOnTop(_navigator())) return HandoffCode.busy;
+    // De una en una y sin prisa: cada ficha mueve la pantalla de la TV.
+    final now = DateTime.now();
+    if (now.difference(_lastDetail) < const Duration(milliseconds: 1500)) {
+      return CommandError.rate;
+    }
     final item = await _c.itemOf(key, urlKey);
     if (item == null) return CompanionCode.notFound;
+    // La ficha de una serie que aquí no se abrió pide sus episodios al
+    // proveedor: eso pasa antes por el tope. Con ellos ya guardados, la ficha
+    // no vuelve a preguntar.
+    if (item.contentType == ContentType.series && item.m3uItem == null) {
+      final list = _c.active!;
+      final have = await _c.catalog.db.getEpisodesBySeriesId(item.id, list.id);
+      if (have.isEmpty) {
+        switch (await _provider.ask(_gateKey(item.id), session: session)) {
+          case GateReply.limited:
+            return CommandError.rate;
+          case GateReply.no:
+            return CompanionCode.notFound;
+          case GateReply.yes:
+        }
+      }
+    }
     final rules = await ParentalCategories.load();
     final asks = rules.asks(categoryIdOf(item));
     final nav = _navigator();
     if (nav == null || !nav.mounted) return CommandError.failed;
+    if (tvDialogOnTop(nav)) return HandoffCode.busy;
+    _lastDetail = DateTime.now();
+    // No se apilan: si la ficha de antes (abierta desde fuera) sigue encima,
+    // esta la sustituye.
+    final before = _remoteDetail;
+    if (before != null && before.isActive && identical(_top(nav), before)) {
+      nav.removeRoute(before);
+    }
+    _remoteDetail = null;
+    final under = _top(nav);
     // Si pide el PIN, se escribe aquí, delante de la TV; el móvil no espera.
     unawaited(navigateByContentType(nav.context, item));
+    final opened = _top(nav);
+    if (!identical(opened, under) && opened is! PopupRoute) {
+      _remoteDetail = opened;
+    }
     return asks ? CompanionCode.parental : SearchCommands.opened;
   }
 }
