@@ -55,7 +55,7 @@ enum LiveShiftNotice {
   /// No cabe: el canal se ve sin retroceso.
   noSpace,
 
-  /// Se llegó al máximo en pausa: la imagen sigue.
+  /// En pausa se llenó lo guardado: ya no se recibe más hasta seguir.
   pauseLimit,
 
   /// Hubo que empezar de cero lo guardado.
@@ -228,8 +228,9 @@ class LiveShiftSession {
         // (~20 KB por segundo de vídeo); se afinan al medirlo.
         engine.write('demuxer-max-bytes', '${_indexCap(secs * 24 * 1024)}'),
         engine.write('demuxer-max-back-bytes', '${4 * 1024 * 1024}'),
-        // En pausa se sigue recibiendo hasta llenar la ventana.
-        engine.write('cache-secs', '${secs + 600}'),
+        // En pausa se sigue recibiendo hasta llenar la ventana; ahí mpv deja
+        // de leer solo.
+        engine.write('cache-secs', '$_readAhead'),
         // Un directo no deja saltar en origen: se salta dentro de lo guardado.
         engine.write('demuxer-seekable-cache', 'yes'),
       ]);
@@ -246,6 +247,10 @@ class LiveShiftSession {
       ]);
     } catch (_) {}
   }
+
+  int get _readAhead => minutes * 60 + 60;
+  bool _readingStopped = false;
+  bool _limitTold = false;
 
   static int _indexCap(int bytes) =>
       bytes.clamp(16 * 1024 * 1024, 256 * 1024 * 1024);
@@ -341,9 +346,17 @@ class LiveShiftSession {
       liveAt: now,
     );
 
-    if (paused && behind >= window - const Duration(seconds: 2)) {
+    // En pausa no se reanuda sola (puede estar la app en segundo plano): al
+    // llenarse lo guardado se deja de recibir, y se avisa una vez.
+    if (!paused) {
+      _limitTold = false;
+      if (_readingStopped) {
+        _readingStopped = false;
+        await engine.write('cache-secs', '$_readAhead');
+      }
+    } else if (!_limitTold && behind >= window - const Duration(seconds: 2)) {
+      _limitTold = true;
       onNotice?.call(LiveShiftNotice.pauseLimit);
-      await engine.play();
     }
     await _watchSpace(now, paused);
     if (_ticks % 60 == 0) await _tuneIndex(cache);
@@ -372,8 +385,14 @@ class LiveShiftSession {
     }
     _overFor++;
     if (paused) {
-      onNotice?.call(LiveShiftNotice.pauseLimit);
-      await engine.play();
+      if (!_readingStopped) {
+        // No cabe más y no se puede soltar lo que aún no se ha visto: se deja
+        // de recibir hasta que se siga viendo.
+        _readingStopped = true;
+        await engine.write('cache-secs', '1');
+        if (!_limitTold) onNotice?.call(LiveShiftNotice.pauseLimit);
+        _limitTold = true;
+      }
       return;
     }
     // Sin poder liberar (o viendo algo demasiado antiguo): se empieza de nuevo

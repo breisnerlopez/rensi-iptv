@@ -11,7 +11,7 @@
   "ret_hint_keys": "◀ ▶ ile kaydedilende gezinin",
   "ret_hint_resume": "Buradan devam etmek için OK",
   "ret_no_space": "Canlı geri sarma için yer yok: kanal onsuz oynatılıyor.",
-  "ret_pause_limit": "Kaydedilen en fazla süreye ulaşıldı: oynatma devam ediyor.",
+  "ret_pause_limit": "Duraklatma sırasında kayıt doldu: devam edince önce kaydedileni, sonra canlı yayını izlersiniz.",
   "ret_restarted": "Yer kalmadığı için geri sarma yeniden başladı: canlı yayına dönüldü.",
   "ret_rec_saved": "Kayıt saklandı. Ayarlar › Oynatma › Kayıtlar bölümünde.",
   "ret_rec_no_space": "Kayıt için yer yok.",

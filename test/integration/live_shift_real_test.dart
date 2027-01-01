@@ -117,6 +117,27 @@ void main() {
     expect(await dvr.delete(list.single), isTrue);
     expect(await dvr.list(), isEmpty);
 
+    // 4b. Sin sitio no empieza; y si se acaba grabando, para sola y lo guarda.
+    dvr.freeSpace = (_) async => 900 * 1024 * 1024;
+    expect(await dvr.record(player, channelName: 'Canal 1'),
+        DvrProblem.noSpace);
+    expect(dvr.isRecording, isFalse);
+    var left = 20 * gb;
+    dvr
+      ..freeSpace = ((_) async => left)
+      ..watchEvery = const Duration(milliseconds: 300);
+    final stopped = <DvrProblem>[];
+    dvr.onStopped = (problem, _) => stopped.add(problem);
+    addTearDown(() => dvr.onStopped = null);
+    expect(await dvr.record(player, channelName: 'Canal 2'), isNull);
+    await wait(0.8);
+    expect(dvr.isRecording, isTrue);
+    left = 500 * 1024 * 1024;
+    await wait(1);
+    expect(dvr.isRecording, isFalse);
+    expect(stopped, [DvrProblem.noSpace]);
+    expect(dvr.since.value, isNull);
+
     // 5. Volver al directo: un salto, no una reapertura.
     await session.goLive();
     await wait(3);

@@ -148,7 +148,7 @@ void main() {
     expect(engine.props['cache-on-disk'], 'yes');
     expect(engine.props['demuxer-cache-dir'], dir.path);
     expect(engine.props['demuxer-cache-unlink-files'], 'whendone');
-    expect(int.parse(engine.props['cache-secs']!), greaterThan(30 * 60));
+    expect(engine.props['cache-secs'], '${30 * 60 + 60}');
     await s.dispose();
   });
 
@@ -205,15 +205,36 @@ void main() {
     await s.dispose();
   });
 
-  test('pausa más larga que la ventana: la imagen sigue y se avisa', () async {
+  test('pausa más larga que la ventana: avisa una vez y NO se reanuda sola',
+      () async {
     final s = make();
+    await s.applyOptions();
+    // mpv deja de recibir solo al llenar la ventana.
+    expect(engine.props['cache-secs'], '${15 * 60 + 60}');
+    engine.end = 3;
+    await live(s, 30);
+    engine.props['pause'] = 'yes';
+    await live(s, 15 * 60 + 30);
+    expect(engine.props['pause'], 'yes');
+    expect(engine.log, isNot(contains('play')));
+    expect(notices, [LiveShiftNotice.pauseLimit]);
+    await s.dispose();
+  });
+
+  test('en pausa y sin sitio: deja de recibir, y al seguir vuelve a recibir',
+      () async {
+    final s = make(budget: 200 * mb);
     await s.applyOptions();
     engine.end = 3;
     await live(s, 30);
     engine.props['pause'] = 'yes';
-    await live(s, 15 * 60 + 5);
-    expect(engine.props['pause'], 'no');
-    expect(notices, contains(LiveShiftNotice.pauseLimit));
+    await live(s, 300);
+    expect(engine.props['cache-secs'], '1');
+    expect(engine.reopened, 0);
+    expect(notices, [LiveShiftNotice.pauseLimit]);
+    engine.props['pause'] = 'no';
+    await live(s, 2);
+    expect(engine.props['cache-secs'], '${15 * 60 + 60}');
     await s.dispose();
   });
 

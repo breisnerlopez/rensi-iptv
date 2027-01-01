@@ -11,7 +11,7 @@
   "ret_hint_keys": "◀ ▶ pour parcourir ce qui est gardé",
   "ret_hint_resume": "OK pour reprendre d'ici",
   "ret_no_space": "Pas assez d'espace pour le retour en arrière : la chaîne est lue sans lui.",
-  "ret_pause_limit": "Maximum gardé atteint : la lecture reprend.",
+  "ret_pause_limit": "La mémoire du retour en arrière s'est remplie pendant la pause : à la reprise, vous verrez ce qui est gardé, puis le direct.",
   "ret_restarted": "Le retour en arrière a redémarré faute d'espace : retour au direct.",
   "ret_rec_saved": "Enregistrement sauvegardé. Il est dans Réglages › Lecture › Enregistrements.",
   "ret_rec_no_space": "Pas assez d'espace pour enregistrer.",

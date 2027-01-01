@@ -21,7 +21,7 @@
   "ret_hint_keys": "◀ ▶ to move through what is saved",
   "ret_hint_resume": "OK to resume from here",
   "ret_no_space": "No space for live rewind: the channel plays without it.",
-  "ret_pause_limit": "Reached the maximum saved: playback resumes.",
+  "ret_pause_limit": "Saved rewind filled up while paused: on resume you will watch what is saved, then live.",
   "ret_restarted": "Live rewind restarted to free space: back to live.",
   "ret_rec_saved": "Recording saved. Find it in Settings › Playback › Recordings.",
   "ret_rec_no_space": "No space to record.",

@@ -11,7 +11,7 @@
   "ret_hint_keys": "◀ ▶ 在已保存的内容中移动",
   "ret_hint_resume": "按 OK 从这里继续",
   "ret_no_space": "空间不足，无法使用直播回看：频道照常播放。",
-  "ret_pause_limit": "已达到保存上限：继续播放。",
+  "ret_pause_limit": "暂停期间已存满：继续后先播放已保存的内容，然后回到直播。",
   "ret_restarted": "因空间不足，回看已重新开始：返回直播。",
   "ret_rec_saved": "录制已保存。位于 设置 › 播放 › 录制。",
   "ret_rec_no_space": "空间不足，无法录制。",

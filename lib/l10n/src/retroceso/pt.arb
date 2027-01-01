@@ -11,7 +11,7 @@
   "ret_hint_keys": "◀ ▶ para percorrer o que está guardado",
   "ret_hint_resume": "OK para continuar daqui",
   "ret_no_space": "Não há espaço para o retrocesso ao vivo: o canal é exibido sem ele.",
-  "ret_pause_limit": "Máximo guardado atingido: a imagem continua.",
+  "ret_pause_limit": "O guardado encheu durante a pausa: ao continuar você verá o que foi guardado e depois o ao vivo.",
   "ret_restarted": "O retrocesso reiniciou por falta de espaço: de volta ao vivo.",
   "ret_rec_saved": "Gravação salva. Está em Ajustes › Reprodução › Gravações.",
   "ret_rec_no_space": "Não há espaço para gravar.",

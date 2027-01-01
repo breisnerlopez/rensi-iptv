@@ -11,7 +11,7 @@
   "ret_hint_keys": "◀ ▶ zum Bewegen im Gespeicherten",
   "ret_hint_resume": "OK, um hier fortzusetzen",
   "ret_no_space": "Kein Platz für Live-Zurückspulen: Der Sender läuft ohne.",
-  "ret_pause_limit": "Maximum erreicht: Die Wiedergabe läuft weiter.",
+  "ret_pause_limit": "Der Speicher ist während der Pause vollgelaufen: Beim Fortsetzen siehst du das Gespeicherte, danach live.",
   "ret_restarted": "Live-Zurückspulen wurde wegen Platzmangel neu gestartet: zurück zu live.",
   "ret_rec_saved": "Aufnahme gespeichert. Zu finden unter Einstellungen › Wiedergabe › Aufnahmen.",
   "ret_rec_no_space": "Kein Platz zum Aufnehmen.",
