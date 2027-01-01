@@ -386,6 +386,78 @@ void main() {
       expect((await get(t.address)).$1, 404);
     });
 
+    test('un reintento con página: el navegador ve el formulario otra vez, en '
+        'la misma dirección y con las mismas cabeceras', () async {
+      final s = gate.publishOnce(
+          base: base,
+          page: const OneTimePage(html: '<form>uno</form>', fields: {'code': 8}),
+          maxTries: 2,
+          onSubmit: (f) async => f['code'] == 'bien'
+              ? const OneTimeReply.done()
+              : const OneTimeReply.retry('badCode', '<form>otra vez</form>'))!;
+      Future<HttpClientResponse> send(String body) async {
+        final req = await http.postUrl(s.address);
+        req.headers
+          ..set('origin', origin())
+          ..set('content-type', 'application/x-www-form-urlencoded');
+        req.write(body);
+        return req.close();
+      }
+
+      final res = await send('code=mal');
+      expect(res.statusCode, 422);
+      expect(res.headers.contentType!.mimeType, 'text/html');
+      expect(res.headers.value('content-security-policy'),
+          contains("default-src 'none'"));
+      expect(res.headers.value('cache-control'), 'no-store');
+      expect(await utf8.decodeStream(res), '<form>otra vez</form>');
+      expect((await get(s.address)).$1, 200, reason: 'sigue viva');
+      // Cuenta el intento: era el primero de dos; el bueno aún entra.
+      final ok = await send('code=bien');
+      expect(ok.statusCode, 204);
+      await ok.drain<void>();
+      expect((await get(s.address)).$1, 404);
+    });
+
+    test('un campo más largo que su tope se descarta entero, no se recorta',
+        () async {
+      final got = <Map<String, String>>[];
+      final s = gate.publishOnce(
+          base: base,
+          page: const OneTimePage(html: 'x', fields: {'code': 4, 'nick': 8}),
+          onSubmit: (f) async {
+            got.add(f);
+            return const OneTimeReply.done();
+          })!;
+      await post(s.address.path, 'code=12345&nick=Ana',
+          type: 'application/x-www-form-urlencoded');
+      expect(got.single, {'nick': 'Ana'});
+    });
+
+    test('doble envío: mientras se atiende uno, el otro recibe 403 sin llamar '
+        'ni gastar intento', () async {
+      var n = 0;
+      final gateOpen = Completer<void>();
+      final s = gate.publishOnce(
+          base: base,
+          page: const OneTimePage(html: 'x', fields: {'code': 8}),
+          maxTries: 1,
+          onSubmit: (f) async {
+            n++;
+            await gateOpen.future;
+            return const OneTimeReply.done();
+          })!;
+      const form = 'application/x-www-form-urlencoded';
+      final first = post(s.address.path, 'code=1', type: form);
+      for (var i = 0; i < 100 && n == 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect((await post(s.address.path, 'code=1', type: form)).$1, 403);
+      gateOpen.complete();
+      expect((await first).$1, 204);
+      expect(n, 1);
+    });
+
     test('como mucho cuatro a la vez; lo enviado no vuelve en la respuesta',
         () async {
       final all = [

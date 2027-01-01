@@ -76,8 +76,10 @@ class OneTimeReply {
   /// Hecho: la página se retira.
   const OneTimeReply.done([this.html = '']) : code = null;
 
-  /// No vale: cuenta como intento fallido.
-  const OneTimeReply.retry(String this.code) : html = '';
+  /// No vale: cuenta como intento fallido y la página sigue en su dirección.
+  /// Con [html], el navegador ve esa página (el formulario otra vez, con el
+  /// aviso) en vez de un JSON; las páginas no llevan scripts.
+  const OneTimeReply.retry(String this.code, [this.html = '']);
   final String? code;
   final String html;
 }
@@ -475,7 +477,13 @@ class HubGate {
         return await res.close();
       }
       if (--session._tries <= 0) await session.close();
-      await _end(request, HttpStatus.unprocessableEntity, {'ok': false, 'e': reply.code});
+      if (reply.html.isEmpty) {
+        return await _end(request, HttpStatus.unprocessableEntity,
+            {'ok': false, 'e': reply.code});
+      }
+      res.statusCode = HttpStatus.unprocessableEntity;
+      html(reply.html);
+      await res.close();
     } finally {
       session._busy = false;
     }

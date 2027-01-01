@@ -256,7 +256,8 @@ class OneTimePage {
 
 class OneTimeReply {
   const OneTimeReply.done([String html]);        // se acabó: la página se retira
-  const OneTimeReply.retry(String code);         // cuenta como intento fallido
+  const OneTimeReply.retry(String code,          // cuenta como intento fallido;
+      [String html]);                            // la página sigue en su dirección
 }
 
 abstract class OneTimeSession {
@@ -284,6 +285,14 @@ Garantías, con su prueba en la batería de B7:
 - Un uso: el primer `done` retira la página. `retry` gasta uno de
   `maxTries`; agotados, se retira. Al caducar, se retira sola.
 - Solo se aceptan los campos declarados, con su largo; lo demás se descarta.
+  Un campo más largo que su tope se descarta ENTERO (no se recorta): a
+  `onSubmit` le llega sin esa clave.
+- Las páginas no llevan scripts (`default-src 'none'`): son un
+  `<form method="post">` normal. Tras `retry(code, html)` el navegador recibe
+  ese HTML (estado 422, mismas cabeceras que el GET) en la misma dirección;
+  sin `html`, un JSON `{"ok":false,"e":code}` pensado para pruebas.
+- `onSubmit` se atiende de uno en uno: un segundo envío mientras hay uno en
+  curso recibe 403, sin llamar y sin gastar intento.
 - Lo enviado no se escribe en registros ni en errores, ni vuelve en la
   respuesta; cabeceras `no-store`, `no-referrer` y CSP sin orígenes externos.
 - Como mucho 4 páginas publicadas a la vez. No da pase ni sesión: no toca
