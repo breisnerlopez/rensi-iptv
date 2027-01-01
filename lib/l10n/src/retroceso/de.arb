@@ -53,5 +53,6 @@
   "alm_usb_rotates": "Auf demselben Sender beginnt das Gespeicherte ab und zu neu.",
   "alm_rotated": "Das zum Zurückspulen Gespeicherte beginnt neu: Die Datei auf dem USB-Speicher hat ihre Grenze erreicht.",
   "alm_lost": "Der USB-Speicher ist nicht mehr verfügbar: Der Sender läuft weiter, nur die letzte Minute lässt sich zurückspulen.",
-  "alm_slow": "Der USB-Speicher schreibt zu langsam für das Zurückspulen: Er wird nicht verwendet."
+  "alm_slow": "Der USB-Speicher schreibt zu langsam für das Zurückspulen: Er wird nicht verwendet.",
+  "alm_no_usb": "Kein USB-Speicher angeschlossen: Das Zurückspulen wird im internen Speicher abgelegt."
 }

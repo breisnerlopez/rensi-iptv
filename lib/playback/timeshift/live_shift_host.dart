@@ -128,7 +128,8 @@ class LiveShiftHost {
       _toldNoSpace = true;
     }
     if (notice == LiveShiftNotice.storageLost ||
-        notice == LiveShiftNotice.storageSlow) {
+        notice == LiveShiftNotice.storageSlow ||
+        notice == LiveShiftNotice.usbMissing) {
       if (_toldStore) return;
       _toldStore = true;
     }

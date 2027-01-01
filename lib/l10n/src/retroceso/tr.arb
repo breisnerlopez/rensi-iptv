@@ -53,5 +53,6 @@
   "alm_usb_rotates": "Aynı kanalda kaydedilenler belirli aralıklarla baştan başlar.",
   "alm_rotated": "Geri sarma için kaydedilenler baştan başlıyor: USB bellekteki dosya sınırına ulaştı.",
   "alm_lost": "USB bellek artık kullanılamıyor: kanal devam ediyor ve yalnızca son dakika geri sarılabilir.",
-  "alm_slow": "USB bellek geri sarma için çok yavaş yazıyor: kullanılmıyor."
+  "alm_slow": "USB bellek geri sarma için çok yavaş yazıyor: kullanılmıyor.",
+  "alm_no_usb": "Takılı USB bellek yok: geri sarma dahili depolamada saklanıyor."
 }

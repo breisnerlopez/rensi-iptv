@@ -427,7 +427,10 @@ void main() {
       expect(s.directory!.path, startsWith(internal.path));
       expect(LiveStore.status.value!.kind, StoreKind.internal);
       expect(LiveStore.status.value!.why, StoreWhy.noUsb);
-      expect(notices, isEmpty, reason: 'el retroceso está entero');
+      // Se dice en el reproductor, con un texto cierto: el retroceso está
+      // entero, pero no donde se pidió.
+      expect(notices, [LiveShiftNotice.usbMissing]);
+      notices.clear();
       await s.dispose();
       // Se enchufa: el canal siguiente ya va al USB.
       LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
@@ -436,7 +439,15 @@ void main() {
       expect(next.volume!.id, '1A2B-3C4D');
       expect(LiveStore.status.value!.kind, StoreKind.usb);
       expect(LiveStore.status.value!.why, isNull);
+      expect(notices, isEmpty);
       await next.dispose();
+    });
+
+    test('Automático sin USB no avisa de nada: nadie pidió el USB', () async {
+      final s = (await open())!;
+      expect(LiveStore.status.value!.why, StoreWhy.noUsb);
+      expect(notices, isEmpty);
+      await s.dispose();
     });
 
     test('«Almacenamiento USB» con el USB conectado pero fallado: en '

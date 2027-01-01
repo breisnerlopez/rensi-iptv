@@ -302,6 +302,13 @@ void main() {
     for (var i = 0; i < 120 && filesOf(session.directory!).isEmpty; i++) {
       await wait(0.25);
     }
+    // El archivo de ANTES de rotar: el nuevo tiene que ser otro.
+    Set<String> cacheFiles() => {
+          for (final f in filesOf(session.directory!))
+            if (!f.path.endsWith('.viva')) f.path,
+        };
+    final old = cacheFiles();
+    expect(old, hasLength(1));
     final before = fileSizeLimit(12 * kb);
     addTearDown(() => fileSizeLimit(null, restore: before));
     for (var i = 0; i < 80 && reopened == 0; i++) {
@@ -313,12 +320,33 @@ void main() {
     expect(notices, [LiveShiftNotice.rotated]);
     expect(LiveStore.fileLimit(session.volume), inInclusiveRange(6 * kb, 24 * kb));
     expect(LiveStore.failed('1A2B-3C4D'), isFalse);
-    // El archivo nuevo aparece en cuanto el canal vuelve a recibir.
-    for (var i = 0; i < 160 && filesOf(session.directory!).length != 1; i++) {
-      await wait(0.25);
+    // El archivo nuevo aparece en cuanto el canal vuelve a recibir. Es OTRO
+    // archivo: al pedir la reapertura el viejo aún está, y entre que mpv lo
+    // borra y crea el nuevo la carpeta pasa un momento vacía (contar «un
+    // archivo» sin mirar cuál daba por nuevo al viejo y fallaba a ratos).
+    final oldAtReopen = cacheFiles().intersection(old).isNotEmpty;
+    var emptyFor = 0;
+    // Lo que miraba antes la prueba: «hay UN archivo», fuese cual fuese.
+    var oneButNotCache = 0;
+    String? fresh;
+    for (var i = 0; i < 160 && fresh == null; i++) {
+      final now = cacheFiles();
+      if (now.isEmpty) emptyFor++;
+      if (now.isEmpty && filesOf(session.directory!).length == 1) {
+        oneButNotCache++; // la sonda de escritura (`.viva`), no la caché
+      }
+      fresh = now.difference(old).firstOrNull;
+      if (fresh == null) await wait(0.25);
     }
+    // ignore: avoid_print
+    print('ROTACION viejo_al_reabrir=$oldAtReopen vacia_x250ms=$emptyFor '
+        'solo_sonda_x250ms=$oneButNotCache nuevo=${fresh != null}');
+    expect(fresh, isNotNull, reason: 'tras rotar se sigue guardando en disco');
     expect(await MpvProperties.read(player, 'cache-on-disk'), 'yes');
-    expect(filesOf(session.directory!), hasLength(1));
+    await wait(2);
+    expect(File(fresh!).existsSync(), isTrue);
+    expect(File(fresh).lengthSync(), greaterThan(0));
+    expect(cacheFiles().intersection(old), isEmpty, reason: 'el viejo se fue');
     await session.dispose();
   }, timeout: const Timeout(Duration(seconds: 90)));
 }

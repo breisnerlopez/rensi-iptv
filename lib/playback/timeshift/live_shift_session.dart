@@ -76,6 +76,10 @@ enum LiveShiftNotice {
 
   /// El volumen escribe demasiado despacio para un canal: no se usa.
   storageSlow,
+
+  /// Se eligió «Almacenamiento USB» y no hay ninguno conectado: el retroceso
+  /// se guarda, entero, en la memoria de la app.
+  usbMissing,
 }
 
 /// Espacio libre en [path], o null si no se sabe.
@@ -305,6 +309,12 @@ class LiveShiftSession {
       liveShiftLimit.value = target.limit;
       if (target.why == StoreWhy.usbSlow || target.why == StoreWhy.slow) {
         onNotice?.call(LiveShiftNotice.storageSlow);
+      }
+      if (place == StorePref.usb &&
+          target.kind == StoreKind.internal &&
+          target.why == StoreWhy.noUsb) {
+        // No es donde se pidió: se dice (el retroceso está entero).
+        onNotice?.call(LiveShiftNotice.usbMissing);
       }
       if (target.kind == StoreKind.memory) {
         // Se queda en un minuto: siempre se dice por qué (una vez).

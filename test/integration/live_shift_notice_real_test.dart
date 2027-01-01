@@ -169,5 +169,24 @@ void main() {
       expect(r.$3, [LiveShiftNotice.storageLost], reason: 'vez ${time + 1}');
       await close(r);
     }
-  }, timeout: const Timeout(Duration(seconds: 240)));
+
+    // 6. «Almacenamiento USB» elegido y ninguno conectado (p. ej. la copia
+    // restaurada en otro aparato): guarda en la interna y lo dice, con el
+    // canal ya a la vista, UNA vez por sesión de la app.
+    LiveStore.debugReset();
+    LiveShiftHost.debugResetNotices();
+    SharedPreferences.setMockInitialValues({'store_place': 'usb'});
+    for (var time = 0; time < 2; time++) {
+      final n = await channel();
+      for (var i = 0; i < 40 && (time == 0 && n.$3.isEmpty); i++) {
+        await wait(0.25);
+      }
+      if (time == 1) await wait(5);
+      expect(n.$2.active, isTrue, reason: 'el retroceso está entero');
+      expect(LiveStore.status.value!.kind, StoreKind.internal);
+      expect(n.$3, time == 0 ? [LiveShiftNotice.usbMissing] : isEmpty,
+          reason: 'canal ${time + 1}');
+      await close(n);
+    }
+  }, timeout: const Timeout(Duration(seconds: 300)));
 }

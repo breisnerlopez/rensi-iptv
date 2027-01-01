@@ -156,7 +156,7 @@ restaurarlo donde no hay USB no deja el retroceso en un minuto; QUÉ unidad es n
 |---|---|
 | Automático (de fábrica) | El USB si hay uno montado, con sitio y que escriba rápido; si no, la memoria de la app |
 | Memoria interna | Siempre la memoria de la app |
-| Almacenamiento USB | El USB. Conectado pero sin valer (lleno, lento, falló): NADA se escribe en la interna, el retroceso queda en memoria y se avisa. Sin NINGUNO conectado (p. ej. la copia restaurada en un aparato sin USB): la memoria de la app, y Ajustes lo dice; al enchufar uno, el canal siguiente vuelve al USB |
+| Almacenamiento USB | El USB. Conectado pero sin valer (lleno, lento, falló): NADA se escribe en la interna, el retroceso queda en memoria y se avisa. Sin NINGUNO conectado (p. ej. la copia restaurada en un aparato sin USB): la memoria de la app; Ajustes lo dice y el reproductor avisa una vez por sesión (`LiveShiftNotice.usbMissing`, texto `alm_no_usb`); al enchufar uno, el canal siguiente vuelve al USB |
 
 La línea del ajuste dice dónde se guarda de verdad y por qué (`LiveStore.status`): «Guardando en: USB «…» (52,3 GB
 libres)», «Guardando en: memoria interna. No hay ningún USB conectado.», «…El USB escribe demasiado despacio.»…

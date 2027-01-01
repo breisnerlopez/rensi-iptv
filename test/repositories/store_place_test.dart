@@ -79,6 +79,14 @@ void main() {
         contains('falló al escribir'));
   });
 
+  test('sin USB con «Almacenamiento USB» elegido: el aviso dice la verdad '
+      '(se guarda en la interna), no que quede un minuto', () {
+    final l = lookupAppLocalizations(const Locale('es'));
+    expect(l.alm_no_usb,
+        'No hay USB conectado: el retroceso se guarda en la memoria interna.');
+    expect(l.alm_no_usb, isNot(contains('minuto')));
+  });
+
   test('los textos existen en los 10 idiomas', () {
     for (final code in ['ar', 'de', 'en', 'es', 'fr', 'hi', 'pt', 'ru', 'tr', 'zh']) {
       final l = lookupAppLocalizations(Locale(code));
@@ -88,7 +96,7 @@ void main() {
         l.alm_now_memory, l.alm_why_no_usb, l.alm_why_usb_small,
         l.alm_why_usb_slow, l.alm_why_usb_failed, l.alm_why_slow,
         l.alm_why_failed, l.alm_usb_rotates, l.alm_rotated, l.alm_lost,
-        l.alm_slow, //
+        l.alm_slow, l.alm_no_usb, //
       ]) {
         expect(text.trim(), isNotEmpty, reason: code);
       }

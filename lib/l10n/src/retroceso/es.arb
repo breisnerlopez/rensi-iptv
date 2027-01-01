@@ -53,5 +53,6 @@
   "alm_usb_rotates": "En el mismo canal, lo guardado empieza de nuevo cada cierto tiempo.",
   "alm_rotated": "Lo guardado para retroceder empieza de nuevo: el archivo del USB llegó a su tope.",
   "alm_lost": "El USB ya no está disponible: el canal sigue y solo se puede retroceder el último minuto.",
-  "alm_slow": "El USB escribe demasiado despacio para el retroceso: no se usa."
+  "alm_slow": "El USB escribe demasiado despacio para el retroceso: no se usa.",
+  "alm_no_usb": "No hay USB conectado: el retroceso se guarda en la memoria interna."
 }
