@@ -41,7 +41,7 @@
   "epg_starts_in": "Начнётся через {minutes} мин",
   "epg_starts_now": "Начинается сейчас",
   "epg_not_now": "Не сейчас",
-  "epg_minutes_left": "осталось {minutes} мин",
+  "epg_minutes_left": "{minutes, plural, one{осталась {minutes} мин} other{осталось {minutes} мин}}",
   "epg_keys_hint": "OK — смотреть · Удерживать OK — параметры · Влево на канале — группы",
   "epg_load_error": "Не удалось прочитать каналы",
   "epg_no_channels": "Здесь нет каналов",

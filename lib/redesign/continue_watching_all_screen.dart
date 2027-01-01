@@ -206,7 +206,7 @@ class _ContinueWatchingAllScreenState extends State<ContinueWatchingAllScreen> {
               kind: RensiFocusKind.ring,
               onPressed: () => widget.onResume(h),
               onLongPress: () => _menu(tile, h, title),
-              semanticLabel: '$title, $caption',
+              semanticLabel: caption.isEmpty ? title : '$title, $caption',
               footer: ExcludeSemantics(
                 child: WatchLabel(
                     width: card - ring, title: title, caption: caption),

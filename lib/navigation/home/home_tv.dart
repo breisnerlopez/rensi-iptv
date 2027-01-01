@@ -633,12 +633,13 @@ class _HomeTvState extends State<HomeTv> {
 
   HomeSpotlight _continueSpotlight(WatchHistory h) {
     final e = widget.episodes[h.streamId];
+    final caption = watchCaption(context, h, e);
     Future<HomeSpotlight?>? found;
     return HomeSpotlight(
       id: 'h:${h.streamId}',
       title: watchTitle(h, e),
       meta: [
-        watchCaption(context, h, e),
+        if (caption.isNotEmpty) caption,
         // El título del episodio; la sinopsis es la de la serie.
         if (e != null && h.title != e.series) h.title,
       ],
@@ -1318,7 +1319,7 @@ class _ContinueCard extends StatelessWidget {
       reveal: const RensiReveal.none(),
       onPressed: onTap,
       onLongPress: () => onMenu(context),
-      semanticLabel: '$title, $caption',
+      semanticLabel: caption.isEmpty ? title : '$title, $caption',
       footer: ExcludeSemantics(
         child: WatchLabel(
             width: m.landscapeWidth, title: title, caption: caption),

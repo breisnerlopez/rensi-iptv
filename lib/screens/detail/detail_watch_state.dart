@@ -76,10 +76,12 @@ class WatchState {
       ? 0
       : (position.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
 
+  /// Lo que queda por ver. Null si no se sabe: sin duración, o con la posición
+  /// en el final o más allá (duración mal medida); no se rotula «quedan 0 min».
   Duration? get remaining {
     if (total <= Duration.zero) return null;
     final left = total - position;
-    return left.isNegative ? Duration.zero : left;
+    return left <= Duration.zero ? null : left;
   }
 
   /// Se puede ofrecer «Reanudar».
