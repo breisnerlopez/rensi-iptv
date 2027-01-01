@@ -56,6 +56,29 @@ class AssistantPreset {
 
   static const all = [deepseek, openai];
 
+  static final _notChat = RegExp(
+      r'image|realtime|live|transcribe|whisper|audio|tts|embed|moderation|cyber|vision');
+
+  /// De lo que el servicio dice ofrecer hoy ([offered], su `GET /models`), el
+  /// modelo que usaría la app: el primero de [models] que siga existiendo y,
+  /// si ya no queda ninguno, uno de conversación de la misma casa (los
+  /// pequeños primero). Null si no hay ninguno que sirva. Así un nombre que el
+  /// servicio retire no obliga a publicar una versión.
+  String? pick(Iterable<String> offered) {
+    final all = offered.toSet();
+    for (final m in models) {
+      if (all.contains(m)) return m;
+    }
+    final family = dialect == AssistantDialect.deepseek ? 'deepseek' : 'gpt-';
+    final rest = [
+      for (final m in all)
+        if (m.startsWith(family) && !_notChat.hasMatch(m)) m,
+    ]..sort();
+    if (rest.isEmpty) return null;
+    final small = RegExp(r'flash|luna|mini|nano|lite');
+    return rest.where(small.hasMatch).firstOrNull ?? rest.first;
+  }
+
   static AssistantPreset byId(String id) =>
       all.firstWhere((p) => p.id == id, orElse: () => deepseek);
 }

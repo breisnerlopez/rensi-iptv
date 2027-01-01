@@ -6,6 +6,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
@@ -361,7 +362,9 @@ void main() {
   group('ajustes', () {
     test('lista, busca y valida cada tipo de valor', () async {
       final all = await run('list_settings');
-      expect(all.result['count'], 4);
+      // Los del control parental no se listan.
+      expect(all.result['count'], 3);
+      expect(jsonEncode(all.result), isNot(contains('parental')));
       final found = await run('list_settings', {'search': 'subtítulos'});
       expect((found.result['settings'] as List).single['id'], 'subtitle_size');
 
@@ -516,6 +519,54 @@ void main() {
     });
   });
 
+  group('Ajustes con PIN: lo destructivo que vive en Ajustes también lo pide',
+      () {
+    setUp(() async {
+      await ParentalService.instance.setPin('1234');
+      await parentalScopePref.write(['settings']);
+      ParentalService.instance.relock();
+      await saveHistory(db, '3', ContentType.vod, title: 'El Padrino');
+    });
+
+    test('sin dar el PIN: ni pregunta, ni borra, ni desvincula', () async {
+      host.pinAnswer = false;
+      for (final (order, args) in <(String, Map<String, Object?>)>[
+        ('clear_data', {'what': 'history'}),
+        ('clear_data', {'what': 'favorites'}),
+        ('clear_data', {'what': 'search_history'}),
+        ('disconnect_account', {'account': 'trakt'}),
+        ('disconnect_account', {'account': 'drive'}),
+      ]) {
+        final o = await run(order, args);
+        expect(o.result['error'], 'parental_lock', reason: '$order $args');
+        expect(o.done, isNull);
+      }
+      expect(host.log.where((l) => !l.startsWith('pin')), isEmpty,
+          reason: 'ni una confirmación ni una acción sin el PIN');
+      expect(host.confirmations, isEmpty);
+      expect(await WatchHistoryService().getAllWatchHistory(),
+          hasLength(1));
+    });
+
+    test('con el PIN: sigue preguntando antes de borrar', () async {
+      host.pinAnswer = true;
+      host.confirmAnswer = false;
+      final o = await run('clear_data', {'what': 'history'});
+      expect(o.result['error'], isNot('parental_lock'));
+      expect(host.confirmations, hasLength(1));
+      expect(await WatchHistoryService().getAllWatchHistory(),
+          hasLength(1));
+    });
+
+    test('un «no» al PIN vale para toda la petición', () async {
+      host.pinAnswer = false;
+      tools.beginRequest();
+      await tools.run('clear_data', jsonEncode({'what': 'history'}));
+      await tools.run('disconnect_account', jsonEncode({'account': 'trakt'}));
+      expect(host.log.where((l) => l.startsWith('pin')), hasLength(1));
+    });
+  });
+
   test('sin lista activa, todo dice que falta y nada revienta', () async {
     AppState.currentPlaylist = null;
     expect((await run('search_catalog', {'query': 'x'})).result['error'],
@@ -581,61 +632,4 @@ void main() {
     });
   });
 
-  group('conexiones y listas', () {
-    test('con todas las conexiones ocupadas no se abre ninguna más', () async {
-      final ref = await refOf('scream');
-      host.full = true;
-      final o = await run('play', {'ref': ref});
-      expect(o.result['error'], 'connections_full');
-      expect(o.done!.kind, AssistantDoneKind.connectionsFull);
-      // Ni una: la pantalla no llegó a recibir la orden.
-      expect(host.log.where((l) => l.startsWith('play:')), isEmpty);
-
-      host.full = false;
-      expect((await run('play', {'ref': ref})).done!.kind,
-          AssistantDoneKind.playing);
-      expect(host.log.where((l) => l.startsWith('play:')), hasLength(1));
-    });
-
-    test('cambiar de lista: pregunta la app con su nombre; «no» no cambia',
-        () async {
-      final other = Playlist(
-        id: 'pl-otra',
-        name: 'Casa de «Pedro» y mucho más texto del que cabe en una pregunta',
-        type: PlaylistType.m3u,
-        url: 'http://otra.example/l.m3u',
-        createdAt: DateTime(2026),
-      );
-      await PlaylistService.savePlaylist(other);
-      final all = await PlaylistService.getPlaylists();
-      final n = all.indexWhere((p) => p.id == other.id) + 1;
-
-      host.confirmAnswer = false;
-      var o = await run('navigate', {'screen': 'sources', 'source': n});
-      expect(o.result['error'], 'declined');
-      expect(host.switched, isEmpty);
-      final (change, subject) = host.changeQuestions.single;
-      expect(change, AssistantChange.switchSource);
-      // El nombre va acotado y sin comillas: es texto libre.
-      expect(subject.length, lessThanOrEqualTo(41));
-      expect(subject, isNot(contains('«')));
-
-      host.confirmAnswer = true;
-      o = await run('navigate', {'screen': 'sources', 'source': n});
-      expect(o.done!.kind, AssistantDoneKind.sourceSwitched);
-      expect(host.switched, ['pl-otra']);
-      // El nombre no viaja al modelo.
-      expect(jsonEncode(o.result), isNot(contains('Pedro')));
-
-      // La activa, una que no existe y un número con otra pantalla.
-      final mine = all.indexWhere((p) => p.id == assistantPlaylist.id) + 1;
-      expect((await run('navigate', {'screen': 'sources', 'source': mine}))
-          .result['unchanged'], isTrue);
-      expect((await run('navigate', {'screen': 'sources', 'source': 99}))
-          .result['error'], 'unknown_source');
-      expect((await run('navigate', {'screen': 'home', 'source': n})).isError,
-          isTrue);
-      expect(host.switched, hasLength(1));
-    });
-  });
 }

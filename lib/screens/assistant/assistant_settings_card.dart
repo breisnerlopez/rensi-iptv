@@ -4,6 +4,8 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_key_screen.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_texts.dart';
+import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
+import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/assistant/assistant_provider.dart';
 import 'package:rensi_iptv/services/assistant/openai_compatible_provider.dart';
@@ -25,6 +27,7 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
       widget.settings ?? AssistantSettings.instance;
   AssistantConfig? _config;
   bool _testing = false;
+  int _cap = assistantDailyCap.defaultValue;
 
   @override
   void initState() {
@@ -41,7 +44,13 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
 
   Future<void> _load() async {
     final config = await _settings.load();
-    if (mounted) setState(() => _config = config);
+    final cap = await assistantDailyCap.read();
+    if (mounted) {
+      setState(() {
+        _config = config;
+        _cap = cap;
+      });
+    }
   }
 
   Future<void> _chooseService() async {
@@ -54,6 +63,38 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
       current: config.preset.id,
     );
     if (id != null && id != config.preset.id) await _settings.setProvider(id);
+  }
+
+  Future<void> _chooseModel() async {
+    final config = _config;
+    if (config == null) return;
+    final preset = config.preset;
+    final picked = await showRensiChoice<String>(
+      context,
+      title: context.loc.asi_model,
+      options: [
+        for (final m in {...preset.models, config.model}) (m, m),
+      ],
+      current: config.model,
+    );
+    if (picked == null || picked == config.model) return;
+    await _settings.setModel(
+        preset.id, picked == preset.defaultModel ? '' : picked);
+  }
+
+  Future<void> _chooseCap() async {
+    final loc = context.loc;
+    final picked = await showRensiChoice<int>(
+      context,
+      title: loc.asi_cap,
+      options: [
+        for (final n in assistantDailyCaps) (n, n == 0 ? loc.asi_cap_none : '$n'),
+      ],
+      current: _cap,
+    );
+    if (picked == null || picked == _cap) return;
+    await assistantDailyCap.write(picked);
+    if (mounted) setState(() => _cap = picked);
   }
 
   Future<void> _setKey() async {
@@ -69,6 +110,7 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
     if (config == null) return;
     final loc = context.loc;
     await _settings.setKey(config.preset.id, '');
+    await AssistantKeyPage.closeAll();
     if (mounted) RensiToast.show(context, loc.asi_key_removed);
   }
 
@@ -87,6 +129,23 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
     } on AssistantException catch (e) {
       failed = true;
       message = loc.assistantError(e.kind, config.preset.name);
+      if (e.kind == AssistantErrorKind.model) {
+        // El servicio retiró el modelo: se pasa a uno que ofrezca hoy.
+        try {
+          final fixed = await repairAssistantModel(config, provider,
+              settings: _settings);
+          if (fixed != null) {
+            failed = false;
+            message = loc.asi_test_ok(config.preset.name);
+          }
+        } catch (_) {
+          // Se queda el aviso del modelo.
+        }
+      }
+    } catch (_) {
+      // Un fallo que no es del servicio tampoco deja «comprobando» puesto.
+      failed = true;
+      message = loc.asi_err_check_failed;
     } finally {
       provider.close();
     }
@@ -124,6 +183,20 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
               : loc.asi_key_none,
           chevron: true,
           onPressed: _setKey,
+        ),
+        RensiListRow(
+          key: const ValueKey('f:ajustes:asistente-modelo'),
+          title: loc.asi_model,
+          subtitle: loc.asi_model_note,
+          value: config.model,
+          onPressed: _chooseModel,
+        ),
+        RensiListRow(
+          key: const ValueKey('f:ajustes:asistente-tope'),
+          title: loc.asi_cap,
+          subtitle: loc.asi_cap_note(service),
+          value: _cap == 0 ? loc.asi_cap_none : '$_cap',
+          onPressed: _chooseCap,
         ),
         if (config.hasKey) ...[
           RensiListRow(

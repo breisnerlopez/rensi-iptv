@@ -43,10 +43,27 @@ contesta.
 
 ## Qué sale de tu aparato
 
-Tu petición y lo necesario para contestarla: títulos, géneros, años y notas de tu
-catálogo, y lo que has visto o guardado. No se envían la dirección de tu lista, tu
-usuario, tu contraseña, el nombre de la lista ni el PIN. La clave se guarda solo en ese
-aparato y no va en las copias de seguridad. Más detalle en la
+Solo lo que hace falta para contestar cada petición, de esta lista:
+
+- tu petición;
+- títulos, géneros, años, notas, idioma y duración de tu catálogo, y la sinopsis, el
+  reparto, el director y la fecha de un título cuando se consulta;
+- nombres de categorías (no los de las ocultas ni las que llevan candado);
+- lo que has visto y por dónde vas, lo guardado en Mi lista y tu lista de deseos;
+- tus ajustes y su valor (no los del control parental);
+- cuántas listas tienes, nunca su nombre;
+- el idioma, si es TV o teléfono y la fecha.
+
+No se envían la dirección de tu lista, tu usuario, tu contraseña, el nombre de la lista
+ni el PIN. Tus últimas peticiones se guardan en el aparato y van en la copia de
+seguridad; **Borrar conversación** las quita. La clave se guarda solo en ese aparato y
+no va en las copias.
+
+## Cuánto gasta
+
+El servicio cobra cada petición a tu cuenta. En Ajustes → Cuentas → Asistente eliges un
+**tope de peticiones al día** (de fábrica, 100): al llegar, el asistente lo dice y no
+pide más hasta mañana. Ajustes → Diagnóstico → Asistente enseña cuántas llevas hoy. Más detalle en la
 [política de privacidad](../PRIVACIDAD.md).
 
 ## Si algo falla
@@ -58,3 +75,4 @@ aparato y no va en las copias de seguridad. Más detalle en la
 | No hay internet / El servicio tarda demasiado | **Reintentar**, o **Buscar a mano** |
 | Falta la clave en este aparato | Las copias no llevan la clave: ponla otra vez |
 | Tu cuenta no admite más conexiones ahora | Para una descarga y vuelve a pedirlo |
+| El servicio ya no ofrece ese modelo | Rensi pasa solo a otro; si no puede, elige uno en Ajustes → Cuentas → Asistente → Modelo |

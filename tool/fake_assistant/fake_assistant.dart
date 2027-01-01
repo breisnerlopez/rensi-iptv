@@ -179,6 +179,9 @@ class FakeAssistant {
   /// Decide la respuesta cuando la cola está vacía.
   FakeReply Function(FakeRequest request)? responder;
 
+  /// Veces que se pidió el listado de modelos (`GET /models`).
+  int modelListings = 0;
+
   /// La clave se queda sin saldo: vale para entrar, no para preguntar.
   bool noBalance = false;
 
@@ -236,6 +239,19 @@ class FakeAssistant {
     final res = req.response;
     try {
       final prefix = dialect == FakeDialect.openai ? '/v1' : '';
+      if (req.method == 'GET' && req.uri.path == '$prefix/models') {
+        modelListings++;
+        if (req.headers.value('authorization') != 'Bearer $apiKey') {
+          final e = FakeReply.badKey(dialect);
+          return _json(res, e.status, {'error': e.error});
+        }
+        return _json(res, 200, {
+          'object': 'list',
+          'data': [
+            for (final m in models) {'id': m, 'object': 'model'},
+          ],
+        });
+      }
       if (req.method != 'POST' ||
           req.uri.path != '$prefix/chat/completions') {
         // Como una web cualquiera: la dirección no es la de la API.
@@ -270,8 +286,13 @@ class FakeAssistant {
         return dialect == FakeDialect.deepseek
             ? _json(res, 400, {
                 'error': {
-                  'message': 'Model Not Exist',
+                  // Tal como contesta el servicio de verdad.
+                  'message': 'The supported API model names are '
+                      '${models.join(', ')}, but you passed ${body['model']}. '
+                      '(request_id: 00000000-0000-4000-8000-000000000000)',
                   'type': 'invalid_request_error',
+                  'param': null,
+                  'code': 'invalid_request_error',
                 },
               })
             : _json(res, 404, {

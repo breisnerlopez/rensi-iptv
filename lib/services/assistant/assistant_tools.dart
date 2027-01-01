@@ -269,7 +269,6 @@ class AssistantSetting {
         if (min != null) 'min': min,
         if (max != null) 'max': max,
         if (step != null) 'step': step,
-        if (sensitive) 'needs_confirmation': true,
       };
 }
 
@@ -475,7 +474,12 @@ class AssistantToolbox {
   static const _reads = {
     'search_catalog', 'list_filters', 'get_library', 'recommend', 'get_details',
   };
-  static const _withSettings = {'list_settings', 'set_setting', 'protected_action'};
+  /// Lo que en la app vive dentro de Ajustes, tras su PIN: también borrar el
+  /// historial y desvincular una cuenta.
+  static const _withSettings = {
+    'list_settings', 'set_setting', 'protected_action', //
+    'clear_data', 'disconnect_account',
+  };
 
   Future<bool> _asks(ParentalScope scope) async {
     try {
@@ -815,6 +819,14 @@ class AssistantToolbox {
       playlist: _playlist, series: series, database: _db);
 
   /// Categorías ocultas y, sin el PIN dado, las protegidas.
+  /// Categorías cuyo NOMBRE no se manda nunca al servicio: las ocultas y las
+  /// que llevan candado, aunque el PIN ya se haya dado en esta sesión. El
+  /// nombre lo pone el proveedor y dice qué se quiso esconder.
+  Future<Set<String>> _unnamed() async => {
+        ...await UserPreferences.getHiddenCategories(),
+        ...await UserPreferences.getLockedCategories(),
+      };
+
   Future<Set<String>> _excluded() async {
     final hidden = await UserPreferences.getHiddenCategories();
     final locked = await UserPreferences.getLockedCategories();
@@ -1116,8 +1128,13 @@ class AssistantToolbox {
           .where((c) => foldText(c.$2).contains(foldText(category)))
           .firstOrNull;
       if (hit == null) {
-        return ToolOutcome.error('unknown_category',
-            {'categories': [for (final c in all.take(40)) c.$2]});
+        final unnamed = await _unnamed();
+        return ToolOutcome.error('unknown_category', {
+          'categories': [
+            for (final c in all.where((c) => !unnamed.contains(c.$1)).take(40))
+              c.$2,
+          ],
+        });
       }
       final List<LiveStream> channels =
           await _db.getLiveStreamsByCategoryId(_playlist.id, hit.$1, top: 40);
@@ -1136,10 +1153,11 @@ class AssistantToolbox {
     final kind = AssistantKind.parse(args['type']);
     if (kind == null) return ToolOutcome.error('invalid_type');
     final excluded = await _excluded();
+    final unnamed = await _unnamed();
     if (kind == AssistantKind.live) {
       return ToolOutcome({
         'categories': [
-          for (final c in (await _liveCategories(excluded)).take(60)) c.$2,
+          for (final c in (await _liveCategories(unnamed)).take(60)) c.$2,
         ],
       });
     }
@@ -1149,7 +1167,7 @@ class AssistantToolbox {
       'genres': facets.genres.values.toList(),
       'decades': facets.decades,
       'categories': [
-        for (final c in (await repo.categories(excluded)).take(60)) c.name,
+        for (final c in (await repo.categories(unnamed)).take(60)) c.name,
       ],
     });
   }
@@ -1529,7 +1547,9 @@ class AssistantToolbox {
 
   Future<ToolOutcome> _listSettings(Map<String, Object?> args) async {
     final search = _text(args['search']);
-    var all = host.settings();
+    // Los del control parental no se mandan: ni su nombre ni su valor. Se
+    // cambian en Ajustes (o, con su identificador, tras confirmación y PIN).
+    var all = host.settings().where((s) => !s.sensitive).toList();
     if (search != null) {
       final words = foldText(search).split(' ').where((w) => w.length > 1);
       all = [
@@ -1569,7 +1589,8 @@ class AssistantToolbox {
           .firstOrNull,
     };
     if (value == null) {
-      return ToolOutcome.error('invalid_value', {'allowed': setting.toModel()});
+      return ToolOutcome.error('invalid_value',
+          setting.sensitive ? const {} : {'allowed': setting.toModel()});
     }
     if (value == setting.value) {
       return ToolOutcome({'ok': true, 'unchanged': true});

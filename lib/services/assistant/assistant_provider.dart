@@ -3,6 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 /// Por qué no hay respuesta. Cada uno tiene su frase en pantalla.
+/// Un servicio que sabe decir qué modelos ofrece hoy. Aparte de
+/// [AssistantProvider]: no todos lo tienen.
+abstract interface class AssistantModelLister {
+  Future<List<String>> models();
+}
+
 enum AssistantErrorKind {
   /// No hay clave, dirección o modelo.
   noKey,

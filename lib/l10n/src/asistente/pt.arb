@@ -18,7 +18,7 @@
   "asi_key_checking": "Verificando a chave…",
   "asi_test": "Verificar se funciona",
   "asi_test_ok": "{service} responde. Tudo pronto.",
-  "asi_privacy": "Seus títulos e seu histórico são enviados ao {service} para responder. Suas senhas, não.",
+  "asi_privacy": "Para responder, são enviados ao {service} seu pedido, títulos do seu catálogo, o que você assistiu ou salvou e seus ajustes. Nunca suas senhas nem o PIN. Os detalhes estão na Ajuda.",
   "asi_open": "Abrir o assistente",
   "asi_qr_title": "Chave do {service}",
   "asi_qr_scan": "Escaneie o código com o celular, neste mesmo Wi-Fi",
@@ -120,8 +120,16 @@
   "asi_help_q1": "O que é o assistente?",
   "asi_help_a1": "Você pede o que quer ver com suas palavras e ele busca no seu catálogo. Usa sua própria chave do DeepSeek ou do ChatGPT; esse serviço cobra à parte.",
   "asi_help_q2": "O que sai do seu aparelho?",
-  "asi_help_a2": "Seu pedido, títulos e histórico, para responder. Nunca suas senhas, o endereço da sua playlist nem o PIN.",
+  "asi_help_a2": "Seu pedido; títulos, gêneros, anos e notas do seu catálogo; a sinopse e o elenco de um título; nomes de categorias (não os das ocultas ou com cadeado); o que você assistiu, salvou ou colocou nos desejos; seus ajustes (não os do controle parental); quantas playlists você tem; o idioma, se é TV ou celular e a data. Nunca suas senhas, o endereço ou o nome da sua playlist, nem o PIN. Seus últimos pedidos ficam guardados no aparelho e entram no backup.",
   "asi_help_q3": "Ele pode apagar ou mudar coisas?",
   "asi_help_a3": "Sim, mas o que não tem volta ele pergunta antes na tela. As mudanças pequenas vêm com “Desfazer”.",
-  "asi_repeat": "Pedir de novo"
+  "asi_repeat": "Pedir de novo",
+  "asi_model": "Modelo",
+  "asi_model_note": "Se o serviço retirar o que você usa, o Rensi passa sozinho para outro que ele ofereça.",
+  "asi_err_model": "{service} não oferece mais esse modelo. Escolha outro em Ajustes → Contas → Assistente.",
+  "asi_cap": "Limite de pedidos por dia",
+  "asi_cap_note": "{service} cobra cada pedido na sua conta.",
+  "asi_cap_none": "Sem limite",
+  "asi_cap_reached": "Você chegou ao seu limite de hoje ({n} pedidos). Dá para mudar em Ajustes → Contas → Assistente.",
+  "asi_diag_cap": "Limite de hoje: {n}"
 }

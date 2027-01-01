@@ -20,6 +20,10 @@ enum KeyCheck {
   /// No se pudo comprobar (sin internet, servicio caído). No se guarda.
   unreachable,
 
+  /// La clave vale, pero el servicio no ofrece ningún modelo que la app sepa
+  /// usar. Se guarda: el modelo se elige en Ajustes.
+  noModel,
+
   /// El servicio contestó otra cosa. No se guarda.
   failed,
 }
@@ -40,6 +44,7 @@ class KeyRelayTexts {
     required this.failed,
     required this.expired,
     required this.privacy,
+    this.noModel = '',
   });
 
   final String language;
@@ -53,6 +58,9 @@ class KeyRelayTexts {
   /// Con `{end}` donde van las últimas letras de la clave.
   final String saved;
   final String invalid, noBalance, unreachable, failed, expired, privacy;
+
+  /// La clave vale pero no hay modelo; vacío, se dice [failed].
+  final String noModel;
 }
 
 /// Página local por la que el teléfono pasa la clave del asistente a la TV.
@@ -219,6 +227,11 @@ class AssistantKeyRelay {
           _resultOk = false;
           _result = texts.noBalance;
           res.write(_page(alert: texts.noBalance, form: false));
+        case KeyCheck.noModel:
+          _used = true;
+          _resultOk = false;
+          _result = texts.noModel.isEmpty ? texts.failed : texts.noModel;
+          res.write(_page(alert: _result, form: false));
         case KeyCheck.invalid:
           _failures++;
           res.write(_page(alert: isExpired ? texts.expired : texts.invalid,

@@ -18,7 +18,7 @@
   "asi_key_checking": "Schlüssel wird geprüft…",
   "asi_test": "Prüfen, ob es funktioniert",
   "asi_test_ok": "{service} antwortet. Alles bereit.",
-  "asi_privacy": "Deine Titel und dein Verlauf gehen an {service}, um zu antworten. Deine Passwörter nicht.",
+  "asi_privacy": "Zum Antworten gehen deine Anfrage, Titel aus deinem Katalog, was du gesehen oder gespeichert hast, und deine Einstellungen an {service}. Nie deine Passwörter oder die PIN. Die Einzelheiten stehen in der Hilfe.",
   "asi_open": "Assistent öffnen",
   "asi_qr_title": "Schlüssel für {service}",
   "asi_qr_scan": "Scanne den Code mit dem Handy, im selben WLAN",
@@ -120,8 +120,16 @@
   "asi_help_q1": "Was ist der Assistent?",
   "asi_help_a1": "Du sagst mit eigenen Worten, was du sehen willst, und er sucht in deinem Katalog. Er nutzt deinen eigenen Schlüssel von DeepSeek oder ChatGPT; dieser Dienst rechnet getrennt ab.",
   "asi_help_q2": "Was verlässt dein Gerät?",
-  "asi_help_a2": "Deine Anfrage, Titel und Verlauf, um zu antworten. Nie deine Passwörter, die Adresse deiner Playlist oder die PIN.",
+  "asi_help_a2": "Deine Anfrage; Titel, Genres, Jahre und Bewertungen aus deinem Katalog; Handlung und Besetzung eines Titels; Namen von Kategorien (nicht die von ausgeblendeten oder gesperrten); was du gesehen, gespeichert oder auf die Wunschliste gesetzt hast; deine Einstellungen (nicht die der Kindersicherung); wie viele Playlists du hast; die Sprache, ob es ein TV oder ein Handy ist, und das Datum. Nie deine Passwörter, die Adresse oder den Namen deiner Playlist oder die PIN. Deine letzten Anfragen werden auf dem Gerät gespeichert und sind in der Sicherung enthalten.",
   "asi_help_q3": "Kann er Dinge löschen oder ändern?",
   "asi_help_a3": "Ja, aber was sich nicht rückgängig machen lässt, fragt er vorher auf dem Bildschirm. Kleine Änderungen haben „Rückgängig“.",
-  "asi_repeat": "Nochmal fragen"
+  "asi_repeat": "Nochmal fragen",
+  "asi_model": "Modell",
+  "asi_model_note": "Nimmt der Dienst das von dir genutzte aus dem Angebot, wechselt Rensi von selbst zu einem anderen, das er anbietet.",
+  "asi_err_model": "{service} bietet dieses Modell nicht mehr an. Wähle ein anderes unter Einstellungen → Konten → Assistent.",
+  "asi_cap": "Anfragelimit pro Tag",
+  "asi_cap_note": "{service} berechnet jede Anfrage über dein Konto.",
+  "asi_cap_none": "Kein Limit",
+  "asi_cap_reached": "Du hast dein Limit für heute erreicht ({n} Anfragen). Du kannst es unter Einstellungen → Konten → Assistent ändern.",
+  "asi_diag_cap": "Limit für heute: {n}"
 }

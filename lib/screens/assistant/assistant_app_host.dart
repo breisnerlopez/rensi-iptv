@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/design/design.dart';
-import 'package:rensi_iptv/input/remote_context.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -21,6 +20,7 @@ import 'package:rensi_iptv/controllers/playlist_controller.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/live/live_connections.dart';
+import 'package:rensi_iptv/services/live/live_handover.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
@@ -160,7 +160,8 @@ class AssistantAppHost implements AssistantHost {
     if (playlist == null) return false;
     final max = await LiveConnections.max(playlist);
     if (max == null) return false; // el proveedor no lo dice
-    // La reproducción en curso se cierra al abrir otra: no cuenta.
+    // La reproducción en curso no cuenta: [afterRelease] no abre nada hasta
+    // que ha soltado su conexión.
     final playing = PlayerState.isPlayerActive || PlayerState.replacing ? 1 : 0;
     return await LiveConnections.inUse() - playing >= max;
   }
@@ -169,24 +170,40 @@ class AssistantAppHost implements AssistantHost {
   Future<bool> switchSource(Playlist playlist) async {
     final context = appNavigatorKey.currentContext;
     if (context == null || _asking) return false;
-    _closePlayer();
-    unawaited(context
+    return afterRelease((c) => c
         .read<PlaylistController>()
-        .openPlaylist(context, playlist)
-        .catchError((Object _) {}));
-    return true;
+        .openPlaylist(c, playlist));
   }
 
-  /// Una sola vía de reproducción: lo que suena se cierra antes de abrir
-  /// otra cosa, para no tener dos conexiones a la vez.
-  void _closePlayer() {
-    final route = RemoteContextInfo.current().playerRoute;
-    final navigator = route?.navigator;
-    if (route == null || navigator == null || !route.isActive || route.isFirst) {
-      return;
+  /// Una sola vía de reproducción: lo que suena se cierra y, solo cuando ha
+  /// soltado del todo su conexión con el proveedor, se llama a [go]. Falso,
+  /// sin abrir nada, si no termina de cerrarse. Es el mismo relevo que usa el
+  /// cambio de canal (`replacePlayer`).
+  @visibleForTesting
+  Future<bool> afterRelease(
+    Future<void> Function(BuildContext) go, {
+    NavigatorState? navigator,
+    bool Function(Widget w)? isPlayer,
+  }) async {
+    bool open() {
+      final context = _live ?? appNavigatorKey.currentContext;
+      if (context == null || !context.mounted) return false;
+      // Las funciones de navegación vuelven al CERRAR lo abierto: no se espera.
+      unawaited(go(context).catchError((Object _) {}));
+      return true;
     }
-    navigator.popUntil((r) => r == route || r.isFirst);
-    navigator.pop();
+
+    if (PlayerState.replacing) return false; // ya hay un relevo en marcha
+    if (!PlayerState.isPlayerActive) return open();
+    final nav = navigator ?? appNavigatorKey.currentState;
+    if (nav == null) return false;
+    var opened = false;
+    final released = await replacePlayer(nav, () async {
+      opened = open();
+    },
+        // ignore: invalid_use_of_visible_for_testing_member
+        isPlayer: isPlayer);
+    return released && opened;
   }
 
   @override
@@ -207,12 +224,8 @@ class AssistantAppHost implements AssistantHost {
     if (!await parentalAllowsContent(context, content)) {
       return HostResult.blocked;
     }
-    _closePlayer();
-    final again = _live ?? appNavigatorKey.currentContext;
-    if (again == null) return HostResult.unavailable;
     // Con el PIN recién dado, la segunda comprobación ya no pregunta.
-    unawaited(go(again).catchError((Object _) {}));
-    return HostResult.done;
+    return await afterRelease(go) ? HostResult.done : HostResult.unavailable;
   }
 
   @override

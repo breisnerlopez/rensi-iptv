@@ -130,11 +130,25 @@ el título o el identificador, la temporada, el episodio y los idiomas de subtí
 
 Está apagado hasta que pones tu propia clave de DeepSeek o de ChatGPT (OpenAI) en
 Ajustes → Cuentas → Asistente. Cuando le pides algo, Rensi envía al servicio que elegiste
-tu petición y lo necesario para contestarla: títulos, géneros, años y notas de tu
-catálogo, y lo que has visto o guardado. No se envían la dirección de tu lista, tu
-usuario, tu contraseña, el nombre de la lista, las direcciones de los vídeos ni tu PIN.
-La clave se guarda solo en ese aparato, no va en las copias de seguridad ni en el
-diagnóstico, y puedes quitarla cuando quieras. El servicio cobra su uso aparte y trata
+solo lo que hace falta para contestar esa petición, de esta lista:
+
+- tu petición, tal como la dices o la escribes;
+- de tu catálogo: títulos, géneros, años, notas, idioma y duración, y la ficha de un
+  título cuando se consulta (sinopsis, reparto, director y fecha de estreno);
+- nombres de categorías de tu lista, hasta 60. Los pone tu proveedor. Los de las
+  categorías ocultas o con candado no se envían;
+- lo que has visto y por dónde vas, el último episodio visto de una serie, lo guardado en
+  Mi lista y los títulos de tu lista de deseos;
+- el nombre y el valor de tus ajustes, salvo los del control parental, que no se envían;
+- cuántas listas tienes y de qué tipo, nunca su nombre;
+- el idioma de la app, si es una TV o un teléfono, y la fecha.
+
+No se envían la dirección de tu lista, tu usuario, tu contraseña, el nombre de la lista,
+las direcciones de los vídeos ni tu PIN. Tus últimas peticiones (hasta 6) se guardan en
+el aparato para repetirlas, van en tu copia de seguridad y se borran con «Borrar
+conversación»; las respuestas no se guardan. El contador de peticiones del día se queda
+en el aparato. La clave se guarda solo en ese aparato, no va en las copias de seguridad
+ni en el diagnóstico, y puedes quitarla cuando quieras. El servicio cobra su uso aparte y trata
 lo recibido según su propia política:
 [DeepSeek](https://www.deepseek.com/privacy) u [OpenAI](https://openai.com/policies/privacy-policy).
 

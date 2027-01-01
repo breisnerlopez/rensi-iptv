@@ -74,7 +74,9 @@ class AssistantSession extends ChangeNotifier {
     this.timeLimit = const Duration(seconds: 30),
     this.maxMessages = 40,
     this.maxTurns = 8,
+    this.maxRequestChars = 24000,
     this.onOrder,
+    this.onModelGone,
   })  : _loadConfig = loadConfig ?? AssistantSettings.instance.load,
         _playlists = playlists ?? PlaylistService.getPlaylists;
 
@@ -85,6 +87,11 @@ class AssistantSession extends ChangeNotifier {
   /// de la orden y el tipo de resultado, nunca sus datos.
   final void Function(String order, AssistantDoneKind? done)? onOrder;
   final AssistantProvider Function(AssistantConfig config) providerFor;
+
+  /// El servicio dice que el modelo guardado ya no existe: devuelve con qué
+  /// seguir (otro modelo, ya guardado) o null. Se intenta una vez por petición.
+  final Future<AssistantConfig?> Function(
+      AssistantConfig config, AssistantProvider provider)? onModelGone;
   final Future<AssistantConfig> Function() _loadConfig;
   final Future<List<Playlist>> Function() _playlists;
 
@@ -99,6 +106,10 @@ class AssistantSession extends ChangeNotifier {
   /// Mensajes que se mandan como mucho; lo anterior se olvida por peticiones
   /// enteras.
   final int maxMessages;
+
+  /// Letras de resultados de órdenes que una petición puede mandar al
+  /// servicio, sumando sus vueltas: acota lo que cuesta la peor petición.
+  final int maxRequestChars;
 
   /// Peticiones que siguen en la conversación; las anteriores se olvidan.
   final int maxTurns;
@@ -253,8 +264,9 @@ class AssistantSession extends ChangeNotifier {
     _notify();
 
     var start = _messages.length;
-    var acted = false, timedOut = false;
+    var acted = false, timedOut = false, repaired = false;
     var left = timeLimit;
+    var budget = maxRequestChars;
     Timer? clock;
     AssistantProvider? provider;
     try {
@@ -283,26 +295,40 @@ class AssistantSession extends ChangeNotifier {
           timedOut = true;
           cancel.cancel();
         });
-        final ChatTurn reply;
+        Future<ChatTurn> send() => provider!.chat(
+              [
+                system,
+                ..._messages,
+                if (last)
+                  const ChatMessage.system(
+                      'Tool budget for this request is used up. Answer now '
+                      'with what you have.'),
+              ],
+              tools: last ? const [] : AssistantToolbox.specs,
+              onText: (delta) {
+                turn
+                  .._text.write(delta)
+                  ..state = TurnState.writing;
+                _notify();
+              },
+              cancel: cancel,
+            );
+        ChatTurn reply;
         try {
-          reply = await provider.chat(
-            [
-              system,
-              ..._messages,
-              if (last)
-                const ChatMessage.system(
-                    'Tool budget for this request is used up. Answer now '
-                    'with what you have.'),
-            ],
-            tools: last ? const [] : AssistantToolbox.specs,
-            onText: (delta) {
-              turn
-                .._text.write(delta)
-                ..state = TurnState.writing;
-              _notify();
-            },
-            cancel: cancel,
-          );
+          try {
+            reply = await send();
+          } on AssistantException catch (e) {
+            // Un modelo retirado por el servicio no deja al asistente mudo:
+            // se pasa al que el servicio ofrezca hoy y se repite.
+            final fixed = e.kind == AssistantErrorKind.model && !repaired
+                ? await onModelGone?.call(config, provider!)
+                : null;
+            if (fixed == null) rethrow;
+            repaired = true;
+            provider!.close();
+            provider = providerFor(fixed);
+            reply = await send();
+          }
         } finally {
           clock.cancel();
           left -= waited.elapsed;
@@ -348,10 +374,14 @@ class AssistantSession extends ChangeNotifier {
           if (outcome.done != null) turn.done.add(outcome.done!);
           // Cada llamada lleva su respuesta, pase lo que pase: sin ella el
           // servicio rechazaría la conversación entera.
-          _messages.add(ChatMessage.tool(
-            call.id,
-            AssistantToolbox.forModel(outcome.result, playlists),
-          ));
+          var result = AssistantToolbox.forModel(outcome.result, playlists);
+          if (result.length > budget && result.length > 300) {
+            // Lo hecho, hecho está; lo que no cabe es su descripción.
+            result = '{"error":"result_budget_exhausted",'
+                '"hint":"answer now with what you already have"}';
+          }
+          budget -= result.length;
+          _messages.add(ChatMessage.tool(call.id, result));
         }
         if (cancel.isCancelled) {
           throw const AssistantException(AssistantErrorKind.cancelled);

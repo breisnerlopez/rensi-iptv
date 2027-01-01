@@ -18,7 +18,7 @@
   "asi_key_checking": "Anahtar denetleniyor…",
   "asi_test": "Çalıştığını denetle",
   "asi_test_ok": "{service} yanıt veriyor. Her şey hazır.",
-  "asi_privacy": "Başlıkların ve geçmişin yanıt için {service} hizmetine gönderilir. Şifrelerin gönderilmez.",
+  "asi_privacy": "Yanıt verebilmek için isteğin, kataloğundaki başlıklar, izlediklerin veya kaydettiklerin ve ayarların {service} hizmetine gönderilir. Şifrelerin ve PIN asla gönderilmez. Ayrıntılar Yardım'da.",
   "asi_open": "Asistanı aç",
   "asi_qr_title": "{service} anahtarı",
   "asi_qr_scan": "Kodu telefonla tara, aynı Wi-Fi ağında",
@@ -120,8 +120,16 @@
   "asi_help_q1": "Asistan nedir?",
   "asi_help_a1": "Ne izlemek istediğini kendi sözlerinle söylersin, o da kataloğunda arar. Kendi DeepSeek veya ChatGPT anahtarını kullanır; ücreti o hizmet ayrıca alır.",
   "asi_help_q2": "Cihazından ne çıkar?",
-  "asi_help_a2": "Yanıt verebilmek için isteğin, başlıklar ve geçmişin. Şifrelerin, playlist adresin ve PIN asla çıkmaz.",
+  "asi_help_a2": "İsteğin; kataloğundaki başlıklar, türler, yıllar ve puanlar; bir başlığın konusu ve oyuncu kadrosu; kategori adları (gizli veya kilitli olanlarınki hariç); izlediklerin, kaydettiklerin veya istek listene eklediklerin; ayarların (ebeveyn denetimi ayarları hariç); kaç playlist'in olduğu; dil, cihazın TV mi telefon mu olduğu ve tarih. Şifrelerin, playlist'inin adresi veya adı ve PIN asla çıkmaz. Son isteklerin cihazda saklanır ve yedeklemeye dahil edilir.",
   "asi_help_q3": "Bir şeyleri silebilir veya değiştirebilir mi?",
   "asi_help_a3": "Evet, ama geri alınamayan şeyleri önce ekranda sana sorar. Küçük değişikliklerde “Geri al” bulunur.",
-  "asi_repeat": "Tekrar iste"
+  "asi_repeat": "Tekrar iste",
+  "asi_model": "Model",
+  "asi_model_note": "Hizmet kullandığın modeli kaldırırsa Rensi kendiliğinden hizmetin sunduğu başka bir modele geçer.",
+  "asi_err_model": "{service} artık bu modeli sunmuyor. Ayarlar → Hesaplar → Asistan bölümünden başka birini seç.",
+  "asi_cap": "Günlük istek sınırı",
+  "asi_cap_note": "{service} her istek için hesabından ücret alır.",
+  "asi_cap_none": "Sınır yok",
+  "asi_cap_reached": "Bugünkü sınırına ulaştın ({n} istek). Ayarlar → Hesaplar → Asistan bölümünden değiştirebilirsin.",
+  "asi_diag_cap": "Bugünkü sınır: {n}"
 }

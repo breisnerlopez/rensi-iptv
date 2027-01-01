@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_runtime.dart';
 
 /// Diagnóstico › Asistente: cuántas peticiones van hoy y qué órdenes ejecutó.
@@ -16,6 +19,8 @@ class AssistantDiagnostics extends StatelessWidget {
     final loc = context.loc;
     final c = RensiColors.of(context);
     final t = RensiType.of(context);
+    // El contador se guarda: tras reabrir la app sigue siendo el de hoy.
+    unawaited(AssistantRuntime.instance.loadDay());
     return ValueListenableBuilder<int>(
       valueListenable: AssistantRuntime.changes,
       builder: (context, _, __) {
@@ -27,6 +32,16 @@ class AssistantDiagnostics extends StatelessWidget {
               loc.asi_diag_today(AssistantRuntime.instance.askedToday),
               key: const ValueKey('asistente_diag_hoy'),
               style: t.bodyLarge.copyWith(color: c.text),
+            ),
+            FutureBuilder<int>(
+              future: assistantDailyCap.read(),
+              builder: (context, cap) => Text(
+                (cap.data ?? 0) == 0
+                    ? '${loc.asi_cap}: ${loc.asi_cap_none}'
+                    : loc.asi_diag_cap(cap.data!),
+                key: const ValueKey('asistente_diag_tope'),
+                style: t.body.copyWith(color: c.text2),
+              ),
             ),
             const SizedBox(height: RensiSpace.s2),
             Text(loc.asi_diag_note, style: t.caption.copyWith(color: c.text3)),

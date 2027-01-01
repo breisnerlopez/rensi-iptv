@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_app_host.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
 import 'package:rensi_iptv/services/assistant/assistant_session.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
 import 'package:rensi_iptv/services/assistant/openai_compatible_provider.dart';
@@ -28,6 +30,7 @@ class AssistantRuntime {
     ),
     providerFor: OpenAiCompatibleProvider.new,
     onOrder: logOrder,
+    onModelGone: repairAssistantModel,
   );
 
   /// Solo nombres de órdenes que existen: uno inventado por el modelo es
@@ -47,19 +50,57 @@ class AssistantRuntime {
   static final ValueNotifier<int> changes = ValueNotifier(0);
 
   int _asked = 0;
-  int _askedDay = 0;
+  String _askedDay = '';
+  bool _dayLoaded = false;
 
-  /// Peticiones hechas hoy.
-  int get askedToday {
-    final now = DateTime.now();
-    return now.year * 400 + now.month * 31 + now.day == _askedDay ? _asked : 0;
+  /// Para los tests: el reloj.
+  @visibleForTesting
+  DateTime Function() now = DateTime.now;
+
+  String _today() {
+    final d = now();
+    return '${d.year}-${'${d.month}'.padLeft(2, '0')}-'
+        '${'${d.day}'.padLeft(2, '0')}';
   }
 
-  /// Cuenta las peticiones del día en el registro de diagnóstico: cuántas,
-  /// no cuáles.
-  void countQuestion() {
-    final now = DateTime.now();
-    final day = now.year * 400 + now.month * 31 + now.day;
+  /// Lee el contador guardado: cerrar la app no lo pone a cero.
+  Future<void> loadDay() async {
+    if (_dayLoaded) return;
+    _dayLoaded = true;
+    try {
+      final parts = (await assistantDay.read()).split(' ');
+      if (parts.length == 2) {
+        _askedDay = parts[0];
+        _asked = int.tryParse(parts[1]) ?? 0;
+      }
+    } catch (_) {
+      // Sin el guardado, cuenta desde aquí.
+    }
+    changes.value++;
+  }
+
+  @visibleForTesting
+  void debugForgetDay() {
+    _dayLoaded = false;
+    _asked = 0;
+    _askedDay = '';
+  }
+
+  /// Peticiones hechas hoy.
+  int get askedToday => _today() == _askedDay ? _asked : 0;
+
+  /// El tope del día si ya se ha alcanzado; null si se puede pedir.
+  Future<int?> limitReached() async {
+    await loadDay();
+    final cap = await assistantDailyCap.read();
+    return cap > 0 && askedToday >= cap ? cap : null;
+  }
+
+  /// Cuenta las peticiones del día, también en el registro de diagnóstico:
+  /// cuántas, no cuáles.
+  Future<void> countQuestion() async {
+    await loadDay();
+    final day = _today();
     if (day != _askedDay) {
       _askedDay = day;
       _asked = 0;
@@ -67,6 +108,11 @@ class AssistantRuntime {
     _asked++;
     DiagnosticLog.instance.info('asistente', 'peticiones hoy: $_asked');
     changes.value++;
+    try {
+      await assistantDay.write('$day $_asked');
+    } catch (_) {
+      // Sin poder guardarlo, el tope vale hasta cerrar la app.
+    }
   }
 
   Locale _locale() {

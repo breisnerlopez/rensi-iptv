@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/assistant/assistant_provider.dart';
 import 'package:rensi_iptv/services/assistant/assistant_session.dart';
@@ -34,6 +35,9 @@ void main() {
     int maxRounds = 6,
     Duration limit = const Duration(seconds: 10),
     Future<AssistantConfig> Function()? load,
+    int maxRequestChars = 24000,
+    Future<AssistantConfig?> Function(AssistantConfig, AssistantProvider)?
+        onModelGone,
   }) =>
       session = AssistantSession(
         toolbox: AssistantToolbox(host: host, database: db),
@@ -45,6 +49,8 @@ void main() {
         loadConfig: load ?? () async => config(),
         maxRounds: maxRounds,
         timeLimit: limit,
+        maxRequestChars: maxRequestChars,
+        onModelGone: onModelGone,
       );
 
   setUp(() async {
@@ -159,6 +165,56 @@ void main() {
     expect(asked, hasLength(8));
     expect(asked.first, 'petición número 3');
     expect(asked.last, 'petición número 10');
+  });
+
+  test('el servicio retira el modelo a media conversación: pasa a otro que '
+      'ofrezca y contesta', () async {
+    fake.models
+      ..clear()
+      ..add('deepseek-flash-2');
+    start(onModelGone: repairAssistantModel);
+    fake.responder = (_) => const FakeReply.text('Hola.');
+    await session.ask('hola');
+    expect(session.turns.last.error, isNull);
+    expect(session.turns.last.text, 'Hola.');
+    expect(fake.modelListings, 1);
+    expect(fake.requests.last.body['model'], 'deepseek-flash-2');
+    expect(await AssistantSettings.instance.modelOf(AssistantPreset.deepseek),
+        'deepseek-flash-2');
+  });
+
+  test('modelo retirado y ninguno que sirva: lo dice como tal, no como clave '
+      'inválida', () async {
+    fake.models
+      ..clear()
+      ..add('de-otra-casa');
+    start(onModelGone: repairAssistantModel);
+    await session.ask('hola');
+    expect(session.turns.last.error, AssistantErrorKind.model);
+  });
+
+  test('tope de tamaño por petición: lo que no cabe no viaja', () async {
+    start(maxRequestChars: 700);
+    var round = 0;
+    fake.responder = (r) {
+      round++;
+      if (round > 3) return const FakeReply.text('Con eso basta.');
+      return FakeReply.tools([
+        FakeToolCall('search_catalog', {'type': 'movie', 'sort': 'rating'}),
+        FakeToolCall('search_catalog', {'type': 'series'}),
+      ]);
+    };
+    await session.ask('enséñamelo todo');
+    final results = [
+      for (final m in session.messages)
+        if (m.role == ChatRole.tool) m.content,
+    ];
+    expect(results.length, greaterThan(2));
+    expect(results.where((r) => r.contains('result_budget_exhausted')),
+        isNotEmpty);
+    final big = results.where((r) => r.length > 300);
+    expect(big.fold<int>(0, (n, r) => n + r.length), lessThanOrEqualTo(700));
+    expect(session.turns.last.text, 'Con eso basta.');
   });
 
   test('tope de vueltas: un modelo en bucle se corta y aun así contesta',

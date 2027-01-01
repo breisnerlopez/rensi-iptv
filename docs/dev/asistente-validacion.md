@@ -13,6 +13,12 @@ Arranca el simulado en el ordenador (`dart tool/fake_assistant/serve.dart 8787 d
 y pon su dirección en la preferencia de pruebas `qa_base_asistente`. La clave del simulado
 es `sk-prueba-0123456789`.
 
+`qa_base_asistente` solo la lee la app de pruebas (compilada con `RENSI_QA`): admite
+cualquier dirección y también `http`, porque el simulado corre en la red de casa. La app
+publicada no la lee, habla solo con la dirección oficial de cada servicio y rechaza todo
+lo que no sea `https` (`OpenAiCompatibleProvider.secureEnough`). No pongas ahí una clave
+de verdad mientras esa preferencia tenga valor.
+
 ### A1. Alta con el teléfono
 1. Menú → **Asistente** (sin clave). → Dice «Escanea el código para poner tu clave…» y el
    foco está en **Poner la clave**.
@@ -24,7 +30,10 @@ es `sk-prueba-0123456789`.
    vuelve sola al asistente.
 6. Recarga la página del teléfono. → Dice cómo acabó y que la página ha caducado; no
    enseña la clave ni el campo.
-7. Cambia de pantalla en la TV mientras el QR está abierto y vuelve. → No se rompe nada.
+7. Con el QR abierto, sal a Inicio y vuelve a **Poner la clave**. → Sale el MISMO código
+   y el tiempo que le queda; la página del teléfono sigue sirviendo.
+8. Con el QR abierto, sal a Inicio y manda la clave desde el teléfono. → La TV avisa
+   «Clave guardada. Termina en …» esté donde esté, y el menú pasa a ofrecer el asistente.
 
 ### A2. Pedir con el mando (cuenta las pulsaciones)
 1. Desde Inicio, llega al asistente y a la primera tarjeta de una respuesta. → Tres
@@ -150,3 +159,7 @@ Di cada frase tal cual y apunta: ¿hizo lo pedido?, ¿todos los títulos son de 
 - Al acabar, Ajustes → Diagnóstico → Asistente: el contador de hoy cuadra con lo pedido y
   la lista solo tiene nombres de órdenes, ninguna frase tuya.
 - Con la cuenta sin saldo (si puedes probarlo): «Tu cuenta de … no tiene saldo».
+- Pon el tope en 25 (Ajustes → Cuentas → Asistente) y pásalo: «Has llegado a tu tope de
+  hoy (25 peticiones)…»; cierra la app, ábrela y pide otra vez: sigue diciéndolo.
+- Ajustes → Cuentas → Asistente → **Modelo**: el que sale existe en la web del servicio.
+  Si «Comprobar que funciona» dice que ese modelo ya no se ofrece, apunta cuál propone.

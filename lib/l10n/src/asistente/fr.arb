@@ -18,7 +18,7 @@
   "asi_key_checking": "Vérification de la clé…",
   "asi_test": "Vérifier que ça marche",
   "asi_test_ok": "{service} répond. Tout est prêt.",
-  "asi_privacy": "Tes titres et ton historique sont envoyés à {service} pour répondre. Tes mots de passe, non.",
+  "asi_privacy": "Pour répondre, ta demande, des titres de ton catalogue, ce que tu as vu ou enregistré et tes réglages sont envoyés à {service}. Jamais tes mots de passe ni le PIN. Le détail est dans l'Aide.",
   "asi_open": "Ouvrir l'assistant",
   "asi_qr_title": "Clé {service}",
   "asi_qr_scan": "Scanne le code avec le téléphone, sur ce même Wi-Fi",
@@ -120,8 +120,16 @@
   "asi_help_q1": "C'est quoi, l'assistant ?",
   "asi_help_a1": "Tu demandes quoi regarder avec tes mots et il cherche dans ton catalogue. Il utilise ta propre clé DeepSeek ou ChatGPT ; ce service la facture à part.",
   "asi_help_q2": "Qu'est-ce qui sort de ton appareil ?",
-  "asi_help_a2": "Ta demande, des titres et ton historique, pour répondre. Jamais tes mots de passe, l'adresse de ta liste de lecture ni le PIN.",
+  "asi_help_a2": "Ta demande ; les titres, genres, années et notes de ton catalogue ; le synopsis et la distribution d'un titre ; les noms des catégories (pas ceux des catégories masquées ou verrouillées) ; ce que tu as vu, enregistré ou mis dans tes envies ; tes réglages (pas ceux du contrôle parental) ; le nombre de listes de lecture que tu as ; la langue, s'il s'agit d'une TV ou d'un téléphone, et la date. Jamais tes mots de passe, l'adresse ou le nom de ta liste de lecture, ni le PIN. Tes dernières demandes sont conservées sur l'appareil et incluses dans la sauvegarde.",
   "asi_help_q3": "Peut-il effacer ou modifier des choses ?",
   "asi_help_a3": "Oui, mais ce qui est irréversible, il te le demande d'abord à l'écran. Les petits changements ont « Annuler l'action ».",
-  "asi_repeat": "Redemander"
+  "asi_repeat": "Redemander",
+  "asi_model": "Modèle",
+  "asi_model_note": "Si le service retire celui que tu utilises, Rensi passe tout seul à un autre qu'il propose.",
+  "asi_err_model": "{service} ne propose plus ce modèle. Choisis-en un autre dans Réglages → Comptes → Assistant.",
+  "asi_cap": "Limite de demandes par jour",
+  "asi_cap_note": "{service} facture chaque demande sur ton compte.",
+  "asi_cap_none": "Sans limite",
+  "asi_cap_reached": "Tu as atteint ta limite du jour ({n} demandes). Tu peux la modifier dans Réglages → Comptes → Assistant.",
+  "asi_diag_cap": "Limite du jour : {n}"
 }

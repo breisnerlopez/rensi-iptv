@@ -18,7 +18,7 @@
   "asi_key_checking": "Comprobando la clave…",
   "asi_test": "Comprobar que funciona",
   "asi_test_ok": "{service} responde. Todo listo.",
-  "asi_privacy": "Tus títulos e historial se envían a {service} para contestar. Tus contraseñas, no.",
+  "asi_privacy": "Para contestar se envían a {service} tu petición, títulos de tu catálogo, lo que has visto o guardado y tus ajustes. Nunca tus contraseñas ni el PIN. El detalle, en la ayuda.",
   "asi_open": "Abrir el asistente",
   "asi_qr_title": "Clave de {service}",
   "asi_qr_scan": "Escanea el código con el teléfono, en esta misma wifi",
@@ -120,8 +120,16 @@
   "asi_help_q1": "¿Qué es el asistente?",
   "asi_help_a1": "Le pides qué ver con tus palabras y busca en tu catálogo. Usa tu propia clave de DeepSeek o de ChatGPT; ese servicio la cobra aparte.",
   "asi_help_q2": "¿Qué sale de tu aparato?",
-  "asi_help_a2": "Tu petición, títulos e historial, para contestar. Nunca tus contraseñas, la dirección de tu lista ni el PIN.",
+  "asi_help_a2": "Tu petición; títulos, géneros, años y notas de tu catálogo; la sinopsis y el reparto de un título; nombres de categorías (no los de las ocultas o con candado); lo que has visto, guardado o tienes en deseos; tus ajustes (no los del control parental); cuántas listas tienes; el idioma, si es TV o teléfono y la fecha. Nunca tus contraseñas, la dirección o el nombre de tu lista, ni el PIN. Tus últimas peticiones se guardan en el aparato y van en la copia de seguridad.",
   "asi_help_q3": "¿Puede borrar o cambiar cosas?",
   "asi_help_a3": "Sí, pero lo que no tiene vuelta atrás te lo pregunta antes en pantalla. Los cambios pequeños traen «Deshacer».",
-  "asi_repeat": "Pedir otra vez"
+  "asi_repeat": "Pedir otra vez",
+  "asi_model": "Modelo",
+  "asi_model_note": "Si el servicio retira el que usas, Rensi pasa solo a otro que ofrezca.",
+  "asi_err_model": "{service} ya no ofrece ese modelo. Elige otro en Ajustes → Cuentas → Asistente.",
+  "asi_cap": "Tope de peticiones al día",
+  "asi_cap_note": "{service} cobra cada petición a tu cuenta.",
+  "asi_cap_none": "Sin tope",
+  "asi_cap_reached": "Has llegado a tu tope de hoy ({n} peticiones). Puedes cambiarlo en Ajustes → Cuentas → Asistente.",
+  "asi_diag_cap": "Tope de hoy: {n}"
 }

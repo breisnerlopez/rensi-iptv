@@ -20,7 +20,7 @@ extension AssistantTexts on AppLocalizations {
         AssistantErrorKind.overloaded ||
         AssistantErrorKind.server =>
           asi_err_busy(service),
-        AssistantErrorKind.model ||
+        AssistantErrorKind.model => asi_err_model(service),
         AssistantErrorKind.badRequest ||
         AssistantErrorKind.invalidResponse ||
         AssistantErrorKind.interrupted =>
@@ -35,6 +35,7 @@ extension AssistantTexts on AppLocalizations {
         KeyCheck.invalid => asi_err_key,
         KeyCheck.unreachable => asi_err_offline,
         KeyCheck.failed => asi_err_check_failed,
+        KeyCheck.noModel => asi_err_model(service),
       };
 
   String assistantDone(AssistantDone d) {

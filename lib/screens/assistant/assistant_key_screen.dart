@@ -8,6 +8,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_texts.dart';
 import 'package:rensi_iptv/screens/settings/settings_dialogs.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_widgets.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
 import 'package:rensi_iptv/services/assistant/assistant_key_relay.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
@@ -47,7 +48,95 @@ KeyRelayTexts keyRelayTexts(
       failed: loc.asi_err_check_failed,
       expired: loc.asi_page_expired,
       privacy: loc.asi_page_privacy,
+      noModel: loc.asi_err_model(preset.name),
     );
+
+/// La página del QR de un servicio. Vive sus quince minutos aunque la TV
+/// cambie de pantalla: quien fue a por la clave a la web del servicio la puede
+/// pegar igual, y al volver a «Poner la clave» sale el mismo código. Se cierra
+/// al caducar, un minuto después de servir, o al pedir un código nuevo.
+class AssistantKeyPage {
+  AssistantKeyPage._(this.presetId, this._check);
+
+  static final Map<String, AssistantKeyPage> _open = {};
+
+  final String presetId;
+  final KeyChecker _check;
+  AssistantKeyRelay? relay;
+  Timer? _end;
+
+  /// La pantalla que la está enseñando, si hay alguna.
+  _AssistantKeyScreenState? _screen;
+
+  /// La que sigue viva para [presetId], si la hay.
+  static AssistantKeyPage? of(String presetId) {
+    final page = _open[presetId];
+    final relay = page?.relay;
+    if (page == null || relay == null) return null;
+    if (relay.isExpired) {
+      unawaited(page.close());
+      return null;
+    }
+    return page;
+  }
+
+  void _keep(AssistantKeyRelay live) {
+    relay = live;
+    _open[presetId] = this;
+    final left = live.expiresAt.difference(DateTime.now());
+    _end = Timer(left.isNegative ? Duration.zero : left, close);
+  }
+
+  Future<void> close() async {
+    _end?.cancel();
+    if (identical(_open[presetId], this)) _open.remove(presetId);
+    _screen = null;
+    await relay?.stop();
+  }
+
+  /// Cierra todas: al quitar la clave o en los tests.
+  static Future<void> closeAll() async {
+    for (final page in _open.values.toList()) {
+      await page.close();
+    }
+  }
+
+  /// Comprueba y guarda la clave que llega del teléfono, haya o no pantalla
+  /// delante. La clave no se conserva aquí.
+  Future<KeyCheck> _received(String key) async {
+    _screen?._checkingNow();
+    KeyCheck check;
+    try {
+      check = await _check(presetId, key);
+    } catch (_) {
+      check = KeyCheck.failed;
+    }
+    final ok = check == KeyCheck.saved ||
+        check == KeyCheck.noBalance ||
+        check == KeyCheck.noModel;
+    if (ok && relay != null) {
+      // Al teléfono aún le llega su respuesta, y una recarga dice cómo acabó.
+      _end?.cancel();
+      _end = Timer(const Duration(minutes: 1), close);
+    }
+    final screen = _screen;
+    if (screen != null && screen.mounted) {
+      screen._show(check, key);
+    } else if (ok) {
+      // Ya en otra pantalla: se dice allí, sin enseñar la clave.
+      final context = appNavigatorKey.currentContext;
+      if (context != null && context.mounted) {
+        final preset = AssistantPreset.byId(presetId);
+        RensiToast.show(
+            context,
+            context.loc.assistantKeyCheck(
+                check, preset.name, _AssistantKeyScreenState._ending(key)),
+            isError: check != KeyCheck.saved);
+      }
+    }
+    return check;
+  }
+}
 
 /// Poner la clave de un servicio. En la TV, con el teléfono: un código QR
 /// lleva a una página que sirve la propia TV en la red de casa. En el
@@ -74,6 +163,7 @@ class AssistantKeyScreen extends StatefulWidget {
 
 class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
   AssistantKeyRelay? _relay;
+  AssistantKeyPage? _page;
   Timer? _ticker;
   bool _starting = true, _checking = false, _saved = false;
 
@@ -96,26 +186,38 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
-    _relay?.stop();
+    // La página sigue viva hasta caducar: solo deja de avisar a esta pantalla.
+    if (identical(_page?._screen, this)) _page?._screen = null;
     super.dispose();
   }
 
-  Future<void> _start() async {
+  /// Enseña la página que siga viva para este servicio; si no hay (o se pide
+  /// una [fresh]), abre otra.
+  Future<void> _start({bool fresh = false}) async {
     if (!mounted) return;
     _ticker?.cancel();
-    await _relay?.stop();
-    setState(() {
-      _relay = null;
-      _starting = true;
-    });
-    final relay = await widget.startRelay(
-      texts: keyRelayTexts(
-          context.loc, widget.preset, Localizations.localeOf(context)),
-      onKey: _received,
-    );
-    if (!mounted) {
-      await relay?.stop();
-      return;
+    if (fresh) await AssistantKeyPage._open[widget.preset.id]?.close();
+    if (!mounted) return;
+    var page = AssistantKeyPage.of(widget.preset.id);
+    AssistantKeyRelay? relay = page?.relay;
+    if (page == null) {
+      setState(() {
+        _relay = null;
+        _starting = true;
+      });
+      page = AssistantKeyPage._(widget.preset.id, widget.check).._screen = this;
+      _page = page;
+      relay = await widget.startRelay(
+        texts: keyRelayTexts(
+            context.loc, widget.preset, Localizations.localeOf(context)),
+        onKey: page._received,
+      );
+      // Aunque ya se haya salido de la pantalla, la página se queda.
+      if (relay != null) page._keep(relay);
+      if (!mounted) return;
+    } else {
+      page._screen = this;
+      _page = page;
     }
     setState(() {
       _relay = relay;
@@ -135,15 +237,25 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
   /// Comprueba y guarda. La clave no se escribe en ningún registro ni se
   /// conserva aquí: solo sus cuatro últimas letras, para el aviso.
   Future<KeyCheck> _received(String key) async {
-    if (mounted) setState(() => _checking = true);
+    _checkingNow();
     KeyCheck check;
     try {
       check = await widget.check(widget.preset.id, key);
     } catch (_) {
       check = KeyCheck.failed;
     }
-    if (!mounted) return check;
-    final ok = check == KeyCheck.saved || check == KeyCheck.noBalance;
+    if (mounted) _show(check, key);
+    return check;
+  }
+
+  void _checkingNow() {
+    if (mounted) setState(() => _checking = true);
+  }
+
+  void _show(KeyCheck check, String key) {
+    final ok = check == KeyCheck.saved ||
+        check == KeyCheck.noBalance ||
+        check == KeyCheck.noModel;
     setState(() {
       _checking = false;
       _saved = ok;
@@ -158,7 +270,6 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
         if (mounted) Navigator.of(context).maybePop(true);
       });
     }
-    return check;
   }
 
   Future<void> _type() async {
@@ -184,7 +295,16 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
       RensiToast.show(context, loc.asi_key_empty_clipboard, isError: true);
       return;
     }
-    await _received(key);
+    final check = await _received(key);
+    if (check == KeyCheck.saved ||
+        check == KeyCheck.noBalance ||
+        check == KeyCheck.noModel) {
+      // Guardada ya en el almacén seguro: no se queda también en el
+      // portapapeles, al alcance de cualquier otra app.
+      try {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      } catch (_) {}
+    }
   }
 
   @override
@@ -231,7 +351,7 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
             icon: RensiIcons.refresh,
             label: loc.asi_qr_new,
             autofocus: true,
-            onPressed: _start,
+            onPressed: () => _start(fresh: true),
           ),
         RensiButton(
           key: const ValueKey('f:asistente:escribir-clave'),

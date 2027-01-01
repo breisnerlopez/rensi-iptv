@@ -5,6 +5,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_key_screen.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_runtime.dart';
@@ -38,7 +39,8 @@ Future<void> openAssistantPanel(BuildContext context) => showRensiPanel<void>(
 /// Lo mismo desde donde no hay contexto (una tecla del mando).
 void openAssistantFromAnywhere() {
   final navigator = appNavigatorKey.currentState;
-  if (navigator == null) return;
+  // Con la app cerrada por PIN, ningún botón del mando lo abre.
+  if (navigator == null || AppLock.locked.value) return;
   var already = false;
   navigator.popUntil((r) {
     already = r.settings.name == AssistantScreen.routeName;
@@ -63,6 +65,7 @@ class AssistantScreen extends StatefulWidget {
     this.host,
     this.settings,
     this.dictate,
+    this.limitReached,
     this.tv,
     this.panel = false,
   });
@@ -79,6 +82,9 @@ class AssistantScreen extends StatefulWidget {
 
   /// Para las pruebas; si no, la conversación de la app.
   final AssistantSession? session;
+
+  /// El tope del día si ya se alcanzó. Para los tests.
+  final Future<int?> Function()? limitReached;
   final AssistantHost? host;
   final AssistantSettings? settings;
   final Future<String?> Function(BuildContext context)? dictate;
@@ -233,6 +239,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Future<void> _send(String text) async {
     final phrase = text.trim();
     if (phrase.isEmpty || _session.busy) return;
+    // El tope del día: el servicio cobra cada petición.
+    if (widget.session == null || widget.limitReached != null) {
+      final cap = await (widget.limitReached ??
+          AssistantRuntime.instance.limitReached)();
+      if (!mounted) return;
+      if (cap != null) {
+        RensiToast.show(context, context.loc.asi_cap_reached(cap),
+            isError: true);
+        return;
+      }
+      if (_session.busy) return;
+    }
     _field.clear();
     _slowTimer?.cancel();
     _slow = false;
@@ -243,7 +261,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final recent = await assistantRecent.read();
       if (mounted) setState(() => _recent = recent);
     }));
-    if (widget.session == null) AssistantRuntime.instance.countQuestion();
+    if (widget.session == null) {
+      unawaited(AssistantRuntime.instance.countQuestion());
+    }
     await _session.ask(phrase);
   }
 
@@ -644,12 +664,22 @@ class _AssistantScreenState extends State<AssistantScreen> {
               chevron: true,
               focusNode: last && i == 0 ? _firstCard : null,
               onPressed: () => unawaited(item.kind == AssistantKind.live
-                  ? _host.play(item)
+                  ? _playCard(item)
                   : _host.open(item)),
-              onLongPress: () => unawaited(_host.play(item)),
+              onLongPress: () => unawaited(_playCard(item)),
             ),
         ],
       );
+
+  /// Reproducir desde una tarjeta respeta lo mismo que la orden `play`: con
+  /// todas las conexiones de la cuenta ocupadas no se abre otra.
+  Future<void> _playCard(AssistantItem item) async {
+    if (await _host.connectionsFull()) {
+      if (mounted) RensiToast.show(context, context.loc.asi_done_connections);
+      return;
+    }
+    await _host.play(item);
+  }
 
   Widget _cards(BuildContext context, AssistantTurn turn, bool last) {
     if (_narrow) return _cardList(turn, last);
@@ -671,7 +701,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           final node = last && i == 0 ? _firstCard : null;
           final key = ValueKey('f:asistente:tarjeta-${item.ref}');
           void open() => unawaited(_host.open(item));
-          void play() => unawaited(_host.play(item));
+          void play() => unawaited(_playCard(item));
           return Align(
             alignment: AlignmentDirectional.topStart,
             child: item.kind == AssistantKind.live

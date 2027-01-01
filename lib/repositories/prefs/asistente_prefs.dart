@@ -40,6 +40,27 @@ const assistantRecent = PrefKey<List<String>>(
   normalize: _phrases,
 );
 
+/// Topes de peticiones al día que se ofrecen; 0 es «sin tope».
+const assistantDailyCaps = [25, 50, 100, 200, 0];
+
+int? _cap(int v) => assistantDailyCaps.contains(v) ? v : null;
+
+/// Peticiones al día como mucho: el servicio cobra cada una a la cuenta del
+/// usuario, y un tope evita sustos. Al llegar, el asistente lo dice y no pide.
+const assistantDailyCap = PrefKey<int>(
+  'assistant_daily_cap',
+  defaultValue: 100,
+  normalize: _cap,
+);
+
+/// Peticiones hechas hoy en este aparato: «2027-01-31 12».
+const assistantDay = PrefKey<String>(
+  'assistant_day',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'contador del día de este aparato; en otro empieza de cero',
+);
+
 /// Dirección del servicio simulado. Solo la lee la app de pruebas.
 const assistantQaBase = PrefKey<String>(
   'qa_base_asistente',
@@ -61,6 +82,9 @@ const assistantApiKey = SecretPref(
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const asistentePrefs = PrefsFragment(
   'asistente',
-  keys: [assistantProvider, assistantModel, assistantRecent, assistantQaBase],
+  keys: [
+    assistantProvider, assistantModel, assistantRecent, assistantQaBase, //
+    assistantDailyCap, assistantDay,
+  ],
   secrets: [assistantApiKey],
 );

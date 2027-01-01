@@ -11,7 +11,8 @@ import 'assistant_provider.dart';
 /// Cliente del formato «chat completions» con herramientas y respuesta por
 /// trozos. Lo hablan OpenAI, DeepSeek y muchos otros; lo que cambia de uno a
 /// otro está en [AssistantDialect].
-class OpenAiCompatibleProvider implements AssistantProvider {
+class OpenAiCompatibleProvider
+    implements AssistantProvider, AssistantModelLister {
   OpenAiCompatibleProvider(
     this.config, {
     http.Client? client,
@@ -196,6 +197,13 @@ class OpenAiCompatibleProvider implements AssistantProvider {
   static final _quotaWords =
       RegExp(r'quota|exhausted|spend_limit|usage_limit|balance|billing');
 
+  /// Cómo dice cada servicio que el modelo pedido no existe. DeepSeek lo
+  /// manda como un 400 corriente: «The supported API model names are …, but
+  /// you passed …» (visto contra el servicio real) o «Model Not Exist».
+  static final _noModel = RegExp(
+      r'model not exist|supported api model names|model .{0,80}(does not exist|not found)',
+      caseSensitive: false);
+
   AssistantException _httpError(int status, String body,
       [Map<String, String> headers = const {}]) {
     String? type, code, message;
@@ -224,8 +232,7 @@ class OpenAiCompatibleProvider implements AssistantProvider {
           : AssistantErrorKind.rateLimit,
       503 || 529 => AssistantErrorKind.overloaded,
       >= 500 => AssistantErrorKind.server,
-      _ => tag.contains('model_not_found') ||
-              (message ?? '').toLowerCase().contains('model not exist')
+      _ => tag.contains('model_not_found') || _noModel.hasMatch(message ?? '')
           ? AssistantErrorKind.model
           : AssistantErrorKind.badRequest,
     };
@@ -290,8 +297,21 @@ class OpenAiCompatibleProvider implements AssistantProvider {
     AssistantException cut(AssistantErrorKind kind, [String? detail]) =>
         AssistantException(kind, partial: text.toString(), detail: detail);
 
+    // Una línea o una respuesta sin fin no se acumulan en memoria.
+    var sinceBreak = 0, total = 0;
     final lines = res.stream
         .timeout(idleTimeout)
+        .map((chunk) {
+          total += chunk.length;
+          final at = chunk.lastIndexOf(10);
+          sinceBreak = at < 0 ? sinceBreak + chunk.length : chunk.length - at - 1;
+          if (sinceBreak > maxLineBytes ||
+              total > maxReplyBytes ||
+              (at >= 0 && chunk.length > maxLineBytes * 2)) {
+            throw cut(AssistantErrorKind.invalidResponse);
+          }
+          return chunk;
+        })
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter());
     final iterator = StreamIterator(lines);
@@ -415,6 +435,40 @@ class OpenAiCompatibleProvider implements AssistantProvider {
       reasoning: reasoning.isEmpty ? null : reasoning.toString(),
       truncated: truncated,
     );
+  }
+
+  /// Tope de una línea del flujo y de la respuesta entera.
+  static const maxLineBytes = 256 * 1024;
+  static const maxReplyBytes = 2 * 1024 * 1024;
+
+  /// Los modelos que el servicio ofrece hoy a esta clave (`GET /models`).
+  @override
+  Future<List<String>> models() async {
+    // Comprueba clave y dirección igual que una petición normal.
+    final probe = _request(const {});
+    final request = http.Request('GET', config.endpoint('/models'))
+      ..followRedirects = false
+      ..headers['Authorization'] = probe.headers['Authorization']!
+      ..headers['Accept'] = 'application/json';
+    final res = await _send(request, null);
+    final raw = await _readAll(res);
+    if (res.statusCode != 200) {
+      throw _httpError(res.statusCode, raw, res.headers);
+    }
+    try {
+      final json = jsonDecode(raw);
+      final data = json is Map ? json['data'] : null;
+      if (data is List) {
+        return [
+          for (final m in data.take(500))
+            if (m is Map && m['id'] is String && (m['id'] as String).length <= 120)
+              m['id'] as String,
+        ];
+      }
+    } catch (_) {
+      // Una página web en vez de la API.
+    }
+    throw const AssistantException(AssistantErrorKind.invalidResponse);
   }
 
   @override

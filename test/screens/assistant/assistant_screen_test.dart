@@ -319,6 +319,30 @@ void main() {
     expect(find.text('Sigue sin haber.'), findsOneWidget);
   });
 
+  testWidgets('tope del día alcanzado: lo dice y no pide nada al servicio',
+      (tester) async {
+    start([const ChatTurn(text: 'no debería llegar')]);
+    await AssistantSettings.instance.setKey('deepseek', _key);
+    await pumpScreen(
+      tester,
+      AssistantScreen(
+        session: session,
+        host: host,
+        tv: true,
+        dictate: (_) async => 'ponme algo de risa',
+        limitReached: () async => 25,
+      ),
+      size: tvSize,
+    );
+    await ok(tester);
+    await settle(tester);
+    expect(find.textContaining('Has llegado a tu tope de hoy (25 peticiones)'),
+        findsOneWidget);
+    expect(script.seen, isEmpty);
+    expect(session.turns, isEmpty);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('sin clave: lo dice y lleva a ponerla', (tester) async {
     start([]);
     await open(tester, withKey: false);
@@ -405,7 +429,7 @@ void main() {
       expect(find.textContaining('sk-prueba'), findsNothing);
       expect(
           find.text(
-              'Tus títulos e historial se envían a DeepSeek para contestar. Tus contraseñas, no.'),
+              'Para contestar se envían a DeepSeek tu petición, títulos de tu catálogo, lo que has visto o guardado y tus ajustes. Nunca tus contraseñas ni el PIN. El detalle, en la ayuda.'),
           findsOneWidget);
       await tester.tap(find.text('Comprobar que funciona'));
       await settle(tester);
