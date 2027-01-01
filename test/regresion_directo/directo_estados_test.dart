@@ -16,7 +16,7 @@ void main() {
           '«Reintentando…» sin pantalla de error, se sigue probando con una '
           'conexión cada vez, sin datos privados a la vista, y al volver el '
           'canal vuelve la imagen sola', (t, r) async {
-    final p = ProveedorSimulado(rafaga: 10);
+    final p = ProveedorSimulado(rafaga: largo ? 10 : 6);
     final d = CanalSimulado(t, p);
     await d.empieza();
     final azar = Random(11);
@@ -29,7 +29,7 @@ void main() {
       final antes = p.estados, antes404 = p.porEstado[404] ?? 0;
       p.estado = const [503, 500, 502][vueltas % 3];
       p.corta();
-      final caido = await d.mira(largo ? 15.0 + azar.nextInt(30) : 6);
+      final caido = await d.mira(largo ? 15.0 + azar.nextInt(30) : 4);
       p.estado = 404;
       final falta = await d.mira(largo ? 15.0 + azar.nextInt(30) : 40,
           listo: largo

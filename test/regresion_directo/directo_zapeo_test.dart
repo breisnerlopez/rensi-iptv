@@ -30,7 +30,7 @@ void main() {
         EventBus().emit('player_content_item_index_changed', canal);
         cambios++;
         // En la TV, entre 2 y 4 s; aquí, con el tiempo comprimido.
-        await d.mira(largo ? 2 + 2 * azar.nextDouble() : 0.4 + 0.5 * azar.nextDouble());
+        await d.mira(largo ? 2 + 2 * azar.nextDouble() : 0.3 + 0.4 * azar.nextDouble());
         expect(p.maxALaVez, lessThanOrEqualTo(1),
             reason: 'dos conexiones a la vez en el cambio $cambios');
       }
@@ -41,8 +41,8 @@ void main() {
               d.posicion > const Duration(seconds: 2) && d.posicion != quieto);
       expect(d.posicion, greaterThan(const Duration(seconds: 2)),
           reason: 'tras zapear, el canal en el que se queda se ve');
-      final m = await d.mira(2.5);
-      expect(m.avance, greaterThan(1.5), reason: 'y avanza');
+      final m = await d.mira(2);
+      expect(m.avance, greaterThan(1.2), reason: 'y avanza');
       expect(d.error(), isFalse);
       expect(p.aLaVez, 1, reason: 'una conexión: la del canal que se ve');
     } while (reloj.elapsedMilliseconds < total * 1000);

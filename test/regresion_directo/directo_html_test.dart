@@ -7,7 +7,7 @@ import '../support/escenario_directo.dart';
 // El proveedor deja de servir el canal y contesta una página (`200 text/html`)
 // durante un rato, con el canal ya viéndose; luego vuelve.
 //
-// El mismo caso AL ABRIR el canal (con su mensaje claro) lo cubre
+// El mismo caso AL ABRIR el canal lo cubre
 // integration/player_response_relay_e2e_test.dart.
 void main() {
   const claro = 'El proveedor no está sirviendo este contenido ahora '
@@ -16,11 +16,11 @@ void main() {
   escenario(
       'html',
       'con el canal viéndose, el proveedor contesta 200 text/html un rato y '
-          'luego vuelve: se dice en pantalla, se sigue reintentando con una '
+          'luego vuelve: se dice en pantalla QUÉ contesta, se reintenta con una '
           'conexión cada vez, no queda ni un dato privado en pantalla ni en '
           'el registro, y al volver el canal vuelve la imagen sola',
       (t, r) async {
-    final p = ProveedorSimulado(rafaga: 10);
+    final p = ProveedorSimulado(rafaga: largo ? 10 : 6);
     final d = CanalSimulado(t, p);
     await d.empieza();
     final azar = Random(9);
@@ -51,16 +51,17 @@ void main() {
       expect(lineas('respuesta estado=200').last,
           allOf(contains('tipo=text/html'), contains('clase=web')));
       d.sinDatosPrivados();
-      r['mensaje_claro_visto'] = d.pantalla().contains(claro);
-      if (vueltas == 1 && !largo) {
-        falloConocido(
-            r,
-            'a mitad de emisión la pantalla solo dice «Se perdió la conexión. '
-            'Reintentando… (intento N)»: el mensaje claro de qué contesta el '
-            'proveedor (que sí sale al ABRIR un canal así) no llega a '
-            'pintarse, aunque la respuesta está capturada. Medido 200 s.',
-            () => expect(d.pantalla(), contains(claro)));
-      }
+      // Y se dice QUÉ contesta el proveedor, no solo que se perdió.
+      await d.mira(30, listo: () => d.pantalla().contains(claro));
+      r['mensaje_claro_a_los_s'] = (p.segundos - alEmpezar).round();
+      expect(d.pantalla(), contains(claro));
+      expect(d.pantalla(), contains('Servicio no disponible'),
+          reason: 'lo que dice el proveedor, ya enmascarado');
+      expect(find.textContaining(claro).hitTestable(), findsOneWidget,
+          reason: 'visible, no tapado');
+      expect(find.text('Intentar de nuevo'), findsOneWidget);
+      expect(d.error(), isFalse);
+      d.sinDatosPrivados();
 
       // Vuelve el canal: vuelve la imagen, sola.
       p.pagina = false;
@@ -73,13 +74,15 @@ void main() {
       expect(d.error(), isFalse);
       final bien = await d.mira(2.5);
       expect(bien.avance, greaterThan(1.5));
-      expect(d.pantalla(), isNot(contains('no está sirviendo')),
+      expect(d.pantalla(), isNot(contains('El proveedor')),
           reason: 'lo que contestó antes ya no se enseña');
+      expect(find.text('Intentar de nuevo'), findsNothing);
       d.sinDatosPrivados();
     } while (reloj.elapsedMilliseconds < total * 1000);
     r.addAll({...d.cuenta(), 'vueltas': vueltas});
     expect(p.maxALaVez, 1);
     expect(p.rechazadas, 0);
+    d.siempreASuRitmo();
     expect(p.maxPorMinuto, lessThanOrEqualTo(12),
         reason: 'peticiones por minuto acotadas también con el canal caído');
     await d.termina();

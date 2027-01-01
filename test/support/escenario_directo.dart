@@ -61,6 +61,9 @@ class Medida {
   /// Cuadros de vídeo que dice el motor haber pasado (-1: no lo dice).
   int cuadros = -1;
 
+  /// El ritmo más bajo al que ha ido el motor (1 = a su velocidad).
+  double ritmo = 1;
+
   Map<String, Object> resumen() => {
         'segundos': segundos.round(),
         'avance_s': _d(avance),
@@ -70,6 +73,7 @@ class Medida {
         'avisos': avisos,
         'con_aviso_s': _d(conAviso),
         'cuadros': cuadros,
+        'ritmo_min': ritmo,
       };
 }
 
@@ -188,6 +192,7 @@ class CanalSimulado extends DirectoDePrueba {
     final primera = ultima;
     var quieta = 0.0, quietaCallada = 0.0, muestra = 0.0;
     var avisaba = reintentando();
+    var muestras = 0;
     while (reloj.elapsedMilliseconds < segundos * 1000 &&
         !(listo?.call() ?? false)) {
       await tester.runAsync(
@@ -202,6 +207,11 @@ class CanalSimulado extends DirectoDePrueba {
       muestra = t;
       final p = posicion;
       final dicho = reintentando() || error();
+      // El ritmo, cada 5 s o así: leerlo cuesta una vuelta al motor.
+      if (++muestras % 10 == 0) {
+        final v = await numero('speed');
+        if (v > 0 && v < m.ritmo) m.ritmo = v;
+      }
       if (reintentando()) {
         m.conAviso += paso;
         if (!avisaba) m.avisos++;
@@ -224,6 +234,9 @@ class CanalSimulado extends DirectoDePrueba {
     m.segundos = reloj.elapsedMilliseconds / 1000;
     m.avance = (posicion - primera).inMilliseconds / 1000;
     final cuadros1 = await numero('estimated-frame-number');
+    final alFinal = await numero('speed');
+    if (alFinal > 0 && alFinal < m.ritmo) m.ritmo = alFinal;
+    if (m.ritmo < total.ritmo) total.ritmo = m.ritmo;
     m.cuadros =
         cuadros0 < 0 || cuadros1 < 0 ? -1 : (cuadros1 - cuadros0).round();
     total
@@ -244,7 +257,8 @@ class CanalSimulado extends DirectoDePrueba {
   /// decirlo más de [parada] segundos, nunca hay dos conexiones a la vez con
   /// el proveedor ni más de [porMinuto] llegadas en un minuto (7: la del canal
   /// y el tope de 6 del vigilante de silencio) y, con [sinRecarga], el canal
-  /// no se vuelve a abrir desde cero.
+  /// no se vuelve a abrir desde cero. Y el directo va SIEMPRE a 1,00×: nunca
+  /// más despacio para ganar colchón.
   void cumple(Medida m,
       {double parada = 2, bool sinRecarga = true, int porMinuto = 7}) {
     expect(m.atras, lessThanOrEqualTo(0.5), reason: 'la imagen no salta atrás');
@@ -260,6 +274,14 @@ class CanalSimulado extends DirectoDePrueba {
       expect(lineas('fin_de_flujo'), isEmpty);
     }
     expect(error(), isFalse, reason: 'sin pantalla de error');
+    siempreASuRitmo(m);
+  }
+
+  /// El directo se ve siempre a 1,00×.
+  void siempreASuRitmo([Medida? m]) {
+    expect((m ?? total).ritmo, closeTo(1.0, 0.001),
+        reason: 'el directo va siempre a 1,00× (nunca 0,96)');
+    expect(lineas('ritmo 0.'), isEmpty, reason: 'nadie ha bajado el ritmo');
   }
 
   /// Lo medido y lo contado, para el resumen del escenario.
@@ -294,9 +316,11 @@ class CanalSimulado extends DirectoDePrueba {
   static int _campo(String linea, String nombre) =>
       int.tryParse(RegExp('$nombre=(-?\\d+)').firstMatch(linea)?[1] ?? '') ?? 0;
 
-  /// Cierra el reproductor y comprueba que no queda nada abierto con el
-  /// proveedor.
+  /// Comprueba que en todo el escenario el canal fue a 1,00×, cierra el
+  /// reproductor y comprueba que no queda nada abierto con el proveedor ni en
+  /// disco.
   Future<void> termina() async {
+    siempreASuRitmo();
     await disposePlayerCleanly(tester);
     await hasta(() => proveedor.aLaVez == 0, 5);
     expect(proveedor.aLaVez, 0,

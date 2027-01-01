@@ -62,11 +62,12 @@ Dos avisos para quien lo use:
 | `tirones` | 302, ráfaga y tirones: la imagen no se para, sin avisos; el vigilante de silencio corta una vez, aprende y no pasa de 6/min |
 | `cortes` | Cortes limpios y RST alternos en 1080i: empalme exacto (nada repetido ni perdido), sin recarga, una conexión cada vez |
 | `paron` | Calla la conexión → reconecta solo sin notarse. Calla el proveedor → «Reintentando…» nunca antes de 8 s, pocas conexiones, y al volver, imagen sola |
-| `html` | `200 text/html` con el canal viéndose: se dice, se reintenta, 0 datos privados, vuelve solo |
+| `html` | `200 text/html` con el canal viéndose: se dice QUÉ contesta el proveedor, se reintenta, 0 datos privados, vuelve solo |
 | `estados` | 5xx y 404 a mitad (se dice y se sigue) y 403 (pantalla de error, y para) |
 | `zapeo` | 15 cambios seguidos con límite de conexiones: nunca dos a la vez, sin fugas de conexiones ni de servidores locales |
-| `bufer` | Búfer de 60 s: empieza a 0,96× una vez, crece sin avisos; en largo se llena y vuelve a 1,00× |
-| `bufer_tope` | Proveedor lento: a los 10 min sin ganar, 1,00× con `sin_progreso` y no baja más. **Solo en largo** (12 min o más) |
+| `bufer` | Búfer de 60 s como TOPE: el canal va siempre a 1,00× (nunca 0,96), el colchón es el de la ráfaga, sin avisos |
+| `lento` | Proveedor que entrega a 0,6×: no se baja de 1,00×; al vaciarse se para a rehacer colchón y sigue solo, sin recargar |
+| `caida` | Peticiones al proveedor con el canal caído, por causa (página, 503, 404, mudo): primer minuto, segundo y máximo. **Solo en largo** (15 min o más) |
 | `retroceso` | Pausa, atrás, al directo sin reabrir, y nada en disco al cerrar (recorte de disco, en largo ≥ 18 min) |
 | `caudal` | 16 Mbps y cambio 720p → 1080i a mitad: sin recargar ni reconectar |
 | `entrelazado` | Detección de entrelazado antes de la imagen; decisión «por copia» y memoria por canal |
@@ -76,7 +77,9 @@ En cada uno se mira, dos veces por segundo (`CanalSimulado.mira`): que la
 lo diga**, si **salta atrás** (una recarga o un empalme que repite), los avisos
 «Reintentando…», las **recargas completas** y, del lado del proveedor,
 conexiones, **máximo a la vez** y **por minuto**. `CanalSimulado.cumple()`
-exige lo que se pide siempre.
+exige lo que se pide siempre, y `termina()` que en todo el escenario el canal
+fue **a 1,00×** (nunca más despacio) y que al cerrar no queda nada abierto ni
+en disco.
 
 ## Cómo se ejecuta
 
@@ -99,12 +102,11 @@ tool/regresion_directo.sh --largo            # 10 min cada uno
 tool/regresion_directo.sh --largo 30 paron   # 30 min de «paron»
 ```
 
-Tres cosas solo se ven en largo, porque son minutos de reloj que no se dejan
-comprimir: el búfer llenándose hasta 60 s y volviendo a 1,00× (`bufer`), el
-tope `sin_progreso` (`bufer_tope`, con 12 min o más; en la suite normal sale
-como omitido) y el recorte de disco del retroceso (`retroceso`, con 18 min o
-más: la ventana es de 15). También el 403 que acaba en pantalla de error
-(`estados`), que tarda cerca de un minuto.
+Algunas cosas solo se ven en largo, porque son minutos de reloj que no se
+dejan comprimir: las peticiones por minuto con el canal caído (`caida`, con
+15 min o más; en la suite normal sale como omitido), el recorte de disco del
+retroceso (`retroceso`, con 18 min o más: la ventana es de 15) y el 403 que
+acaba en pantalla de error (`estados`), que tarda cerca de un minuto.
 
 Cada escenario, acabe bien o mal, deja una línea `REGRESION <nombre> {…}` en su
 salida y `build/regresion_directo/<nombre>.json`; el lanzador las junta en
@@ -118,10 +120,16 @@ Se ejecuta igual y tiene que fallar; el resumen sale como `FALLO CONOCIDO` con
 la explicación, la suite sigue en verde y, el día que la app lo arregle, la
 prueba falla pidiendo que se quite la marca.
 
-Hoy hay uno, en `html`: con el canal ya viéndose, si el proveedor pasa a
-contestar una página, la pantalla dice «Se perdió la conexión. Reintentando…
-(intento N)» pero no el mensaje claro de qué contesta el proveedor (que sí sale
-al abrir un canal así).
+Hoy no hay ninguno. (El que hubo —el mensaje claro de qué contesta el
+proveedor no salía con el canal ya viéndose— se arregló y `html` lo exige.)
+
+### Tope de peticiones en caída (pendiente de decisión)
+
+El vigilante de silencio tiene su tope (6 cortes por minuto). Con el proveedor
+contestando una página o un error no hay tope común: el primer minuto se lleva
+unas 10–11 peticiones y después baja a 3–4. `caida` lo mide por causa y exige
+hoy `tope = 12`; cuando el dueño decida el número, se cambia esa constante en
+`directo_caida_test.dart` (y el 12 de `html`, `estados` y `paron`).
 
 ## Cómo añadir un escenario
 
@@ -162,7 +170,7 @@ al abrir un canal así).
    parón de 16 s en vez de 60). Acelerar el reloj de la app NO vale: las
    lecturas del motor tienen plazos de 1 s que vencerían en falso. Lo que
    necesite minutos de verdad va con `soloLargoDesde: <minutos>` (en la suite
-   normal sale omitido, con el motivo) y su lógica, en una prueba unitaria.
+   normal sale omitido, con el motivo).
 5. Lo que haga falta saber del relevo o del reproductor está en el registro del
    directo: `lineas('relevo empalme')`, `lineas('reapertura n=')`,
    `lineas('ritmo')`… Y de mpv, `d.texto('propiedad')`.
