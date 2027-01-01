@@ -90,6 +90,55 @@ void main() {
       );
     });
 
+    test('más de 9 capítulos sin duración de Drive: anchura fija, no «empieza '
+        'por cero»', () {
+      String two(int n) => '$n'.padLeft(2, '0');
+      final eps = [for (var n = 1; n <= 24; n++) n];
+      for (final names in [
+        [for (final n in eps) 'Naruto - ${two(n)}.mkv'],
+        [for (final n in eps) 'Naruto ${two(n)}.mkv'],
+        [for (final n in eps) 'Naruto - ${two(n)} [720p].mkv'],
+        [for (final n in eps) '${two(n)} - Capítulo ${two(n)}x.mkv'],
+        [for (final n in eps) '${two(n)} Título $n.mkv'],
+        [for (final n in eps) '${two(n)}.mkv'],
+      ]) {
+        final got = all(names, ['Naruto']);
+        expect(got.map((e) => e.$3), eps, reason: names.first);
+        expect(got.map((e) => e.$1).toSet(), {'Naruto'}, reason: names.first);
+      }
+      expect(
+          all([for (var n = 1; n <= 10; n++) '${two(n)} - Piloto $n.mkv'],
+              ['Puerto Gris']).map((e) => e.$3),
+          [for (var n = 1; n <= 10; n++) n]);
+      // Con tres cifras también.
+      expect(
+          all([for (final n in [1, 2, 3, 100, 101]) 'Naruto ${'$n'.padLeft(3, '0')}.mkv'],
+              ['Naruto']).map((e) => e.$3),
+          everyElement(isNull),
+          reason: 'hueco grande');
+      expect(
+          all([for (var n = 1; n <= 120; n++) 'Naruto ${'$n'.padLeft(3, '0')}.mkv'],
+              ['Naruto']).map((e) => e.$3),
+          [for (var n = 1; n <= 120; n++) n]);
+      // La anchura fija no salva a las películas largas ni a las colecciones.
+      movies([for (final n in eps) 'Naruto - ${two(n)}.mkv'], ['Naruto'],
+          [for (final _ in eps) const Duration(minutes: 110)]);
+      movies([for (final n in eps) '${two(n)} - Peli $n.mkv'], ['Top 100']);
+      // Ni vale mezclar anchuras.
+      movies(['Rocky 1.mkv', 'Rocky 2.mkv', 'Rocky 10.mkv'], ['Rocky']);
+    });
+
+    test('lo que por prudencia queda como vídeo suelto', () {
+      movies(['Niebla Cap 02.mkv'], ['Niebla']);
+      movies(['Niebla E05.mkv', 'Niebla E06.mkv'], ['Niebla']);
+      movies(['Niebla 01.mkv', 'Niebla 02.mkv'], ['Niebla']);
+      // Miniserie con capítulos de 90 minutos.
+      movies(['Niebla 01.mkv', 'Niebla 02.mkv', 'Niebla 03.mkv'], ['Niebla'],
+          min([90, 92, 88]));
+      // Una tanda sin el 01.
+      movies([for (var n = 13; n <= 24; n++) 'Niebla - $n.mkv'], ['Niebla']);
+    });
+
     test('«Cap N» sin temporada', () {
       expect(
         all(['Niebla Cap 1.mkv', 'Niebla Cap 2 HDTV.mkv', 'Niebla Capítulo 3.mkv'],
@@ -138,6 +187,11 @@ void main() {
       movies(['007 - Skyfall.mkv', '12 - Monos.mkv'], ['Varios']);
       movies(['300.mkv', '21.mkv', '9.mkv'], ['Varios']);
       movies(['01 - Dune.mkv', 'Alien (1979).mkv'], ['Varios']);
+      for (final folder in ['Top 100', 'Las mejores', 'Mi lista', 'Best of']) {
+        movies(
+            ['01 - El Padrino.mkv', '02 - Casablanca.mkv', '03 - Vértigo.mkv'],
+            [folder]);
+      }
     });
 
     test('mismo título y número al final', () {

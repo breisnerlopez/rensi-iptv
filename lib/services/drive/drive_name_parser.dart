@@ -148,12 +148,19 @@ DriveVideoName parseDriveVideoName(
 /// - tres o más archivos de la misma carpeta con el mismo título (o, los
 ///   numerados al principio, una carpeta con nombre que haga de título);
 /// - numerados desde el 1, sin repetir y sin huecos grandes;
-/// - todos con la misma marca clara: cero delante («01») o «Cap»; con guion o
-///   «Episodio» solo si se conocen las duraciones. Un número pelado («Rocky
-///   3») nunca cuenta, aunque los demás lleven cero;
+/// - todos con la misma marca clara: números de anchura fija en todo el
+///   conjunto («01»…«24») o «Cap»; con guion o «Episodio» solo si se conocen
+///   las duraciones. Un número pelado de otra anchura («Rocky 3» junto a
+///   «Rocky 04») anula el grupo;
 /// - duraciones ([durations], si Drive las da) parecidas y de capítulo, no de
 ///   película;
-/// - que la carpeta no diga que es de películas («Películas», «Saga»…).
+/// - que la carpeta no diga que es de películas («Películas», «Saga», «Top
+///   100»…).
+///
+/// Por prudencia quedan como vídeos sueltos, y es lo querido: un capítulo solo
+/// o dos («Cap 02», «E05»), una miniserie con capítulos de 90 minutos, y una
+/// tanda que no trae el 1 («13»…«24»). Con `S01E02`, `1x02` o dentro de una
+/// carpeta «Temporada N» se reconocen siempre.
 List<DriveVideoName> parseDriveFolderVideos(
   List<String> fileNames, [
   List<String> folders = const [],
@@ -197,21 +204,29 @@ List<DriveVideoName> parseDriveFolderVideos(
     final digits = m.group(1)!;
     final padded = digits.length > 1 && digits.startsWith('0');
     final clear = m.group(2) != null || m.end == m.input.length;
-    // «12 Monos» no es un archivo numerado.
-    if (!padded && !clear) continue;
     leading.add((
       i,
       _Numbered(
         show.$1,
         show.$2,
         int.parse(digits),
-        mark: padded ? _Mark.padded : _Mark.dashed,
+        width: digits.length,
+        mark: padded
+            ? _Mark.padded
+            : clear
+                ? _Mark.dashed
+                : _Mark.none,
       ),
     ));
   }
-  if (_looksLikeSeries(
-      [for (final (_, n) in leading) n],
-      [for (final (i, _) in leading) duration(i)])) {
+  bool series(List<(int, _Numbered)> g) => _looksLikeSeries(
+      [for (final (_, n) in g) n], [for (final (i, _) in g) duration(i)]);
+  // Si no cuadran todos, sin los de número pelado: «12 Monos» junto a
+  // «1. Piloto», «2. …» no es un archivo numerado.
+  if (!series(leading)) {
+    leading.removeWhere((e) => e.$2.mark == _Mark.none);
+  }
+  if (series(leading)) {
     for (final (i, n) in leading) {
       out[i] = n.asEpisode(season);
     }
@@ -227,7 +242,8 @@ const _movieLength = Duration(minutes: 75);
 /// Carpetas que dicen ser de películas (sobre la clave sin tildes).
 final _movieFolder = RegExp(
   r'\b(peliculas?|pelis?|movies?|films?|filmes?|cine|cinema|saga|sagas|'
-  r'coleccion|colecciones|collection|trilogia|trilogy|filmografia)\b',
+  r'coleccion|colecciones|collection|trilogia|trilogy|filmografia|top|'
+  r'mejores|best|lista|listas|ranking)\b',
 );
 
 /// La evidencia de conjunto (ver [parseDriveFolderVideos]).
@@ -238,12 +254,18 @@ bool _looksLikeSeries(List<_Numbered> group, List<Duration?> durations) {
   if (numbers.length != n || !numbers.contains(1)) return false;
   final last = numbers.reduce((a, b) => a > b ? a : b);
   if (last > n + n ~/ 2) return false;
-  if (group.any((g) => g.mark == _Mark.none)) return false;
+  // Anchura fija en TODO el conjunto («01»…«24»): es lo que delata una
+  // numeración de capítulos, no que cada número empiece por cero («10» no
+  // empieza). Como el 1 está, con anchura 2 o más hay un «01».
+  final width = group.first.width;
+  final fixed = width >= 2 && group.every((g) => g.width == width);
+  if (!fixed && group.any((g) => g.mark == _Mark.none)) return false;
 
   final known = durations.nonNulls.toList()..sort();
   if (known.length < n) {
     // Sin duraciones solo valen las marcas que una película casi nunca lleva.
-    return group.every((g) => g.mark == _Mark.padded || g.mark == _Mark.cap);
+    return fixed ||
+        group.every((g) => g.mark == _Mark.padded || g.mark == _Mark.cap);
   }
   if (known[n ~/ 2] >= _movieLength) return false;
   return known.last.inSeconds <= known.first.inSeconds * 1.6 + 120;
@@ -269,11 +291,15 @@ enum _Mark {
 
 class _Numbered {
   const _Numbered(this.title, this.year, this.number,
-      {required this.mark, this.season});
+      {required this.mark, this.season, this.width = 0});
   final String title;
   final int? year;
   final int number;
   final _Mark mark;
+
+  /// Cuántas cifras lleva escrito el número («03» → 2); 0 si va tras una
+  /// palabra («Cap 3»), donde la anchura no dice nada.
+  final int width;
 
   /// La temporada, si el propio número la dice («Cap 102»).
   final int? season;
@@ -317,6 +343,7 @@ _Numbered? _trailing(String text) {
     title,
     year,
     int.parse(digits),
+    width: digits.length,
     mark: digits.length > 1 && digits.startsWith('0')
         ? _Mark.padded
         : m.group(2)!.trim().isNotEmpty
