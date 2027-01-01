@@ -482,6 +482,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           series: false,
           tmdbId: _match == 0 ? null : _movie.tmdbId,
         ),
+        ...groupItem(
+          series: false,
+          tmdbId: _match == 0 ? null : _movie.tmdbId,
+          year: _movie.year,
+          tmdb: _tmdb,
+        ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',
