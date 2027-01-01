@@ -32,6 +32,7 @@ void _limpio(String out) {
 void main() {
   informe();
   revisor();
+  revisor2();
   group('enmascarado', () {
     test('Xtream `/{usuario}/{clave}/{id}`: usuario, clave y servidor fuera, '
         'aunque el cuerpo los repita', () {
@@ -566,6 +567,88 @@ void revisor() {
       expect(after.status, 200);
       expect(after.kind, ResponseKind.web);
       ProviderResponses.instance.saveText = true;
+    });
+  });
+}
+
+// --- Segunda revisión -------------------------------------------------------
+void revisor2() {
+  group('revisor, segunda vuelta', () {
+    const url = 'http://$_host:8080/$_user/$_pass/4412';
+    setUp(() => ProviderResponses.instance
+      ..clear()
+      ..saveText = true);
+    ProviderResponse captura(String cuerpo,
+            {String tipo = 'text/html',
+            Map<String, String> cabeceras = const {},
+            String de = url}) =>
+        ProviderResponses.instance.capture(
+            RawResponse(
+                status: 200,
+                type: tipo,
+                headers: cabeceras,
+                body: utf8.encode(cuerpo)),
+            url: de,
+            live: true)!;
+    void sin(Object donde, List<String> nada) {
+      for (final n in nada) {
+        expect('$donde'.toLowerCase(), isNot(contains(n.toLowerCase())),
+            reason: '«$n» en «$donde»');
+      }
+    }
+
+    test('el puerto entre comillas del JSON de Xtream, y como número suelto',
+        () {
+      final r = captura(
+          '{"user_info":{"auth":0},"server_info":{"url":"$_host",'
+          '"port":"8080","https_port":"8443","rtmp_port":"25462",'
+          '"server_protocol":"http"}} puerto 8080, el 8080.',
+          tipo: 'application/json');
+      sin('${r.text} ${r.line}', ['8080', '8443', '25462', _host]);
+      expect(r.text, contains('"port":"***"'));
+    });
+
+    test('una credencial partida por una etiqueta, una entidad, un guion '
+        'blando o un nulo', () {
+      final u1 = _user.substring(0, 4), u2 = _user.substring(4);
+      final p1 = _pass.substring(0, 3), p2 = _pass.substring(3);
+      final r = captura('<html><body>Usuario <b>$u1</b>$u2 y <i>$u1</i><i>$u2'
+          '</i>, clave $p1&shy;$p2, $p1\u00ad$p2, $p1\u200b$p2, $p1\u0000$p2, '
+          '$p1<!-- x -->$p2. <a href="/x?u=$_user">enlace</a> '
+          '<script>var u="$_user"</script><img alt="$_pass"></body></html>');
+      sin('${r.text} ${r.line}', [
+        _user, _pass, '$u1 $u2', '$p1 $p2', u2, p2, //
+      ]);
+      expect(r.text, 'Usuario *** y *** , clave ***, ***, ***, ***, ***. enlace');
+    });
+
+    test('el tipo de contenido no lleva nada de la cuenta', () {
+      expect(captura('x', tipo: 'text/$_user').type, '');
+      expect(captura('y', tipo: 'application/vnd.api.problem+json').type,
+          'application/vnd.api.problem+json');
+    });
+
+    test('«порт 2095», IP en decimal, `@cuenta` y credencial corta con otra '
+        'caja', () {
+      final r = captura(
+          'Сервер недоступен, порт 2095. Puerto: 25461. IP 3405803785 / '
+          '0313001021. Telegram @proveedortv. Clave AB de ab y Ab.',
+          tipo: 'text/plain',
+          de: 'http://$_host/ab/Zx9/4412');
+      sin(r.text, ['2095', '25461', '3405803785', '0313001021', 'proveedortv']);
+      expect(r.text, contains('порт ***'));
+      expect(r.text, contains('[cuenta]'));
+      expect(r.text, endsWith('Clave *** de *** y ***.'));
+    });
+
+    test('de `server` solo el programa conocido y su versión', () {
+      String? s(String v) => captura('x$v', cabeceras: {'server': v})
+          .headers['server'];
+      expect(s('nginx/1.18.0 (nodo-7)'), 'nginx/1.18.0');
+      expect(s('Apache'), 'Apache');
+      expect(s('nodo-7'), 'otro');
+      expect(s('edge-mad-03.cdn'), 'otro');
+      expect(s('nginx-nodo7/1.2'), 'otro');
     });
   });
 }

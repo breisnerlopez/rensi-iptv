@@ -183,10 +183,19 @@ class ProviderMask {
 
   /// Un puerto suelto: `:8080` (no una hora, `12:30`) o «port 8080».
   static final _port = RegExp(r'(?<![\d\w]):\d{2,5}(?!\d)|(?<=\]):\d{1,5}');
+  /// Cualquier clave que lleve «port» (o «puerto», «порт») y su número, con
+  /// comillas, dos puntos o lo que haya en medio.
   static final _portWord = RegExp(
-    r'\b(port|puerto|porta|порт)(\s*[:=#]?\s*)\d{2,5}\b',
+    r'''((?:port|puerto|porta|порт)[\p{L}_]*)(["'\s:=#]{0,8})\d{1,5}(?!\d)''',
     caseSensitive: false,
+    unicode: true,
   );
+
+  /// Un número de ocho cifras o más: una IP en decimal, un identificador.
+  static final _longNumber = RegExp(r'(?<![\w.])\d{8,}(?!\w)');
+
+  /// `@nombre`: una cuenta o un canal de mensajería.
+  static final _handle = RegExp(r'(?<![\w.])@[\w.\-]{2,}');
 
   /// Rutas de más de un tramo (`/live/play/…`, `a/b/c`). Una fecha (`12/03/24`)
   /// no.
@@ -215,27 +224,44 @@ class ProviderMask {
   );
   static final _blob = RegExp(r'(?<![\w\-])[A-Za-z0-9_\-+/=]{24,}(?![\w\-])');
 
-  /// [text] sin nada que identifique la cuenta ni al proveedor.
-  String apply(String text) {
-    // `http:\/\/…` (JSON) es lo mismo que `http://…`.
-    var out = text.replaceAll(r'\/', '/');
-    // 1. Lo aprendido de las direcciones, en todas sus formas, de más largo a
-    //    más corto (que una clave no deje a medias otra que la contiene).
-    final secrets = _secrets.toList()
+  /// Lo que puede partir una palabra sin que se note al leerla: espacios (en
+  /// los que acaba una etiqueta al quitarla), guiones blandos, caracteres de
+  /// ancho cero, nulos.
+  static const _gap = r'[\s\u00ad\u200b-\u200f\u2060\ufeff\u0000]*';
+
+  /// Solo lo aprendido de las direcciones (usuario, clave, token…), en todas
+  /// sus formas y aunque venga partido. Sirve sobre el texto en bruto, antes
+  /// de quitarle las etiquetas, y otra vez después.
+  String known(String text) {
+    var out = text;
+    // De más largo a más corto (que una clave no deje a medias otra que la
+    // contiene).
+    final secrets = _secrets.where((s) => !s.startsWith(':')).toList()
       ..sort((a, b) => b.length.compareTo(a.length));
     for (final secret in secrets) {
-      if (secret.startsWith(':')) {
-        continue; // un puerto: después de las direcciones enteras
-      } else if (secret.length >= 3) {
+      if (secret.length >= 3) {
+        final pattern = secret.length <= 48
+            ? secret.split('').map(RegExp.escape).join(_gap)
+            : RegExp.escape(secret);
         out = out.replaceAll(
-            RegExp(RegExp.escape(secret), caseSensitive: false), hidden);
+            RegExp(pattern, caseSensitive: false, unicode: true), hidden);
       } else {
         // Uno o dos caracteres: solo sueltos, o se lleva medio texto.
         out = out.replaceAll(
-            RegExp('(?<![A-Za-z0-9])${RegExp.escape(secret)}(?![A-Za-z0-9])'),
+            RegExp('(?<![A-Za-z0-9])${RegExp.escape(secret)}(?![A-Za-z0-9])',
+                caseSensitive: false),
             hidden);
       }
     }
+    return out;
+  }
+
+  /// [text] sin nada que identifique la cuenta ni al proveedor.
+  String apply(String text) {
+    // `http:\/\/…` (JSON) es lo mismo que `http://…`.
+    // 1. Lo aprendido de las direcciones.
+    var out = known(text.replaceAll(r'\/', '/'));
+    final secrets = _secrets.toList();
     // 2. Sin saber nada: fuera todo lo que parezca dirección o identificador.
     out = out.replaceAllMapped(_encodedAddress, (_) => '[dirección]');
     out = out.replaceAllMapped(_address, _maskAddress);
@@ -243,6 +269,9 @@ class ProviderMask {
     for (final port in secrets.where((s) => s.startsWith(':'))) {
       out = out.replaceAll(
           RegExp('${RegExp.escape(port)}(?!\\d)'), ':$hidden');
+      // Y el número suelto, lo presenten como lo presenten (`"port":"8080"`).
+      out = out.replaceAll(
+          RegExp('(?<![\\d.])${port.substring(1)}(?![\\d])'), hidden);
     }
     out = out.replaceAll(_mail, '[correo]');
     out = out.replaceAll(_mac, '[mac]');
@@ -280,6 +309,8 @@ class ProviderMask {
       return _date.hasMatch(t) ? t : '[ruta]';
     });
     out = out.replaceAllMapped(_rooted, (m) => '[ruta]');
+    out = out.replaceAll(_handle, '[cuenta]');
+    out = out.replaceAll(_longNumber, hidden);
     out = out.replaceAll(_id, hidden);
     out = out.replaceAll(_blob, hidden);
     return out;
@@ -742,13 +773,25 @@ class ProviderResponses extends ChangeNotifier {
     final kind = raw.status == 0
         ? ResponseKind.empty
         : ResponseText.kind(raw.type, raw.body);
-    final text = saveText
-        ? mask.apply(ResponseText.of(raw.type, raw.body, total: raw.length))
-        : '';
+    final String text;
+    if (!saveText) {
+      text = '';
+    } else if (kind == ResponseKind.binary || kind == ResponseKind.video) {
+      // Tamaño y firma: lo escribimos nosotros, no hay nada que tapar.
+      text = ResponseText.of(raw.type, raw.body, total: raw.length);
+    } else {
+      // Se tapa lo conocido ANTES de quitar las etiquetas (una credencial
+      // puede ir dentro de un atributo o de un guion) y todo, otra vez,
+      // después (puede ir partida por una etiqueta: `<b>ju</b>an`).
+      final before = utf8.encode(
+          mask.known(utf8.decode(raw.body, allowMalformed: true)));
+      text = mask.apply(ResponseText.of(raw.type, before, total: raw.length));
+    }
     final response = ProviderResponse(
       status: raw.status,
       // Un tipo raro podría llevar cualquier cosa: solo `a/b`.
-      type: RegExp(r'^[\w.+\-]{1,40}/[\w.+\-]{1,60}$').hasMatch(raw.type)
+      type: RegExp(r'^[\w.+\-]{1,40}/[\w.+\-]{1,60}$').hasMatch(raw.type) &&
+              mask.known(raw.type) == raw.type
           ? raw.type
           : '',
       bytes: raw.length ?? raw.body.length,
@@ -760,7 +803,9 @@ class ProviderResponses extends ChangeNotifier {
         if (saveText)
           for (final e in raw.headers.entries)
             if (RawResponse.wanted(e.key))
-              e.key.toLowerCase(): _cut(mask.apply(e.value), 80),
+              e.key.toLowerCase(): e.key.toLowerCase() == 'server'
+                  ? _product(e.value)
+                  : _cut(mask.apply(e.value), 80),
       },
       at: clock(),
       live: live,
@@ -793,6 +838,22 @@ class ProviderResponses extends ChangeNotifier {
         response.line.entries.map((e) => '${e.key}=${e.value}').join(' '));
     notifyListeners();
     return response;
+  }
+
+  /// Programas servidores conocidos: de `server` solo se guarda esto y su
+  /// versión. Lo demás puede ser el nombre de un nodo.
+  static const _products = {
+    'nginx', 'apache', 'openresty', 'cloudflare', 'litespeed', 'caddy',
+    'lighttpd', 'microsoft-iis', 'gunicorn', 'envoy', 'varnish', 'tengine',
+    'akamaighost', 'gws', 'cowboy', 'kestrel', 'jetty', 'cloudfront',
+    'amazons3', 'uvicorn', 'werkzeug', 'nimble', 'flussonic', 'wowza', //
+  };
+
+  static String _product(String server) {
+    final m = RegExp(r'^\s*([A-Za-z][A-Za-z\-]{1,20})(/[\d.]{1,12})?')
+        .firstMatch(server);
+    if (m == null || !_products.contains(m[1]!.toLowerCase())) return 'otro';
+    return '${m[1]}${m[2] ?? ''}';
   }
 
   static String _cut(String s, int max) {
