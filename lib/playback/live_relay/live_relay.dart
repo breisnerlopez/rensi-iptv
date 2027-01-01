@@ -127,6 +127,11 @@ abstract final class LiveRelay {
     return local;
   }
 
+  /// Se va a abrir otro canal, o se cierra el reproductor: se corta YA la
+  /// conexión con el proveedor del canal que hubiera, sin esperar a que el
+  /// reproductor suelte la suya. Así la siguiente nunca coincide con ella.
+  static void closeAll() => _commands?.send('close');
+
   /// La dirección de verdad de una del relevo (o la misma).
   static String original(String uri) => _locals[uri] ?? uri;
 
@@ -159,12 +164,17 @@ abstract final class LiveRelay {
       for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16)
     ].join();
     final sessions = <int, (String, String)>{};
-    final open = <int, _Channel>{};
     final direct = <String>{};
+    final open = <int, _Channel>{};
     final commands = ReceivePort();
     commands.listen((message) {
       if (message case ('open', final int id, final String url, final String a)) {
         sessions[id] = (url, a);
+      } else if (message == 'close') {
+        for (final channel in open.values.toList()) {
+          channel._leave();
+        }
+        open.clear();
       }
     });
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -324,7 +334,9 @@ class _Channel {
   }
 
   bool _isTs(String type, Uint8List start) {
-    if (type.contains('mpegurl') || type.startsWith('text/')) return false;
+    // Por cómo empieza, no por el tipo que diga el servidor: los hay que
+    // sirven un `.ts` como texto. Una lista HLS nunca empieza así.
+    if (type.contains('mpegurl')) return false;
     var at = 0;
     while (at < start.length && at < TsSplicer.packet && start[at] != 0x47) {
       at++;

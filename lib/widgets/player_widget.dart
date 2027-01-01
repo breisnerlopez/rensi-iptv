@@ -1967,6 +1967,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _periodicHistoryTimer?.cancel();
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
+    if (contentItem.contentType == ContentType.liveStream) {
+      LiveRelay.closeAll();
+    }
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2939,6 +2942,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await MpvProperties.write(_player, 'alang',
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
+    // Justo antes de abrir un canal: el anterior deja ya de pedir al proveedor.
+    LiveRelay.closeAll();
   }
 
   /// Lo que hace la vuelta de la red, un vigilante o un reintento tardío.
