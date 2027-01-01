@@ -189,7 +189,7 @@ void main() {
     expect(relayWaits('espera', false), isTrue);
     expect(relayWaits('abre', true), isTrue, reason: 'un intento no es imagen');
     expect(relayWaits('corte', true), isTrue);
-    for (final e in ['empalme', 'discontinuidad', 'activo', 'directo']) {
+    for (final e in ['empalme', 'discontinuidad', 'activo', 'directo', 'vuelve']) {
       expect(relayWaits(e, true), isFalse, reason: e);
     }
     expect(relayWaits('fin', true), isTrue, reason: 'sigue el reproductor');
@@ -221,7 +221,9 @@ void main() {
       expect(local, isNot(p.canal), reason: 'vez $vez');
       final o = _Oyente();
       await o.abre(local);
-      expect(o.estado, HttpStatus.found);
+      // Vacío: que reintente, sin mandarlo a probar por su cuenta.
+      expect(o.estado,
+          vez == 1 ? HttpStatus.gatewayTimeout : HttpStatus.found);
       o.cierra();
     }
     final o = _Oyente();
@@ -230,7 +232,7 @@ void main() {
     await o.abre(local);
     expect(o.estado, HttpStatus.ok);
     await _hasta(() => o.utiles > 100);
-    expect(nombres().where((e) => e == 'directo').length, 2);
+    expect(nombres().where((e) => e == 'directo').length, 1);
     expect(nombres(), contains('activo'));
     o.cierra();
   });

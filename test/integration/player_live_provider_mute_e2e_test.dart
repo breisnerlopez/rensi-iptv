@@ -11,7 +11,11 @@ void main() {
   // gastó entero y el canal acabó en fin de flujo, recarga y negro.
   testWidgets('a mitad de canal el proveedor enmudece 20 s con la conexión '
       'abierta: el relevo la da por cortada, abre otra y empalma', (t) async {
-    final d = Proveedor(t, corte: 60, rafaga: 10)..enmudece = 6;
+    // Y la conexión nueva tarda 6 s en dar su primer byte: eso no es otro
+    // silencio (el vigilante no se arma hasta que llega el primer tramo).
+    final d = Proveedor(t, corte: 60, rafaga: 10)
+      ..enmudece = 6
+      ..primerByte = 6;
     await d.abre();
     await d.hasta(() => d.posicion.inSeconds >= 2, 30);
     var antes = d.posicion, atras = Duration.zero;
@@ -39,7 +43,7 @@ void main() {
     expect(lineas('fin_de_flujo'), isEmpty);
     expect(lineas('reapertura n='), isEmpty);
     expect(lineas('relevo fin'), isEmpty);
-    expect(d.posicion.inSeconds, greaterThan(25));
+    expect(d.posicion.inSeconds, greaterThan(15));
     expect(d.error(), isFalse);
     await d.para();
     await disposePlayerCleanly(t);

@@ -37,11 +37,14 @@ void main() {
     expect(lineas('reapertura n='), isEmpty);
     expect(lineas('relevo fin'), isEmpty);
     expect(lineas('relevo empalme').length, greaterThanOrEqualTo(2));
-    // Un proveedor que calla a ratos no se lleva una conexión cada 2 s: el
-    // umbral sube (2 → 4 → 8 s) y 7 s de silencio ya no cortan.
-    expect(d.peticiones, lessThanOrEqualTo(8));
-    expect(lineas('relevo silencio').length, lessThanOrEqualTo(6));
-    expect(lineas('relevo silencio').first, contains('umbral=2000 seguidas=1'));
+    // Un proveedor que calla a ratos no se lleva una conexión cada pocos
+    // segundos: el primer corte (a los 5 s) resulta no hacer falta, el umbral
+    // sube y 7 s de silencio ya no cortan más en toda la sesión.
+    expect(lineas('relevo silencio'), hasLength(1));
+    expect(lineas('relevo silencio').single, contains('umbral=5000'));
+    expect(lineas('relevo umbral'), hasLength(1));
+    expect(lineas('relevo pausa'), isNotEmpty);
+    expect(d.peticiones, lessThanOrEqualTo(5));
     expect(d.error(), isFalse);
     await d.para();
     await disposePlayerCleanly(t);
