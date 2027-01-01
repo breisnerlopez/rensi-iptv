@@ -419,25 +419,27 @@ class GroupInitial extends StatelessWidget {
     final c = RensiColors.of(context);
     final t = name.trim();
     return ExcludeSemantics(
-      child: Container(
-        width: 40,
-        height: 40,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: c.surface3,
-          shape: BoxShape.circle,
-          border: Border.all(color: c.hairline2),
+      child: SizedBox.square(
+        dimension: 40,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: c.surface3,
+            shape: BoxShape.circle,
+            border: Border.all(color: c.hairline2),
+          ),
+          child: Center(
+            child: t.isEmpty
+                ? Icon(RensiIcons.person, size: 22, color: c.text2)
+                : MediaQuery.withNoTextScaling(
+                    child: Text(
+                      t.characters.first.toUpperCase(),
+                      style: RensiType.of(context)
+                          .heading
+                          .copyWith(color: c.text),
+                    ),
+                  ),
+          ),
         ),
-        child: t.isEmpty
-            ? Icon(RensiIcons.person, size: 22, color: c.text2)
-            : MediaQuery.withNoTextScaling(
-                child: Text(
-                  t.characters.first.toUpperCase(),
-                  style: RensiType.of(context)
-                      .heading
-                      .copyWith(color: c.text),
-                ),
-              ),
       ),
     );
   }

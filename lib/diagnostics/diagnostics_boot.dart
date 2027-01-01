@@ -15,6 +15,7 @@ import 'package:rensi_iptv/qa/qa_bridge.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/diagnostics/safe_mode_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_invite_opener.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/update/update_prompts.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
@@ -143,6 +144,7 @@ abstract final class DiagnosticsBoot {
       if (java != null) DiagnosticLog.instance.error('android', java);
       crash.value = await findNewCrash();
       await UpdatePrompts.start();
+      await GroupInviteOpener.start();
     } catch (e, st) {
       DiagnosticLog.instance.error('app', e, st);
     }

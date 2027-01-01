@@ -130,6 +130,8 @@ class MainActivity : AudioServiceActivity() {
         )
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
+        // rensi://grupo?c=… de la página de invitación (no-op si ya está).
+        flutterEngine.plugins.add(GroupInviteLinkPlugin())
         // Cast receiver: reachable from the background (no-op if already added).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.cast.CastReceiverPlugin())
         // Touch player: window brightness, media volume and floating-window buttons.

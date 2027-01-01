@@ -100,8 +100,12 @@ abstract class GroupJoinPageSession {
 ///  - llama a `onRequest` de uno en uno y contesta al teléfono con su respuesta.
 ///
 /// Sobre el servicio de control (`LocalHub.publishOnce`, rama
-/// `feat/enviar-tv-a-tv`) es este adaptador, que se añade al integrar las dos
-/// ramas junto a `GroupJoinPage.current = HubGroupJoinPage();`:
+/// `feat/enviar-tv-a-tv`, con `OneTimeReply.retry(code, [html])` desde
+/// f6a14783) es este adaptador. Esta rama no lleva esa base, así que aquí no
+/// compilaría: se añade al integrar las dos, junto a
+/// `GroupJoinPage.current = HubGroupJoinPage();`. Todo lo demás (el HTML, la
+/// lectura de los campos, qué se contesta) ya está escrito y probado en
+/// `GroupJoinForm` (`group_join_form.dart`):
 ///
 /// ```dart
 /// class HubGroupJoinPage implements GroupJoinPage {
@@ -111,33 +115,23 @@ abstract class GroupJoinPageSession {
 ///     required Future<GroupJoinReply> Function(GroupJoinRequest) onRequest,
 ///     Duration life = GroupJoinPage.life,
 ///   }) async {
-///     final session = await LocalHub.current?.publishOnce(
+///     // null: sin red local o con cuatro páginas ya publicadas.
+///     final session = LocalHub.current?.publishOnce(
 ///       page: OneTimePage(
-///         html: groupJoinPageHtml(texts), // formulario: `code` y `nick`
-///         fields: const {'code': 400, 'nick': 40, 'share': 2},
+///         html: GroupJoinForm.page(texts),
+///         fields: GroupJoinForm.fields,
+///         maxBytes: GroupJoinForm.maxBytes,
 ///       ),
 ///       life: life,
-///       maxTries: 5,
-///       onSubmit: (fields) async {
-///         final reply = await onRequest(GroupJoinRequest(
-///             code: fields['code'] ?? '',
-///             nick: fields['nick'] ?? '',
-///             // Casilla HTML: llega «1» marcada y no llega desmarcada.
-///             share: fields['share'] == '1'));
-///         return switch (reply) {
-///           // Un uso: al unirse, o si el fallo no se arregla desde el
-///           // teléfono, la página se retira (la TV publica otra si procede).
-///           GroupJoinReply.joined || GroupJoinReply.failed =>
-///             OneTimeReply.done(groupJoinDoneHtml(texts, reply)),
-///           // Se puede corregir y repetir; gasta un intento de los 5. El
-///           // segundo argumento (el formulario otra vez, con el aviso
-///           // arriba) está PEDIDO a la base: hoy `retry` contesta JSON, que
-///           // una página sin scripts enseñaría en crudo. Mientras no
-///           // exista: `OneTimeReply.done(groupJoinDoneHtml(texts, reply))`,
-///           // y quien se equivocó vuelve a apuntar al QR nuevo de la TV.
-///           GroupJoinReply.badCode || GroupJoinReply.codeExpired =>
-///             OneTimeReply.retry(reply.name, groupJoinPageHtml(texts, reply)),
-///         };
+///       maxTries: GroupJoinForm.maxTries,
+///       onSubmit: (sent) async {
+///         final answer = GroupJoinForm.answer(
+///             texts, await onRequest(GroupJoinForm.request(sent)));
+///         // `retry` gasta un intento y deja la página donde está, con el
+///         // formulario y el aviso; `done` la retira.
+///         return answer.retry
+///             ? OneTimeReply.retry(answer.code, answer.html)
+///             : OneTimeReply.done(answer.html);
 ///       },
 ///     );
 ///     return session == null ? null : _HubSession(session);
@@ -154,14 +148,10 @@ abstract class GroupJoinPageSession {
 /// }
 /// ```
 ///
-/// `code` admite 400 caracteres porque se puede pegar el mensaje entero de la
-/// invitación. La puerta no deja ejecutar scripts (`default-src 'none'`): la
-/// página es un formulario HTML corriente (`method="post"`, campos `code`,
-/// `nick` —con `value` = `texts.nick` y `maxlength="20"`— y la casilla
-/// `share` con `value="1"`, marcada si `texts.share`), con
-/// `texts.privacy` a la vista y `texts.replies[respuesta]` en la página de
-/// después. Un segundo envío mientras la TV comprueba el primero lo corta la
-/// propia puerta (403), así que `onRequest` nunca se solapa.
+/// Lo que hace la base y conviene saber: un campo más largo que su tope se
+/// descarta ENTERO (aquí: sin `code` contesta «código incorrecto»; sin `nick`
+/// vale el que propone la TV), y un segundo envío mientras se atiende otro
+/// recibe 403 sin llegar a la pantalla ni gastar intento.
 abstract class GroupJoinPage {
   /// La de la app. La pone quien integra el servicio de control.
   static GroupJoinPage? current;

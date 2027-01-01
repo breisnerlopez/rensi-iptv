@@ -405,29 +405,68 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
         if (a.visible?.call(_s, member) ?? true) a,
     ];
     final name = _nameOf(l, member);
-    final choice = await showRensiDialog<String>(
+    final about = [
+      _about(l, member),
+      if (member.state == GroupPeerState.newer) l.grupos_member_newer_help,
+      if (member.state == GroupPeerState.damaged) l.grupos_member_damaged_help,
+      if (!owner && !member.isMe) l.grupos_member_only_owner,
+    ].where((s) => s.isNotEmpty).join('\n\n');
+    final from = FocusManager.instance.primaryFocus;
+    // Un panel con las acciones en columna: con tres o más, los botones de un
+    // diálogo se parten en dos filas. El foco nace en lo primero que se puede
+    // hacer sin quitar a nadie; ATRÁS cierra.
+    final choice = await showRensiPanel<String>(
       context,
       title: name,
-      message: [
-        _about(l, member),
-        if (member.state == GroupPeerState.newer) l.grupos_member_newer_help,
-        if (member.state == GroupPeerState.damaged)
-          l.grupos_member_damaged_help,
-        if (!owner && !member.isMe) l.grupos_member_only_owner,
-      ].where((s) => s.isNotEmpty).join('\n\n'),
-      actions: [
-        RensiDialogAction(label: l.grupos_close, value: '', autofocus: true),
-        for (final a in extras)
-          RensiDialogAction(label: a.label(l, member), value: 'x:${a.id}'),
-        if (owner && !member.isMe)
-          RensiDialogAction(
-            label: l.grupos_expel,
-            value: 'expel',
-            style: RensiButtonStyle.destructive,
+      builder: (context) {
+        final c = RensiColors.of(context);
+        final t = RensiType.of(context);
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (about.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      RensiSpace.s2, 0, RensiSpace.s2, RensiSpace.s3),
+                  child: Text(about,
+                      style: t.bodyLarge.copyWith(color: c.text2)),
+                ),
+              for (final (i, a) in extras.indexed)
+                RensiListRow(
+                  key: ValueKey('f:grupo-miembro:${a.id}'),
+                  title: a.label(l, member),
+                  chevron: true,
+                  autofocus: i == 0,
+                  onPressed: () => Navigator.of(context).pop('x:${a.id}'),
+                ),
+              if (owner && !member.isMe)
+                RensiListRow(
+                  key: const ValueKey('f:grupo-miembro:quitar'),
+                  title: l.grupos_expel,
+                  icon: RensiIcons.delete,
+                  destructive: true,
+                  onPressed: () => Navigator.of(context).pop('expel'),
+                ),
+              RensiListRow(
+                key: const ValueKey('f:grupo-miembro:cerrar'),
+                title: l.grupos_close,
+                icon: RensiIcons.close,
+                autofocus: extras.isEmpty,
+                onPressed: () => Navigator.of(context).pop(''),
+              ),
+            ],
           ),
-      ],
+        );
+      },
     );
-    if (!mounted || choice == null || choice.isEmpty) return;
+    if (!mounted) return;
+    if (choice == null || choice.isEmpty) {
+      // Cerrada sin hacer nada: el foco vuelve a la fila de esa persona.
+      if (from != null && from.context != null) from.requestFocus();
+      return;
+    }
     if (choice == 'expel') return _expel(member);
     for (final a in extras) {
       if ('x:${a.id}' == choice) return a.run(context, _s, member);

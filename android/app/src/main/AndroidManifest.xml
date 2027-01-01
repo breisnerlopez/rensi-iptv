@@ -173,6 +173,16 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:scheme="rensi" android:host="update"/>
             </intent-filter>
+            <!-- rensi://grupo?c=… abre «Unirme con un código» con el código
+                 puesto (nunca se une sola). BROWSABLE: lo toca una persona en la
+                 página de invitación (docs/invitar). Ver
+                 GroupInviteLinkPlugin.kt. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="rensi" android:host="grupo"/>
+            </intent-filter>
             <!-- Búsqueda desde el Asistente y Google TV. Ver AssistantSearch.kt. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEARCH"/>

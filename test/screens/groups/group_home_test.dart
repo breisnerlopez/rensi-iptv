@@ -237,7 +237,18 @@ void main() {
         expect(find.text('Quitar del grupo'), findsNothing);
         expect(find.textContaining('Solo quien creó el grupo puede quitar'),
             findsOneWidget);
-        expect(focused(), 'f:dialogo:0');
+        if (tv) expect(focused(), 'f:grupo-miembro:actividad');
+        // Las acciones, una debajo de otra y a todo lo ancho.
+        final first = tester
+            .getRect(find.byKey(const ValueKey('f:grupo-miembro:actividad')));
+        final close =
+            tester.getRect(find.byKey(const ValueKey('f:grupo-miembro:cerrar')));
+        expect(close.top, greaterThanOrEqualTo(first.bottom));
+        expect(close.width, first.width);
+        await tapKey(tester, 'f:grupo-miembro:cerrar');
+        expect(find.byKey(const ValueKey('f:grupo-miembro:cerrar')),
+            findsNothing);
+        if (tv) expect(hasLiveFocus(), isTrue);
         await finish(tester);
       });
 
@@ -248,7 +259,7 @@ void main() {
         await show(tester, home(ana), surface);
         final betoId = beto.service.membership!.memberId;
         await tapKey(tester, 'f:grupo:miembro:$betoId');
-        expect(focused(), 'f:dialogo:0'); // «Cerrar»
+        if (tv) expect(focused(), 'f:grupo-miembro:actividad');
         await tester.tap(find.text('Quitar del grupo'));
         await settle(tester);
         expect(find.text('¿Quitar a Beto del grupo?'), findsOneWidget);
@@ -546,15 +557,21 @@ void main() {
       while (focused() != 'f:grupo:miembro:$betoId') {
         await key(tester, down);
       }
-      await key(tester, ok); // ficha: foco en «Cerrar»
-      expect(focused(), 'f:dialogo:0');
-      // «Actividad de Beto» y «Quitar del grupo»: al lado o, si no caben en
-      // una fila, debajo.
-      for (final k in [right, right, down, down]) {
-        if (focused() == 'f:dialogo:2') break;
-        await key(tester, k);
-      }
-      expect(focused(), 'f:dialogo:2');
+      await key(tester, ok); // ficha: foco en «Actividad de Beto»
+      expect(focused(), 'f:grupo-miembro:actividad');
+      await key(tester, down);
+      expect(focused(), 'f:grupo-miembro:quitar');
+      await key(tester, down);
+      expect(focused(), 'f:grupo-miembro:cerrar');
+      // «Cerrar» devuelve el foco a la fila de esa persona; ATRÁS, también.
+      await key(tester, ok);
+      expect(focused(), 'f:grupo:miembro:$betoId');
+      await key(tester, ok);
+      await back(tester);
+      expect(focused(), 'f:grupo:miembro:$betoId');
+      await key(tester, ok);
+      await key(tester, down);
+      expect(focused(), 'f:grupo-miembro:quitar');
       await key(tester, ok); // confirmación: foco en «Cancelar»
       expect(find.text('¿Quitar a Beto del grupo?'), findsOneWidget);
       await key(tester, right);
