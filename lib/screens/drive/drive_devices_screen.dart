@@ -198,6 +198,7 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
                 padding: const EdgeInsets.only(top: RensiSpace.s2),
                 // El lector lo dice cuando cambia, sin mover el foco.
                 child: Semantics(
+                  container: true,
                   liveRegion: true,
                   child: Text(
                     connected || _on ? status : l.drv_dev_connect_first,

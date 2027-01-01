@@ -44,6 +44,24 @@ void main() {
     }
   });
 
+  test('restaurar una copia en otro aparato no enciende la función, no clona '
+      'su nombre ni trae lo que el otro recibió', () {
+    for (final name in [
+      'drive_sync_enabled',
+      'drive_device_name',
+      'drive_sync_state',
+      'drive_sync_origins',
+      'drive_sync_journal',
+    ]) {
+      final key = PrefsRegistry.find(name);
+      expect(key, isNotNull, reason: name);
+      expect(key!.scope, PrefScope.device, reason: name);
+      expect(key.reason, isNotEmpty, reason: name);
+    }
+    expect(PrefsRegistry.find('drive_sync_enabled')!.defaultValue, isFalse,
+        reason: 'nace apagada');
+  });
+
   test('nada que hable de cuentas, direcciones, listas o el PIN', () {
     for (final name in synced) {
       expect(

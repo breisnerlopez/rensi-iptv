@@ -42,6 +42,11 @@ abstract final class SyncJournal {
   @visibleForTesting
   static DateTime Function() now = DateTime.now;
 
+  /// La cola es de toda la app: en pruebas de pantalla, lo que quedó
+  /// encolado en una no avanza en la siguiente.
+  @visibleForTesting
+  static void debugReset() => _last = Future.value();
+
   static Future<void> favoriteRemoved(Favorite f) => _add(
         FavoritesSync.collection,
         (sources) {

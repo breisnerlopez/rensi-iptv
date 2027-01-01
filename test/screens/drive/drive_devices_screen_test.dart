@@ -16,6 +16,7 @@ import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/screens/drive/drive_backup_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
 import 'package:rensi_iptv/services/sync/history_origin.dart';
+import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/screens/drive/drive_devices_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
@@ -56,6 +57,8 @@ void main() {
     // Su comprobación en curso es un futuro de toda la app: uno que quedara a
     // medias en otra prueba no terminaría nunca en esta.
     await AppLock.check();
+    SyncJournal.debugReset();
+    HistoryOrigin.debugReset();
     PlaylistService.invalidateCache();
     await GetIt.instance.reset();
     db = createTestDatabase();

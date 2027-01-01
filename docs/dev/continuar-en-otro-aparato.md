@@ -67,7 +67,12 @@ Lo recibido se guarda 10 s antes (`HistorySync.resumeBack`) y se recuerda de qu�
 
 ## Pendiente de otros
 
-- Derivar los ajustes del registro y retirar `driveSyncedKeys`: después de `test/copia-mando-completo`.
+- Derivar los ajustes del registro y retirar `driveSyncedKeys`: después de `test/copia-mando-completo`
+  (`docs/AJUSTES-ENTRE-APARATOS.md` de esa rama). Regla preparada: cruza toda clave del registro que viaje a
+  cualquier aparato (`PrefScope.backup`), sea un valor suelto (no familia, no cuenta) y no esté en la lista de
+  «no es un ajuste de la persona» (datos atados a una lista o a un título, direcciones, avisos ya vistos); lo
+  recibido de otro aparato pasa por `device_fit.dart` igual que al restaurar una copia. Hasta entonces cruza la
+  lista cerrada de 16, con su guarda en `test/services/sync/synced_settings_test.dart`.
 - «Activar también en {aparato}» desde la otra tele: necesita el módulo de red local.
 
 ## Decisión abierta para el dueño: cómo se da de alta la segunda tele
