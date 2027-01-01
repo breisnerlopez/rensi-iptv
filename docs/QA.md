@@ -204,7 +204,7 @@ app). `no_video` significa que el sonido avanza y no hay imagen.
 apertura fases n=1 frio=1 motivo=inicio fin=imagen total_ms=1840 t_ajustes=20
 t_relevo=30 t_salida=700 t_cola=705 t_sonido=706 t_abrir=706 t_pedido=760
 t_respuesta=1400 t_dato=1410 t_video=1650 t_imagen=1840 relevo_arranque_ms=7
-estado=200 dns_ms=0+0 conexion_ms=12+15 espera_ms=610 conexiones=2
+estado=200 conexion_ms=12+15 espera_ms=610 conexiones=2
 hilo_max_ms=48 panel_antes=0 panel_durante=0
 ```
 
@@ -215,11 +215,13 @@ hilo_max_ms=48 panel_antes=0 panel_durante=0
   salida de vídeo, cola de sonido); `t_pedido`, el motor llamando al relevo;
   `t_respuesta`, las cabeceras del proveedor; `t_dato`, el primer trozo hacia el
   motor; `t_video`, el decodificador sabe qué vídeo es; `t_imagen`, avanza.
-- `dns_ms` y `conexion_ms` van por conexión (`+` si el proveedor redirige);
+- `conexion_ms` va por conexión (`+` si el proveedor redirige) e incluye
+  resolver el nombre;
   `espera_ms` es lo que calla el proveedor con la conexión ya hecha.
 - `hilo_max_ms`: mayor retraso del hilo principal durante la apertura.
 - `panel_antes` / `panel_durante`: consultas de programación al panel en curso
-  al empezar o lanzadas durante la apertura (deben ser 0: esperan a la imagen).
+  al empezar o lanzadas durante la apertura (esperan a la imagen, salvo en una
+  `reapertura` o tras 20 s seguidos zapeando; después salen de una en una).
   `epg pedida ms_desde_apertura=` y `epg respuesta ms=` dicen cuándo se pidió y
   cuánto tardó el proveedor.
 

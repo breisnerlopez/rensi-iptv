@@ -133,6 +133,10 @@ class _RensiModalFocusState extends State<RensiModalFocus> {
   bool get _stolen {
     final route = _route;
     final scope = _scope;
+    final at = FocusManager.instance.primaryFocus?.context;
+    // Una capa suelta con foco propio (sin pantalla: un panel sobre todo, un
+    // aviso con botones) no es «lo de debajo»: el foco es suyo.
+    if (at != null && at.mounted && ModalRoute.of(at) == null) return false;
     return mounted &&
         scope != null &&
         route != null &&

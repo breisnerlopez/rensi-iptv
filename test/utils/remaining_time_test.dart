@@ -66,11 +66,12 @@ void main() {
       expect(_caption('pt', leftSeconds: 60), 'Falta 1 min');
       expect(_caption('pt', leftSeconds: 300), 'Faltam 5 min');
       expect(_caption('pt', leftSeconds: 3600), 'Falta 1 h');
-      expect(_caption('ru', leftSeconds: 60), 'Осталась 1 мин');
-      expect(_caption('ru', leftSeconds: 21 * 60), 'Осталась 21 мин');
-      expect(_caption('ru', leftSeconds: 11 * 60), 'Осталось 11 мин');
-      expect(_caption('ru', leftSeconds: 3600), 'Остался 1 ч');
-      expect(_caption('ru', leftSeconds: 7200), 'Осталось 2 ч');
+      // El ruso, invariable en toda la app (tarjeta, ficha y guía dicen igual).
+      expect(_caption('ru', leftSeconds: 60), 'Осталось 1 мин');
+      expect(_caption('ru', leftSeconds: 21 * 60), 'Осталось 21 мин');
+      expect(_caption('ru', leftSeconds: 3600), 'Осталось 1 ч');
+      expect(_loc('ru').fic_time_left(1, '1 мин'), 'Осталось 1 мин');
+      expect(_loc('ru').epg_minutes_left(1), 'осталось 1 мин');
     });
 
     test('los diez idiomas: la cifra sale y ninguno dice «0»', () {
@@ -144,6 +145,14 @@ void main() {
       expect(_loc('pt').fic_resume_left(1, '1 min'), 'Retomar · falta 1 min');
       expect(_loc('es').epg_minutes_left(1), 'queda 1 min');
       expect(_loc('es').epg_minutes_left(2), 'quedan 2 min');
+      expect(_loc('es').rep_online_left(1), 'Queda 1 descarga');
+      expect(_loc('es').rep_online_left(3), 'Quedan 3 descargas');
+      expect(_loc('en').rep_online_left(1), '1 download left');
+      for (final l in AppLocalizations.supportedLocales) {
+        for (final n in [0, 1, 2, 5]) {
+          expect(_loc(l.languageCode).rep_online_left(n), contains('$n'));
+        }
+      }
     });
   });
 

@@ -157,9 +157,10 @@ void main() {
     c0.close(force: true);
     final base = opened();
     expect(base['conexiones'], 2);
-    expect(base['dns_ms'], matches(RegExp(r'^\d+\+\d+$')),
+    expect(base['conexion_ms'], matches(RegExp(r'^\d+\+\d+$')),
         reason: 'una cifra por conexión');
-    expect(base['conexion_ms'], matches(RegExp(r'^\d+\+\d+$')));
+    expect(base.containsKey('dns_ms'), isFalse,
+        reason: 'el nombre se resuelve una sola vez, al conectar');
     // Con la máquina cargada todo tarda más: se compara con lo que tarda el
     // panel, no con cifras absolutas.
     expect(alone, lessThan(guide ~/ 2));

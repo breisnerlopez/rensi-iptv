@@ -12,7 +12,7 @@
   "rep_online_downloading": "جارٍ التنزيل…",
   "rep_online_saved": "محفوظ",
   "rep_online_ai": "ترجمة آلية",
-  "rep_online_left": "التنزيلات المتبقية: {count}",
+  "rep_online_left": "{count, plural, other{التنزيلات المتبقية: {count}}}",
   "rep_online_daily": "5 تنزيلات يوميًا",
   "rep_video_bad": "هل تظهر الصورة بشكل خاطئ؟",
   "rep_video_bad_help": "جرّب طريقة تشغيل أخرى",

@@ -9,15 +9,16 @@ import 'package:rensi_iptv/services/provider_gate.dart';
 ///
 /// `RENSI_LIVE 21:03:05.120 apertura fases n=1 frio=1 motivo=inicio fin=imagen
 /// total_ms=1840 t_abrir=310 t_pedido=420 t_respuesta=1080 t_dato=1090
-/// t_video=1600 t_imagen=1840 dns_ms=0+0 conexion_ms=12+15 espera_ms=630
+/// t_video=1600 t_imagen=1840 conexion_ms=12+15 espera_ms=630
 /// conexiones=2 hilo_max_ms=48 panel_antes=0 panel_durante=0`
 ///
 /// Los `t_…` son milisegundos desde que se eligió el canal:
 /// - `t_abrir`: la app le pide el canal al motor (antes: ajustes, base de datos,
 ///   salida de vídeo, cola de sonido; en un zapeo, casi nada).
 /// - `t_pedido`: el motor llama al relevo local (lo que tarda mpv en arrancar).
-/// - `t_respuesta`: el proveedor contesta con las cabeceras; `dns_ms`,
-///   `conexion_ms` (por conexión, con `+` si redirige) y `espera_ms` (lo que
+/// - `t_respuesta`: el proveedor contesta con las cabeceras; `conexion_ms`
+///   (por conexión, con `+` si redirige; incluye resolver el nombre) y
+///   `espera_ms` (lo que
 ///   calla el proveedor con la conexión ya hecha) lo desglosan.
 /// - `t_dato`: el primer trozo del canal sale hacia el motor.
 /// - `t_video`: el decodificador sabe qué vídeo es. `t_imagen`: avanza.
@@ -62,8 +63,10 @@ class LiveOpenTrace {
   bool get busy => _clock != null;
 
   /// Se ha elegido un canal. [why]: `inicio` (se abre el reproductor), `zapeo`
-  /// o `reapertura`.
-  void begin(String why) {
+  /// o `reapertura`. [hold]: las consultas al panel esperan a su imagen; una
+  /// reapertura (un canal caído que se reabre solo, una y otra vez) no las
+  /// retiene: la lista de canales se quedaría sin programación.
+  void begin(String why, {bool hold = true}) {
     if (busy) end('otra');
     _count++;
     _why = why;
@@ -73,7 +76,8 @@ class LiveOpenTrace {
     _videoAt = _soundFrom = null;
     _lagLast = _now;
     _lagMax = 0;
-    final gate = ProviderGate.instance..hold();
+    final gate = ProviderGate.instance;
+    hold ? gate.hold() : gate.release();
     _panelBefore = gate.running;
     _panelStarted = gate.started;
     _giveUp = Timer(patience, () => end('plazo'));
@@ -107,7 +111,6 @@ class LiveOpenTrace {
         mark('respuesta');
         for (final key in const [
           'estado',
-          'dns_ms',
           'conexion_ms',
           'espera_ms',
           'conexiones',
@@ -163,7 +166,9 @@ class LiveOpenTrace {
       'panel_antes': _panelBefore,
       'panel_durante': ProviderGate.instance.started - _panelStarted,
     });
-    ProviderGate.instance.release();
+    // Si es porque ya se eligió otro canal, el tope de retención sigue
+    // contando ([ProviderGate.cap]).
+    ProviderGate.instance.release(settled: why != 'otra');
   }
 
   @visibleForTesting

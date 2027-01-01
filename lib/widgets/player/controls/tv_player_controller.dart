@@ -1308,14 +1308,17 @@ class TvPlayerController extends ChangeNotifier {
 
   /// Pide la guía de un canal. Se espera un poco al pasar por la lista o hacer
   /// zapping: los paneles Xtream bloquean a quien pregunta por cada fila.
-  void _loadProgrammes(int index, {bool wait = false}) {
+  void _loadProgrammes(int index,
+      {bool wait = false, bool Function()? wanted}) {
     _programmeTimer?.cancel();
     if (!_snap.isLive) return;
     // El canal que se está abriendo (o al que se va) la pide él, a su hora.
     if (index == _epgAfterOpen || index == _pendingChannel) return;
     void load() {
       final asked = _now();
-      delegate.programmesFor(index).then((list) {
+      delegate.programmesFor(index, wanted: wanted).then((list) {
+        // No llegó a pedirse: no es «sin programación», es «sin preguntar».
+        if (wanted?.call() == false) return;
         // Lo que tarda el proveedor en contestar (con guía guardada, nada): si
         // va por segundos, es lo que puede retrasar al canal siguiente.
         final ms = _now().difference(asked).inMilliseconds;
@@ -1411,7 +1414,9 @@ class TvPlayerController extends ChangeNotifier {
       'ms_desde_apertura':
           since == null ? '?' : _now().difference(since).inMilliseconds,
     });
-    _loadProgrammes(index);
+    // Si al tocarle el turno ya se está en otro canal, no se gasta.
+    _loadProgrammes(index,
+        wanted: () => !_disposed && _snap.queueIndex == index);
   }
 
   // --- Dígitos ----------------------------------------------------------------------------
@@ -1646,7 +1651,7 @@ class TvPlayerController extends ChangeNotifier {
       final left = online.remaining;
       showToast(left == null || subtitle.saved
           ? loc.rep_toast_subs_loaded
-          : '${loc.rep_toast_subs_loaded} · ${loc.rep_online_left('$left')}');
+          : '${loc.rep_toast_subs_loaded} · ${loc.rep_online_left(left)}');
     }, onError: (Object e) {
       _onlineLoading = null;
       if (_disposed) return;

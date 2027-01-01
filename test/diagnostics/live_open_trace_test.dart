@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
@@ -47,7 +49,6 @@ void main() {
       'estado': 200,
       'ms': 3630,
       'conexiones': 2,
-      'dns_ms': '0+1',
       'conexion_ms': '12+3015',
       'espera_ms': 602,
     });
@@ -74,7 +75,6 @@ void main() {
       't_video': '4500',
       't_imagen': '4700',
       'estado': '200',
-      'dns_ms': '0+1',
       'conexion_ms': '12+3015',
       'espera_ms': '602',
       'conexiones': '2',
@@ -158,6 +158,49 @@ void main() {
     });
   });
 
+  test('una reapertura (canal caído que se reabre solo) no retiene', () {
+    trace.begin('reapertura', hold: false);
+    expect(trace.busy, isTrue);
+    expect(ProviderGate.instance.busy, isFalse);
+    trace.end('plazo');
+    expect(_fields(lines().single)['motivo'], 'reapertura');
+  });
+
+  test('zapeando sin parar, la retención tiene un tope global de 20 s', () {
+    fakeAsync((async) {
+      trace.debugNow = () => async.elapsed.inMilliseconds;
+      final gate = ProviderGate.instance;
+      var passed = false;
+      trace.begin('zapeo');
+      gate.turn().then((next) {
+        passed = true;
+        next();
+      });
+      // Un canal cada 2 s, ninguno llega a dar imagen.
+      for (var i = 0; i < 9; i++) {
+        trace.begin('zapeo');
+        async.elapse(const Duration(seconds: 2));
+        expect(gate.busy, isTrue, reason: 'a los ${2 * (i + 1)} s');
+        expect(passed, isFalse);
+      }
+      trace.begin('zapeo');
+      async.elapse(const Duration(seconds: 3));
+      expect(gate.busy, isFalse, reason: 'pasó el tope');
+      expect(passed, isTrue);
+      // Y mientras siga zapeando no vuelve a retener…
+      trace.begin('zapeo');
+      expect(gate.busy, isFalse);
+      // …hasta que un canal acabe de abrirse.
+      trace
+        ..video()
+        ..position(const Duration(milliseconds: 1))
+        ..position(const Duration(milliseconds: 2));
+      trace.begin('zapeo');
+      expect(gate.busy, isTrue);
+      trace.end('cierre');
+    });
+  });
+
   group('la programación no se pide al proveedor con un canal abriéndose:', () {
     final entry = EpgEntry(
       id: '1-1',
@@ -215,6 +258,40 @@ void main() {
       trace.end('cierre');
       expect(_fields(lines().single)['panel_antes'], '1');
       await answer;
+      expect(ProviderGate.instance.running, 0);
+    });
+
+    test('las que esperaron salen de una en una, y la que ya no se quiere '
+        'no sale', () async {
+      final asked = <String>[];
+      final answers = <String, Completer<List<EpgEntry>?>>{};
+      final epg = EpgService((id) {
+        asked.add(id);
+        return (answers[id] = Completer()).future;
+      });
+      trace.begin('zapeo');
+      var wantB = true;
+      final a = epg.entriesFor('a');
+      final b = epg.entriesFor('b', wanted: () => wantB);
+      final c = epg.entriesFor('c');
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, isEmpty);
+      trace.end('cierre');
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, ['a'], reason: 'no las tres a la vez');
+      // Mientras contesta la primera se zapea: las demás siguen esperando.
+      trace.begin('zapeo');
+      wantB = false;
+      answers['a']!.complete([entry]);
+      await a;
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, ['a']);
+      trace.end('cierre');
+      expect(await b, isEmpty);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, ['a', 'c'], reason: 'la de B ya no se quería');
+      answers['c']!.complete([entry]);
+      await c;
       expect(ProviderGate.instance.running, 0);
     });
 

@@ -365,19 +365,13 @@ class _Channel {
       ..badCertificateCallback = (_, __, ___) => true;
     final clock = Stopwatch()..start();
     // Dónde se va el tiempo de abrir, por conexión (la redirección abre otra):
-    // resolver el nombre, conectar, y lo que calla el proveedor después.
-    final dns = <int>[], connect = <int>[];
+    // conectar (con resolver el nombre, una sola vez: lo hace la conexión) y
+    // lo que calla el proveedor después.
+    final connect = <int>[];
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
       final host = proxyHost ?? uri.host;
       final port = proxyPort ?? uri.port;
       final step = Stopwatch()..start();
-      try {
-        await InternetAddress.lookup(host);
-      } catch (_) {
-        // Lo dirá la conexión.
-      }
-      dns.add(step.elapsedMilliseconds);
-      step.reset();
       final Future<ConnectionTask<Socket>> task =
           uri.isScheme('https') && proxyHost == null
               ? SecureSocket.startConnect(host, port,
@@ -391,10 +385,8 @@ class _Channel {
       return started;
     };
     Map<String, Object> phases() {
-      final spent = dns.fold(0, (a, b) => a + b) +
-          connect.fold(0, (a, b) => a + b);
+      final spent = connect.fold(0, (a, b) => a + b);
       return {
-        if (dns.isNotEmpty) 'dns_ms': dns.join('+'),
         if (connect.isNotEmpty) 'conexion_ms': connect.join('+'),
         'espera_ms': (clock.elapsedMilliseconds - spent).clamp(0, 1 << 30),
       };

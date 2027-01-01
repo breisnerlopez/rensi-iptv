@@ -245,7 +245,8 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   PlayerQueueEntry? queueEntryAt(int i) =>
       i >= 0 && i < queue.length ? queue[i] : null;
   @override
-  Future<List<PlayerProgramme>> programmesFor(int i) async {
+  Future<List<PlayerProgramme>> programmesFor(int i,
+      {bool Function()? wanted}) async {
     log.add('epg $i');
     return programmes;
   }

@@ -531,7 +531,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   // --- Guía ----------------------------------------------------------------------
 
   @override
-  Future<List<PlayerProgramme>> programmesFor(int queueIndex) async {
+  Future<List<PlayerProgramme>> programmesFor(int queueIndex,
+      {bool Function()? wanted}) async {
     final q = queue();
     final item = q != null && queueIndex >= 0 && queueIndex < q.length
         ? q[queueIndex]
@@ -564,7 +565,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       _epg = EpgService(repo.getShortEpg);
     }
     return [
-      for (final e in await _epg!.entriesFor(item.id))
+      for (final e in await _epg!.entriesFor(item.id, wanted: wanted))
         PlayerProgramme(
             title: e.title, start: e.start, end: e.end, description: e.description),
     ];

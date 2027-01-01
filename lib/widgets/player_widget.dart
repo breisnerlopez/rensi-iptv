@@ -3335,7 +3335,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // Una recarga (vigilante, red, salida remontada) también se mide; la
         // de un zapeo ya está en marcha.
         if (!LiveOpenTrace.instance.busy) {
-          LiveOpenTrace.instance.begin('reapertura');
+          LiveOpenTrace.instance.begin('reapertura', hold: false);
         }
         LiveOpenTrace.instance.mark('abrir');
       }

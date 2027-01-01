@@ -136,19 +136,23 @@ class EpgService {
       // Con un canal abriéndose, la consulta espera a que dé imagen: hay
       // paneles que atienden a una cuenta de una en una y el canal se quedaba
       // detrás, segundos.
+      // detrás, segundos. Las que esperaron salen de una en una, y la que ya
+      // no se quiere (otro canal, la fila ya no se ve) no sale.
       final gate = ProviderGate.instance;
-      while (gate.busy) {
-        await gate.idle;
-      }
-      if (epoch != _epoch || isPaused || wanted?.call() == false) {
-        return const [];
-      }
-      final done = gate.request();
+      final next = await gate.turn();
       final List<EpgEntry>? entries;
       try {
-        entries = await _fetch(streamId);
+        if (epoch != _epoch || isPaused || wanted?.call() == false) {
+          return const [];
+        }
+        final done = gate.request();
+        try {
+          entries = await _fetch(streamId);
+        } finally {
+          done();
+        }
       } finally {
-        done();
+        next();
       }
       // Invalidated meanwhile: the answer belongs to another playlist.
       if (epoch != _epoch) return const [];
