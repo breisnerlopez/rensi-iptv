@@ -20,6 +20,7 @@ import '../../services/cast/phone_sender_service.dart';
 import '../../services/player_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/responsive_helper.dart';
+import '../tv/tv_field_traversal.dart';
 import '../tv/tv_pin_pad.dart';
 import 'cast_flow.dart' show CastPinField;
 import 'cast_receiver_runtime.dart';
@@ -371,7 +372,7 @@ class _HandoffPanelState extends State<HandoffPanel> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(loc.env_address),
-        content: TextField(
+        content: TvFieldTraversal(child: TextField(
           controller: text,
           autofocus: true,
           autocorrect: false,
@@ -383,7 +384,7 @@ class _HandoffPanelState extends State<HandoffPanel> {
             helperMaxLines: 3,
           ),
           onSubmitted: (v) => Navigator.pop(dialog, v),
-        ),
+        )),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog),
