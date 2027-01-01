@@ -498,12 +498,32 @@ void main() {
     test('carpeta de almacén para grabar: la del USB, con su máximo por '
         'archivo', () async {
       LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.freeBytesOverride = (_) async => 58 * gb;
       final folder = (await LiveStore.recordingsFolder(StorePref.auto))!;
       expect(folder.directory.path, '${usb().filesPath}/recordings');
       expect(folder.directory.existsSync(), isTrue);
       expect(folder.directory.listSync(), isEmpty);
       expect(folder.internal, isFalse);
       expect(folder.maxFileBytes, kFat32MaxFileBytes);
+      expect(folder.freeBytes, 58 * gb);
+      expect(folder.reserveBytes, LiveStore.usbReserveBytes);
+      // «Caben unas N h»: lo libre menos el margen, a 6 Mb/s (45 MB/min).
+      expect(LiveStore.fits(folder)!.inHours, 21);
+      expect(LiveStore.fits(folder, bytesPerSecond: 1500 * 1024)!.inHours, 11);
+      // Una carpeta elegida a mano en ese mismo USB: mismo volumen y límite.
+      final own = await LiveStore.describe(
+          Directory('${usbDir.path}/1A2B-3C4D/mis grabaciones'));
+      expect(own.volume!.id, '1A2B-3C4D');
+      expect(own.internal, isFalse);
+      expect(own.maxFileBytes, kFat32MaxFileBytes);
+      // Y una de la memoria de la app: sin límite, con su margen de 1 GB.
+      final inner = await LiveStore.describe(Directory('${internal.path}/rec'));
+      expect(inner.internal, isTrue);
+      expect(inner.volume, isNull);
+      expect(inner.maxFileBytes, isNull);
+      expect(inner.reserveBytes, kLiveShiftReserveBytes);
+      expect(await LiveStore.mounted('1A2B-3C4D'), isTrue);
+      expect(await LiveStore.mounted('FFFF-0000'), isFalse);
       expect(await LiveStore.recordingsFolder(StorePref.internal), isNull);
       LiveStore.markFailed('1A2B-3C4D');
       expect(await LiveStore.recordingsFolder(StorePref.auto), isNull);

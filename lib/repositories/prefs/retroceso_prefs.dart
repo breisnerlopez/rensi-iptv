@@ -98,11 +98,12 @@ String storeStatusLabel(AppLocalizations l, StoreStatus? status) {
     StoreWhy.failed => l.alm_why_failed,
     null => null,
   };
-  final line = why == null ? now : l.alm_now_because(now, why);
-  // En un USB sin trozos que devolver, lo guardado empieza de nuevo a ratos.
-  return status.kind == StoreKind.usb && !status.holes
-      ? '$line ${l.alm_usb_rotates}'
-      : line;
+  final notes = [
+    ?why,
+    // En un USB sin trozos que devolver, lo guardado empieza de nuevo a ratos.
+    if (status.kind == StoreKind.usb && !status.holes) l.alm_usb_rotates,
+  ];
+  return notes.isEmpty ? now : l.alm_now_because(now, notes.join(' '));
 }
 
 final retrocesoPrefs = PrefsFragment(

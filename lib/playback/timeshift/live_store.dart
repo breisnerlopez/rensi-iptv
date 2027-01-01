@@ -180,11 +180,16 @@ class StoreStatus {
 /// Destino de las grabaciones. [maxFileBytes]: tamaño máximo de un archivo en
 /// ese volumen (4 GB − 1 en FAT32), o null si no hay límite conocido: una
 /// grabación más larga tiene que partirse en varios archivos.
+///
+/// [freeBytes]: lo libre ahora en el volumen (null = no se sabe).
+/// [reserveBytes]: lo que hay que dejar siempre libre ahí.
 typedef StoreFolder = ({
   Directory directory,
   bool internal,
   StoreVolume? volume,
   int? maxFileBytes,
+  int? freeBytes,
+  int reserveBytes,
 });
 
 class LiveStore {
@@ -238,6 +243,7 @@ class LiveStore {
     _learned.clear();
     _limits.clear();
     limitProbeOverride = null;
+    freeBytesOverride = null;
     _onEject.clear();
     _unwatch();
     status.value = null;
@@ -695,12 +701,9 @@ class LiveStore {
       } catch (_) {
         continue;
       }
-      int free = 0;
-      try {
-        free = await SystemBridge.instance.freeBytes(dir.path) ?? 0;
-      } catch (_) {}
-      if (free > bestFree) {
-        bestFree = free;
+      final free = await freeBytes(dir.path);
+      if ((free ?? 0) > bestFree) {
+        bestFree = free ?? 0;
         // Sin saber si devuelve trozos, lo prudente: ante la duda, FAT32.
         final limit = await probeFileLimit(v, dir, holes: false);
         best = (
@@ -708,10 +711,78 @@ class LiveStore {
           internal: false,
           volume: v,
           maxFileBytes: limit,
+          freeBytes: free,
+          reserveBytes: usbReserveBytes,
         );
       }
     }
     return best;
+  }
+
+  /// En pruebas, lo libre que se finge.
+  @visibleForTesting
+  static Future<int?> Function(String path)? freeBytesOverride;
+
+  /// Lo libre en el volumen de [path] (`StatFs` en Android), o null.
+  static Future<int?> freeBytes(String path) async {
+    if (freeBytesOverride case final f?) return f(path);
+    try {
+      return await SystemBridge.instance.freeBytes(path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lo mismo que [recordingsFolder] para una carpeta CUALQUIERA (la que el
+  /// usuario eligió a mano, o la de la memoria de la app): en qué volumen
+  /// está, cuánto hay libre y cuánto puede medir un archivo ahí. No crea
+  /// nada fuera de [directory].
+  static Future<StoreFolder> describe(Directory directory) async {
+    final found = await scan();
+    StoreVolume? volume;
+    for (final v in found.usb) {
+      // /storage/<UUID>/… : cualquier carpeta de esa unidad.
+      final mount = v.cachePath.split('/').take(3).join('/');
+      if (directory.path == mount || directory.path.startsWith('$mount/')) {
+        volume = v;
+      }
+    }
+    int? limit;
+    if (volume != null) {
+      try {
+        await directory.create(recursive: true)
+            .timeout(const Duration(seconds: 3));
+        limit = await probeFileLimit(volume, directory, holes: false);
+      } catch (_) {
+        limit = fileLimit(volume);
+      }
+    }
+    return (
+      directory: directory,
+      internal: volume == null,
+      volume: volume,
+      maxFileBytes: limit,
+      freeBytes: await freeBytes(directory.path),
+      reserveBytes: volume == null ? kLiveShiftReserveBytes : usbReserveBytes,
+    );
+  }
+
+  /// ¿Sigue montado el volumen [id]? (Un archivo de una unidad que no está no
+  /// se ha perdido.)
+  static Future<bool> mounted(String id) async =>
+      id == StoreVolume.internalId ||
+      (await scan()).usb.any((v) => v.id == id);
+
+  /// Horas que caben en [folder] a [bytesPerSecond] (un canal HD corriente
+  /// si no se sabe), dejando su margen: para «Caben unas N h».
+  static Duration? fits(StoreFolder folder, {int? bytesPerSecond}) {
+    final free = folder.freeBytes;
+    if (free == null) return null;
+    final rate = bytesPerSecond ?? kLiveShiftTypicalBytesPerMinute ~/ 60;
+    final room = free - folder.reserveBytes;
+    return room <= 0 || rate <= 0
+        ? Duration.zero
+        : Duration(seconds: room ~/ rate);
   }
 
   // --- Expulsión -------------------------------------------------------------
