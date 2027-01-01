@@ -4,6 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { leer } from './pagina.mjs';
 import { leerHtml, textoVisible } from './dom.mjs';
@@ -174,7 +178,6 @@ test('los textos exactos del alcance de producción', () => {
 
 test('mismas frases que la app del móvil donde dicen lo mismo', (t) => {
   const carpeta = new URL('../../lib/l10n/src/companion_app/', import.meta.url);
-  if (!fs.existsSync(carpeta)) return t.skip('la cara app no está en este árbol');
   // La clave de la app es `mtv_<clave>`, salvo estas; y estas otras dicen
   // cosas distintas a propósito (la página no sabe el nombre de la TV).
   const otroNombre = { code_label: 'mtv_pin_label', code_wrong: 'mtv_pin_wrong', code_connect: 'mtv_pin_connect' };
@@ -182,7 +185,6 @@ test('mismas frases que la app del móvil donde dicen lo mismo', (t) => {
   let comparadas = 0;
   for (const l of IDIOMAS) {
     const ruta = new URL(`${l}.arb`, carpeta);
-    if (!fs.existsSync(ruta)) continue;
     const app = JSON.parse(fs.readFileSync(ruta, 'utf8'));
     for (const k of claves) {
       if (propias.has(k)) continue;
@@ -217,4 +219,61 @@ test('elegir idioma: el guardado, el del teléfono, o inglés', () => {
   assert.equal(Textos.sentido('ar'), 'rtl');
   assert.equal(Textos.sentido('hi'), 'ltr');
   assert.deepEqual(Object.keys(Textos.REINTENTAR).sort(), [...IDIOMAS].sort());
+});
+
+test('los JSON de la página son los que salen de los arb de la app (tool/companion_i18n.py)', () => {
+  // El generador es la única fuente: si alguien cambia un `mtv_*` de la app o
+  // toca un JSON a mano, esto falla y dice qué claves.
+  const raiz = fileURLToPath(new URL('../../', import.meta.url));
+  const r = spawnSync('python3', ['tool/companion_i18n.py', '--check'], { cwd: raiz, encoding: 'utf8' });
+  assert.equal(r.error, undefined, `no se pudo ejecutar python3: ${r.error}`);
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+});
+
+test('el generador detecta un JSON que no coincide', (t) => {
+  // Sobre una copia: los archivos de verdad los leen otras pruebas a la vez.
+  const raiz = fileURLToPath(new URL('../../', import.meta.url));
+  const copia = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-i18n-'));
+  t.after(() => fs.rmSync(copia, { recursive: true, force: true }));
+  for (const l of IDIOMAS) fs.copyFileSync(path.join(raiz, 'assets/companion/i18n', `${l}.json`), path.join(copia, `${l}.json`));
+  const comprobar = () => spawnSync('python3', ['tool/companion_i18n.py', '--check'],
+    { cwd: raiz, encoding: 'utf8', env: { ...process.env, COMPANION_I18N_DIR: copia } });
+  assert.equal(comprobar().status, 0);
+  const fr = path.join(copia, 'fr.json');
+  fs.writeFileSync(fr, fs.readFileSync(fr, 'utf8').replace(juegos.fr.retry, juegos.fr.retry + '!'));
+  const r = comprobar();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /fr: retry/);
+});
+
+test('solo se descarga el idioma en uso; el inglés, solo si el suyo no llega', async () => {
+  const { crearTv } = await import('./tv.mjs');
+  const { abrir } = await import('./pagina.mjs');
+  const pedidos = (tv) => {
+    const lista = [];
+    const f = tv.fetch;
+    tv.fetch = (ruta, ...resto) => { if (String(ruta).startsWith('/i18n/')) lista.push(String(ruta)); return f(ruta, ...resto); };
+    return lista;
+  };
+  let tv = crearTv();
+  let lista = pedidos(tv);
+  let p = await abrir({ tv, idiomas: ['hi-IN'] });
+  await p.avanzar(500);
+  assert.deepEqual(lista, ['/i18n/hi.json']);
+  assert.equal(p.documento.documentElement.getAttribute('lang'), 'hi');
+
+  // Su idioma no llega: inglés, y la página lo declara como inglés.
+  tv = crearTv();
+  lista = [];
+  const f = tv.fetch;
+  tv.fetch = (ruta, ...resto) => {
+    if (String(ruta).startsWith('/i18n/')) lista.push(String(ruta));
+    if (String(ruta) === '/i18n/hi.json') return Promise.reject(new TypeError('Failed to fetch'));
+    return f(ruta, ...resto);
+  };
+  p = await abrir({ tv, idiomas: ['hi-IN'] });
+  await p.avanzar(500);
+  assert.deepEqual(lista, ['/i18n/hi.json', '/i18n/en.json']);
+  assert.equal(p.documento.documentElement.getAttribute('lang'), 'en');
+  assert.match(p.texto(), new RegExp(juegos.en.code_connect));
 });
