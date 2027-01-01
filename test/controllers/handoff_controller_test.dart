@@ -652,6 +652,24 @@ void main() {
       c.dispose();
     });
 
+    test('la respuesta se pierde y el destino reproduce algo sin decir qué '
+        '(títulos ocultos): no se le cierra, pero aquí se avisa de que puede '
+        'seguir viéndose allí', () async {
+      dormitorio.host
+        ..watch(movie('9'))
+        ..untold = true;
+      dormitorio.onCall = (name) async => name == HandoffCommands.open
+          ? {'ok': false, 'e': HandoffCode.timeout}
+          : null;
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffCode.timeout);
+      await c.settled;
+      expect(dormitorio.host.released, 0, reason: 'puede ser lo suyo');
+      expect(salon.host.streaming, isTrue);
+      expect(salon.stillThere, ['Dormitorio']);
+      c.dispose();
+    });
+
     test('traer con PIN parental AQUÍ puesto tarde: al empezar aquí, el otro '
         'suelta', () async {
       dormitorio.host.watch(movie(), at: 90000);

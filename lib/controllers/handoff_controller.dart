@@ -429,7 +429,7 @@ class HandoffController extends ChangeNotifier {
     var client = first;
     final every = undoFor ~/ undoTries;
     final clock = Stopwatch()..start();
-    var sure = false;
+    var sure = false, unknown = false;
     Future<void> reconnect() async {
       unawaited(client.close().catchError((_) {}));
       client = newClient();
@@ -459,6 +459,11 @@ class HandoffController extends ChangeNotifier {
               ? now.state == HandoffReply.opening
               : sameHandoffRef(ref, there));
       if (!ours) {
+        // Reproduce sin decir qué y no se supo si abrió lo enviado: puede
+        // ser lo suyo o lo nuestro. No se le cierra, pero se avisa aquí.
+        if (lostReply && now.code == HandoffCode.playing && there == null) {
+          unknown = true;
+        }
         // No reproduce lo enviado (nada, o algo suyo): no hay qué soltar.
         sure = !lostReply || clock.elapsed >= undoWatch;
         continue;
@@ -476,7 +481,7 @@ class HandoffController extends ChangeNotifier {
       }
     }
     unawaited(client.close().catchError((_) {}));
-    if (!sure) {
+    if (!sure || unknown) {
       try {
         onStillThere?.call(device.name);
       } catch (_) {}
