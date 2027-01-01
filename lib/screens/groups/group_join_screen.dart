@@ -198,6 +198,8 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
 
   /// Publica otra página en cuanto no se esté comprobando un código.
   void _publishWhenIdle() {
+    // Con el límite del día agotado no se invita a repetir desde el móvil.
+    if (_error == GroupError.quota) return;
     if (_stage == _Stage.busy) {
       _republish = true;
     } else {
@@ -367,7 +369,6 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
     }
     if (_republish) {
       _republish = false;
-      // Con el límite del día agotado no se invita a repetir desde el móvil.
       if (error != GroupError.quota) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_publish());
@@ -510,6 +511,9 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
       ],
     );
     return Focus(
+      // Solo escucha: el foco vive en las teclas.
+      canRequestFocus: false,
+      skipTraversal: true,
       onKeyEvent: _onHardwareKey,
       child: Padding(
         padding: EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, m.marginV),

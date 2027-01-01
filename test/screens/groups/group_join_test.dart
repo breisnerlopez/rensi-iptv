@@ -172,7 +172,7 @@ void main() {
           find.text('Hoy no se pueden crear ni unir grupos. Prueba mañana.'),
           findsOneWidget);
       expect(find.byKey(const ValueKey('f:grupo-unirse:unirme')), findsNothing);
-      expect(focused(), isNotNull);
+      expect(hasLiveFocus(), isTrue);
       final calls = beto.net.calls;
       await key(tester, ok); // lo que tenga el foco no llama al servicio
       expect(beto.net.calls, calls);

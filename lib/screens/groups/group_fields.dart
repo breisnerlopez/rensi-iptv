@@ -47,9 +47,16 @@ class GroupTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.loc;
+    final remote = MediaQuery.maybeNavigationModeOf(context) ==
+        NavigationMode.directional;
+    Widget named(Widget field) => remote
+        // Con el mando, lo que se enfoca es la fila: que diga qué campo es.
+        ? Semantics(
+            label: label, value: controller.text, textField: true, child: field)
+        : field;
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, _) => TvFieldTraversal(
+      builder: (context, _) => named(TvFieldTraversal(
       child: TextField(
         controller: controller,
         autofocus: autofocus,
@@ -68,7 +75,7 @@ class GroupTextField extends StatelessWidget {
         onChanged: onChanged,
         onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
       ),
-      ),
+      )),
     );
   }
 }

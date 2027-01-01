@@ -198,12 +198,16 @@ class _FocusKeeperState extends State<_FocusKeeper> {
     }
     if (ModalRoute.of(context)?.isCurrent == false) return;
     final primary = FocusManager.instance.primaryFocus;
+    final scope = FocusScope.of(context);
+    // Vivo: en algo de esta pantalla que se puede pulsar, o escribiendo.
     if (primary != null &&
-        primary is! FocusScopeNode &&
-        primary.context != null) {
+        primary.context != null &&
+        (scope.traversalDescendants.contains(primary) ||
+            primary.context!.widget is EditableText ||
+            primary.context!.findAncestorWidgetOfExactType<EditableText>() !=
+                null)) {
       return;
     }
-    final scope = FocusScope.of(context);
     for (final node in scope.traversalDescendants) {
       if (node.canRequestFocus && !node.skipTraversal) {
         node.requestFocus();

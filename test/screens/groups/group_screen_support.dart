@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
@@ -59,8 +58,12 @@ class FlakyBackend extends GroupBackend {
   Duration get minWriteGap => inner.minWriteGap;
   @override
   Future<String> signIn() async => _go(inner.signIn);
+  // Preguntar la hora no gasta cuota: nunca la agota.
   @override
-  Future<DateTime> now() async => _go(inner.now);
+  Future<DateTime> now() async {
+    if (fail == GroupError.quota) return inner.now();
+    return _go(inner.now);
+  }
   @override
   Future<void> createGroup(String g, Uint8List meta, Uint8List head) async =>
       _go(() => inner.createGroup(g, meta, head));
@@ -319,6 +322,11 @@ Future<void> key(WidgetTester tester, LogicalKeyboardKey k) async {
 
 Future<void> tapKey(WidgetTester tester, String k) async {
   final f = find.byKey(ValueKey(k));
+  if (f.evaluate().isEmpty) {
+    fail('no está «$k»; en pantalla: ${[
+      for (final t in tester.widgetList<Text>(find.byType(Text))) t.data,
+    ]}');
+  }
   await tester.ensureVisible(f);
   await tester.pump();
   await tester.tap(f);
@@ -370,4 +378,10 @@ Future<void> typeIn(WidgetTester tester, String fieldKey, String text) async {
   await tester.pump();
   await tester.enterText(field, text);
   await settle(tester);
+}
+
+/// Hay algo enfocado que se puede pulsar: el foco no está muerto.
+bool hasLiveFocus() {
+  final f = FocusManager.instance.primaryFocus;
+  return f != null && f is! FocusScopeNode && f.context != null;
 }

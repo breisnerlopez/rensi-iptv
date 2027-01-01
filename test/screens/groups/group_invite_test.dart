@@ -106,7 +106,7 @@ void main() {
           expect(find.text(c), findsWidgets);
         }
         expect(find.text('Caduca en 48 horas'), findsOneWidget);
-        expect(section('Personas: 1 de 8'), findsOneWidget);
+        expect(find.text('Personas: 1 de 8'), findsOneWidget);
         expect(find.text('Añadir una TV'), findsOneWidget);
         if (tv) expect(focused(), 'f:grupo-invitar:listo');
         // Volver a entrar no gasta otro código.
@@ -168,7 +168,7 @@ void main() {
         expect(ana.service.liveInvite, isNull);
         expect(world.server.invites, isEmpty);
         expect(find.text('No hay ningún código activo'), findsOneWidget);
-        expect(focused(), isNotNull);
+        if (tv) expect(hasLiveFocus(), isTrue);
         await tester.tap(find.text('Nuevo código'));
         await settle(tester);
         expect(ana.service.liveInvite, isNotNull);

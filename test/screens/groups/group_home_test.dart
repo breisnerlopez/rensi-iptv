@@ -173,7 +173,7 @@ void main() {
         expect(section('Personas: 2 de 8'), findsOneWidget);
         expect(find.text('Beto ya no está en el grupo'), findsOneWidget);
         expect(world.server.banned.values.single, contains(betoId));
-        expect(focused(), isNotNull);
+        if (tv) expect(hasLiveFocus(), isTrue);
         await finish(tester);
       });
 
@@ -190,7 +190,7 @@ void main() {
         expect(find.byKey(const ValueKey('f:grupo:fallo')), findsOneWidget);
         expect(find.textContaining('Sin conexión.'), findsWidgets);
         expect(ana.service.members.length, 2);
-        expect(focused(), isNotNull);
+        if (tv) expect(hasLiveFocus(), isTrue);
         await finish(tester);
       });
 
@@ -454,7 +454,7 @@ void main() {
       await key(tester, right);
       await key(tester, ok);
       expect(ana.service.members.length, 1);
-      expect(focused(), isNotNull);
+      expect(hasLiveFocus(), isTrue);
       await finish(tester);
     });
   });

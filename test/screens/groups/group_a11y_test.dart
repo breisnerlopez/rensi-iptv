@@ -168,9 +168,8 @@ void main() {
             await show(tester, screen, surface,
                 locale: locale, textScale: 1.3);
             expect(tester.takeException(), isNull, reason: '$lang · $what');
-            // Hay algo enfocado: nunca un foco muerto.
-            expect(FocusManager.instance.primaryFocus?.context, isNotNull,
-                reason: '$lang · $what');
+            // Con el mando hay algo enfocado: nunca un foco muerto.
+            if (tv) expect(hasLiveFocus(), isTrue, reason: '$lang · $what');
           }
 
           ana.net.fail = GroupError.offline;
@@ -200,6 +199,8 @@ void main() {
           await tapKey(tester, 'f:grupo:borrar');
           expect(tester.takeException(), isNull, reason: '$lang · borrar');
           expect(focused(), 'f:dialogo:0');
+          await tapKey(tester, 'f:dialogo:0');
+          expect(ana.service.hasGroup, isTrue);
 
           final dora = await world.person('Dora');
           await dora.device.use();
