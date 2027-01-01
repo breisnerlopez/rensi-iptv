@@ -3,7 +3,8 @@
 // fuera (el móvil o la página, con `nav.key`):
 //
 //   N  navegable: ni concede ni destruye nada; va envuelta en
-//      `remoteNavigable(context, () => …)` y se recorre desde fuera.
+//      `remoteNavigable(context, () => …)`, o lleva el widget
+//      `RemoteNavigable` dentro de lo que abre, y se recorre desde fuera.
 //   Q  pregunta: la contesta quien está delante de la TV (confirmar, borrar,
 //      escribir, un aviso). Es lo que pasa por defecto: `busy`.
 //   T  solo-TV: pertenece a una pantalla que solo se maneja delante de la TV
@@ -91,7 +92,7 @@ const decisions = <String, String>{
   'lib/widgets/download_button.dart': 'Q',
   'lib/widgets/dropdown_tile_widget.dart': 'Q',
   'lib/widgets/live/channel_number_pad.dart': 'N',
-  'lib/widgets/live/live_menus.dart': 'NNNNN',
+  'lib/widgets/live/live_menus.dart': 'QQNNN',
   'lib/widgets/parental_pin_dialog.dart': 'TTT',
   'lib/widgets/player-buttons/sleep_timer_widget.dart': 'N',
   'lib/widgets/player-buttons/video_settings_widget.dart': 'Q',
@@ -118,6 +119,32 @@ final _wrapped = RegExp(r'remoteNavigable\(\s*[\w.]+,\s*\(\)\s*=>\s*$');
 /// Donde se definen los ayudantes (`showRensi*` y su ruta): no abren nada.
 const _helpers = 'lib/design/components/overlays.dart';
 
+/// El texto entre el paréntesis que abre en [end] - 1 y el que lo cierra
+/// (vacío si lo encontrado no es una llamada): ahí dentro puede ir el widget
+/// `RemoteNavigable`.
+String _argumentsOf(String source, int end) {
+  if (end == 0 || source[end - 1] != '(') return '';
+  var depth = 0;
+  String? quote;
+  for (var i = end - 1; i < source.length; i++) {
+    final c = source[i];
+    if (quote != null) {
+      if (c == r'\') {
+        i++;
+      } else if (c == quote) {
+        quote = null;
+      }
+    } else if (c == "'" || c == '"') {
+      quote = c;
+    } else if (c == '(' || c == '[' || c == '{') {
+      depth++;
+    } else if (c == ')' || c == ']' || c == '}') {
+      if (--depth == 0) return source.substring(end, i);
+    }
+  }
+  return '';
+}
+
 Map<String, String> scan() {
   final found = <String, String>{};
   final files = Directory('lib')
@@ -137,7 +164,9 @@ Map<String, String> scan() {
     for (final m in _opens.allMatches(clean)) {
       final before =
           clean.substring(m.start < 120 ? 0 : m.start - 120, m.start);
-      letters.write(_wrapped.hasMatch(before) ? 'N' : '?');
+      final marked = _wrapped.hasMatch(before) ||
+          _argumentsOf(clean, m.end).contains('RemoteNavigable(');
+      letters.write(marked ? 'N' : '?');
     }
     if (letters.isNotEmpty) found[path] = letters.toString();
   }
@@ -181,16 +210,38 @@ void main() {
       for (var i = 0; i < decided.length; i++) {
         final wrapped = e.value[i] == 'N';
         if (wrapped && decided[i] != 'N') {
-          problems.add('${e.key} #${i + 1}: va con `remoteNavigable` y la '
+          problems.add('${e.key} #${i + 1}: va marcada como navegable y la '
               'tabla dice ${decided[i]}');
         }
         if (!wrapped && decided[i] == 'N') {
           problems.add('${e.key} #${i + 1}: la tabla dice N y no va envuelta '
-              'en `remoteNavigable(context, () => …)`');
+              'en `remoteNavigable(context, () => …)` ni lleva '
+              '`RemoteNavigable` dentro');
         }
       }
     }
     expect(problems, isEmpty, reason: problems.join('\n'));
+  });
+
+  test('el guardián ve las dos marcas: la función y el widget', () {
+    const fn = 'remoteNavigable(context, () => showRensiPanel<int>(context, '
+        "title: 'a', builder: (_) => const Text('x')))";
+    const widget = "showRensiPanel<int>(context, title: 'b (c)', "
+        'builder: (_) => const RemoteNavigable(child: Text(\'x\')))';
+    const bare = "showRensiPanel<int>(context, title: 'c', "
+        "builder: (_) => const Text('x')); RemoteNavigable(child: y)";
+    String letter(String source) {
+      final m = _opens.firstMatch(source)!;
+      final before = source.substring(0, m.start);
+      return _wrapped.hasMatch(before) ||
+              _argumentsOf(source, m.end).contains('RemoteNavigable(')
+          ? 'N'
+          : '?';
+    }
+
+    expect(letter(fn), 'N');
+    expect(letter(widget), 'N');
+    expect(letter(bare), '?', reason: 'fuera de la llamada no cuenta');
   });
 
   test('el guardián ve las aperturas (no pasa por no mirar)', () {

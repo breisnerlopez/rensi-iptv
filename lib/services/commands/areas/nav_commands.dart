@@ -36,6 +36,9 @@ abstract final class NavCommands {
   static const up = 'up', down = 'down', left = 'left', right = 'right';
   static const ok = 'ok', back = 'back', menu = 'menu';
   static const keys = {up, down, left, right, ok, back, menu};
+
+  /// La cruceta: mueve el foco, no activa nada.
+  static const moves = {up, down, left, right};
 }
 
 List<AppCommand> navCommands(NavHost host) => [
@@ -51,7 +54,9 @@ List<AppCommand> navCommands(NavHost host) => [
             return const CommandResult.error(CommandError.bad);
           }
           // Lo que la TV pregunta al que está delante no lo contesta otro.
-          if (TvOnlyScreens.blocksKey(back: key == NavCommands.back)) {
+          if (TvOnlyScreens.blocksKey(
+              back: key == NavCommands.back,
+              move: NavCommands.moves.contains(key))) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (key == NavCommands.back) {

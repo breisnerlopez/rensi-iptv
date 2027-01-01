@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:rensi_iptv/design/copia_parts.dart';
@@ -16,8 +17,12 @@ class BackupPage extends StatelessWidget {
   final String title;
   final List<Widget>? children;
 
+  // Actúa sin preguntar (botones directos): solo con el mando de la TV.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => TvOnlyScreen(
+      reason: 'copia', child: Builder(builder: _screen));
+
+  Widget _screen(BuildContext context) {
     final m = RensiMetrics.of(context);
     final children = this.children;
     return RensiScreen(

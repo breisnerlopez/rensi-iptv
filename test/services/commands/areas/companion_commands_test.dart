@@ -372,6 +372,27 @@ void main() {
         expect((await call(NavCommands.key, {'key': 'ok'})).ok, isTrue);
       });
 
+      test('una fila que no se pulsa desde fuera: OK no, cruceta y atrás sí',
+          () async {
+        final row = TvOnlyScreens.enter('ficha:descargar', action: true);
+        for (final key in [NavCommands.ok, NavCommands.menu]) {
+          expect((await call(NavCommands.key, {'key': key})).error,
+              HandoffCode.busy,
+              reason: key);
+        }
+        expect(tv.nav.pressed, isEmpty);
+        for (final key in [...NavCommands.moves, NavCommands.back]) {
+          expect((await call(NavCommands.key, {'key': key})).ok, isTrue,
+              reason: key);
+        }
+        // Dentro de una pantalla solo de la TV, la fila no abre la cruceta.
+        final screen = TvOnlyScreens.enter('copia');
+        expect((await call(NavCommands.key, {'key': 'down'})).error,
+            HandoffCode.busy);
+        TvOnlyScreens.leave(screen);
+        TvOnlyScreens.leave(row);
+      });
+
       test('formulario de lista: se escribe en el campo enfocado, pero ni '
           'moverse ni enviarlo', () async {
         final form = TvOnlyScreens.enter('listas:alta', allowsText: true);

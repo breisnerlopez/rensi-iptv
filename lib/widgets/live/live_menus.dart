@@ -32,7 +32,7 @@ Future<LiveChannelAction?> showLiveChannelMenu(
   bool canOrder = false,
 }) {
   final loc = context.loc;
-  return remoteNavigable(context, () => showRensiMenu<LiveChannelAction>(
+  return showRensiMenu<LiveChannelAction>(
     context,
     title: name,
     items: [
@@ -81,7 +81,7 @@ Future<LiveChannelAction?> showLiveChannelMenu(
           icon: RensiIcons.hide,
           value: LiveChannelAction.hide),
     ],
-  ));
+  );
 }
 
 enum LiveGroupAction {
@@ -115,7 +115,7 @@ Future<LiveGroupAction?> showLiveGroupMenu(
 }) {
   final loc = context.loc;
   final category = group?.kind == LiveGroupKind.category;
-  return remoteNavigable(context, () => showRensiMenu<LiveGroupAction>(
+  return showRensiMenu<LiveGroupAction>(
     context,
     title: title,
     items: [
@@ -166,7 +166,7 @@ Future<LiveGroupAction?> showLiveGroupMenu(
             icon: RensiIcons.source,
             value: LiveGroupAction.allSources),
     ],
-  ));
+  );
 }
 
 Future<LiveChannelOrder?> chooseLiveChannelOrder(

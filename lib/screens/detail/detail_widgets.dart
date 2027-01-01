@@ -584,6 +584,9 @@ class DetailMenuItem {
   final bool selected;
 }
 
+/// Las acciones del menú de la ficha que solo se pulsan delante de la TV.
+const tvOnlyDetailActions = {'descargar', 'descargar-temporada', 'externo'};
+
 /// Menú de acciones con cabecera: panel lateral en TV, hoja en táctil. Los
 /// rótulos de la ficha no caben en el menú contextual estrecho. Al elegir se
 /// cierra primero y actúa después: así el foco ya volvió a su sitio.
@@ -602,13 +605,19 @@ Future<void> showDetailMenu(
       padding: EdgeInsets.zero,
       children: [
         for (final (i, item) in items.indexed)
-          RensiListRow(
-            key: ValueKey('f:menu:${item.id}'),
-            title: item.label,
-            icon: item.icon,
-            selected: item.selected,
-            autofocus: i == 0,
-            onPressed: () => Navigator.of(context).pop(item),
+          // Descargar o abrir fuera gasta disco y una conexión del
+          // proveedor: desde el móvil se pasa de largo, no se pulsa.
+          TvOnlyScreen.action(
+            reason: 'ficha:${item.id}',
+            enabled: tvOnlyDetailActions.contains(item.id),
+            child: RensiListRow(
+              key: ValueKey('f:menu:${item.id}'),
+              title: item.label,
+              icon: item.icon,
+              selected: item.selected,
+              autofocus: i == 0,
+              onPressed: () => Navigator.of(context).pop(item),
+            ),
           ),
       ],
     ),

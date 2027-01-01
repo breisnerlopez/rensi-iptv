@@ -22,15 +22,23 @@ import '../settings_store.dart';
 /// Con el mando: enfocar una sección ya enseña su contenido; DERECHA u OK
 /// entran en la fila donde se estuvo; IZQUIERDA o ATRÁS vuelven al índice. En
 /// el índice, ATRÁS es de quien aloja la pantalla.
-/// Los apartados de Ajustes que solo se manejan delante de la TV (nunca con
-/// las teclas del móvil): control parental y PIN, los interruptores y
-/// permisos de «Conectar el móvil», y las listas con sus claves. El buscador
-/// de ajustes cuenta igual: por él se llega a cualquiera de ellos.
-const tvOnlySettings = {
-  SettingsCategory.parental,
-  SettingsCategory.casting,
-  SettingsCategory.sources,
+/// Los ÚNICOS apartados de Ajustes que se manejan desde fuera (las teclas del
+/// móvil): interruptores y desplegables inocuos. Lista blanca: un apartado
+/// nuevo nace solo de la TV. El resto (cuentas y claves, fuentes, control
+/// parental, conectar el móvil, inicio de TV, mando, descargas, copia,
+/// avanzado y actualización) solo se maneja con el mando de la TV, igual que
+/// el buscador de ajustes, por el que se llega a cualquiera.
+const remoteSettings = {
+  SettingsCategory.playback,
+  SettingsCategory.audioSubtitles,
+  SettingsCategory.live,
+  SettingsCategory.appearance,
 };
+
+/// Dentro de esos apartados, las filas que actúan sin preguntar (piden datos
+/// fuera, abren las grabaciones o el explorador de archivos): desde fuera se
+/// pasa de largo, no se pulsan.
+const tvOnlySettingRows = {'epg_refresh', 'recordings', 'rec_location'};
 
 class TwoPaneSettings extends StatefulWidget {
   const TwoPaneSettings({super.key, required this.store, this.initial});
@@ -424,7 +432,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                 child: TvOnlyScreen(
                   reason: searching ? 'ajustes:buscar' : 'ajustes:${_category.name}',
                   whileFocused: true,
-                  enabled: searching || tvOnlySettings.contains(_category),
+                  enabled: searching || !remoteSettings.contains(_category),
                   child: searching
                     ? SettingsSearchResults(store: _store, query: _query)
                     : SettingsEntryList(
@@ -438,7 +446,11 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                           focusNode: _slotNode(e.id),
                           canRequestFocus: false,
                           skipTraversal: true,
-                          child: child,
+                          child: TvOnlyScreen.action(
+                            reason: 'ajustes:fila:${e.id}',
+                            enabled: tvOnlySettingRows.contains(e.id),
+                            child: child,
+                          ),
                         ),
                       ),
                 ),
