@@ -248,7 +248,8 @@ void main() {
     await p.hasta(() => false, 40, ritmo: 3);
     debugPrint('VOD 404 a mitad: $n peticiones');
     expect(p.peticiones, n, reason: 'ni una petición más');
-    expect(n, lessThanOrEqualTo(5));
+    // El reenganche, y dos reaperturas con su confirmación cada una.
+    expect(n, lessThanOrEqualTo(9));
     expect(p.simultaneas, 1);
   });
 }
