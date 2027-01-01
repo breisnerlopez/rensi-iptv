@@ -5,13 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_crypto.dart';
+import 'package:rensi_iptv/services/groups/group_quota.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 
 import '../../../tool/fake_grupos/memory_group_backend.dart';
-import 'group_crypto_test.dart' show fastCrypto;
 import 'group_harness.dart';
 
 Matcher fails(GroupError error) =>
@@ -51,8 +51,10 @@ void main() {
   Future<void> settle(List<GroupDevice> all) async {
     for (var round = 0; round < 2; round++) {
       for (final d in all) {
-        clock.advance(const Duration(seconds: 1));
+        // El servicio no admite dos subidas del mismo documento en un minuto.
+        clock.advance(const Duration(seconds: 61));
         expect(await d.sync(), isTrue, reason: d.name);
+        expect(d.service.hasPending, isFalse, reason: d.name);
       }
     }
   }
@@ -170,7 +172,7 @@ void main() {
       await expectLater(late.service.join(code: code, nick: 'Tarde'),
           fails(GroupError.full));
       expect(late.service.hasGroup, isFalse);
-      expect(server.members.values.single.length, 8);
+      expect(server.membersOf(server.groups.keys.single).length, 8);
     });
 
     test('al volver a abrir la app sigue en el grupo', () async {
@@ -288,12 +290,8 @@ void main() {
       expect(ana.service.members.last.share, isFalse);
       // Sigo viendo lo de quien sí comparte.
       expect(beto.service.activityOf(beto.idOf(ana)), hasLength(1));
-      final m = beto.service.membership!;
-      final doc = await fastCrypto().open(
-          server.members[m.groupId]![m.memberId]!.blob,
-          m.key,
-          '${m.groupId}|${m.memberId}') as Map;
-      expect((doc['records'] as Map)['progress'], isEmpty);
+      final doc = await beto.plain(GroupPart.progress);
+      expect(doc!['records'], isEmpty);
       await beto.service.setShare(true);
       await settle([beto, ana]);
       expect(ana.service.activityOf(ana.idOf(beto)), hasLength(1));
@@ -605,7 +603,11 @@ void main() {
       await beto.service.leave();
       expect(beto.service.hasGroup, isFalse);
       expect(beto.secrets.value, isNull);
-      expect(server.members.values.single.keys, hasLength(1));
+      expect(server.membersOf(server.groups.keys.single), hasLength(1));
+      expect(
+          server.docs.values.single.values
+              .every((d) => d.memberId == ana.idOf(ana)),
+          isTrue);
       expect(await ana.sync(full: true), isTrue);
       expect([for (final m in ana.service.members) m.name], ['Ana']);
     });
@@ -636,7 +638,7 @@ void main() {
       final fresh = (await ana.service.invite()).code;
       await beto.use();
       await expectLater(beto.service.join(code: fresh, nick: 'Beto'),
-          fails(GroupError.expelled));
+          fails(GroupError.banned));
       // Los demás siguen.
       expect(await caro.sync(full: true), isTrue);
       expect([for (final m in caro.service.members) m.name],
@@ -660,7 +662,8 @@ void main() {
       await ana.service.deleteGroup();
       expect(ana.service.hasGroup, isFalse);
       expect(server.groups, isEmpty);
-      expect(server.members, isEmpty);
+      expect(server.docs, isEmpty);
+      expect(server.owners, isEmpty);
       expect(server.invites, isEmpty);
       expect(await beto.sync(), isFalse);
       expect(beto.service.hasGroup, isFalse);
@@ -713,19 +716,20 @@ void main() {
   });
 
   group('gasto', () {
-    test('sin novedades, una pasada cuesta una consulta y ninguna escritura',
+    test('sin novedades, una pasada son dos lecturas y ninguna escritura',
         () async {
       await together([beto, caro]);
       await settle([ana, beto, caro]);
       final reads = server.reads, writes = server.writes;
       clock.advance(const Duration(minutes: 5));
       expect(await beto.sync(), isTrue);
-      expect(server.reads - reads, 1);
+      // La consulta vacía y la comprobación de que sigo siendo miembro.
+      expect(server.reads - reads, 2);
       expect(server.writes, writes);
     });
 
-    test('un cambio cuesta una escritura a quien lo hace y una lectura a '
-        'cada uno de los demás', () async {
+    test('un cambio: una escritura para quien lo hace, y a los demás les '
+        'llega solo ese documento', () async {
       await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
       await together([beto, caro]);
       await settle([ana, beto, caro]);
@@ -736,18 +740,339 @@ void main() {
       expect(server.writes - writes, 1);
       final reads = server.reads;
       expect(await beto.sync(), isTrue);
-      expect(server.reads - reads, 1);
+      expect(server.reads - reads, 2);
       expect(server.writes - writes, 1);
     });
 
-    test('cada hora se vuelve a leer el grupo entero', () async {
+    test('cada seis horas, una lectura más para saber si alguien salió; si '
+        'nadie, no se vuelve a leer el grupo', () async {
       await together([beto, caro]);
       await settle([ana, beto, caro]);
+      // Caro entró después que Beto: la primera comprobación lo relee todo.
+      clock.advance(const Duration(hours: 6, minutes: 1));
+      expect(await beto.sync(), isTrue);
+      clock.advance(const Duration(hours: 5));
+      var reads = server.reads;
+      expect(await beto.sync(), isTrue);
+      expect(server.reads - reads, 2);
       clock.advance(const Duration(hours: 1, minutes: 1));
+      reads = server.reads;
+      expect(await beto.sync(), isTrue);
+      expect(server.reads - reads, 3);
+    });
+
+    test('quien entra se ve en la siguiente pasada, sin releer el grupo',
+        () async {
+      final code = await together([beto]);
+      await settle([ana, beto]);
+      await caro.use();
+      await caro.service.join(code: code, nick: 'Caro');
+      clock.advance(const Duration(minutes: 5));
       final reads = server.reads;
       expect(await beto.sync(), isTrue);
-      // Tres documentos y el del grupo.
-      expect(server.reads - reads, 4);
+      expect([for (final m in beto.service.members) m.name],
+          ['Beto', 'Ana', 'Caro']);
+      expect(server.reads - reads, 2);
+    });
+
+    test('si alguien salió, se nota en la siguiente comprobación', () async {
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      await caro.use();
+      await caro.service.leave();
+      clock.advance(const Duration(minutes: 5));
+      expect(await beto.sync(), isTrue);
+      expect([for (final m in beto.service.members) m.name],
+          ['Beto', 'Ana', 'Caro']);
+      clock.advance(const Duration(hours: 6));
+      expect(await beto.sync(), isTrue);
+      expect([for (final m in beto.service.members) m.name], ['Beto', 'Ana']);
+    });
+
+    test('subir un cambio no lee lo de los demás', () async {
+      await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
+      await beto.movie('b-1', 'Dune (2021)', tmdb: 438631);
+      await together([beto]);
+      await settle([ana, beto]);
+      await beto.watch('b-1', 0.2);
+      await settle([beto]);
+      await ana.watch('a-17', 0.4);
+      clock.advance(const Duration(minutes: 30));
+      final reads = server.reads, writes = server.writes;
+      expect(await ana.sync(push: true), isTrue);
+      // Solo la comprobación de que sigo siendo miembro.
+      expect(server.reads - reads, 1);
+      expect(server.writes - writes, 1);
+      expect(ana.service.activityOf(ana.idOf(beto)), isEmpty);
+      // Lo de Beto llega con la consulta.
+      expect(await ana.sync(auto: true), isTrue);
+      expect(ana.service.activityOf(ana.idOf(beto)), hasLength(1));
+    });
+
+    test('dos cambios en menos de un minuto: el segundo espera y sube '
+        'después, sin que el servicio rechace nada', () async {
+      await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
+      await together([beto]);
+      await settle([ana, beto]);
+      await ana.watch('a-17', 0.2);
+      clock.advance(const Duration(minutes: 2));
+      expect(await ana.sync(), isTrue);
+      clock.advance(const Duration(seconds: 20));
+      await ana.watch('a-17', 0.5);
+      final writes = server.writes;
+      expect(await ana.sync(), isTrue);
+      expect(ana.service.hasPending, isTrue);
+      expect(server.writes, writes);
+      clock.advance(const Duration(seconds: 45));
+      expect(await ana.sync(), isTrue);
+      expect(ana.service.hasPending, isFalse);
+      expect(server.writes, writes + 1);
+      await settle([beto]);
+      expect(beto.service.activityOf(beto.idOf(ana)).single.position,
+          const Duration(minutes: 50));
+    });
+
+    test('un día normal en un grupo de cinco: menos de 50 lecturas y de 8 '
+        'escrituras por aparato', () async {
+      final dani = await device('Dani'), eva = await device('Eva');
+      final all = [ana, beto, caro, dani, eva];
+      for (final d in all) {
+        for (var i = 0; i < 6; i++) {
+          await d.movie('${d.name}-$i', 'Película $i (2020)', tmdb: 100 + i);
+        }
+      }
+      await together([beto, caro, dani, eva]);
+      await settle(all);
+      // Otro día de cuota. Tres horas de tarde: cada uno ve seis títulos. La
+      // app se pone al día al abrirse, al pausar o terminar cada título y
+      // un par de veces más navegando; mientras se reproduce, nunca.
+      clock.now = DateTime.utc(2027, 1, 13, 1);
+      for (final d in all) {
+        expect(d.service.usage.reads, 0);
+        expect(await d.sync(auto: true), isTrue, reason: d.name);
+      }
+      for (var title = 0; title < 6; title++) {
+        clock.advance(const Duration(minutes: 28));
+        for (final d in all) {
+          await d.watch('${d.name}-$title', 0.3 + title / 100);
+          // Al pausar o terminar: sube lo mío.
+          expect(await d.sync(push: true), isTrue, reason: '${d.name} $title');
+        }
+        if (title.isOdd) continue;
+        clock.advance(const Duration(minutes: 2));
+        for (final d in all) {
+          expect(await d.sync(auto: true), isTrue, reason: '${d.name} $title');
+        }
+      }
+      for (final d in all) {
+        final u = d.service.usage;
+        printOnFailure('${d.name}: ${u.reads} lecturas, ${u.writes} envíos');
+        expect(u.reads, lessThanOrEqualTo(50), reason: '${d.name} lecturas');
+        expect(u.writes, lessThanOrEqualTo(8), reason: '${d.name} envíos');
+        expect(u.writes, greaterThanOrEqualTo(6), reason: d.name);
+      }
+      // Y todos saben por dónde va cada uno.
+      await settle(all);
+      expect(eva.service.activityOf(eva.idOf(ana)), hasLength(6));
+    });
+
+    test('el contador es de este aparato y empieza de cero cada día de cuota',
+        () async {
+      await together([beto]);
+      await settle([ana, beto]);
+      final before = beto.service.usage;
+      expect(before.reads, greaterThan(0));
+      expect(before.day, '2027-01-10');
+      // Se conserva al cerrar y abrir.
+      final again = beto.create();
+      await again.load();
+      expect(again.usage.reads, before.reads);
+      // Medianoche del Pacífico: las 08:00 UTC en enero.
+      clock.now = DateTime.utc(2027, 1, 11, 7, 59);
+      expect(again.usage.reads, before.reads);
+      clock.now = DateTime.utc(2027, 1, 11, 8, 1);
+      expect(again.usage.reads, 0);
+      expect(again.usage.day, '2027-01-11');
+    });
+
+    test('presupuesto: la app deja de consultar sola al llegar al del día; '
+        'lo que pide el usuario sigue hasta el tope', () async {
+      await together([beto]);
+      await settle([ana, beto]);
+      clock.advance(const Duration(days: 1));
+      final small = beto.create(budget: const GroupBudget(reads: 12));
+      await small.load();
+      while (small.usage.reads < 12) {
+        clock.advance(const Duration(minutes: 15));
+        expect(await beto.sync(auto: true), isTrue);
+      }
+      var requests = server.requests;
+      clock.advance(const Duration(minutes: 15));
+      expect(await beto.sync(auto: true), isFalse);
+      expect(server.requests, requests);
+      expect(small.error, isNull);
+      // Al abrir la pantalla del grupo sí se pone al día.
+      expect(await beto.sync(), isTrue);
+      while (small.usage.reads < 36) {
+        clock.advance(const Duration(minutes: 1));
+        expect(await beto.sync(), isTrue);
+      }
+      requests = server.requests;
+      expect(await beto.sync(), isFalse);
+      expect(server.requests, requests);
+      // Mañana, otra vez.
+      clock.advance(const Duration(days: 1));
+      expect(await beto.sync(auto: true), isTrue);
+    });
+  });
+
+  group('cuota del servicio agotada', () {
+    setUp(() async {
+      await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
+    });
+
+    test('se avisa y no sale ni una petición hasta la renovación', () async {
+      await together([beto]);
+      await settle([ana, beto]);
+      server.exhausted = true;
+      clock.advance(const Duration(minutes: 5));
+      expect(await ana.sync(), isFalse);
+      expect(ana.service.error, GroupError.quota);
+      // Son las 20:09 UTC del 10 de enero: la cuota vuelve a las 08:00 UTC del
+      // 11, y se reintenta entre 5 y 25 minutos después.
+      final until = ana.service.quotaUntil!.toUtc();
+      expect(until.isAfter(DateTime.utc(2027, 1, 11, 8, 4)), isTrue);
+      expect(until.isBefore(DateTime.utc(2027, 1, 11, 8, 26)), isTrue);
+      final requests = server.requests;
+      for (var i = 0; i < 20; i++) {
+        clock.advance(const Duration(minutes: 15));
+        expect(await ana.sync(auto: i.isEven), isFalse);
+        expect(ana.service.error, GroupError.quota);
+      }
+      expect(server.requests, requests);
+      expect(ana.service.hasGroup, isTrue);
+      expect(ana.service.ended, isNull);
+    });
+
+    test('nada se pierde: lo visto y lo recomendado suben al renovarse',
+        () async {
+      await together([beto]);
+      await settle([ana, beto]);
+      server.exhausted = true;
+      clock.advance(const Duration(minutes: 5));
+      await ana.watch('a-17', 0.4);
+      await ana.service.addToList(isShow: true, tmdb: 1399, title: 'Tronos');
+      expect(await ana.sync(), isFalse);
+      // Lo mío se ve aquí aunque no haya subido.
+      expect(ana.service.list.single.title, 'Tronos');
+      // Al día siguiente el servicio vuelve.
+      server.exhausted = false;
+      clock.now =
+          ana.service.quotaUntil!.toUtc().add(const Duration(minutes: 1));
+      expect(ana.service.quotaUntil, isNull);
+      await settle([ana, beto]);
+      expect(ana.service.error, isNull);
+      expect(beto.service.list.single.title, 'Tronos');
+      expect(beto.service.activityOf(beto.idOf(ana)).single.key, 'm:603');
+    });
+
+    test('si al renovarse sigue agotada, un solo intento y a esperar otro día',
+        () async {
+      await together([]);
+      await settle([ana]);
+      server.exhausted = true;
+      clock.advance(const Duration(minutes: 5));
+      expect(await ana.sync(), isFalse);
+      final first = ana.service.quotaUntil!;
+      clock.now = first.toUtc().add(const Duration(seconds: 1));
+      final requests = server.requests;
+      expect(await ana.sync(auto: true), isFalse);
+      expect(server.requests, requests + 1);
+      final second = ana.service.quotaUntil!;
+      expect(second.difference(first).inHours, inInclusiveRange(23, 25));
+      expect(await ana.sync(auto: true), isFalse);
+      expect(server.requests, requests + 1);
+    });
+
+    test('se recuerda al cerrar y abrir la app', () async {
+      await together([]);
+      await settle([ana]);
+      server.exhausted = true;
+      clock.advance(const Duration(minutes: 5));
+      expect(await ana.sync(), isFalse);
+      final until = ana.service.quotaUntil;
+      final again = ana.create();
+      await again.load();
+      expect(again.quotaUntil, until);
+      final requests = server.requests;
+      expect(await ana.sync(), isFalse);
+      expect(server.requests, requests);
+    });
+
+    test('crear, invitar y unirse dicen lo mismo, sin gastar ni dejar nada a '
+        'medias', () async {
+      final code = await together([]);
+      server.exhausted = true;
+      await beto.use();
+      await expectLater(beto.service.join(code: code, nick: 'Beto'),
+          fails(GroupError.quota));
+      expect(beto.service.hasGroup, isFalse);
+      expect(beto.service.quotaUntil, isNotNull);
+      final requests = server.requests;
+      await expectLater(beto.service.join(code: code, nick: 'Beto'),
+          fails(GroupError.quota));
+      await expectLater(beto.service.create(name: 'Otro', nick: 'Beto'),
+          fails(GroupError.quota));
+      expect(server.requests, requests);
+      await ana.use();
+      await expectLater(ana.service.invite(), fails(GroupError.quota));
+      // Al día siguiente, el mismo código sirve.
+      server.exhausted = false;
+      clock.advance(const Duration(hours: 13));
+      await beto.use();
+      await beto.service.join(code: code, nick: 'Beto');
+      expect(beto.service.hasGroup, isTrue);
+    });
+  });
+
+  group('compartir lo que veo', () {
+    setUp(() async {
+      await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
+      await beto.movie('b-900', 'The Matrix (1999)', tmdb: 603);
+      await ana.watch('a-17', 0.4);
+      await beto.watch('b-900', 0.2);
+    });
+
+    test('quien crea o se une sin compartir no sube su actividad NUNCA, ni '
+        'en la primera escritura', () async {
+      // Todo lo que llega al servicio desde el principio.
+      await ana.use();
+      await ana.service.create(name: 'Casa', nick: 'Ana', share: false);
+      final code = (await ana.service.invite()).code;
+      await beto.use();
+      await beto.service.join(code: code, nick: 'Beto', share: false);
+      await settle([ana, beto]);
+      await settle([beto, ana]);
+      expect(ana.service.membership!.share, isFalse);
+      expect(beto.service.membership!.share, isFalse);
+      for (final d in [ana, beto]) {
+        expect((await d.plain(GroupPart.head))!['member']['share'], isFalse);
+        final progress = await d.plain(GroupPart.progress);
+        // O no existe, o está vacío.
+        expect(progress?['records'] ?? const {}, isEmpty, reason: d.name);
+        for (final part in GroupPart.values) {
+          expect(jsonEncode(await d.plain(part)).contains('603'), isFalse,
+              reason: '${d.name} ${part.name}');
+        }
+      }
+      expect(server.everWritten.where((p) => p == GroupPart.progress), isEmpty);
+      expect(ana.service.activityOf(ana.idOf(beto)), isEmpty);
+    });
+
+    test('por defecto se comparte, y se puede pausar después', () async {
+      await together([beto]);
+      await settle([ana, beto]);
+      expect(ana.service.activityOf(ana.idOf(beto)), hasLength(1));
     });
   });
 
@@ -763,7 +1088,7 @@ void main() {
       for (final g in server.groups.values) {
         stored.write(latin1.decode(g.meta));
       }
-      for (final m in server.members.values) {
+      for (final m in server.docs.values) {
         for (final d in m.values) {
           stored.write(latin1.decode(d.blob));
         }
@@ -789,10 +1114,9 @@ void main() {
       await ana.watch('a-17', 0.4, title: 'ES | Matrix (1999) 4K');
       await ana.watch('sa-e1', 0.9, episode: true, title: 'Episodio 1');
       await settle([ana]);
-      final m = ana.service.membership!;
-      final doc = server.members[m.groupId]![m.memberId]!;
-      final plain = jsonEncode(await fastCrypto()
-          .open(doc.blob, m.key, '${m.groupId}|${m.memberId}'));
+      final plain = jsonEncode([
+        for (final part in GroupPart.values) await ana.plain(part),
+      ]);
       expect(plain, contains('m:603'));
       expect(plain, contains('e:1399:1:1'));
       for (final leak in [
@@ -811,10 +1135,12 @@ void main() {
       await settle([ana, beto, caro]);
       final g = ana.service.membership!.groupId;
       final anaId = caro.idOf(ana), betoId = caro.idOf(beto);
-      // El servicio (o quien lo controle) suplanta a Beto con lo de Ana.
-      final stolen = server.members[g]![anaId]!;
-      server.members[g]![betoId] =
-          GroupMemberDoc(id: betoId, blob: stolen.blob, at: server.stamp());
+      // El servicio (o quien lo controle) pone lo de Ana en el sitio de Beto.
+      for (final part in [GroupPart.head, GroupPart.progress]) {
+        final stolen = server.docs[g]![MemoryGroupServer.keyOf(anaId, part)]!;
+        server.docs[g]![MemoryGroupServer.keyOf(betoId, part)] = GroupDoc(
+            memberId: betoId, part: part, blob: stolen.blob, at: server.stamp());
+      }
       expect(await caro.sync(), isTrue);
       final seen = caro.service.members.firstWhere((m) => m.id == betoId);
       expect(seen.state, GroupPeerState.damaged);
@@ -830,13 +1156,9 @@ void main() {
       await together([beto]);
       await beto.watch('b-900', 0.3);
       await settle([beto, ana]);
-      final m = beto.service.membership!;
-      server.members[m.groupId]![m.memberId] = GroupMemberDoc(
-        id: m.memberId,
-        blob: await fastCrypto().seal({'v': 99, 'cosas': 'nuevas'}, m.key,
-            '${m.groupId}|${m.memberId}'),
-        at: server.stamp(),
-      );
+      for (final part in GroupPart.values) {
+        await beto.plant(part, {'v': 99, 'cosas': 'nuevas'});
+      }
       expect(await ana.sync(), isTrue);
       final seen = ana.service.members.last;
       expect(seen.state, GroupPeerState.newer);
@@ -848,33 +1170,41 @@ void main() {
       await together([beto]);
       await settle([ana, beto]);
       final m = beto.service.membership!;
-      server.members[m.groupId]![m.memberId] = GroupMemberDoc(
-        id: m.memberId,
-        blob: await fastCrypto().seal({
-          'v': 1,
-          'nuevo': [1, 2],
-          'member': {'name': 'Beto', 'device': 'TV', 'share': true, 'x': 1},
-          'records': {
-            'progress': {
-              'm:603': {
-                'a': 5,
-                'd': {'n': 'Matrix', 'p': 1, 'd': 2, 'zz': true}
-              },
-              'cosa:rara': {
-                'a': 5,
-                'd': {'n': 'No'}
-              },
-              'm:1': 'roto',
-            },
-            'list': {},
-            'otra': {},
+      await beto.plant(GroupPart.head, {
+        'v': 1,
+        'nuevo': [1, 2],
+        'member': {'name': 'Beto', 'device': 'TV', 'share': true, 'x': 1},
+      });
+      await beto.plant(GroupPart.progress, {
+        'v': 1,
+        'otra': {},
+        'records': {
+          'm:603': {
+            'a': 5,
+            'd': {'n': 'Matrix', 'p': 1, 'd': 2, 'zz': true}
           },
-        }, m.key, '${m.groupId}|${m.memberId}'),
-        at: server.stamp(),
-      );
+          'cosa:rara': {
+            'a': 5,
+            'd': {'n': 'No'}
+          },
+          'm:1': 'roto',
+        },
+      });
       expect(await ana.sync(), isTrue);
       expect(ana.service.members.last.state, GroupPeerState.ok);
       expect(ana.service.activityOf(m.memberId).single.key, 'm:603');
+    });
+
+    test('un apodo ajeno desmesurado se recorta al enseñarlo', () async {
+      await together([beto]);
+      await settle([ana, beto]);
+      await beto.plant(GroupPart.head, {
+        'v': 1,
+        'member': {'name': 'B' * 500, 'device': 'D' * 500, 'share': true},
+      });
+      expect(await ana.sync(), isTrue);
+      expect(ana.service.members.last.name.length, 20);
+      expect(ana.service.members.last.devices.single.length, 40);
     });
   });
 

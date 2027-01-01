@@ -65,30 +65,31 @@ invitar, unirse y expulsar sí necesitan red y lo dicen.
 
 ## 2. Modelo de datos
 
-Igual que «Mis aparatos»: **cada miembro escribe UN documento, el suyo**, y lee los de los demás. No hay
+Igual que «Mis aparatos»: **cada miembro escribe solo sus documentos** y lee los de los demás. No hay
 escrituras concurrentes sobre el mismo documento, una sincronización cortada se completa en la siguiente y
 nadie puede pisar a otro.
 
-Documento de un miembro, antes de cifrar (mismo sobre que el archivo de Drive: `{"v":…,"records":{…}}`):
+Lo de cada miembro va en **tres documentos**, para que un cambio pequeño no obligue a los demás a bajarlo
+todo. Antes de cifrar:
 
 ```json
-{"v":1,
- "member":{"name":"Ana","device":"Chromecast","share":true},
- "records":{
-   "progress":{"m:603":{"a":1767200000000,"d":{"n":"Matrix","y":1999,"p":3600000,"d":8160000,"w":0}}},
-   "list":{"movie|603":{"a":1767200000000,"d":{"n":"Matrix","y":1999,"i":"/abc.jpg","by":"Ana"}},
-           "tv|1399":{"x":1767300000000}}}}
+cabecera   {"v":1,"member":{"name":"Ana","device":"Chromecast","share":true}}
+avances    {"v":1,"records":{"m:603":{"a":1767200000000,"d":{"n":"Matrix","y":1999,"p":3600000,"d":8160000}}}}
+lista      {"v":1,"records":{"movie|603":{"a":1767200000000,"d":{"n":"Matrix","y":1999,"i":"/abc.jpg","by":"Ana"}},
+                             "tv|1399":{"x":1767300000000}},
+            "marks":{"movie|603":{"a":1767200500000,"d":{"m":"s"}}}}
 ```
 
-- Cada registro es un `SyncRecord` (`a` fecha, `d` contenido, `x` borrado, `r` reaparición) y se fusiona con
-  `mergeRecord`/`mergeRecords` tal cual.
-- `progress` es **por miembro**: la pantalla de actividad enseña cada documento por separado. Solo con
-  «Adoptar avances» se fusionan todos con lo mío (`observeLocal` → `mergeRecords` → `changesToApply` →
-  `memoryAfter`, el mismo recorrido que Drive).
-- `list` es **común**: siempre se fusiona. Quitar algo es una lápida (`x`), con la misma vida de 180 días.
-- Límites: 500 avances (los más recientes) y 500 títulos de lista; comprimido y cifrado ronda 20 kB. Las reglas
-  rechazan más de 200 kB.
-- Las fechas van en la hora del servicio (cabecera `Date`), con el desfase medido como hace Drive.
+- Cada registro es un `SyncRecord` (`a` fecha, `d` contenido, `x` borrado, `r` reaparición) de
+  `lib/services/sync/merge_rules.dart`, y se fusiona con `mergeRecord`/`mergeRecords` tal cual.
+- **Avances: por miembro, nunca se mezclan.** Mi documento sale de `observeLocal` sobre mi historial. Lo de
+  los demás se enseña aparte, y solo pasa a mi historial título a título y cuando lo pido («Seguir donde lo
+  dejó Ana», con deshacer). Nada ajeno llega solo a mi «Seguir viendo», a Trakt ni a Drive.
+- **Lista: común, siempre se fusiona.** Quitar algo es una lápida (`x`), con la misma vida de 180 días.
+- **Marcas** («La vi» `s`, «Me apunto» `i`): de cada uno, sobre los títulos de la lista.
+- Límites: 100 avances (los más recientes) y 500 títulos de lista. Las reglas rechazan más de 200 kB.
+- Las fechas van en la hora del servicio, con el desfase medido como hace Drive.
+- Versión posterior, documento dañado o campo desconocido: se ignora sin borrar lo que ya se sabía.
 
 ### Cifrado de extremo a extremo
 
@@ -170,8 +171,24 @@ Future<Set<String>> openable();                            // claves de la lista
 Future<bool> sync({bool full = false});
 ```
 
-Lo que se añadirá sin cambiar lo anterior: contadores y estado de cuota (`usage`, `quotaUntil`), traspaso de
-creador, «Ver a la vez», «No compartir este título». Para probar pantallas sin red:
+Añadido después de congelar, sin cambiar lo anterior:
+
+```dart
+Future<void> create({..., bool share = true});   // con share: false mi actividad no sube nunca
+Future<void> join({..., bool share = true});
+GroupUsage get usage;            // .reads .writes .day: lo gastado HOY por este aparato
+DateTime? get quotaUntil;        // cuota del servicio agotada hasta esa hora (de aquí); null si no
+bool get hasPending;             // hay cambios míos sin subir
+Future<bool> sync({bool full, bool auto, bool push});
+// GroupError.quota · GroupError.banned (me quitaron: no puedo volver) · GroupError.alreadyOwner
+```
+
+Quién sincroniza: `GroupScheduler` (`group_scheduler.dart`). Las pantallas solo llaman `sync()` al abrirse;
+después de `addToList`, `removeFromList`, `setMark`, `setShare` o `setNick` no hay que llamar a nada.
+Con la pantalla del grupo abierta: `scheduler.attentive = true`.
+
+Pendiente, también aditivo: `GroupService.instance()`, traspaso de creador, «Ver a la vez», «No compartir
+este título». Para probar pantallas sin red:
 `MemoryGroupBackend` y el arnés `test/services/groups/group_harness.dart`.
 
 ## 4. Opciones de alojamiento
@@ -234,8 +251,10 @@ se pegan en una consola. El dueño ya tiene cuenta y proyecto de Google por Driv
 ```
 owners/{uid}                       g: el grupo que creó esta identidad (uno a la vez)
 invites/{inviteId}                 g: id del grupo · k: clave envuelta (bytes) · exp: fecha · by: uid
-groups/{groupId}                   owner: uid · meta: bytes cifrados (nombre) · n: nº de miembros · created
-groups/{groupId}/members/{uid}     blob: bytes cifrados · at: hora del servidor · inv: invitación usada · v
+groups/{groupId}                   owner · meta: bytes cifrados (nombre) · n: nº de miembros · gen: nº de altas y bajas · created
+groups/{groupId}/members/{uid}     cabecera: blob cifrado · at: hora del servidor · inv: invitación usada · v
+groups/{groupId}/members/{uid}.p   avances: blob cifrado · at · v
+groups/{groupId}/members/{uid}.l   lista: blob cifrado · at · v
 groups/{groupId}/banned/{uid}      at
 ```
 
@@ -255,7 +274,8 @@ El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
 5. `members/{uid}`: leer si soy miembro. **Crear** solo el mío, con una invitación viva de este grupo, sin
    veto y sumando uno al contador. **Actualizar** solo el mío. **Borrar** el mío o, quien creó el grupo,
    cualquiera, restando uno.
-6. Cada documento: `blob` ≤ 200 kB y `at` = hora del servidor.
+6. Cada documento: `blob` ≤ 200 kB (4 kB la cabecera), `at` = hora del servidor y **una escritura por
+   minuto** como mucho. Avances y lista solo se escriben mientras existe la cabecera.
 7. `banned`: solo quien creó el grupo.
 
 Las reglas no pueden limitar por IP ni por ritmo. Lo que sí acotan: tamaño, miembros, grupos por identidad
@@ -270,61 +290,58 @@ consulta otro documento, 1 más.
 
 ### Lo que gasta un miembro activo al día
 
-App abierta 3 h, 6 pausas o finales, grupo de 5:
+Objetivo del equipo: **≤ 50 lecturas y ≤ 8 escrituras**. Medido en
+`test/services/groups/group_service_test.dart` («un día normal en un grupo de cinco») contra el servicio en
+memoria, que cobra como cobra Firestore (una consulta vacía, 1; la regla que comprueba que soy miembro, 1 más
+por petición):
 
 | | Lecturas | Escrituras |
 |---|---|---|
-| Al abrir (grupo entero + regla + grupo) | 7 | — |
-| Relectura completa cada hora | 14 | — |
-| Consulta de novedades cada 5 min (2 lecturas cada una) | 72 | — |
-| Cambios de los otros 4 | 24 | — |
-| Subir mi documento al pausar o terminar, más un latido | — | 8 |
-| **Total** | **≈ 117** | **≈ 8** |
-
-El plan gratuito aguanta así unos **400 miembros activos al día** (550 en grupos de 2, 300 en grupos de 10).
-El cuello de botella son las lecturas de la consulta periódica y la salida de red (cada cambio de otro baja
-su documento entero, ~20 kB). Escrituras (2 500 activos) y almacenamiento (50 000 miembros) sobran. No hay
-conexiones abiertas: 400 a la vez son ~1,3 peticiones por segundo.
+| Consulta de novedades sin nada nuevo | 2 | — |
+| Cada documento que cambió otro miembro | 1 | — |
+| Subir un cambio mío (pausar o terminar un título, recomendar) | 1 | 1 |
+| Saber si alguien salió (cada 6 h, o al abrir «Miembros») | 1 | — |
 
 ### Ahorro, de serie
 
 - **Lecturas por cambio:** la consulta pide solo los documentos escritos después del último visto.
-- **Ritmo adaptativo:** cada 5 min con la pantalla del grupo abierta; cada 15 min en el resto de la app;
-  nada con la app en segundo plano ni mientras se reproduce (al pausar o salir, sí).
-- **Documento partido:** `members/{uid}` lleva lo reciente (30 títulos, ~2 kB) y cambia a menudo; el resto
-  va en un segundo documento que casi nunca cambia. Divide por diez la salida de red.
-- **Escrituras agrupadas:** un cambio espera unos segundos de calma (30 s con el reproductor abierto) y como
-  mucho una subida por minuto; sin cambios no se sube.
+- **Documento partido:** cabecera, avances y lista van aparte; un avance nuevo no obliga a bajar la lista.
+- **Subir no es leer:** al pausar se sube lo mío; si se leyó hace menos de 10 min no se vuelve a preguntar.
+- **Quién está:** el grupo lleva un número que cambia cuando alguien entra o sale. Mientras no cambie, no
+  se relee a nadie.
+- **Ritmo:** poco después de abrir la app; cada 5 min con la pantalla del grupo abierta y cada 15 min en el
+  resto; **nunca mientras se reproduce** ni en segundo plano.
+- **Escrituras agrupadas:** un cambio espera 5 s de calma (30 s con el reproductor abierto) y el mismo
+  documento no sube dos veces en un minuto (también lo exigen las reglas); sin cambios no se sube.
 - **Caché local:** lo último conocido de cada miembro está en el aparato; las pantallas no leen del servicio.
-
-Con esto, la misma cuota da para unos **1 000 miembros activos al día**.
 
 ### Presupuesto y contadores
 
-- La app cuenta sus propias lecturas y escrituras del día (día del Pacífico, como la cuota) y las enseña en
-  Ajustes › Diagnóstico: hoy, ayer y el máximo de la semana.
-- **Presupuesto por aparato:** 150 lecturas y 40 escrituras al día. Al 80 % la consulta periódica baja a una
-  por hora; al 100 % solo se sincroniza al abrir la pantalla del grupo y al pausar o terminar un título.
-  Ningún aparato, ni uno con un fallo, puede gastar la cuota de todos.
+- La app cuenta sus propias lecturas y escrituras del día (día del Pacífico, como la cuota):
+  `GroupService.usage`. Es el gasto de **este aparato**; el total solo se ve en la consola de Firebase.
+- **Presupuesto por aparato:** 50 lecturas y 8 escrituras al día. Agotado, la app deja de consultar sola;
+  lo que pide el usuario (abrir la pantalla, recomendar) sigue hasta un tope absoluto de 150 y 24. Ningún
+  aparato, ni uno con un fallo, puede gastar la cuota de todos.
 - **Por grupo** no hace falta más tope: son 8 miembros como mucho, cada uno con su presupuesto.
 
 ### Al agotarse la cuota del servicio
 
 - El servicio rechaza la petición (la documentación dice que «bloquea el acceso»; el código exacto no lo
-  precisa, la app trata igual un 429 y un `RESOURCE_EXHAUSTED`).
-- La app deja de intentarlo hasta la renovación (medianoche del Pacífico más un margen al azar de hasta
-  20 min, para no llegar todos a la vez) y lo reintenta sola.
-- El usuario ve, solo en las pantallas del grupo: «Se alcanzó el límite diario de sincronización; seguirá
-  mañana». Todo lo demás funciona igual.
-- **No se pierde nada:** lo local manda y se sube después; la fusión no depende del orden.
-- Crear, invitar, unirse y expulsar dicen lo mismo y se pueden repetir al día siguiente.
+  precisa: el cliente trata igual un 429 y un `RESOURCE_EXHAUSTED`).
+- La app **no manda ni una petición más** hasta la renovación: medianoche del Pacífico más un margen al
+  azar de 5 a 25 min, para no llegar todos a la vez. Entonces hace **un** intento; si sigue agotada, espera
+  otro día. Se recuerda aunque se cierre la app. `GroupService.quotaUntil` da la hora para el aviso.
+- El usuario ve, solo en las pantallas del grupo: «Se alcanzó el límite de hoy. Tu grupo se pondrá al día
+  hacia las {hora}; no se pierde nada.» Todo lo demás funciona igual.
+- **No se pierde nada:** lo local manda y sube después; la fusión no depende del orden.
+- Crear, invitar y unirse dicen lo mismo sin gastar, y el mismo código sirve al día siguiente.
 
 ### Pasar al plan de pago
 
 No exige cambiar la app ni publicar versión: mismo proyecto, misma clave, mismas reglas. Al activar Blaze la
 cuota diaria deja de cortar y se paga lo que la exceda (precio por defecto verificado: 0,03 $ por 100 000
-lecturas, 0,09 $ por 100 000 escrituras, 0,12 $ por GiB de salida pasados 10). Con el diseño de ahorro:
-~4 000 activos al día ≈ 5 $/mes; ~40 000 ≈ 65 $/mes. Las alertas de presupuesto de Google avisan, no cortan.
+lecturas, 0,09 $ por 100 000 escrituras, 0,12 $ por GiB de salida pasados 10). A 50 lecturas y 8 escrituras por
+miembro: ~4 000 activos al día ≈ 5 $/mes; ~40 000 ≈ 65 $/mes. Las alertas de presupuesto de Google avisan, no cortan.
 
 ### Abuso en un producto público
 

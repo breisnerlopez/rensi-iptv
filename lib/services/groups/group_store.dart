@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/repositories/prefs/grupos_prefs.dart';
+import 'package:rensi_iptv/services/groups/group_quota.dart';
 import 'package:rensi_iptv/services/groups/group_records.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 
@@ -128,6 +129,7 @@ class GroupPeer {
     this.device = '',
     this.share = false,
     this.at = 0,
+    this.hasHead = true,
     this.state = GroupPeerState.ok,
     this.progress = const {},
     this.list = const {},
@@ -140,11 +142,38 @@ class GroupPeer {
 
   /// Cuándo escribió por última vez, en la hora del servicio (ms).
   final int at;
+
+  /// Se conoce su cabecera: sin ella aún no se sabe quién es y no se enseña.
+  final bool hasHead;
   final GroupPeerState state;
   final SyncRecords progress, list;
 
   /// Lo que dice de cada título de la lista: «la vi» o «me apunto».
   final SyncRecords marks;
+
+  GroupPeer copyWith({
+    String? name,
+    String? device,
+    bool? share,
+    int? at,
+    bool? hasHead,
+    GroupPeerState? state,
+    SyncRecords? progress,
+    SyncRecords? list,
+    SyncRecords? marks,
+  }) =>
+      GroupPeer(
+        id: id,
+        name: name ?? this.name,
+        device: device ?? this.device,
+        share: share ?? this.share,
+        at: at ?? this.at,
+        hasHead: hasHead ?? this.hasHead,
+        state: state ?? this.state,
+        progress: progress ?? this.progress,
+        list: list ?? this.list,
+        marks: marks ?? this.marks,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -152,6 +181,7 @@ class GroupPeer {
         'device': device,
         'share': share,
         'at': at,
+        'head': hasHead,
         'state': state.name,
         'progress': encodeRecords(progress),
         'list': encodeRecords(list),
@@ -166,6 +196,7 @@ class GroupPeer {
       device: j['device'] is String ? j['device'] as String : '',
       share: j['share'] == true,
       at: j['at'] is int ? j['at'] as int : 0,
+      hasHead: j['head'] != false,
       state: GroupPeerState.values.asNameMap()['${j['state']}'] ??
           GroupPeerState.ok,
       progress: decodeRecords(j['progress']),
@@ -233,12 +264,15 @@ class GroupMemory {
     this.peers = const {},
     this.follows = const {},
     this.ownerId = '',
+    this.gen = 0,
     this.since = 0,
-    this.fullAt = 0,
+    this.checkedAt = 0,
     this.skewMs = 0,
-    this.uploaded = '',
-    this.uploadedAt = 0,
+    this.uploaded = const {},
+    this.uploadedAt = const {},
     this.lastAt = 0,
+    this.usage = const GroupUsage(),
+    this.quotaUntil = 0,
   });
 
   static const version = 1;
@@ -260,18 +294,30 @@ class GroupMemory {
   /// Hasta qué hora del servicio se han leído documentos.
   final int since;
 
-  /// Cuándo se leyó el grupo entero por última vez (hora de aquí, ms).
-  final int fullAt;
+  /// El estado de altas y bajas del grupo con el que se leyó quién está.
+  final int gen;
+
+  /// Cuándo se comprobó por última vez si alguien entró o salió (hora de
+  /// aquí, ms).
+  final int checkedAt;
 
   /// Lo que hay que sumar a la hora de aquí para tener la del servicio.
   final int skewMs;
 
-  /// Lo último subido, para no repetir una subida sin cambios.
-  final String uploaded;
-  final int uploadedAt;
+  /// Lo último subido de cada parte, y cuándo (hora de aquí, ms): para no
+  /// repetir una subida sin cambios ni adelantarse al mínimo entre dos.
+  final Map<String, String> uploaded;
+  final Map<String, int> uploadedAt;
 
   /// La última sincronización que terminó bien (hora de aquí, ms).
   final int lastAt;
+
+  /// Lo gastado hoy por este aparato.
+  final GroupUsage usage;
+
+  /// El servicio agotó su cuota: no se le pide nada hasta entonces (hora de
+  /// aquí, ms). 0 = no.
+  final int quotaUntil;
 
   GroupMemory copyWith({
     SyncMemory? progress,
@@ -280,12 +326,15 @@ class GroupMemory {
     Map<String, GroupPeer>? peers,
     Map<String, GroupFollow>? follows,
     String? ownerId,
+    int? gen,
     int? since,
-    int? fullAt,
+    int? checkedAt,
     int? skewMs,
-    String? uploaded,
-    int? uploadedAt,
+    Map<String, String>? uploaded,
+    Map<String, int>? uploadedAt,
     int? lastAt,
+    GroupUsage? usage,
+    int? quotaUntil,
   }) =>
       GroupMemory(
         progress: progress ?? this.progress,
@@ -294,12 +343,15 @@ class GroupMemory {
         peers: peers ?? this.peers,
         follows: follows ?? this.follows,
         ownerId: ownerId ?? this.ownerId,
+        gen: gen ?? this.gen,
         since: since ?? this.since,
-        fullAt: fullAt ?? this.fullAt,
+        checkedAt: checkedAt ?? this.checkedAt,
         skewMs: skewMs ?? this.skewMs,
         uploaded: uploaded ?? this.uploaded,
         uploadedAt: uploadedAt ?? this.uploadedAt,
         lastAt: lastAt ?? this.lastAt,
+        usage: usage ?? this.usage,
+        quotaUntil: quotaUntil ?? this.quotaUntil,
       );
 
   Map<String, dynamic> toJson() => {
@@ -314,12 +366,15 @@ class GroupMemory {
         'peers': [for (final p in peers.values) p.toJson()],
         'follows': [for (final f in follows.values) f.toJson()],
         'owner': ownerId,
+        'gen': gen,
         'since': since,
-        'full': fullAt,
+        'checked': checkedAt,
         'skew': skewMs,
         'uploaded': uploaded,
         'uploadedAt': uploadedAt,
         'last': lastAt,
+        'usage': usage.toJson(),
+        'quota': quotaUntil,
       };
 
   factory GroupMemory.fromJson(Map<String, dynamic> j) {
@@ -343,12 +398,15 @@ class GroupMemory {
             if (GroupFollow.tryParse(raw) case final f?) f.key: f,
       },
       ownerId: j['owner'] as String,
+      gen: j['gen'] as int,
       since: j['since'] as int,
-      fullAt: j['full'] as int,
+      checkedAt: j['checked'] as int,
       skewMs: j['skew'] as int,
-      uploaded: j['uploaded'] as String,
-      uploadedAt: j['uploadedAt'] as int,
+      uploaded: (j['uploaded'] as Map).cast<String, String>(),
+      uploadedAt: (j['uploadedAt'] as Map).cast<String, int>(),
       lastAt: j['last'] as int,
+      usage: GroupUsage.parse(j['usage']),
+      quotaUntil: j['quota'] as int,
     );
   }
 }
