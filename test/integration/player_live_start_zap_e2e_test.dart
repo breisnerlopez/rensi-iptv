@@ -55,7 +55,8 @@ void main() {
     debugPrint('PRECARGA+ZAPEO tardo_ms=$tardo cargando=$cargando/$miradas '
         'colchon=${colchon.toStringAsFixed(1)}\n$segunda');
     expect(lineas('precarga n=8'), hasLength(2), reason: 'una por apertura');
-    expect(segunda, contains('motivo=plazo'));
+    // Por el plazo o, si en ese rato llegaron, con los 8 s.
+    expect(segunda, anyOf(contains('motivo=plazo'), contains('motivo=listo')));
     expect(tardo, lessThan(10000));
     expect(colchon, greaterThan(4.5));
     expect(cargando, greaterThan(miradas ~/ 2),

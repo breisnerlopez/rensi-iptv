@@ -3,6 +3,7 @@
 // lenta, aceleración del salto. Estos tests esperan de verdad.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import '../../../helpers/player/player_bench.dart';
@@ -51,7 +52,18 @@ void main() {
       expect(aviso, findsNothing);
     });
 
-    testReproductor('directo: el objetivo es 4 s', (b) async {
+    testReproductor('directo: el objetivo es el de «Empezar el canal cuando '
+        'haya» (8 s de fábrica)', (b) async {
+      final c = canales();
+      b.motor.propiedades['demuxer-cache-duration'] = '1';
+      await b.abre(c[0], cola: c);
+      await b.avanza(_ms * 600);
+      expect(find.text('1 s / 8 s'), findsOneWidget);
+    });
+
+    testReproductor('directo con «Enseguida»: el objetivo del velo es 4 s, como '
+        'antes', (b) async {
+      await liveStartSeconds.write(0);
       final c = canales();
       b.motor.propiedades['demuxer-cache-duration'] = '1';
       await b.abre(c[0], cola: c);
@@ -64,7 +76,7 @@ void main() {
       (
         'directo',
         (PlayerBench b) => b.abre(canales().first, cola: canales()),
-        4
+        8
       ),
     ]) {
       testReproductor('$tipo: la velocidad sale antes que `cache-speed`',

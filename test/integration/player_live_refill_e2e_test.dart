@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 
 import 'live_burst_support.dart';
 import 'live_cut_support.dart';
@@ -14,6 +15,8 @@ void main() {
 
   testWidgets('proveedor a tirones: tras el primer vaciado se rehace un colchón '
       'que aguanta, y en 3 min no hay ninguno más', (t) async {
+    // Sin precarga, para quedarse con el colchón corto de la ráfaga.
+    await liveStartSeconds.write(0);
     final d = ConRafaga(t, rafaga: 5);
     addTearDown(d.proveedor.para);
     d.proveedor.tirones = const [3.5, 7];
