@@ -2679,8 +2679,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _handlePlaybackError('Failed to open ${contentItem.url}', cut: true);
         return;
       }
+      _announceEnd(); // dos veces en el mismo sitio: el archivo acaba ahí
       _showPlaybackError(context.loc.vivo_cut_short);
     });
+  }
+
+  void _announceEnd() {
+    if (!ResponsiveHelper.isTelevisionDevice) return;
+    EventBus().emit('cast_player_completed', contentItem.id.toString());
   }
 
   /// Duración del título mientras se veía: al pasar mpv al siguiente ya es otra.
@@ -4331,9 +4337,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // deja no llegó a avanzar, tampoco había terminado.
       if (playlist.index != _currentItemIndex &&
           !_jumpRequested &&
+          // Sin mirar al decodificador: ya está con el archivo siguiente.
           (_openFailed ||
               _lastGoodPosition == null ||
-              _endedEarly && !(_decoder?.isWatching ?? false) && _isNewCut())) {
+              _endedEarly && _isNewCut())) {
         _holdRefused(playlist);
         return;
       }
@@ -4412,9 +4419,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // móvil auto-avance al siguiente episodio de la cola. Solo la TV reenvía
       // (el móvil no consume este evento). El host de casting lo traduce a
       // MsgType.completed; si no hay siguiente, la TV se queda en el fin.
-      if (completed && ResponsiveHelper.isTelevisionDevice) {
-        EventBus().emit('cast_player_completed', contentItem.id.toString());
-      }
+      // Un corte no es el fin: el móvil pasaría al siguiente.
+      if (completed && !_endedEarly) _announceEnd();
       final total = _player.state.duration;
       if (!completed) {
         _end = null; // vuelve a haber algo que ver

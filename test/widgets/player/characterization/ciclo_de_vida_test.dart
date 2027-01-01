@@ -389,10 +389,20 @@ void main() {
       await peliculaReproduciendo(b);
       expect(pos.last, {'pos': 600000, 'dur': 3600000});
       b.motor.emitePlaying(false);
+      b.motor.emitePosicion(const Duration(minutes: 59, seconds: 58));
       b.motor.emiteCompletado(true);
       await b.asienta();
       expect(play.last, false);
       expect(fin, ['http://panel.invalid/pelicula.mkv']);
+    });
+
+    testReproductor('un «fin» a los 10 min de 1 h es un corte: no lo avisa',
+        (b) async {
+      final fin = b.escucha('cast_player_completed');
+      await peliculaReproduciendo(b);
+      b.motor.emiteCompletado(true);
+      await b.asienta();
+      expect(fin, isEmpty);
     });
 
     testReproductor('órdenes del móvil: pausa, volumen y salto', (b) async {
