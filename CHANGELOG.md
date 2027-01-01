@@ -6,14 +6,14 @@
 * **Trakt, «Solo descargar»:** si al vincular elegiste «Solo descargar», la 2.24.1 apagaba por error «Enviar a Trakt lo que veo». Ya no ocurre, y si te pasó Rensi pregunta una vez si quieres volver a encenderlo. Lo visto mientras estuvo apagado no se envía
 * **Trakt, «Registrar lo que veo» apagado:** quien lo tenía apagado podía quedar con el envío encendido al restaurar una copia o al vincular Trakt. Corregido
 * **Al saltar dentro de una película,** la imagen ya no se congela un instante ni se reabre
-* **TV en vivo, cortes de conexión:** si el servidor deja de contestar, Rensi avisa «Se perdió la conexión. Reintentando…» y el canal vuelve solo. Solo se detiene si el proveedor rechaza el acceso; un canal que no existe acaba en error con «Intentar de nuevo» <!-- CONFIRMAR: el último commit de fix/directo-avisos (401 y canal inexistente) sin fusionar -->
+* **TV en vivo, cortes de conexión:** si el servidor deja de contestar, Rensi avisa «Se perdió la conexión. Reintentando…» y el canal vuelve solo. Solo se detiene si el proveedor rechaza el acceso; un canal que no existe acaba en error con «Intentar de nuevo»
 * **TV en vivo, canales mudos:** si la imagen llega sin audio, lo dice: «Sin sonido en esta emisión»
-* **Películas y series:** ante un error temporal, Rensi reintenta sola y conserva el punto <!-- CONFIRMAR: fix/vod-reintentos no está en origin ni fusionada -->
+* **Películas y series:** ante un error temporal, Rensi reintenta sola y conserva el punto
 * **Inicio:** las filas aparecen según llegan, y con la actualización manual ya no dice que la lista está vacía
-* **Tráiler:** si un vídeo no está disponible, prueba otro y, si no hay, lo abre en YouTube <!-- CONFIRMAR: fix/trailer-candidatos sin fusionar -->
-* **Ventana «Preparando»:** ya no muestra datos vacíos <!-- CONFIRMAR: fix/preparando-velocidad sin fusionar -->
+* **Tráiler:** si un vídeo no está disponible, prueba otro y, si no hay, lo abre en YouTube
+* **Ventana «Preparando»:** ya no muestra datos vacíos
 * **Foco en los diálogos:** un solo resaltado en los botones, sin bordes cortados
-* **Control parental:** recién escrito el PIN, no lo vuelve a pedir en cada interruptor durante esa visita <!-- CONFIRMAR: fix/pin-y-bienvenida sin fusionar -->
+* **Control parental:** recién escrito el PIN, no lo vuelve a pedir en cada interruptor durante esa visita
 * **Letras que faltaban en algunas TV:** Rensi lo detecta y lo corrige sola
 * **Decodificador por software en TV MediaTek:** ya da imagen; con 4K avisa de que puede ir a saltos
 * **Nombres limpios:** canales, categorías y títulos se ven sin las marcas del proveedor, igual en toda la app. En la gestión de categorías sigue el nombre original
@@ -27,8 +27,8 @@
 
 ### Features
 
-* **Buscar por voz dentro de la propia pantalla:** ves las palabras mientras hablas. El permiso del micrófono se pide solo al pulsar el micrófono; Rensi no graba ni guarda el audio: lo procesa el servicio de voz del aparato <!-- CONFIRMAR: fix/buscar-voz no está en origin ni fusionada -->
-* **Política de privacidad dentro de la app** <!-- CONFIRMAR: no hay pantalla de política en integración; hoy «Acerca de» abre el enlace -->
+* **Buscar por voz dentro de la propia pantalla:** ves las palabras mientras hablas. El permiso del micrófono se pide solo al pulsar el micrófono; Rensi no graba ni guarda el audio: lo procesa el servicio de voz del aparato
+* **Política de privacidad:** enlace directo desde «Acerca de»
 
 
 ### Performance
