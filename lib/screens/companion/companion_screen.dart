@@ -316,10 +316,7 @@ class _Tabs extends StatelessWidget {
                                   style: t.caption.copyWith(
                                       color: tab == current
                                           ? c.accentText
-                                          : c.text2,
-                                      fontWeight: tab == current
-                                          ? FontWeight.w700
-                                          : null)),
+                                          : c.text2)),
                             ),
                           ],
                         ),

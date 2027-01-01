@@ -21,7 +21,7 @@ export '../services/commands/areas/companion_tv_harness.dart' show MemoryTrust;
 class FakeTvBox {
   FakeTvBox(this.name, this.id,
       {this.pin = '111111', this.port = 48655, String? host})
-      : host = host ?? '192.168.1.${20 + _made++}' {
+      : host = host ?? '192.0.2.${20 + _made++ % 200}' {
     registry
       ..registerAll(app.commands)
       ..registerAll(eventCommands(registry.events));

@@ -8,6 +8,7 @@ import '../../controllers/companion_controller.dart';
 import '../../l10n/localization_extension.dart';
 import '../../services/cast/cast_sender_channel.dart' show CastDevice;
 import 'companion_parts.dart';
+import '../../widgets/tv/tv_field_traversal.dart';
 
 String _name(BuildContext context, CompanionController c) =>
     c.tvName.isEmpty ? context.loc.mtv_unknown_tv : c.tvName;
@@ -189,7 +190,7 @@ class _CompanionPinViewState extends State<CompanionPinView> {
               // derecha.
               Directionality(
                 textDirection: TextDirection.ltr,
-                child: TextField(
+                child: TvFieldTraversal(child: TextField(
                   key: const ValueKey('companion:pin'),
                   controller: _text,
                   focusNode: _focus,
@@ -217,7 +218,7 @@ class _CompanionPinViewState extends State<CompanionPinView> {
                     if (v.length == 6) _submit();
                   },
                   onSubmitted: (_) => _submit(),
-                ),
+                )),
               ),
               if (c.wrongPin)
                 // El error del campo ya se ve; esto lo anuncia al lector.

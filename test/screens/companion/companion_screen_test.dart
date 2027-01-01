@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/companion_controller.dart';
+import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
+import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/screens/companion/companion_wiring.dart';
 import 'package:rensi_iptv/services/cast/cast_handoff.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/commands/areas/companion_commands.dart';
 
@@ -367,7 +370,7 @@ void main() {
       await tester.tap(k('companion:entry:save'));
       await settle(tester);
       expect(rig.salon.app.catalog.saved, contains('ref:9'));
-      expect(find.text('Quitar de Ver después'), findsOneWidget);
+      expect(find.text('Quitar de la lista'), findsOneWidget);
       // Ficha.
       await tester.tap(k('companion:entry:detail'));
       await settle(tester);
@@ -448,7 +451,7 @@ void main() {
       expect(rig.salon.app.nav.pressed, isEmpty);
       expect(
           find.text(
-              'Atrás no saca del vídeo. Para dejar de ver, pulsa Detener.'),
+              'Atrás no saca del vídeo. Para dejar de ver, usa el botón de detener.'),
           findsOneWidget);
     });
 
@@ -592,7 +595,7 @@ void main() {
       await tester.tap(k('companion:option:save'));
       await settle(tester);
       expect(rig.salon.app.catalog.saved, contains('ref:4711'));
-      expect(find.text('Guardado en Ver después'), findsOneWidget);
+      expect(find.text('Guardado para ver después'), findsOneWidget);
     });
 
     testWidgets('lo que no deja rastro: se maneja, no se dice qué es',
@@ -697,17 +700,36 @@ void main() {
     });
   });
 
+  test('la última TV manejada es de este aparato: no viaja en copias ni en '
+      'la sincronía', () async {
+    final key = PrefsRegistry.keys
+        .singleWhere((k) => k.name == PrefsCompanionMemory.key);
+    expect(key.scope, PrefScope.device);
+    expect(key.scope.travels, isFalse);
+    expect(key.reason, isNotEmpty);
+    SharedPreferences.setMockInitialValues(
+        {PrefsCompanionMemory.key: '{"host":"192.0.2.20"}'});
+    final prefs = await SharedPreferences.getInstance();
+    for (final scope in PrefScope.values.where((s) => s.travels)) {
+      expect(
+          PrefsRegistry.exportValues(prefs, scope: scope)
+              .containsKey(PrefsCompanionMemory.key),
+          isFalse,
+          reason: scope.name);
+    }
+  });
+
   test('la última TV se recuerda sin nada que no sea dónde estaba', () {
     final tv = CastDevice(
         name: 'Salón',
-        host: '192.168.1.20',
+        host: '192.0.2.20',
         port: 48655,
         tvId: 'tv-salon',
-        otherHosts: const ['192.168.1.21']);
+        otherHosts: const ['192.0.2.21']);
     final raw = PrefsCompanionMemory.encode(tv);
     final back = PrefsCompanionMemory.decode(raw)!;
     expect(back.name, 'Salón');
-    expect(back.hosts, ['192.168.1.20', '192.168.1.21']);
+    expect(back.hosts, ['192.0.2.20', '192.0.2.21']);
     expect(back.port, 48655);
     expect(back.tvId, 'tv-salon');
     expect(raw.contains('pase'), isFalse);
