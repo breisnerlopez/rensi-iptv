@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/live_buffer.dart';
-import 'package:rensi_iptv/playback/live_reconnect.dart';
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
@@ -1969,8 +1969,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _periodicHistoryTimer?.cancel();
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
-    _reconnectGuard.dispose();
     _liveBuffer?.dispose();
+    if (contentItem.contentType == ContentType.liveStream) {
+      LiveRelay.closeAll();
+    }
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2388,7 +2390,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   Media _quickMedia(String url, Duration? at, {bool direct = false}) {
+    // Un canal va por el relevo, que no deja que se acabe cuando el proveedor
+    // cierra la conexión.
     final start = mediaStart(at);
+    if (contentItem.contentType == ContentType.liveStream) {
+      return Media(LiveRelay.urlFor(url), start: start);
+    }
     return Media(
         ResponsiveHelper.isTelevisionDevice && !direct
             ? QuickOpen.urlFor(url, resume: start != null)
@@ -2942,44 +2949,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await MpvProperties.write(_player, 'alang',
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
-    // Cada canal, lo suyo: uno continuo repone la conexión; una lista HLS, no.
-    await MpvProperties.write(
-        _player, 'stream-lavf-o', LiveReconnect.optionsFor(contentItem.url));
-    _reconnectGuard.opened();
-  }
-
-  static final _reconnectAt = RegExp(r'Will reconnect at (\S+) in');
-
-  /// Ver [LiveReconnectGuard].
-  late final _reconnectGuard = LiveReconnectGuard(
-    // La posición, que se sabe sin preguntar a mpv (que puede estar ocupado
-    // abriendo): con lo descargado por delante tarda más en notarlo, pero un
-    // canal que se ve nunca cuenta como parado.
-    marker: () => _player.state.playing
-        ? '${_player.state.position.inMilliseconds}'
-        : null,
-    onStuck: _onReconnectStuck,
-  );
-
-  /// Veces seguidas que un canal, sin llegar a verse, agotó el tope.
-  (String, int)? _stuckUnseen;
-
-  void _onReconnectStuck(bool list) {
-    if (!mounted || _playerDisposed || hasError) return;
-    if (contentItem.contentType != ContentType.liveStream) return;
-    final url = contentItem.url;
-    final never = _player.state.position <= Duration.zero;
-    // Una vez puede ser un canal caído o un arranque lento; dos sin verse, ya
-    // es que reponer no le sirve.
-    final again = never && _stuckUnseen?.$1 == url ? _stuckUnseen!.$2 + 1 : 1;
-    _stuckUnseen = never ? (url, again) : null;
-    if (list || again >= 2) LiveReconnect.givenUp(url);
-    debugPrint('RENSI_DIRECTO reconexion_interna=agotada visto=${!never}'
-        ' lista=$list');
-    LiveEvents.instance.note('reconexion_interna agotada',
-        {'visto': never ? 'no' : 'si', 'lista': list ? 'si' : 'no'});
-    // Por el camino de siempre (y sin las opciones, si era una lista).
-    unawaited(never ? _reopenWhenFree() : _autoReopen());
+    // Justo antes de abrir un canal: el anterior deja ya de pedir al proveedor.
+    LiveRelay.closeAll();
   }
 
   /// Lo que hace la vuelta de la red, un vigilante o un reintento tardío.
@@ -4016,7 +3987,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // puesta después, mpv calla lo adelantado y puede quedarse colgado.
         await _primeLiveAudio();
         if (_playerDisposed) return;
-        await _player.open(Media(contentItem.url));
+        await _player.open(Media(LiveRelay.urlFor(contentItem.url)));
       }
       _loadStage = 'ready';
     } else {
@@ -4503,10 +4474,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     });
 
-    _player.stream.log.listen((l) {
-      final m = _reconnectAt.firstMatch(l.text);
-      if (m != null) _reconnectGuard.reconnected(m[1]);
-    });
     _player.stream.error.listen((error) async {
       if (_held) return; // de los que venían detrás del título retenido
       if (error.contains('Failed to open') || error.contains('recognize')) {
@@ -4733,7 +4700,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             } else {
               await _primeLiveAudio();
               if (_playerDisposed || !identical(contentItem, item)) return;
-              await _player.open(Playlist([Media(item.url)]), play: true);
+              await _player.open(
+                  Playlist([Media(LiveRelay.urlFor(item.url))]),
+                  play: true);
             }
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no
             // arrastrar la posición del canal anterior.
@@ -5074,6 +5043,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
+      if (isLive) {
+        LiveRelay.onEvent = (event, data) =>
+            LiveEvents.instance.note('relevo $event', data);
+        await LiveRelay.ready();
+        // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
+        unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {
+          if (agent.isNotEmpty) LiveRelay.agent = agent;
+        }).catchError((_) {}));
+      }
       // Todas de una vez, sin esperar una a una: tienen que llegar a mpv antes de
       // abrir el título.
       final sent = <Future<void>>[];
@@ -5114,10 +5092,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // como entrelazados (respeta el flag de campo), así que el contenido
         // PROGRESIVO no se toca ni se suaviza.
         set('deinterlace', 'yes');
-        if (isLive) {
-          set('stream-lavf-o',
-              LiveReconnect.optionsFor(widget.contentItem.url));
-        }
         await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
