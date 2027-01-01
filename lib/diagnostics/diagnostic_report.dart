@@ -11,6 +11,7 @@ import 'package:rensi_iptv/diagnostics/storage_report.dart';
 import 'package:rensi_iptv/diagnostics/system_bridge.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/update/app_version.dart';
 
 /// Todo lo que sabe la pantalla de Diagnóstico en un momento dado.
@@ -27,6 +28,7 @@ class DiagnosticData {
     this.network,
     this.nativeLog = '',
     this.liveLog = '',
+    this.responses = const [],
   });
 
   final InstalledApp? app;
@@ -43,6 +45,9 @@ class DiagnosticData {
 
   /// Lo apuntado en los canales en directo (`LiveEvents`).
   final String liveLog;
+
+  /// Lo que contestó el proveedor cuando no contestó vídeo, ya enmascarado.
+  final List<ProviderResponse> responses;
 
   Map<String, Object?> section(String key) => switch (device[key]) {
     final Map<String, Object?> m => m,
@@ -72,7 +77,16 @@ class DiagRow {
   final bool private;
 }
 
-enum DiagSection { summary, device, video, network, lists, storage, exits }
+enum DiagSection {
+  summary,
+  device,
+  video,
+  network,
+  provider,
+  lists,
+  storage,
+  exits,
+}
 
 /// Convierte [DiagnosticData] en las líneas que se ven y en el texto que se
 /// exporta. Los dos salen de aquí, así que siempre dicen lo mismo.
@@ -104,6 +118,7 @@ class DiagnosticReport {
     DiagSection.device => loc.dia_sec_device,
     DiagSection.video => loc.dia_sec_video,
     DiagSection.network => loc.dia_sec_network,
+    DiagSection.provider => loc.res_section,
     DiagSection.lists => loc.dia_sec_lists,
     DiagSection.storage => loc.dia_sec_storage,
     DiagSection.exits => loc.dia_sec_exits,
@@ -114,6 +129,7 @@ class DiagnosticReport {
     DiagSection.device => _device(),
     DiagSection.video => _video(),
     DiagSection.network => _network(),
+    DiagSection.provider => _provider(),
     DiagSection.lists => _lists(),
     DiagSection.storage => _storage(),
     DiagSection.exits => _exits(),
@@ -474,6 +490,26 @@ class DiagnosticReport {
     1 => loc.dia_exit_normal,
     _ => loc.dia_exit_system,
   };
+
+  /// De la más reciente a la más antigua: hora, código y tipo; después clase,
+  /// tamaño, redirecciones (y si acabó en otro servidor), cabeceras y texto.
+  List<DiagRow> _provider() => data.responses.isEmpty
+      ? [DiagRow(loc.res_section, loc.res_none)]
+      : [
+          for (final r in data.responses.reversed)
+            DiagRow(
+              '${dateTime(r.at)} · ${r.status}'
+              '${r.type.isEmpty ? '' : ' ${r.type}'}',
+              _join([
+                r.kind.name,
+                bytes(r.bytes),
+                if (r.hops > 0) '3xx×${r.hops}${r.otherServer ? ' ≠' : ' ='}',
+                for (final h in r.headers.entries) '${h.key}: ${h.value}',
+                if (r.text.isNotEmpty) '«${r.text}»',
+              ]),
+              bad: true,
+            ),
+        ];
 
   List<DiagRow> _exits() => data.exits.isEmpty
       ? [DiagRow(loc.dia_sec_exits, loc.dia_exits_none)]

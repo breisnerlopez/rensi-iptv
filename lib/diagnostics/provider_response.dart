@@ -447,6 +447,14 @@ class RawResponse {
       return true;
     }
     if (!n.startsWith('x-')) return false;
+    // Las de seguridad del navegador las pone cualquier servidor: no dicen nada.
+    if (const {
+      'x-frame-options', 'x-xss-protection', 'x-content-type-options',
+      'x-ua-compatible', 'x-dns-prefetch-control', 'x-download-options',
+      'x-permitted-cross-domain-policies', 'x-robots-tag', //
+    }.contains(n)) {
+      return false;
+    }
     return !RegExp(r'cookie|auth|token|key|session|sid|user|pass|secret|sign')
         .hasMatch(n);
   }

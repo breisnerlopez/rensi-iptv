@@ -1,0 +1,16 @@
+{
+  "res_not_serving": "Le fournisseur ne sert pas ce contenu pour le moment (réponse {code}, {kind}).",
+  "res_kind_web": "page web",
+  "res_kind_json": "données JSON",
+  "res_kind_text": "texte",
+  "res_kind_empty": "vide",
+  "res_kind_binary": "données qui ne sont pas de la vidéo",
+  "res_refused": "Le fournisseur refuse la connexion (compte expiré ou trop de connexions ?).",
+  "res_missing": "Ce contenu n'existe pas chez le fournisseur.",
+  "res_server_fails": "Le serveur du fournisseur est en panne (réponse {code}).",
+  "res_says": "Le fournisseur dit : « {text} »",
+  "res_save_title": "Enregistrer le texte de la réponse du fournisseur",
+  "res_save_hint": "Quand un contenu ne s'ouvre pas, enregistre et affiche les premières lignes de ce que répond le fournisseur, sans identifiant, mot de passe ni serveur.",
+  "res_section": "Réponses du fournisseur",
+  "res_none": "Aucune réponse anormale pendant cette session"
+}

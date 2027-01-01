@@ -1,6 +1,12 @@
 import 'dart:convert';
 
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:rensi_iptv/diagnostics/diagnostic_report.dart';
+import 'package:rensi_iptv/diagnostics/sensitive_mask.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 
 // Datos inventados: nada de esto es de nadie.
@@ -24,6 +30,7 @@ void _limpio(String out) {
 }
 
 void main() {
+  informe();
   group('enmascarado', () {
     test('Xtream `/{usuario}/{clave}/{id}`: usuario, clave y servidor fuera, '
         'aunque el cuerpo los repita', () {
@@ -285,5 +292,49 @@ void main() {
         expect(r.temporary, isFalse, reason: '$s');
       }
     });
+  });
+}
+
+// --- «Enviar diagnóstico» -------------------------------------------------
+void informe() {
+  test('sección propia en el diagnóstico y en el informe que sale del '
+      'aparato: lo que contestó el proveedor, sin nada privado', () async {
+    await initializeDateFormatting('es');
+    final loc = await AppLocalizations.delegate.load(const Locale('es'));
+    ProviderResponses.instance
+      ..clear()
+      ..saveText = true;
+    const url = 'http://$_host/$_user/$_pass/4521';
+    ProviderResponses.instance.capture(
+        RawResponse(
+          status: 200,
+          type: 'text/html',
+          length: 300,
+          hops: 1,
+          otherServer: true,
+          hosts: const [_host, 'cdn9.otro-sitio.com'],
+          headers: const {'server': 'nginx', 'retry-after': '120'},
+          body: utf8.encode('<title>Expired</title>User $_user ($_pass) at '
+              'http://cdn9.otro-sitio.com/$_user'),
+        ),
+        url: url,
+        live: true);
+    final vacio = DiagnosticReport(const DiagnosticData(), loc);
+    expect(vacio.rows(DiagSection.provider).single.value,
+        'Ninguna respuesta anómala en esta sesión');
+    final r = DiagnosticReport(
+        DiagnosticData(responses: ProviderResponses.instance.recent), loc);
+    expect(r.title(DiagSection.provider), 'Respuestas del proveedor');
+    final fila = r.rows(DiagSection.provider).single;
+    expect(fila.label, endsWith('· 200 text/html'));
+    expect(fila.value, contains('web'));
+    expect(fila.value, contains('3xx×1 ≠'));
+    expect(fila.value, contains('retry-after: 120'));
+    expect(fila.value, contains('«Expired — User *** (***) at '));
+    final texto = r.toText(SensitiveMask());
+    expect(texto, contains('## Respuestas del proveedor'));
+    expect(texto, contains('Expired — User *** (***)'));
+    _limpio(texto);
+    expect(texto, isNot(contains('otro-sitio')));
   });
 }
