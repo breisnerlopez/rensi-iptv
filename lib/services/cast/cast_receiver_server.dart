@@ -569,6 +569,10 @@ class CastReceiverServer {
 
   /// Olvida un dispositivo: su token deja de valer y, si está conectado, se le
   /// corta el canal.
+  /// Hay ahora mismo una conexión abierta con ese pase.
+  bool isTokenConnected(String token) =>
+      _peers.values.any((p) => p.token == token);
+
   void revokeToken(String token) {
     _liveTokens.remove(token);
     renewPin();

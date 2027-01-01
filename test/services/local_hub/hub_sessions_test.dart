@@ -126,4 +126,38 @@ void main() {
     expect(revoked, ['viejo']);
     expect(s.find('nuevo'), isNotNull);
   });
+
+  test('el id de un pase es estable y no es el pase', () {
+    final a = s.add('secreto-muy-largo');
+    expect(a.id, hasLength(16));
+    expect('secreto-muy-largo', isNot(contains(a.id)));
+    expect(s.byId(a.id)!.token, 'secreto-muy-largo');
+    expect(HubSession.fromJson(a.toJson())!.id, a.id);
+  });
+
+  test('permisos por pase: se guardan, se leen y lo que no se entiende no '
+      'concede nada', () {
+    final a = s.add('a');
+    expect(a.allowed, isNull, reason: 'por defecto, todo lo de su papel');
+    expect(s.setAllowed(a.id, {HubPermission.send, 'ser-dueño'}), isTrue);
+    final back = HubSession.fromJson(s.find('a')!.toJson())!;
+    expect(back.allowed, {HubPermission.send});
+    expect(
+        HubSession.fromJson({'t': 'x', 'iat': 1, 'can': 'todo'})!.allowed, isNull);
+    expect(HubSession.fromJson({'t': 'x', 'iat': 1, 'can': ['root', 7]})!.allowed,
+        isEmpty);
+    expect(s.setAllowed('no-existe', {}), isFalse);
+  });
+
+  test('olvidar por id avisa con su nombre', () async {
+    final seen = <HubNotice>[];
+    s.notices.listen(seen.add);
+    final a = s.add('a', name: 'Cocina');
+    expect(s.forget(a.id), isTrue);
+    expect(s.forget(a.id), isFalse);
+    await Future<void>.delayed(Duration.zero);
+    expect(seen.single.kind, HubNotice.forgotten);
+    expect(seen.single.name, 'Cocina');
+    expect(revoked, ['a']);
+  });
 }

@@ -32,6 +32,7 @@ import '../../services/commands/app_commands.dart';
 import '../../services/commands/areas/event_commands.dart';
 import '../../services/local_hub/hub_events.dart';
 import '../../services/local_hub/hub_sessions.dart';
+import '../../services/local_hub/local_hub.dart';
 import '../../services/commands/areas/handoff_commands.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../l10n/app_localizations.dart';
@@ -209,9 +210,28 @@ class CastReceiverRuntime extends ChangeNotifier {
   final List<StreamSubscription<Object?>> _subs = [];
   /// Los pases de este aparato: una sola lista para todas las caras.
   late final HubSessions _sessions = HubSessions(
-    onChanged: _saveTrusted,
-    onRevoked: (token) => _service?.revokeToken(token),
+    onChanged: () {
+      _saveTrusted();
+      unawaited(_hub.sync());
+    },
+    onRevoked: (token) {
+      _service?.revokeToken(token);
+      _hub.gate.dropToken(token);
+    },
   );
+
+  /// La puerta de los navegadores y de las páginas de un solo uso. Solo
+  /// escucha mientras hace falta (local_hub.dart).
+  late final LocalHub _hub = LocalHub(
+    commands: _commands,
+    sessions: _sessions,
+    webEnabled: () => webOn,
+  );
+  LocalHub get hub => _hub;
+
+  /// «Abrir en el navegador»: la página del QR puede manejar esta TV. Nace
+  /// apagado.
+  bool get webOn => _prefs?.getBool('companion_web') ?? false;
   HubSessions get sessions => _sessions;
   List<Playlist> _playlists = const [];
 
@@ -321,7 +341,12 @@ class CastReceiverRuntime extends ChangeNotifier {
         deviceName: _name,
         tls: tls,
         tvId: tvId,
-        knownTokens: _sessions.tokens.toList(),
+        // Por el canal cifrado solo valen los pases dados por él: el de un
+        // navegador viajó en claro y no sirve para hacerse pasar por aparato.
+        knownTokens: [
+          for (final s in _sessions.all)
+            if (s.role == CommandRole.device) s.token
+        ],
         onIssueToken: (token) {
           _sessions.add(token);
           _syncBackground();
@@ -372,6 +397,8 @@ class CastReceiverRuntime extends ChangeNotifier {
       areas.forEach(_commands.install);
       _feed?.dispose();
       _feed = PlayerFeed(_events, _playerSnapshot);
+      LocalHub.current = _hub;
+      unawaited(_hub.sync());
       _port = port;
       _session = session;
       PlayerState.incognito.addListener(session.incognitoChanged);
@@ -552,6 +579,8 @@ class CastReceiverRuntime extends ChangeNotifier {
     _subs.clear();
     _feed?.dispose();
     _feed = null;
+    if (identical(LocalHub.current, _hub)) LocalHub.current = null;
+    unawaited(_hub.stop());
     final session = _session, service = _service, port = _port;
     _session = null;
     _service = null;
@@ -654,8 +683,17 @@ class CastReceiverRuntime extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _onIdentified(String token, CastHello hello) =>
-      _sessions.identify(token, name: hello.name, deviceId: hello.deviceId);
+  void _onIdentified(String token, CastHello hello) {
+    _sessions.identify(token, name: hello.name, deviceId: hello.deviceId);
+    final s = _sessions.find(token);
+    if (s != null) {
+      _sessions.notify(HubNotice(HubNotice.connected, id: s.id, name: s.name));
+    }
+  }
+
+  /// Ese pase tiene ahora una conexión abierta.
+  bool isConnected(HubSession session) =>
+      _service?.isTokenConnected(session.token) ?? false;
 
   Future<void> forget(TrustedPhone phone) async {
     _sessions.revoke(phone.token);
@@ -808,6 +846,7 @@ class CastReceiverRuntime extends ChangeNotifier {
     try {
       final result = await _commands.dispatch(
         CommandContext(
+          allowed: session.allowed,
           role: session.role,
           face: (e.peer.hello?.caps.contains(CastCap.isTv) ?? false)
               ? CommandFace.tv

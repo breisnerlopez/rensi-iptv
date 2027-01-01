@@ -211,6 +211,29 @@ void main() {
       expect(commands.namesFor(CommandRole.device), contains('zona.hola'));
     });
 
+    test('un pase al que el dueño quitó un permiso no puede esa orden; las '
+        'demás, sí', () async {
+      CommandContext only(Set<String> can) => CommandContext(
+          role: CommandRole.device, deviceName: 'Cocina', allowed: can);
+      expect(
+          (await commands.dispatch(
+                  only({'bring'}), HandoffCommands.open, {'ref': _ref()}))
+              .error,
+          CommandError.forbidden);
+      expect(host.opened, isEmpty);
+      expect((await commands.dispatch(only({'send'}), HandoffCommands.release)).error,
+          CommandError.forbidden);
+      expect(host.releasedTo, isNull);
+      expect(
+          (await commands.dispatch(
+                  only({'send'}), HandoffCommands.open, {'ref': _ref()}))
+              .ok,
+          isTrue);
+      expect(
+          (await commands.dispatch(only({}), HandoffCommands.now)).error,
+          CommandError.forbidden);
+    });
+
     test('player.release dice a quién pasa', () async {
       final r = await commands.dispatch(
           _as(CommandRole.device, name: 'Dormitorio'), HandoffCommands.release);
