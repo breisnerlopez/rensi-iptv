@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_app_host.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_key_screen.dart';
@@ -16,6 +17,9 @@ import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/assistant/assistant_provider.dart';
 import 'package:rensi_iptv/services/assistant/assistant_session.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
 
 import '../../integration/harness.dart';
 import '../../services/assistant/assistant_harness.dart' show FakeHost;
@@ -402,6 +406,62 @@ void main() {
     await tester.longPress(find.text('Duna').first);
     await settle(tester);
     expect(host.log.where((l) => l.startsWith('play:')), hasLength(1));
+  });
+
+  testWidgets('poner la clave pide el PIN de Ajustes cuando Ajustes lo tiene: '
+      'sin darlo no se llega a la pantalla de la clave', (tester) async {
+    start([]);
+    await tester.runAsync(() async {
+      await ParentalService.instance.setPin('1234');
+      await parentalScopePref.write(['settings']);
+    });
+    ParentalService.instance.relock();
+    addTearDown(ParentalService.instance.relock);
+    await open(tester, tv: false, withKey: false);
+    await tester.tap(find.text('Poner la clave'));
+    await settle(tester);
+    expect(find.byType(AssistantKeyScreen), findsNothing,
+        reason: 'antes va el PIN');
+    expect(find.byType(Dialog), findsOneWidget);
+    // Se va sin darlo: sigue sin abrirse.
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(AssistantKeyScreen), findsNothing);
+
+    // Sin PIN en Ajustes, entra directo.
+    await tester.runAsync(() => parentalScopePref.write(const []));
+    await tester.tap(find.text('Poner la clave'));
+    await settle(tester);
+    expect(find.byType(AssistantKeyScreen), findsOneWidget);
+  });
+
+  testWidgets('fila «Asistente» del reproductor sin clave: abre el panel y '
+      'lleva a poner la clave, igual que el menú', (tester) async {
+    start([]);
+    await AssistantSettings.instance.setKey('deepseek', '');
+    PlayerState.showVideoSettings = false;
+    await pumpScreen(
+        tester, const Scaffold(body: Center(child: VideoSettingsWidget())));
+    await tester.tap(find.byIcon(Icons.settings));
+    await settle(tester);
+    final row = find.byKey(const ValueKey('f:reproductor:asistente'));
+    expect(row, findsOneWidget, reason: 'la fila está aunque no haya clave');
+    await tester.ensureVisible(row);
+    await settle(tester);
+    await tester.tap(row);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('f:reproductor:asistente')), findsNothing,
+        reason: 'el panel de ajustes se cierra');
+    expect(find.byType(AssistantScreen), findsOneWidget);
+    expect(
+        find.text(
+            'Escanea el código para poner tu clave. El servicio la cobra aparte.'),
+        findsOneWidget);
+    expect(find.text('Poner la clave'), findsOneWidget);
+    expect(find.text('Dictar'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
   });
 
   testWidgets('sin clave: lo dice y lleva a ponerla', (tester) async {

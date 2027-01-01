@@ -578,9 +578,14 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
           icon: RensiIcons.assistant,
           chevron: true,
           onPressed: () {
-            final navigator = appNavigatorKey.currentContext;
+            // El panel se cierra y su contexto muere: se abre sobre el
+            // navegador, que sigue ahí.
+            final navigator = appNavigatorKey.currentContext ??
+                Navigator.maybeOf(context, rootNavigator: true)?.context;
             VideoSettingsWidget.hideOverlay();
-            if (navigator != null) openAssistantPanel(navigator);
+            if (navigator != null && navigator.mounted) {
+              openAssistantPanel(navigator);
+            }
           },
         ),
       );
