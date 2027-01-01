@@ -45,6 +45,11 @@ abstract final class LiveRelay {
   static final _locals = <String, String>{};
   static final _direct = <String>{};
 
+  /// Con el canal en marcha, lo más que se aguanta una conexión abierta por la
+  /// que no llega ni un byte antes de darla por cortada: se cierra, se abre
+  /// otra y se empalma. Un canal de verdad entrega sin parar.
+  static Duration silence = const Duration(seconds: 2);
+
   /// `relevo corte`, `relevo empalme …`, `relevo discontinuidad`, `relevo fin`.
   static void Function(String event, Map<String, Object> data)? onEvent;
 
@@ -127,6 +132,7 @@ abstract final class LiveRelay {
     }
     if (!_continuous(uri)) return url;
     final id = _ids[url] ??= _ids.length + 1;
+    commands.send(('silence', silence.inMilliseconds));
     commands.send(('open', id, url, agent, owner));
     final local = '$base/$id/c.ts';
     _locals[local] = url;
@@ -181,6 +187,8 @@ abstract final class LiveRelay {
       if (message
           case ('open', final int id, final String url, final String a, final int o)) {
         sessions[id] = (url, a, o);
+      } else if (message case ('silence', final int ms)) {
+        _silenceMs = ms;
       } else if (message case ('close', final int owner)) {
         for (final channel in open.values.toList()) {
           if (channel.owner == owner) {
@@ -234,6 +242,10 @@ abstract final class LiveRelay {
 }
 
 /// Un canal abierto por el reproductor.
+/// Lo que se aguanta una conexión abierta por la que no llega nada (dentro
+/// del aislado; lo manda [LiveRelay.silence]).
+var _silenceMs = 2000;
+
 class _Channel {
   _Channel(this.request, this.url, this.agent, this.main, this.direct,
       this.owner);
@@ -356,7 +368,8 @@ class _Channel {
     // un cierre nada más abrir): cuentan como intentos fallidos.
     var empty = 0;
     while (!_gone) {
-      _splicer.cut();
+      _splicer.cut(why: _silent ? 'silencio' : null);
+      _silent = false;
       final next = await _again(empty);
       if (next == null) break;
       final before = _sent;
@@ -389,10 +402,6 @@ class _Channel {
 
   /// Lo más que se espera, latiendo, a dar con el punto donde seguir.
   static const _seekPatience = Duration(seconds: 25);
-
-  /// Lo más que se aguanta una conexión abierta por la que no llega nada
-  /// antes de cambiarla por otra.
-  static const _stall = Duration(seconds: 10);
 
   Timer? _beating;
 
@@ -436,10 +445,19 @@ class _Channel {
 
   bool _writing = false;
 
+  /// La última conexión no se cerró: se quedó callada.
+  bool _silent = false;
+
   Future<void> _pump(StreamIterator<List<int>> input) async {
     try {
-      // Abierta y muda demasiado rato: fuera, y a por otra.
-      while (!_gone && await input.moveNext().timeout(_stall)) {
+      // Abierta y muda: se da por cortada. Fuera, y a por otra.
+      final patience = Duration(milliseconds: _silenceMs);
+      while (!_gone &&
+          await input.moveNext().timeout(patience, onTimeout: () {
+            _silent = true;
+            _note('silencio', {'ms': patience.inMilliseconds});
+            return false;
+          })) {
         final chunk = input.current;
         await _send(_splicer
             .add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk)));
