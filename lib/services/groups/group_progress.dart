@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -9,6 +11,8 @@ import 'package:rensi_iptv/services/sync/merge_rules.dart' show SyncLocalItem;
 import 'package:rensi_iptv/services/trakt/trakt_library.dart';
 import 'package:rensi_iptv/services/trakt/trakt_match.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
+import 'package:rensi_iptv/services/trakt/trakt_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 
 /// Identidad de un título que vale con cualquier proveedor. Cada miembro tiene
@@ -62,11 +66,68 @@ class GroupLocalRow {
 /// Puente entre el historial y el catálogo de este aparato y las claves
 /// comunes del grupo.
 class GroupProgress {
-  GroupProgress(this._db, this._library, {String? Function()? preferred})
-      : _preferred = preferred ?? (() => null);
+  GroupProgress(
+    this._db,
+    this._base, {
+    String? Function()? preferred,
+    TraktStore? links,
+    Future<Map<String, int>> Function()? matches,
+  })  : _preferred = preferred ?? (() => null),
+        _links = links,
+        _matches = matches ?? manualMatches;
 
   final AppDatabase _db;
-  final TraktLibrary _library;
+  final TraktLibrary _base;
+
+  /// El almacén de [_base]: sus emparejamientos (los de Trakt) se respetan
+  /// junto a los de las fichas.
+  final TraktStore? _links;
+  final Future<Map<String, int>> Function() _matches;
+
+  /// Lo que el usuario emparejó a mano en una ficha («Corregir
+  /// coincidencia»): `lista|movie|id` o `lista|tv|id` → id de TMDb; 0 =
+  /// «ninguna es correcta».
+  static Future<Map<String, int>> manualMatches() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).get('tmdb.matches');
+      final json = raw is String ? jsonDecode(raw) : null;
+      return {
+        if (json is Map)
+          for (final e in json.entries)
+            if (e.value is int) '${e.key}': e.value as int,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// El catálogo visto con lo que el usuario corrigió a mano, que manda sobre
+  /// lo que dice el proveedor en los dos sentidos: un título sin identidad (o
+  /// con otra) que él ató a una, y uno que el proveedor ata a una que él dijo
+  /// que no es. Vale igual para listas Xtream y M3U.
+  Future<TraktLibrary> get _library async {
+    final manual = await _matches();
+    if (manual.isEmpty) return _base;
+    final store = TraktStore(_NoStorage());
+    final base = _links;
+    if (base != null) {
+      store.links.addAll(base.links);
+      store.ignored.addAll(base.ignored);
+    }
+    for (final e in manual.entries) {
+      for (final (mark, isShow) in const [('|tv|', true), ('|movie|', false)]) {
+        final at = e.key.indexOf(mark);
+        if (at <= 0) continue;
+        store.links[traktLinkKey(
+          isShow: isShow,
+          playlistId: e.key.substring(0, at),
+          id: e.key.substring(at + mark.length),
+        )] = TraktLink(e.value, '', null);
+        break;
+      }
+    }
+    return TraktLibrary(_db, store);
+  }
 
   /// La lista en uso: si un título está en varias, se prefiere esa.
   final String? Function() _preferred;
@@ -85,7 +146,7 @@ class GroupProgress {
     final out = <String, GroupLocalRow>{};
     // De la más antigua a la más reciente: si el mismo título está dos veces
     // (otra calidad, otra lista) queda lo último visto.
-    for (final e in await _library
+    for (final e in await (await _library)
         .resolve([for (final r in rows) WatchHistory.fromDrift(r)])) {
       final key = GroupContent.keyOf(e.id);
       if (key == null) continue;
@@ -128,7 +189,7 @@ class GroupProgress {
     final preferred = _preferred();
     final out = refs.isEmpty
         ? <String, TraktLocalTarget>{}
-        : {...await _library.locate(refs, preferred: preferred)};
+        : {...await (await _library).locate(refs, preferred: preferred)};
     for (final e in titles.entries) {
       final hit = await _byTitle(e.value.title, e.value.year, preferred);
       if (hit != null) out[e.key] = hit;
@@ -199,7 +260,7 @@ class GroupProgress {
       return p.length == 2 ? '${p[1]}|${p[0]}' : k;
     }
 
-    final found = await _library.availableWishes({
+    final found = await (await _library).availableWishes({
       for (final k in listKeys) flip(k),
     });
     return {for (final k in found) flip(k)};
@@ -294,4 +355,12 @@ class GroupProgress {
   }
 
   void announce() => EventBus().emit('history_changed', null);
+}
+
+/// Un almacén que no se guarda: solo presta sus emparejamientos.
+class _NoStorage implements TraktStorage {
+  @override
+  Future<Map<String, dynamic>?> read(String name) async => null;
+  @override
+  Future<void> write(String name, Map<String, dynamic>? value) async {}
 }

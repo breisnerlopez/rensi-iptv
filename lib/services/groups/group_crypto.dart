@@ -26,10 +26,24 @@ abstract final class GroupCode {
       ? code
       : '${code.substring(0, 4)}-${code.substring(4)}';
 
-  /// Lo que se escribió o se leyó de un QR, a código; null si no lo es.
+  /// El enlace que se comparte: el código va tras la almohadilla, que el
+  /// navegador no manda a ningún servidor. Null si la app se compiló sin
+  /// página de invitación: entonces se comparte el código a secas.
+  static String? link(String code, {String base = linkBase}) {
+    final b = base.trim();
+    return b.isEmpty ? null : '${b.split('#').first}#${format(code)}';
+  }
+
+  /// Dónde está publicada la página de invitación (`--dart-define`).
+  static const linkBase = String.fromEnvironment('GRUPOS_LINK_BASE');
+
+  /// Lo que se escribió, se pegó (el código o el enlace entero) o se leyó de
+  /// un QR, a código; null si no lo es.
   static String? parse(String input) {
     var s = input.trim();
     if (s.toLowerCase().startsWith(qrPrefix)) s = s.substring(qrPrefix.length);
+    // De un enlace, lo que va tras la almohadilla.
+    if (s.contains('#')) s = s.substring(s.lastIndexOf('#') + 1);
     final b = StringBuffer();
     for (final ch in s.toUpperCase().split('')) {
       if (ch == '-' || ch == ' ') continue;

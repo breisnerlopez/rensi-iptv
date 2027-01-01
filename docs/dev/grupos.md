@@ -208,7 +208,26 @@ bool isHidden(String key);  Set<String> get hidden;
 - `follow(miId, key)` sirve para seguir en este aparato donde lo dejé en otro mío.
 - `expel(memberId)` quita todos sus aparatos y cambia la clave.
 
-Pendiente, también aditivo: «Ver a la vez». Para probar pantallas sin red:
+«Ver a la vez» (aditivo):
+
+```dart
+// La cita: viaja con la lista, no cuesta lecturas de más.
+List<GroupDate> get dates;       // .key .title .year .at .by — las que vienen, la más cercana primero
+Future<void> proposeDate({required String key, required String title, required DateTime at, int? year});
+Future<void> cancelDate(String key);
+// La cuenta atrás es local: date.at.difference(DateTime.now()). `at` ya viene corregida con la hora del
+// servicio, así que termina a la vez en todos aunque un reloj vaya mal.
+
+// Por dónde va cada uno mientras ve algo: lib/services/groups/group_watch.dart
+final watch = GroupWatch(service);
+await watch.report(key: …, position: …, playing: …);  // llamar a menudo; solo escribe si cambia algo
+await watch.stop();                                    // al salir del reproductor
+final who = await watch.watchers(key: …);              // a petición: UNA consulta
+who.first.positionAt(DateTime.now());                  // «Ponerme donde va Ana», sin volver a preguntar
+```
+
+`GroupWatch` no toca el reproductor: quien lo integre le pasa lo que el reproductor ya sabe y hace el salto.
+Respeta «Pausar lo que comparto» y «No compartir este título». Ver apartado «Ver a la vez». Para probar pantallas sin red:
 `MemoryGroupBackend` y el arnés `test/services/groups/group_harness.dart`.
 
 ## 4. Opciones de alojamiento
@@ -277,6 +296,7 @@ groups/{groupId}/members/{uid}     cabecera: blob cifrado · at: hora del servid
 groups/{groupId}/members/{uid}.p   avances: blob cifrado · at · v
 groups/{groupId}/members/{uid}.l   lista: blob cifrado · at · v
 groups/{groupId}/members/{uid}.k   reparto de la clave nueva (solo vale el de quien lleva el grupo) · at · v
+groups/{groupId}/watch/{uid}       «ver a la vez»: estado cifrado (≤ 2 kB) · at · v
 groups/{groupId}/banned/{uid}      at
 ```
 
@@ -318,6 +338,25 @@ siguiente consulta, guarda las anteriores para leer lo que otros aún no han vue
 lo suyo con la nueva. El quitado no recibe nada: aunque las reglas fallaran, lo nuevo no se abre con su clave.
 Quien entra después con una invitación anterior al cambio la recibe en cuanto quien lleva el grupo lo ve.
 
+### «Ver a la vez»
+
+Versión ligera, sin pausa común: una **cita** con hora y la posibilidad de **ponerse donde va otro**.
+
+- **La cita** es un registro más de la lista (`dates`, por clave de contenido, con la hora de inicio en la
+  del servicio). Llega con la consulta de siempre. La cuenta atrás se calcula en cada aparato contra la hora
+  del servicio: no hay nada que leer mientras corre.
+- **Por dónde va cada uno** va en un canal aparte, `groups/{g}/watch/{uid}`, tras la interfaz
+  `GroupWatchChannel` (tres operaciones; un servicio con tiempo real solo tendría que darlas). No entra en
+  la consulta periódica: quien no está viendo nada a la vez no gasta nada.
+- Cada aparato escribe su estado (`clave`, `posición`, `hora del servicio`, `reproduciendo`) **solo cuando
+  cambia algo**: empezar, pausar, reanudar, o un salto de más de 5 s sobre lo esperado. Mientras se reproduce
+  sin más, los demás calculan `posición + tiempo transcurrido`. El servicio no admite más de una escritura
+  cada 5 s.
+- **«Ponerme donde va Ana»** es una consulta a petición (1 + un documento por quien esté viendo). Una sesión
+  de dos horas con cinco recolocaciones: menos de 20 lecturas (medido en `group_watch_test.dart`).
+- Un estado «reproduciendo» de hace más de 6 h se ignora; al salir del reproductor o del grupo se borra.
+- Es la única parte del grupo que habla con el servicio durante la reproducción, y solo en esos momentos.
+
 ### Reglas de seguridad
 
 El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
@@ -337,7 +376,8 @@ El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
    cualquiera si llevo el grupo.
 7. Cada documento: `blob` ≤ 200 kB (4 kB la cabecera), `at` = hora del servidor y **una escritura por
    minuto** como mucho.
-8. `banned`: solo quien lleva el grupo.
+8. `watch/{uid}`: leer si soy miembro; escribir solo el mío, como mucho cada 5 s; se borra al salir.
+9. `banned`: solo quien lleva el grupo.
 
 Las reglas no pueden limitar por IP ni por ritmo. Google limita por su cuenta las identidades nuevas a 100
 por hora y por IP.
