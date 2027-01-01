@@ -60,7 +60,7 @@ class CompanionRemoteTab extends StatelessWidget {
                     SizedBox.square(
                         dimension: size,
                         child: key(NavCommands.up, loc.mtv_key_up,
-                            Icons.keyboard_arrow_up_rounded)),
+                            RensiIcons.chevronUp)),
                     const SizedBox(height: RensiSpace.s3),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -68,7 +68,7 @@ class CompanionRemoteTab extends StatelessWidget {
                         SizedBox.square(
                             dimension: size,
                             child: key(NavCommands.left, loc.mtv_key_left,
-                                Icons.keyboard_arrow_left_rounded)),
+                                RensiIcons.chevronStart)),
                         SizedBox.square(
                             dimension: size,
                             child: key(NavCommands.ok, loc.mtv_key_ok, null,
@@ -76,14 +76,14 @@ class CompanionRemoteTab extends StatelessWidget {
                         SizedBox.square(
                             dimension: size,
                             child: key(NavCommands.right, loc.mtv_key_right,
-                                Icons.keyboard_arrow_right_rounded)),
+                                RensiIcons.chevronEnd)),
                       ],
                     ),
                     const SizedBox(height: RensiSpace.s3),
                     SizedBox.square(
                         dimension: size,
                         child: key(NavCommands.down, loc.mtv_key_down,
-                            Icons.keyboard_arrow_down_rounded)),
+                            RensiIcons.chevronDown)),
                   ],
                 ),
               ),

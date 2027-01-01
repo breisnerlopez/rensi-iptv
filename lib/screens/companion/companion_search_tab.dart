@@ -15,6 +15,7 @@ import '../../services/commands/areas/companion_commands.dart';
 import 'companion_entry_sheet.dart';
 import 'companion_parts.dart';
 import 'companion_texts.dart';
+import '../../widgets/tv/tv_field_traversal.dart';
 
 class CompanionSearchTab extends StatefulWidget {
   const CompanionSearchTab(this.controller, this.model, {super.key});
@@ -87,7 +88,7 @@ class _CompanionSearchTabState extends State<CompanionSearchTab> {
         Padding(
           padding: const EdgeInsets.fromLTRB(
               RensiSpace.s4, RensiSpace.s3, RensiSpace.s4, RensiSpace.s2),
-          child: TextField(
+          child: TvFieldTraversal(child: TextField(
             key: const ValueKey('companion:search:field'),
             controller: _text,
             textInputAction: TextInputAction.search,
@@ -111,7 +112,7 @@ class _CompanionSearchTabState extends State<CompanionSearchTab> {
             ),
             onChanged: m.setQuery,
             onSubmitted: (_) => m.again(),
-          ),
+          )),
         ),
         Expanded(child: m.hasQuery ? _results(loc) : _library(loc)),
       ],

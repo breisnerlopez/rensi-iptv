@@ -13,6 +13,7 @@ import '../../l10n/localization_extension.dart';
 import '../../services/commands/areas/companion_commands.dart';
 import 'companion_parts.dart';
 import 'companion_texts.dart';
+import '../../widgets/tv/tv_field_traversal.dart';
 
 class CompanionWriteTab extends StatefulWidget {
   const CompanionWriteTab(
@@ -162,7 +163,7 @@ class _CompanionWriteTabState extends State<CompanionWriteTab> {
     final ltr = field.secret ||
         field.kind == RemoteTextKind.url ||
         field.kind == RemoteTextKind.number;
-    Widget input = TextField(
+    Widget input = TvFieldTraversal(child: TextField(
       key: const ValueKey('companion:write:field'),
       controller: _text,
       focusNode: _focus,
@@ -203,7 +204,7 @@ class _CompanionWriteTabState extends State<CompanionWriteTab> {
         setState(() {});
       },
       onSubmitted: (_) => field.canSubmit ? _submit() : null,
-    );
+    ));
     if (ltr) {
       input = Directionality(textDirection: TextDirection.ltr, child: input);
     }

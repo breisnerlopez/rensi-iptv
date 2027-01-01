@@ -77,8 +77,30 @@ void publishTextChanges({AppCommands? commands}) {
   unawaited(_textChanges?.cancel());
   _textChanges = RemoteTextTargets.changes.listen((_) => publish());
   // El foco que pasa a (o sale de) un campo de texto corriente.
-  FocusManager.instance.removeListener(RemoteTextTargets.notifyChanged);
-  FocusManager.instance.addListener(RemoteTextTargets.notifyChanged);
+  FocusManager.instance.removeListener(_onFocusChanged);
+  FocusManager.instance.addListener(_onFocusChanged);
+}
+
+/// El controlador del campo con foco: lo que se escribe en él con el mando
+/// también se avisa, no solo el cambio de campo.
+TextEditingController? _watched;
+
+void _watch(TextEditingController? controller) {
+  if (identical(controller, _watched)) return;
+  try {
+    _watched?.removeListener(RemoteTextTargets.notifyChanged);
+  } catch (_) {/* ya destruido */}
+  _watched = controller;
+  try {
+    controller?.addListener(RemoteTextTargets.notifyChanged);
+  } catch (_) {
+    _watched = null;
+  }
+}
+
+void _onFocusChanged() {
+  _watch(_focusedField()?.widget.controller);
+  RemoteTextTargets.notifyChanged();
 }
 
 /// Deja de avisar del campo enfocado (pruebas, o al apagar el receptor).
@@ -87,7 +109,8 @@ void stopPublishingTextChanges() {
   _textChanges = null;
   _textDebounce?.cancel();
   _textDebounce = null;
-  FocusManager.instance.removeListener(RemoteTextTargets.notifyChanged);
+  FocusManager.instance.removeListener(_onFocusChanged);
+  _watch(null);
 }
 
 /// Las órdenes del compañero con la app de verdad debajo. [enabled] es el
