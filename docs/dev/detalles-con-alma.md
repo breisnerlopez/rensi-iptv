@@ -134,3 +134,104 @@ duda). Lo usan ya:
 de adultos **no ocultada por el dueño tampoco sale** en saludos, «Tu año» ni juegos.
 Límite honesto: es una heurística de nombres (en 10 idiomas). Una categoría de adultos
 con un nombre neutro solo se protege ocultándola o poniéndole candado.
+
+## Cero impacto: reglas y pruebas
+
+Lo que se promete es **cero en arranque, en reposo y en reproducción, medido**. El APK
+sí crece (presupuesto abajo). Con un APK por arquitectura instalado a mano no hay
+código diferido que valga: el «cero» se consigue por construcción.
+
+| Regla | Quién la vigila |
+|---|---|
+| Fuera de `lib/alma/` solo se importa `alma.dart` | `test/alma/estructura_test.dart` |
+| Un juego (`lib/alma/juegos/<juego>/`) solo lo nombra `lib/alma/sala.dart` (constructor de la ruta) | ídem |
+| Ni el arranque, ni el reproductor (`player_widget.dart`, `lib/widgets/player/`, `lib/playback/`), ni Inicio, ni `alma.dart` alcanzan un juego sin cruzar `sala.dart` | ídem (recorre los imports) |
+| `main.dart`, `main_tv.dart` y `service_locator.dart` no nombran «alma» | ídem |
+| En `lib/alma/` (fuera de juegos y sala): sin `Timer`, `Ticker`, `AnimationController`, `addListener`, `listen`, `Future.delayed`, `dart:io`, red, `getIt`, `SharedPreferences.getInstance`, recursos | ídem |
+| Los widgets de un juego se llaman `Juego…` | ídem (para `expectSinJuegos`) |
+| Con el interruptor apagado o la app bloqueada, ningún detalle se monta ni se calcula | `test/alma/cero_impacto_test.dart` |
+| 0 recursos nuevos (`assets/`, `pubspec.yaml`) | `test/alma/presupuesto_test.dart` |
+| Tope de código fuente de `lib/alma` y de textos `alma_*` (alarma temprana) | ídem |
+
+**Todo detalle que no sea un reloj se pinta dentro de `AlmaDetalle`:**
+
+```dart
+AlmaDetalle(builder: (context) {            // pieza: AlmaPieza.detalles por defecto
+  final frase = Alma.of(context).leftOff(h.lastWatched);
+  return frase == null ? null : Text(frase);
+})
+```
+
+Apagado no llama al `builder`. En las pruebas de widgets de cada pieza:
+
+```dart
+import '../alma/cero_impacto.dart';
+AlmaSwitches.debugSet(AlmaSwitches.off);
+await tester.pumpWidget(pantalla);
+expectAlmaApagada(tester);   // ningún AlmaVisible, ningún Juego…, ningún motor de fotogramas
+```
+
+Excepción única a «sin temporizadores»: A2 (hora de fin en pausa), un `Timer` por
+minuto, solo en pausa y con el rótulo visible, cancelado al reanudar. Vive en
+`lib/widgets/player/controls/`, **no** en `lib/alma/`, y lo revisa el ingeniero de
+reproducción.
+
+## Presupuestos
+
+| Qué | Tope | Alarma |
+|---|---|---|
+| APK armeabi-v7a (base: 48 624 705 bytes) | **+250 KB** con todo dentro | +200 KB |
+| Recursos nuevos | **0 archivos** | — |
+| Arranque en frío en la TV | diferencia de medianas **≤ 1 % o ≤ 30 ms** (lo mayor) | — |
+| Memoria en reposo (Inicio, 30 s quieto) | ≤ 1 MB de PSS | — |
+| Memoria por juego abierto | **≤ 15 MB** de PSS sobre Ajustes justo antes de entrar | 10 MB |
+| Resto 10 s después de salir de un juego | **≤ 2 MB** | — |
+| Fluidez | juegos por turnos: sin fotogramas > 32 ms; tiempo real: ≥ 95 % en 16,7 ms o modo degradado | — |
+| Reproducción | mismos fotogramas perdidos ± ruido en 10 min del mismo archivo | — |
+
+Reparto orientativo del APK: detalles y huevos ≤ 60 KB, cada juego ≤ 50 KB, textos
+≤ 40 KB. **Aviso:** solo los textos de los cimientos (26 claves × 10 idiomas) son ya
+31 KB de ARB; con las ~45 frases del tren 2 el reparto de textos no se cumple. Lo que
+manda es el tope total de +250 KB; el reparto hay que revisarlo con la primera medida.
+
+### Cómo se mide
+
+**Tamaño (servidor, sin TV).** Dos APK armeabi-v7a construidos igual, el de la base
+y el de la rama:
+
+```sh
+python3 -I tool/perf/alma_tamano.py BASE.apk RAMA.apk        # falla por encima de +250 KB o con un recurso nuevo
+flutter build apk --release --target-platform android-arm --analyze-size   # atribuye el aumento a lib/alma
+```
+
+**En la TV de 32 bits (2,4 GB).** Con la app QA, una lista ya sembrada y en Inicio
+(`tool/perf/perf_tv.py`; no reproduce nada y solo guarda números):
+
+1. **Arranque en frío A/B:** `python3 -I tool/perf/perf_tv.py SERIE comparar base=BASE.apk alma=RAMA.apk 3`
+   (alterna A B B A A B; mediana de tres pasadas por APK). Pasa si la diferencia de
+   medianas es ≤ 1 % o ≤ 30 ms.
+2. **Memoria en reposo:** en Inicio, 30 s sin tocar, `adb -s SERIE shell dumpsys meminfo info.breisner.rensi.iptv.qa`
+   → «TOTAL PSS». Tres repeticiones por APK, mediana. Pasa con ≤ 1 MB.
+3. **Memoria por juego:** PSS en Ajustes › Acerca de justo antes de entrar; tras 60 s
+   de partida (≤ +15 MB); 10 s después de salir con Atrás, Atrás (≤ +2 MB). Tres
+   repeticiones y mediana.
+4. **Fotogramas:** `adb shell dumpsys gfxinfo info.breisner.rensi.iptv.qa reset`, 60 s
+   de partida, `dumpsys gfxinfo …` → percentiles y «Janky frames».
+5. **Reproducción A/B:** diez minutos del mismo archivo con cada APK; fotogramas
+   perdidos iguales ± ruido, y que «termina a las» y la pausa no repinten fuera de
+   su rótulo.
+6. **Mando:** entrar por la sala de atrás, jugar, Atrás, Atrás; el foco vuelve a la
+   fila de la versión.
+
+Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
+
+### Lo que estas pruebas no cubren (todavía)
+
+- Arrancar la app entera hasta Inicio y contar temporizadores, motores, caché de
+  imágenes y oyentes (la prueba de «ejecución» del diseño): hoy solo se prueba la
+  compuerta. Se añade cuando exista la primera pieza en Inicio.
+- «Al salir no queda nada» de cada juego: la escribe el autor de cada juego.
+- Fijar la lista de pasos de `main`: hoy solo se comprueba que el arranque no
+  nombra «alma».
+- Nada se ha medido aún en la TV: los cimientos no añaden nada que se ejecute al
+  arrancar, pero la cifra hay que tomarla con el APK del tren.

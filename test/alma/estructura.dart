@@ -1,0 +1,149 @@
+// El grafo de imports de `lib/`, para las reglas de estructura de «Detalles
+// con alma». Sin dependencias: lee los archivos y resuelve `import`, `export`
+// y `part` (también los condicionales) dentro del paquete.
+import 'dart:io';
+
+const paquete = 'package:rensi_iptv/';
+
+final _directiva = RegExp(
+    r'''^\s*(?:import|export|part)\s+(?!of\b)[^;]*;''',
+    multiLine: true);
+final _cadena = RegExp(r'''['"]([^'"]+)['"]''');
+
+class Grafo {
+  Grafo(this.raiz) {
+    final lib = Directory('$raiz/lib');
+    for (final f in lib.listSync(recursive: true).whereType<File>()) {
+      if (!f.path.endsWith('.dart')) continue;
+      final rel = f.path.substring(raiz.length + 1).replaceAll('\\', '/');
+      final texto = f.readAsStringSync();
+      fuentes[rel] = texto;
+      imports[rel] = {
+        for (final d in _directiva.allMatches(texto))
+          for (final c in _cadena.allMatches(d[0]!))
+            if (_resolver(rel, c[1]!) case final destino?) destino,
+      };
+    }
+  }
+
+  /// Carpeta del proyecto (la que contiene `lib/`).
+  final String raiz;
+
+  /// `lib/…` → su texto.
+  final Map<String, String> fuentes = {};
+
+  /// `lib/…` → los `lib/…` que nombra.
+  final Map<String, Set<String>> imports = {};
+
+  static String? _resolver(String desde, String uri) {
+    if (uri.startsWith(paquete)) return 'lib/${uri.substring(paquete.length)}';
+    if (uri.contains(':')) return null; // dart:, package: de otros
+    return Uri.parse(desde).resolve(uri).path;
+  }
+
+  /// Todo lo que alcanza [desde] siguiendo imports, sin pasar por [sinCruzar].
+  Set<String> alcance(Iterable<String> desde,
+      {Set<String> sinCruzar = const {}}) {
+    final vistos = <String>{}, cola = [...desde];
+    while (cola.isNotEmpty) {
+      final f = cola.removeLast();
+      if (!vistos.add(f) || sinCruzar.contains(f)) continue;
+      cola.addAll(imports[f] ?? const {});
+    }
+    return vistos;
+  }
+}
+
+const puerta = 'lib/alma/alma.dart';
+
+/// El único archivo que puede nombrar un juego: el constructor de la ruta de
+/// la sala de atrás.
+const sala = 'lib/alma/sala.dart';
+
+bool esDeAlma(String f) => f.startsWith('lib/alma/');
+bool esJuego(String f) =>
+    f.startsWith('lib/alma/juegos/') || f.startsWith('lib/alma/games/');
+
+/// Archivos del arranque: no se tocan para esto.
+const arranque = [
+  'lib/main.dart',
+  'lib/main_tv.dart',
+  'lib/services/service_locator.dart',
+];
+
+/// Lo que no cabe en los cimientos ni en los detalles (todo `lib/alma/` menos
+/// los juegos y la sala): temporizadores, motores de fotogramas, oyentes, E/S
+/// y recursos.
+final prohibido = RegExp(
+    r'\bTimer\b|\bTicker\b|TickerProvider|AnimationController|'
+    r'\.addListener\(|addPostFrameCallback|scheduleFrameCallback|'
+    r'Future\.delayed|Stream(?:Controller|Subscription)\b|\.listen\(|'
+    r'''rootBundle|AssetImage|Image\.(?:asset|network|file)|'''
+    r'''dart:io|package:http|getIt<|SharedPreferences\.getInstance''');
+
+String sinComentarios(String dart) =>
+    dart.replaceAll(RegExp(r'//[^\n]*'), '');
+
+/// Las faltas de [g], una por línea. Vacío = todo en regla.
+List<String> faltas(Grafo g) {
+  final out = <String>[];
+  for (final e in g.imports.entries) {
+    final f = e.key;
+    for (final d in e.value) {
+      // 1. Una sola puerta.
+      if (!esDeAlma(f) && esDeAlma(d) && d != puerta) {
+        out.add('$f importa $d: desde fuera de lib/alma/ solo se importa '
+            '$puerta');
+      }
+      // 2. Los juegos solo los nombra la sala.
+      if (esJuego(d) && !esJuego(f) && f != sala) {
+        out.add('$f importa $d: un juego solo lo nombra $sala');
+      }
+    }
+  }
+  // 3. Ni el arranque, ni el reproductor, ni Inicio, ni la propia puerta
+  //    llegan a un juego si no es cruzando la sala.
+  final raices = [
+    ...arranque,
+    puerta,
+    for (final f in g.fuentes.keys)
+      if (f == 'lib/widgets/player_widget.dart' ||
+          f.startsWith('lib/widgets/player/') ||
+          f.startsWith('lib/playback/') ||
+          f.startsWith('lib/navigation/home/'))
+        f,
+  ].where(g.fuentes.containsKey);
+  for (final f in g.alcance(raices, sinCruzar: {sala}).where(esJuego)) {
+    out.add('$f se alcanza desde el arranque, el reproductor o Inicio sin '
+        'pasar por $sala');
+  }
+  // 4. El arranque no sabe que esto existe.
+  for (final f in arranque) {
+    final texto = sinComentarios(g.fuentes[f] ?? '');
+    if (RegExp(r'\balma', caseSensitive: false).hasMatch(texto)) {
+      out.add('$f nombra «alma»: nada de esto se prepara al arrancar');
+    }
+  }
+  // 5. Fuera de los juegos, nada de temporizadores, motores, oyentes, E/S ni
+  //    recursos.
+  for (final e in g.fuentes.entries) {
+    if (!esDeAlma(e.key) || esJuego(e.key) || e.key == sala) continue;
+    for (final m in prohibido.allMatches(sinComentarios(e.value))) {
+      out.add('${e.key} usa «${m[0]}»: los detalles son funciones puras '
+          '(docs/dev/detalles-con-alma.md)');
+    }
+  }
+  // 6. Los widgets de un juego se llaman `Juego…`: así los reconoce
+  //    `expectSinJuegos`.
+  final clase = RegExp(
+      r'class\s+(\w+)\s+extends\s+(?:Stateless|Stateful)Widget');
+  for (final e in g.fuentes.entries) {
+    if (!esJuego(e.key)) continue;
+    for (final m in clase.allMatches(e.value)) {
+      if (!m[1]!.startsWith('Juego') && !m[1]!.startsWith('_Juego')) {
+        out.add('${e.key}: el widget ${m[1]} debe llamarse Juego…');
+      }
+    }
+  }
+  return out;
+}
