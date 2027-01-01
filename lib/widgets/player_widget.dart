@@ -3918,6 +3918,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
           play: true,
         );
       } else {
+        // También aquí (un canal dentro de su lista, lo habitual): con la pista
+        // puesta después, mpv calla lo adelantado y puede quedarse colgado.
+        await _primeLiveAudio();
+        if (_playerDisposed) return;
         await _player.open(Media(contentItem.url));
       }
       _loadStage = 'ready';

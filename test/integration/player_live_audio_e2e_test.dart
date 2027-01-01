@@ -147,20 +147,6 @@ void main() {
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
-  testWidgets('con inglés preferido, el canal ya abre en inglés', (t) async {
-    await UserPreferences.setAudioTrack('eng');
-    final d = _DosPistas(t);
-    await d.abre();
-    await d.hasta(() => d.posicion.inSeconds >= 2, 20);
-    final tarda = await d.hastaQueSuene(30);
-    debugPrint('PREFERIDA en $tarda s');
-    expect(await d.lee('aid'), '2');
-    expect(tarda, lessThan(4));
-    expect(d.peticiones, 1);
-    await d.para();
-    await disposePlayerCleanly(t);
-  }, timeout: const Timeout(Duration(seconds: 90)));
-
   testWidgets('«Sin audio» no se queda puesto: se quita al cambiar de canal, '
       'al elegir otra pista y al abrir después una película', (t) async {
     final d = _DosPistas(t);
@@ -215,4 +201,20 @@ void main() {
     expect(await d.lee('mute'), 'no');
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 150)));
+
+  // La última: cerrado a los 4 s, el reproductor que se abra justo después en
+  // este banco (libmpv de escritorio) no llega a abrir. Sin causa todavía.
+  testWidgets('con inglés preferido, el canal ya abre en inglés', (t) async {
+    await UserPreferences.setAudioTrack('eng');
+    final d = _DosPistas(t);
+    await d.abre();
+    await d.hasta(() => d.posicion.inSeconds >= 2, 20);
+    final tarda = await d.hastaQueSuene(30);
+    debugPrint('PREFERIDA en $tarda s');
+    expect(await d.lee('aid'), '2');
+    expect(tarda, lessThan(4));
+    expect(d.peticiones, 1);
+    await d.para();
+    await disposePlayerCleanly(t);
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }
