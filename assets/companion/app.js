@@ -86,7 +86,7 @@
 
   /** Dónde se lee una nota: en la hoja abierta (lo de debajo queda inerte). */
   function sitio(clase, id) {
-    var abierta = $('hoja').open ? $('hoja') : ($('video').open ? $('video') : null);
+    var abierta = abierto($('hoja')) ? $('hoja') : (abierto($('video')) ? $('video') : null);
     return abierta ? abierta.querySelector('.' + clase) : $(id);
   }
 
@@ -551,14 +551,18 @@
 
   // Hojas: un diálogo con pila, para volver de un episodio a su lista.
 
+  // Por el atributo y no por la propiedad: en un navegador sin `<dialog>` la
+  // hoja se abre igual (sin fondo modal) y tiene que poder cerrarse.
+  function abierto(d) { return d.hasAttribute('open'); }
+
   function abrirDialogo(d) {
-    if (d.open) return;
+    if (abierto(d)) return;
     if (typeof d.showModal === 'function') d.showModal();
     else d.setAttribute('open', '');
   }
 
   function cerrarDialogo(d) {
-    if (!d.open) return;
+    if (!abierto(d)) return;
     if (typeof d.close === 'function') d.close();
     else d.removeAttribute('open');
   }
@@ -884,7 +888,7 @@
     if (!d) {
       if (video) {
         video = null;
-        var abierta = $('video').open;
+        var abierta = abierto($('video'));
         // La hoja de un vídeo que ya no está se cierra, y se dice por qué
         // (en la página: la hoja cerrada ya no se lee).
         if (abierta) { cerrarHojas(); decir(t('err_nothing')); }
@@ -1386,7 +1390,7 @@
     window.addEventListener('pageshow', function (ev) { if (ev.persisted) alVolver(); });
     window.addEventListener('online', function () { enlace.despertar(); });
     window.addEventListener('offline', function () { pintarFase(); });
-    setInterval(function () { if ($('video').open) pintarTiempo(); }, 500);
+    setInterval(function () { if (abierto($('video'))) pintarTiempo(); }, 500);
   }
 
   function sinTextos(idioma) {

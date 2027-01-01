@@ -71,7 +71,10 @@ class PageTv {
         commands: commands,
         sessions: sessions,
         enabled: () => self.on,
-        pages: servePages());
+        pages: servePages(),
+        // La batería pide 40 órdenes seguidas; la página nunca va tan deprisa
+        // (el freno de verdad, 20 por segundo, lo prueba hub_gate_test).
+        maxCallsPerSecond: 500);
     final lan =
         (await LanListener.open(addresses: [InternetAddress.loopbackIPv4]))!;
     lan.requests.listen(gate.handle);

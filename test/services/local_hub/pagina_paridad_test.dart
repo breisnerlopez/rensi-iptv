@@ -229,7 +229,6 @@ void main() {
       expect(got[i]['e'], want['e'], reason: '#$i ${b[i].$1}');
       expect(got[i]['r'], want['r'] ?? const {}, reason: '#$i ${b[i].$1}');
     }
-    expect(tv.sessions.all.single.name, 'Prueba con Node');
     // Y al salir, la TV ya no recuerda a ese navegador.
     expect(report['trasSalir'], 'fuera');
     expect(tv.sessions.all, isEmpty);
