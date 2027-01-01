@@ -40,6 +40,8 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/get_playlist_type.dart';
 import 'package:rensi_iptv/utils/subtitle_configuration.dart';
 
+import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
+
 import 'player_controls_delegate.dart';
 import '../player_category_gate.dart';
 import 'player_links.dart';
@@ -62,6 +64,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     this.canRecord,
     this.isRecording,
     this.onToggleRecording,
+    this.recordingSince,
+    this.shift,
     this.isCastReceiver = false,
   }) {
     _snapshot = ValueNotifier(_build());
@@ -117,6 +121,10 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   final bool Function()? canRecord;
   final bool Function()? isRecording;
   final VoidCallback? onToggleRecording;
+  final DateTime? Function()? recordingSince;
+
+  /// Retroceso en directo del canal abierto; null si el reproductor no lo lleva.
+  final LiveShiftHost? shift;
   final bool isCastReceiver;
 
   /// Retrasos, modo noche y diálogos: los guarda y aplica esta sesión. Null si el
@@ -177,6 +185,12 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   ValueListenable<PlayerProgress> get progress => _progress;
   @override
   ValueListenable<PlayerControlsSettings> get settings => _settings;
+  static final ValueNotifier<LiveShift?> _noShift = ValueNotifier(null);
+  @override
+  ValueListenable<LiveShift?> get liveShift => shift?.state ?? _noShift;
+
+  @override
+  void shiftTo(Duration behind) => unawaited(shift?.seekBehind(behind));
 
   /// Algo cambió en `PlayerWidget` que no llega por un stream del motor.
   void refresh() => _refresh();
@@ -342,6 +356,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       sleepRemaining: SleepTimerService.instance.remaining.value,
       canRecord: canRecord?.call() ?? false,
       recording: isRecording?.call() ?? false,
+      recordingSince: recordingSince?.call(),
       incognito: _incognito,
       canOpenExternal: ExternalPlayerService.isSupported,
       canExitAtEnd: !isCastReceiver,
@@ -665,6 +680,11 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   void goLive() {
     _pauseTimer?.cancel();
     _paused = false;
+    if (shift?.state.value != null) {
+      // Lo guardado sigue ahí: basta con saltar al borde.
+      unawaited(shift!.goLive());
+      return _refresh();
+    }
     onReopen();
     _refresh();
   }

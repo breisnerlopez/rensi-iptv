@@ -1,0 +1,79 @@
+// Lo que `PlayerWidget` tiene del retroceso en directo: una sola pieza que se
+// crea con el reproductor, se prepara antes de abrir el canal y se suelta con él.
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
+
+import 'live_shift.dart';
+import 'live_shift_session.dart';
+
+class LiveShiftHost {
+  LiveShiftHost({
+    required this.player,
+    required this.isLive,
+    required this.onReopen,
+    this.onNotice,
+  });
+
+  final Player player;
+  final bool isLive;
+
+  /// Reabre el canal en el directo.
+  final VoidCallback onReopen;
+  final void Function(LiveShiftNotice notice)? onNotice;
+
+  /// Lo que pinta la interfaz; null = sin retroceso ahora mismo.
+  final ValueNotifier<LiveShift?> state = ValueNotifier(null);
+
+  LiveShiftSession? _session;
+  bool _disposed = false;
+
+  /// El ajuste está encendido y cabe en este aparato.
+  bool get active => _session != null && !_session!.exhausted;
+
+  /// Desde dónde grabar para conservar lo ya guardado.
+  double? get oldestPts => _session?.oldestPts;
+
+  /// Cuánto hay guardado ahora.
+  Duration get available => state.value?.available ?? Duration.zero;
+
+  /// Antes de abrir el canal: si el ajuste está encendido, la caché va a disco.
+  /// Con él apagado no toca nada del motor.
+  Future<void> prepare() async {
+    if (!isLive || _disposed || player.platform is! NativePlayer) return;
+    try {
+      final minutes = await liveShiftMinutes.read();
+      if (minutes <= 0 || _disposed) return;
+      final session = await LiveShiftSession.open(
+        engine: MpvLiveShiftEngine(player, onReopen: onReopen),
+        minutes: minutes,
+        onNotice: onNotice,
+      );
+      if (session == null) return;
+      if (_disposed) return unawaited(session.dispose());
+      _session = session;
+      session.state.addListener(_forward);
+      await session.applyOptions();
+    } catch (_) {
+      // Sin retroceso el canal se ve igual.
+    }
+  }
+
+  void _forward() {
+    if (!_disposed) state.value = _session?.state.value;
+  }
+
+  Future<void> seekBehind(Duration behind) async =>
+      _session?.seekBehind(behind);
+
+  Future<void> goLive() async => _session?.goLive();
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _session?.state.removeListener(_forward);
+    await _session?.dispose();
+  }
+}

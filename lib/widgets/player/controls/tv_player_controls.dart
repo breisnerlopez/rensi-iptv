@@ -15,6 +15,7 @@ import 'track_labels.dart';
 import 'tv_live_banner.dart';
 import 'tv_player_controller.dart';
 import 'tv_player_parts.dart';
+import 'tv_recording_mark.dart';
 import 'tv_side_panel.dart';
 import 'tv_transport.dart';
 
@@ -175,6 +176,22 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
               ),
             ),
           ),
+        ),
+      // Viendo algo de hace un rato, que se sepa aunque no haya nada abierto.
+      if (layer == TvPlayerLayer.none && c.shift != null && !c.shift!.atLive)
+        Positioned(
+          key: const ValueKey('player_shift_mark'),
+          left: x + (c.showPausedMark ? 48 : 0),
+          top: PlayerTokens.safeY + 6,
+          child: IgnorePointer(
+              child: TvBadge(liveShiftBehindLabel(c.shift!.behind))),
+        ),
+      if (c.snap.recordingSince case final since?)
+        Positioned(
+          right: x,
+          top: PlayerTokens.safeY + (c.numberEntry.isNotEmpty ? 56 : 0),
+          child: IgnorePointer(
+              child: TvRecordingMark(since: since, label: c.loc.ret_rec)),
         ),
       if (bars)
         Positioned.fill(

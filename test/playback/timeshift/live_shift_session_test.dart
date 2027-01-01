@@ -1,0 +1,300 @@
+// La sesión del retroceso contra un motor de mentira: un canal de 1 MB/s.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+
+const gb = 1024 * 1024 * 1024;
+const mb = 1024 * 1024;
+
+class FakeEngine implements LiveShiftEngine {
+  final props = <String, String>{
+    'cache-on-disk': 'no',
+    'demuxer-max-bytes': '134217728',
+    'demuxer-max-back-bytes': '33554432',
+    'cache-secs': '3600.000000',
+    'demuxer-cache-dir': '',
+    'demuxer-cache-unlink-files': 'immediate',
+    'pause': 'no',
+  };
+  final log = <String>[];
+
+  /// Segundos de emisión recibidos y posición de la imagen.
+  double end = 0;
+  double pos = 0;
+  double start = 0;
+  int fileBytes = 0;
+  int reopened = 0;
+
+  void advance(int seconds) {
+    end += seconds;
+    fileBytes += seconds * mb;
+    if (props['pause'] != 'yes') pos += seconds;
+  }
+
+  @override
+  Future<String> read(String name) async => switch (name) {
+        'time-pos' => '$pos',
+        'demuxer-cache-state' => '{"cache-end":$end,"total-bytes":${(end - start) * 20000 ~/ 1},'
+            '"file-cache-bytes":$fileBytes,'
+            '"seekable-ranges":[{"start":$start,"end":$end}]}',
+        _ => props[name] ?? '',
+      };
+
+  @override
+  Future<void> write(String name, String value) async {
+    props[name] = value;
+    log.add('$name=$value');
+  }
+
+  @override
+  Future<void> seek(double seconds) async {
+    log.add('seek ${seconds.toStringAsFixed(1)}');
+    pos = seconds;
+  }
+
+  @override
+  Future<void> play() async {
+    log.add('play');
+    props['pause'] = 'no';
+  }
+
+  @override
+  void reopen() {
+    reopened++;
+    end = 0;
+    pos = 0;
+    start = 0;
+    fileBytes = 0;
+  }
+}
+
+void main() {
+  late Directory dir;
+  late FakeEngine engine;
+  late DateTime now;
+  final punched = <(int, int)>[];
+  final notices = <LiveShiftNotice>[];
+  var punchWorks = true;
+  int? free = 50 * gb;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('retroceso');
+    engine = FakeEngine();
+    now = DateTime(2027, 1, 1, 21);
+    punched.clear();
+    notices.clear();
+    punchWorks = true;
+    free = 50 * gb;
+    LiveShiftSession.directoryOverride = () async => dir;
+  });
+  tearDown(() {
+    LiveShiftSession.directoryOverride = null;
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  });
+
+  LiveShiftSession make({int minutes = 15, int budget = 10 * gb}) {
+    File('${dir.path}/mpv-cache-x.dat').writeAsBytesSync([0]);
+    return LiveShiftSession(
+      engine: engine,
+      minutes: minutes,
+      directory: dir,
+      budgetBytes: budget,
+      clock: () => now,
+      freeSpace: (_) async => free,
+      punch: (path, offset, length) async {
+        punched.add((offset, length));
+        return punchWorks;
+      },
+      onNotice: notices.add,
+    );
+  }
+
+  /// [seconds] de emisión, un paso del vigilante por segundo.
+  Future<void> live(LiveShiftSession s, int seconds) async {
+    for (var i = 0; i < seconds; i++) {
+      engine.advance(1);
+      now = now.add(const Duration(seconds: 1));
+      await s.tick();
+    }
+  }
+
+  test('sin sitio no se abre, y lo dice', () async {
+    final s = await LiveShiftSession.open(
+      engine: engine,
+      minutes: 30,
+      freeSpace: (_) async => gb + 20 * mb,
+      onNotice: notices.add,
+    );
+    expect(s, isNull);
+    expect(notices, [LiveShiftNotice.noSpace]);
+    expect(engine.log, isEmpty); // el motor, intacto
+  });
+
+  test('abrir barre lo que dejó un cierre brusco', () async {
+    File('${dir.path}/mpv-cache-viejo.dat').writeAsBytesSync(List.filled(64, 1));
+    final s = await LiveShiftSession.open(
+        engine: engine, minutes: 15, freeSpace: (_) async => 20 * gb);
+    expect(s, isNotNull);
+    expect(dir.listSync(), isEmpty);
+    await s!.dispose();
+  });
+
+  test('pone la caché en disco, en su carpeta, y recibe toda la ventana',
+      () async {
+    final s = make(minutes: 30);
+    await s.applyOptions();
+    expect(engine.props['cache-on-disk'], 'yes');
+    expect(engine.props['demuxer-cache-dir'], dir.path);
+    expect(engine.props['demuxer-cache-unlink-files'], 'whendone');
+    expect(int.parse(engine.props['cache-secs']!), greaterThan(30 * 60));
+    await s.dispose();
+  });
+
+  test('en directo: cero de retraso y lo disponible crece con el reloj',
+      () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3; // el motor lleva 3 s por delante de la imagen
+    await live(s, 120);
+    final v = s.state.value!;
+    expect(v.atLive, isTrue);
+    expect(v.behind, Duration.zero);
+    expect(v.available.inSeconds, inInclusiveRange(110, 120));
+    expect(punched, isEmpty);
+    await s.dispose();
+  });
+
+  test('retroceder, volver al borde y no pasar de lo guardado', () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 300);
+    await s.seekBehind(const Duration(seconds: 60));
+    expect(engine.log.last, 'seek 240.0'); // 303 − 3 − 60
+    expect(s.state.value!.behind, const Duration(seconds: 60));
+    await live(s, 5);
+    expect(s.state.value!.behind.inSeconds, inInclusiveRange(59, 61));
+    expect(s.state.value!.atLive, isFalse);
+
+    await s.seekBehind(const Duration(hours: 2));
+    final seek = double.parse(engine.log.last.split(' ').last);
+    expect(seek, greaterThanOrEqualTo(0));
+    expect(s.state.value!.behind, s.state.value!.available);
+
+    await s.goLive();
+    expect(engine.log.last, 'play');
+    await live(s, 5);
+    expect(s.state.value!.atLive, isTrue);
+    await s.dispose();
+  });
+
+  test('pausar: el retraso crece y al reanudar sigue donde estaba', () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 60);
+    engine.props['pause'] = 'yes';
+    await live(s, 90);
+    expect(s.state.value!.behind.inSeconds, inInclusiveRange(88, 91));
+    engine.props['pause'] = 'no';
+    await live(s, 30);
+    expect(s.state.value!.behind.inSeconds, inInclusiveRange(88, 91));
+    expect(engine.log.where((l) => l.startsWith('seek')), isEmpty);
+    await s.dispose();
+  });
+
+  test('pausa más larga que la ventana: la imagen sigue y se avisa', () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 30);
+    engine.props['pause'] = 'yes';
+    await live(s, 15 * 60 + 5);
+    expect(engine.props['pause'], 'no');
+    expect(notices, contains(LiveShiftNotice.pauseLimit));
+    await s.dispose();
+  });
+
+  test('pasada la ventana libera el principio del archivo', () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 20 * 60);
+    expect(punched, isNotEmpty);
+    final (offset, length) = punched.last;
+    expect(offset, 0);
+    // Queda la ventana (900 s) más la holgura, a 1 MB/s.
+    expect(20 * 60 * mb - length, inInclusiveRange(940 * mb, 955 * mb));
+    expect(s.trimmer.liveBytes, lessThan(960 * mb));
+    expect(s.state.value!.available, const Duration(minutes: 15));
+    expect(engine.reopened, 0);
+    await s.dispose();
+  });
+
+  test('plan B: si no se puede liberar, al llegar al tope empieza de nuevo',
+      () async {
+    punchWorks = false;
+    final s = make(budget: 1200 * mb);
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 17 * 60);
+    expect(s.trimmer.canFree, isFalse);
+    expect(engine.reopened, 0);
+    await live(s, 3 * 60 + 2);
+    expect(engine.reopened, 1);
+    expect(notices, contains(LiveShiftNotice.restarted));
+    // Y vuelve a contar desde cero.
+    await live(s, 30);
+    expect(s.state.value!.available.inSeconds, lessThan(40));
+    expect(s.trimmer.liveBytes, lessThan(45 * mb));
+    await s.dispose();
+  });
+
+  test('el aparato se queda sin sitio: se apaga y devuelve la caché a memoria',
+      () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 60);
+    free = 200 * mb; // otra cosa llenó la memoria
+    await live(s, 20);
+    expect(s.exhausted, isTrue);
+    expect(s.state.value, isNull);
+    expect(notices, [LiveShiftNotice.noSpace]);
+    expect(engine.reopened, 1);
+    await s.applyOptions(); // la reapertura
+    expect(engine.props['cache-on-disk'], 'no');
+    expect(engine.props['demuxer-max-bytes'], '134217728');
+    expect(engine.props['demuxer-max-back-bytes'], '33554432');
+    await s.dispose();
+  });
+
+  test('cambio de canal (archivo nuevo): lo guardado empieza de cero', () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 200);
+    engine
+      ..end = 5000
+      ..pos = 4998
+      ..start = 4998
+      ..fileBytes = 0;
+    await live(s, 10);
+    expect(s.state.value!.available.inSeconds, lessThan(12));
+    expect(s.state.value!.atLive, isTrue);
+    await s.dispose();
+  });
+
+  test('ajusta el índice en memoria a la ventana', () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 125);
+    // 20 KB/s × (900 + 180) s × 1,3 ≈ 28 MB.
+    final cap = int.parse(engine.props['demuxer-max-bytes']!);
+    expect(cap, inInclusiveRange(16 * mb, 40 * mb));
+    await s.dispose();
+  });
+}

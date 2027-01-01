@@ -69,6 +69,7 @@ class TvPlayerController extends ChangeNotifier {
     delegate.snapshot.addListener(_onSnapshot);
     delegate.progress.addListener(_onProgress);
     delegate.settings.addListener(_onSettings);
+    delegate.liveShift.addListener(_onShift);
     _applyAutoAdvance();
   }
 
@@ -266,7 +267,8 @@ class TvPlayerController extends ChangeNotifier {
       (_layer != TvPlayerLayer.none ||
           _prompt != TvPlayerPrompt.none ||
           _number.isNotEmpty ||
-          _seek.isActive);
+          _seek.isActive ||
+          _shiftTarget != null);
 
   /// En pausa y sin nada encima: la vista pone una marca para que la imagen
   /// parada no parezca un cuelgue.
@@ -298,7 +300,8 @@ class TvPlayerController extends ChangeNotifier {
 
   List<String> get optionIds => _snap.isLive
       ? [
-          if (_snap.paused) 'go_live',
+          if (shift == null ? _snap.paused : !shift!.atLive) 'go_live',
+          if (shift != null) 'pause',
           'audio',
           'subs',
           'fit',
@@ -428,6 +431,7 @@ class TvPlayerController extends ChangeNotifier {
           if (!repeat) togglePause();
           return KeyEventResult.handled;
         }
+        if (_shiftKey(key, repeat)) return KeyEventResult.handled;
         if (_promptKey(key, repeat, isArrow)) return KeyEventResult.handled;
       case TvPlayerLayer.pauseInfo:
       case TvPlayerLayer.dimmed:
@@ -538,6 +542,11 @@ class TvPlayerController extends ChangeNotifier {
       _notify();
       return true;
     }
+    if (_shiftTarget != null) {
+      _cancelShift();
+      _notify();
+      return true;
+    }
     switch (_layer) {
       case TvPlayerLayer.stillThere:
         delegate.exit();
@@ -598,7 +607,7 @@ class TvPlayerController extends ChangeNotifier {
       case PlayerAction.playPause:
         togglePause();
       case PlayerAction.play:
-        if (_snap.isLive && _snap.paused) {
+        if (_snap.isLive && _snap.paused && shift == null) {
           _backToLive();
         } else {
           _resume();
@@ -654,7 +663,8 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   void togglePause() {
-    if (_snap.isLive && _snap.paused) {
+    // Con retroceso, un directo en pausa sigue donde se dejó.
+    if (_snap.isLive && _snap.paused && shift == null) {
       _backToLive();
       return;
     }
@@ -673,6 +683,7 @@ class TvPlayerController extends ChangeNotifier {
   }
 
   void _backToLive() {
+    _cancelShift();
     delegate.goLive();
     if (_layer == TvPlayerLayer.options) _close();
     _showBanner();
@@ -955,6 +966,83 @@ class TvPlayerController extends ChangeNotifier {
           _backToLive();
         }
     }
+  }
+
+  // --- Retroceso en directo -------------------------------------------------------
+
+  /// Lo guardado del canal; null con el ajuste apagado o sin nada aún.
+  LiveShift? get shift => _snap.isLive ? delegate.liveShift.value : null;
+
+  Duration? _shiftTarget;
+  Timer? _shiftTimer;
+  int _shiftRepeats = 0;
+  bool? _shiftWasLive;
+
+  /// Cuánto por detrás del directo pinta la barra: el destino del salto en
+  /// curso o lo que se está viendo.
+  Duration get shiftBehind => _shiftTarget ?? shift?.behind ?? Duration.zero;
+
+  /// Hay un salto dentro del directo que aún no se ha aplicado.
+  bool get isShifting => _shiftTarget != null;
+
+  void _onShift() {
+    final live = shift?.atLive;
+    final changed = live != _shiftWasLive;
+    _shiftWasLive = live;
+    if (changed &&
+        _layer == TvPlayerLayer.options &&
+        !optionIds.contains(_optionFocus)) {
+      _optionFocus = optionIds.first;
+    }
+    // Sin nada en pantalla y en directo, el segundero no repinta.
+    if (changed || _layer != TvPlayerLayer.none || live == false) _notify();
+  }
+
+  /// IZQUIERDA y DERECHA, con el vídeo limpio o el banner: saltar en lo guardado.
+  bool _shiftKey(LogicalKeyboardKey key, bool repeat) {
+    final s = shift;
+    if (s == null) return false;
+    final forward = key == LogicalKeyboardKey.arrowRight;
+    if (!forward && key != LogicalKeyboardKey.arrowLeft) return false;
+    final from = _shiftTarget ?? s.behind;
+    if (forward && from < liveShiftEdge) {
+      if (!repeat) showToast(loc.ret_already_live);
+      return true;
+    }
+    if (!forward && s.available < const Duration(seconds: 10)) {
+      if (!repeat) showToast(loc.ret_nothing_yet);
+      return true;
+    }
+    _shiftRepeats = repeat ? _shiftRepeats + 1 : 0;
+    // Mantener pulsado acelera: 10 s, luego 30 s, luego 1 min por paso.
+    final step = _shiftRepeats > 24
+        ? const Duration(minutes: 1)
+        : _shiftRepeats > 8
+            ? const Duration(seconds: 30)
+            : settings.seekStep;
+    var target = forward ? from - step : from + step;
+    if (target < liveShiftEdge) target = Duration.zero;
+    if (target > s.available) target = s.available;
+    _shiftTarget = target;
+    _shiftTimer?.cancel();
+    _shiftTimer = Timer(seekCommitDelay, _commitShift);
+    _showBanner();
+    return true;
+  }
+
+  void _commitShift() {
+    final target = _shiftTarget;
+    _shiftTimer?.cancel();
+    _shiftTarget = null;
+    if (target == null) return;
+    delegate.shiftTo(target);
+    _arm();
+    _notify();
+  }
+
+  void _cancelShift() {
+    _shiftTimer?.cancel();
+    _shiftTarget = null;
   }
 
   // --- Salto ----------------------------------------------------------------------
@@ -1314,6 +1402,8 @@ class TvPlayerController extends ChangeNotifier {
     switch (id) {
       case 'go_live':
         _backToLive();
+      case 'pause':
+        togglePause();
       case 'audio':
         openPanel(TvPanelKind.audio);
       case 'subs':
@@ -1685,7 +1775,7 @@ class TvPlayerController extends ChangeNotifier {
   /// Enseña u oculta «Volver al directo» según lleve parado el canal.
   void _armBackToLive() {
     _backToLiveTimer?.cancel();
-    if (_snap.isLive && _snap.paused) {
+    if (_snap.isLive && _snap.paused && shift == null) {
       _backToLiveTimer = Timer(backToLiveDelay, () {
         if (delegate.phase != PlayerPhase.ready) return;
         _prompt = TvPlayerPrompt.backToLive;
@@ -1935,6 +2025,8 @@ class TvPlayerController extends ChangeNotifier {
     delegate.snapshot.removeListener(_onSnapshot);
     delegate.progress.removeListener(_onProgress);
     delegate.settings.removeListener(_onSettings);
+    delegate.liveShift.removeListener(_onShift);
+    _shiftTimer?.cancel();
     for (final t in [
       _seekTimer, _landingTimer, _skipIntroTimer, _zapTimer, _programmeTimer,
       _numberTimer, _toastTimer, _hideTimer, _pauseInfoTimer, _dimTimer,

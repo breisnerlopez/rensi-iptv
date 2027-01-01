@@ -414,16 +414,11 @@ void main() {
   });
 
   group('grabación (DVR)', () {
-    testReproductor('sin el ajuste experimental no hay botón', (b) async {
-      await directoReproduciendo(b);
-      expect(find.byIcon(Icons.fiber_manual_record), findsNothing);
-    });
-    testReproductor('con él, botón solo en directo', prefs: {
-      'dvr_experimental_enabled': true,
-    }, (b) async {
+    testReproductor('en directo hay botón de grabar, sin interruptor', (b) async {
       await directoReproduciendo(b);
       expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
     });
+  });
   });
 
   testReproductor('entrar en imagen flotante cierra las capas', (b) async {

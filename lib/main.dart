@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
@@ -84,6 +85,7 @@ Future<void> main() async {
   startEpgBackground();
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
+  unawaited(LiveShiftSession.sweep()); // restos del retroceso tras un cierre brusco
   unawaited(GlyphGuard.install()); // letras que el motor deja en blanco
   runApp(
     MultiProvider(

@@ -1,16 +1,85 @@
+import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/screens/recordings_screen.dart';
+import 'package:rensi_iptv/services/downloads/download_storage.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 
+import '../registry/settings_category.dart';
 import '../registry/settings_entry.dart';
+import '../settings_actions.dart';
+import '../settings_dialogs.dart';
+import '../settings_store.dart';
 
 const _playback = SettingSection.playback;
 const _touch = SettingAudience.touchOnly;
 
 String speedLabel(double s) => s == s.roundToDouble() ? '${s.round()}×' : '$s×';
 
+/// Dónde se graba: la memoria del aparato o la carpeta de la app en una unidad
+/// externa. Las pruebas ponen las suyas.
+@visibleForTesting
+Future<List<(String path, String? volume, int? free)>> Function()
+    recordingTargets = _recordingTargets;
+
+Future<List<(String, String?, int?)>> _recordingTargets() async => [
+      for (final v in await DownloadStorage().volumes())
+        v.isInternal
+            ? ('', null, v.freeBytes)
+            : ('${v.directory.parent.path}/recordings', v.id, v.freeBytes),
+    ];
+
+String _gb(int? bytes) =>
+    bytes == null ? '?' : (bytes / (1024 * 1024 * 1024)).toStringAsFixed(1);
+
+Future<void> _chooseRecordingFolder(
+    BuildContext context, SettingsStore store) async {
+  final loc = context.loc;
+  final targets = await recordingTargets();
+  if (!context.mounted) return;
+  final current = '${store.value('rec_location', '')}';
+  final chosen = await askSettingChoice<String>(
+    context,
+    title: loc.ret_rec_location,
+    options: [
+      for (final (path, volume, free) in targets)
+        (
+          path,
+          '${volume == null ? loc.ret_loc_internal : loc.ret_loc_external(volume)}'
+              ' · ${loc.ret_free(_gb(free))}',
+        ),
+    ],
+    current: targets.any((t) => t.$1 == current) ? current : '',
+  );
+  if (chosen != null) await store.write('rec_location', chosen);
+}
+
 final playbackEntries = <SettingsEntry>[
+  ActionEntry(
+    id: 'recordings',
+    category: SettingsCategory.of(_playback),
+    order: 42,
+    title: (loc) => loc.ret_recordings,
+    help: (loc) => loc.ret_recordings_help,
+    opens: true,
+    onPressed: (context, _) =>
+        pushSettingsPage<void>(context, const RecordingsScreen()),
+  ),
+  ActionEntry(
+    id: 'rec_location',
+    category: SettingsCategory.of(_playback),
+    order: 43,
+    title: (loc) => loc.ret_rec_location,
+    help: (loc) => loc.ret_rec_location_help,
+    value: (loc, s) =>
+        s.value('rec_location', '') == '' ? loc.ret_loc_internal : null,
+    subtitle: (loc, s) {
+      final path = '${s.value('rec_location', '')}';
+      return path == '' ? null : path;
+    },
+    onPressed: _chooseRecordingFolder,
+  ),
   prefEntry(
     'video_decoder_mode',
     SettingDescriptor<String>.choice(
