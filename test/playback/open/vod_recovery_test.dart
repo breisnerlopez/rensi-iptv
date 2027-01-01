@@ -102,6 +102,16 @@ void main() {
       ], [2, 5, 8, 11]);
     });
 
+    test('«no deja» tras un corte se confirma dos veces; lo demás, una', () {
+      expect(
+          VodRecovery.refusalsToStop(OpenFailure.refused, wasPlaying: true), 2);
+      expect(
+          VodRecovery.refusalsToStop(OpenFailure.missing, wasPlaying: true), 1);
+      for (final f in [OpenFailure.refused, OpenFailure.missing]) {
+        expect(VodRecovery.refusalsToStop(f, wasPlaying: false), 1);
+      }
+    });
+
     test('solo lo pasajero se reintenta', () {
       for (final estado in [null, 500, 502, 503, 429, 408, 200, 206]) {
         expect(VodRecovery.after(OpenFailure.of(estado)), VodStep.retry,

@@ -103,8 +103,10 @@ abstract final class VodRecovery {
   /// Respuestas seguidas de «no deja» o «no existe» para dejar de insistir.
   /// Tras un corte, dos (de dos reaperturas distintas): el proveedor que aún
   /// cuenta la conexión recién cortada contesta 403 unos segundos, y eso se
-  /// pasa solo. Al abrir basta una, ya con dos aperturas fallidas.
-  static int refusalsToStop({required bool wasPlaying}) => wasPlaying ? 2 : 1;
+  /// pasa solo. Al abrir basta una, ya con dos aperturas fallidas; y también
+  /// si lo que contesta es que no existe, que no es cosa de conexiones.
+  static int refusalsToStop(OpenFailure failure, {required bool wasPlaying}) =>
+      wasPlaying && failure == OpenFailure.refused ? 2 : 1;
 
   /// ¿Acabó de verdad? [reached]: hasta dónde se vio; [total]: lo que dura
   /// (cero si no se sabe, y entonces no hay cómo dudar).

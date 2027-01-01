@@ -250,16 +250,19 @@ void main() {
   });
 
   for (final estado in [401, 403, 404, 410]) {
+    // «No deja» puede ser la conexión recién cortada, que aún cuenta: dos
+    // veces. «No existe» no es cosa de conexiones: a la primera.
+    final veces = estado == 401 || estado == 403 ? 2 : 1;
     testReproductor(
-        'a mitad pasa a contestar $estado: lo confirma dos veces y para',
-        (b) async {
+        'a mitad pasa a contestar $estado: lo confirma '
+        '${veces == 2 ? 'dos veces' : 'una vez'} y para', (b) async {
       await peliculaReproduciendo(b);
       final preguntas = _cuentaPreguntas(b);
       b.motor.estadoHttp = estado;
       b.motor.ordenes.clear();
       await _falla(b, 120);
-      expect(_aperturas(b), 2);
-      expect(preguntas, hasLength(2));
+      expect(_aperturas(b), veces);
+      expect(preguntas, hasLength(veces));
       expect(b.capas(), ['error']);
       expect(b.foco(), 'Intentar de nuevo');
     });
@@ -625,6 +628,32 @@ void main() {
       expect(PlayerState.currentContent!.id, episodios()[2].id);
       expect(_aperturas(b), 0);
       expect(b.capas(), isNot(contains('error')));
+    });
+
+    testReproductor(
+        'corte de verdad cerca del final y el aviso de mpv llega después del '
+        'salto, una y otra vez: nunca pasa al siguiente', (b) async {
+      await serieReproduciendo(b);
+      b.motor.emitePosicion(casi);
+      await b.avanza(_s);
+      b.motor.cargaSolo = false;
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2);
+      for (var seg = 0; seg < 200; seg++) {
+        final a = _aperturas(b);
+        await b.avanza(_s);
+        if (_aperturas(b) > a) {
+          // No abre; mpv salta primero y lo dice después.
+          b.motor.avanzaSolo(2);
+          await b.avanza(const Duration(milliseconds: 50));
+          b.motor.emiteError(_noAbre);
+        }
+        expect(PlayerState.currentContent!.id, episodios()[1].id,
+            reason: 'a los $seg s');
+      }
+      expect(_aperturas(b), greaterThanOrEqualTo(5));
+      expect(b.motor.ordenes.where((o) => o.startsWith('open')).toSet(),
+          {'open ep2.mkv [2/3] @3480s'});
     });
 
     testReproductor('comprobando, la reapertura no abre: entonces sí lo dice',

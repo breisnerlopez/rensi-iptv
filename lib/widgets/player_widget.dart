@@ -2549,6 +2549,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
       _heldStart ??= _lastGoodPosition ?? media?.start;
       _doubtQuiet = false; // no era el final: no abre
+      _doubtBlind = 0;
       _handlePlaybackError('Failed to open ${failure.url}');
     });
   }
@@ -2912,7 +2913,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // El corte mismo no cuenta: aún no se ha reabierto ni una vez.
     if (_wasPlaying && _lossTries == 0) return false;
     return ++_definitive >=
-        VodRecovery.refusalsToStop(wasPlaying: _wasPlaying);
+        VodRecovery.refusalsToStop(failure, wasPlaying: _wasPlaying);
   }
 
   /// Una película o un episodio que acaba antes de tiempo: un corte, salvo que
@@ -5104,9 +5105,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _watchFreeze();
 
     _player.stream.error.listen((error) async {
+      // El aviso puede llegar después del salto, ya retenido: esa reapertura
+      // no abrió, y no cuenta como un final sin posición.
+      if (error.contains('Failed to open')) _doubtBlind = 0;
       if (_held) return; // de los que venían detrás del título retenido
       if (error.contains('Failed to open') || error.contains('recognize')) {
         _openFailed = true;
+        _doubtBlind = 0;
         _doubtQuiet = false; // no era el final: no abre
       }
       debugPrint('PLAYER ERROR -> ${scrubCredentials(error)}');
