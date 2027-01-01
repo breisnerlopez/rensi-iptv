@@ -9,6 +9,7 @@ import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/controllers/companion_tv_host.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -82,6 +83,8 @@ Future<void> main() async {
   if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
   // Avisos de «Enviar a…» / «Traer aquí» que no toman el foco.
   AppHandoffNotices.install();
+  // «Conectar el móvil»: la TV atiende las órdenes de «Manejar la TV».
+  registerCompanionArea();
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.
   unawaited(OpenWithService.instance.start());
   SearchRepository.warmUpWhenIdle();
