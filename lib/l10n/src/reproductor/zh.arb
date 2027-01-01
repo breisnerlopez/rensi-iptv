@@ -12,7 +12,7 @@
   "rep_online_downloading": "正在下载…",
   "rep_online_saved": "已保存",
   "rep_online_ai": "机器翻译",
-  "rep_online_left": "剩余 {count} 次下载",
+  "rep_online_left": "{count, plural, other{剩余 {count} 次下载}}",
   "rep_online_daily": "每天 5 次下载",
   "rep_video_bad": "画面不正常？",
   "rep_video_bad_help": "尝试其他播放方式",

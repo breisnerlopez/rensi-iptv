@@ -241,6 +241,12 @@ class H(BaseHTTPRequestHandler):
         if not sid:
             return self.fail(400, "no stream_id")
 
+        if self.epg_lock:
+            # A panel that serves one request per account at a time: while the
+            # guide is being answered, the channel waits behind it.
+            with H.account:
+                self.note("EPG %s" % sid)
+                time.sleep(self.epg_lock)
         title, desc = SCHEDULE.get(sid, ("Programacion Continua", "Emision en directo."))
         now = int(time.time())
         # Start 22 min ago, run 75 min: mid-programme, so the progress bar has
@@ -322,6 +328,8 @@ class H(BaseHTTPRequestHandler):
     watching = False
     open_conns = 0
     lock = threading.Lock()
+    epg_lock = 0.0
+    account = threading.Lock()
 
     def note(self, what):
         if self.watching:
@@ -334,6 +342,9 @@ class H(BaseHTTPRequestHandler):
             now = H.open_conns
         try:
             time.sleep(self.latency)
+            if self.epg_lock and not path.startswith("/clips/"):
+                with H.account:
+                    pass
             if self.max_conns and now > self.max_conns:
                 self.note("REFUSED %s" % ask)
                 return self.fail(403, "too many connections")
@@ -458,9 +469,12 @@ if __name__ == "__main__":
     ap.add_argument("--rate", type=int, default=0, help="KiB/s per clip connection")
     ap.add_argument("--redirect", action="store_true", help="clips answer 302 first")
     ap.add_argument("--max-conns", type=int, default=0, help="clip connections allowed at once")
+    ap.add_argument("--epg-lock", type=float, default=0,
+                    help="seconds get_short_epg takes, with the account's streams waiting behind it")
     args = ap.parse_args()
     H.latency, H.rate, H.redirect, H.max_conns = args.latency, args.rate, args.redirect, args.max_conns
-    H.watching = bool(args.latency or args.rate or args.redirect or args.max_conns)
+    H.epg_lock = args.epg_lock
+    H.watching = bool(args.latency or args.rate or args.redirect or args.max_conns or args.epg_lock)
     H.movies, H.series, H.live = args.movies, args.series, args.live
     H.archive, H.connections, H.log = args.archive, args.connections, args.log
     if args.clips:

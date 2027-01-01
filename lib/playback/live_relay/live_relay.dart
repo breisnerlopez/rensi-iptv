@@ -109,7 +109,12 @@ abstract final class LiveRelay {
     await (_starting ??= _start());
   }
 
+  /// Lo que tardó en arrancar el servidor (una vez por proceso), para el
+  /// desglose de la primera apertura. Null si aún no arrancó.
+  static int? startMs;
+
   static Future<void> _start() async {
+    final clock = Stopwatch()..start();
     final port = _port = ReceivePort();
     final started = Completer<void>();
     port.listen((message) {
@@ -153,6 +158,7 @@ abstract final class LiveRelay {
       _isolate = await Isolate.spawn(_main, port.sendPort,
           debugName: 'relevo', onExit: port.sendPort);
       await started.future.timeout(const Duration(seconds: 5));
+      startMs = clock.elapsedMilliseconds;
     } catch (e) {
       debugPrint('relevo del directo: ${e.runtimeType}');
       _starting = null;
@@ -358,6 +364,34 @@ class _Channel {
       // Como el reproductor, que no comprueba el certificado.
       ..badCertificateCallback = (_, __, ___) => true;
     final clock = Stopwatch()..start();
+    // Dónde se va el tiempo de abrir, por conexión (la redirección abre otra):
+    // conectar (con resolver el nombre, una sola vez: lo hace la conexión) y
+    // lo que calla el proveedor después.
+    final connect = <int>[];
+    client.connectionFactory = (uri, proxyHost, proxyPort) async {
+      final host = proxyHost ?? uri.host;
+      final port = proxyPort ?? uri.port;
+      final step = Stopwatch()..start();
+      final Future<ConnectionTask<Socket>> task =
+          uri.isScheme('https') && proxyHost == null
+              ? SecureSocket.startConnect(host, port,
+                  // Como el reproductor, que no comprueba el certificado.
+                  onBadCertificate: (_) => true)
+              : Socket.startConnect(host, port);
+      final started = await task;
+      unawaited(started.socket.then(
+          (_) => connect.add(step.elapsedMilliseconds),
+          onError: (_) {}));
+      return started;
+    };
+    Map<String, Object> phases() {
+      final spent = connect.fold(0, (a, b) => a + b);
+      return {
+        if (connect.isNotEmpty) 'conexion_ms': connect.join('+'),
+        'espera_ms': (clock.elapsedMilliseconds - spent).clamp(0, 1 << 30),
+      };
+    }
+
     try {
       final call = await client.getUrl(Uri.parse(url)).timeout(_patience);
       call.headers
@@ -369,6 +403,7 @@ class _Channel {
         'estado': response.statusCode,
         'ms': clock.elapsedMilliseconds,
         'conexiones': response.redirects.length + 1,
+        ...phases(),
       });
       if (response.statusCode != HttpStatus.ok) {
         final code = response.statusCode;
@@ -383,6 +418,7 @@ class _Channel {
       _note('abre', {
         'estado': 'fallo',
         'ms': clock.elapsedMilliseconds,
+        ...phases(),
       });
       client.close(force: true);
       return null;
@@ -395,6 +431,8 @@ class _Channel {
       _note('respuesta', raw.toMessage()..['url'] = url);
 
   Future<void> run() async {
+    // El motor ya ha llamado: lo que tardó en arrancar queda medido fuera.
+    _note('pide', const {});
     final first = await _open();
     final answer = request.response;
     if (first is! HttpClientResponse) {

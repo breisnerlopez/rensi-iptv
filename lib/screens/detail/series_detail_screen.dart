@@ -497,11 +497,12 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     final s = stateOf(u.episode);
     final left = s.remaining;
     if (left == null) return null;
+    final rest = formatRemaining(context.loc, left);
     return DetailProgress(
       key: const ValueKey('ficha:progreso'),
       width: width,
       fraction: s.fraction,
-      label: context.loc.fic_time_left(formatRuntime(context.loc, left)),
+      label: context.loc.fic_time_left(rest.n, rest.time),
     );
   }
 

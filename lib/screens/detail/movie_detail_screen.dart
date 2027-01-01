@@ -553,9 +553,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     final loc = context.loc;
     if (_watch.canResume) {
       final left = _watch.remaining;
-      return left == null
-          ? loc.fic_resume_from(formatClock(_watch.position))
-          : loc.fic_resume_left(formatRuntime(loc, left));
+      if (left == null) return loc.fic_resume_from(formatClock(_watch.position));
+      final rest = formatRemaining(loc, left);
+      return loc.fic_resume_left(rest.n, rest.time);
     }
     return _watch.isWatched ? loc.fic_watch_again : loc.fic_play;
   }

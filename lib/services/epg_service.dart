@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:rensi_iptv/models/epg_entry.dart';
+import 'package:rensi_iptv/services/provider_gate.dart';
 
 /// Fetches and caches "what is on now" per channel.
 ///
@@ -132,10 +133,27 @@ class EpgService {
       _running++;
     }
     try {
-      if (epoch != _epoch || isPaused || wanted?.call() == false) {
-        return const [];
+      // Con un canal abriéndose, la consulta espera a que dé imagen: hay
+      // paneles que atienden a una cuenta de una en una y el canal se quedaba
+      // detrás, segundos.
+      // detrás, segundos. Las que esperaron salen de una en una, y la que ya
+      // no se quiere (otro canal, la fila ya no se ve) no sale.
+      final gate = ProviderGate.instance;
+      final next = gate.free ? null : await gate.turn();
+      final List<EpgEntry>? entries;
+      try {
+        if (epoch != _epoch || isPaused || wanted?.call() == false) {
+          return const [];
+        }
+        final done = gate.request();
+        try {
+          entries = await _fetch(streamId);
+        } finally {
+          done();
+        }
+      } finally {
+        next?.call();
       }
-      final entries = await _fetch(streamId);
       // Invalidated meanwhile: the answer belongs to another playlist.
       if (epoch != _epoch) return const [];
       if (entries == null) {

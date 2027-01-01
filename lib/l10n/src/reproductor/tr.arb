@@ -12,7 +12,7 @@
   "rep_online_downloading": "İndiriliyor…",
   "rep_online_saved": "Kayıtlı",
   "rep_online_ai": "Makine çevirisi",
-  "rep_online_left": "{count} indirme kaldı",
+  "rep_online_left": "{count, plural, other{{count} indirme kaldı}}",
   "rep_online_daily": "Günde 5 indirme",
   "rep_video_bad": "Görüntü bozuk mu?",
   "rep_video_bad_help": "Başka bir oynatma yöntemi dene",

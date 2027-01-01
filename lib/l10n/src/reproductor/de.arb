@@ -12,7 +12,7 @@
   "rep_online_downloading": "Wird geladen…",
   "rep_online_saved": "Gespeichert",
   "rep_online_ai": "Maschinell übersetzt",
-  "rep_online_left": "Noch {count} Downloads",
+  "rep_online_left": "{count, plural, =1{Noch 1 Download} other{Noch {count} Downloads}}",
   "rep_online_daily": "5 Downloads pro Tag",
   "rep_video_bad": "Bild fehlerhaft?",
   "rep_video_bad_help": "Andere Wiedergabeart ausprobieren",

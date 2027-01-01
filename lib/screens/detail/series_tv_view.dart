@@ -765,9 +765,10 @@ class _EpisodeTile extends StatelessWidget {
         ? host.episodeName(e)
         : '${e.number}. ${e.title}';
     final left = s.remaining;
+    final rest = left == null ? null : formatRemaining(loc, left);
     final facts = [
-      if (s.canResume && left != null)
-        loc.fic_time_left(formatRuntime(loc, left))
+      if (s.canResume && rest != null)
+        loc.fic_time_left(rest.n, rest.time)
       else if (s.isWatched)
         loc.fic_ep_watched,
       ...host.episodeFacts(e),
