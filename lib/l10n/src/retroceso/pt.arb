@@ -1,6 +1,6 @@
 {
   "ret_setting": "Retrocesso ao vivo",
-  "ret_setting_help": "Guarda no armazenamento a última parte do canal que você vê para pausar, retroceder e avançar com ◀ ▶. É apagado ao mudar de canal e ao sair. Deixa sempre 1 GB livre e nunca usa mais de um quarto do espaço livre: se não couber, guarda menos.",
+  "ret_setting_help": "Guarda o mais recente do canal para pausar, retroceder e avançar. Apagado ao mudar de canal ou sair. Deixa 1 GB livre; senão, guarda menos.",
   "ret_off": "Desligado",
   "ret_option": "{minutes} min · até ~{gb} GB",
   "ret_already_live": "Você já está ao vivo",

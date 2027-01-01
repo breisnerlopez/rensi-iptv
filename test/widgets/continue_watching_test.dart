@@ -112,7 +112,7 @@ void main() {
 
     expect(removed, isNull,
         reason: 'no se puede borrar nada antes de confirmar');
-    await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+    await tester.tap(find.text('Eliminar'));
     await tester.pumpAndSettle();
 
     // Dos entradas otra vez: con una sola, "devolvió la que se pulsó" y
@@ -134,7 +134,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Quitar del historial'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
+    await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
 
     expect(removed, isNull, reason: 'un diálogo cancelado no borra datos');

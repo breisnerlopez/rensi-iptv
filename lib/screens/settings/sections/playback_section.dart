@@ -5,6 +5,7 @@ import 'package:rensi_iptv/services/downloads/download_storage.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart' show gbLabel;
 import 'package:rensi_iptv/services/pip_service.dart';
 
 import '../registry/settings_category.dart';
@@ -31,8 +32,8 @@ Future<List<(String, String?, int?)>> _recordingTargets() async => [
             : ('${v.directory.parent.path}/recordings', v.id, v.freeBytes),
     ];
 
-String _gb(int? bytes) =>
-    bytes == null ? '?' : (bytes / (1024 * 1024 * 1024)).toStringAsFixed(1);
+String _gb(int? bytes, String locale) =>
+    bytes == null ? '?' : gbLabel(bytes, locale);
 
 Future<void> _chooseRecordingFolder(
     BuildContext context, SettingsStore store) async {
@@ -48,7 +49,7 @@ Future<void> _chooseRecordingFolder(
         (
           path,
           '${volume == null ? loc.ret_loc_internal : loc.ret_loc_external(volume)}'
-              ' · ${loc.ret_free(_gb(free))}',
+              ' · ${loc.ret_free(_gb(free, loc.localeName))}',
         ),
     ],
     current: targets.any((t) => t.$1 == current) ? current : '',

@@ -1,6 +1,6 @@
 {
   "ret_setting": "Retour en arrière du direct",
-  "ret_setting_help": "Garde dans le stockage la dernière partie de la chaîne que vous regardez pour mettre en pause, reculer et avancer avec ◀ ▶. C'est effacé quand vous changez de chaîne ou quittez. Laisse toujours 1 Go libre et n'utilise jamais plus d'un quart de l'espace libre : si ça ne tient pas, il garde moins.",
+  "ret_setting_help": "Garde la fin de la chaîne pour faire pause, reculer et avancer. Effacé en changeant de chaîne ou en quittant. Laisse 1 Go libre, sinon garde moins.",
   "ret_off": "Désactivé",
   "ret_option": "{minutes} min · jusqu'à ~{gb} Go",
   "ret_already_live": "Vous êtes déjà en direct",

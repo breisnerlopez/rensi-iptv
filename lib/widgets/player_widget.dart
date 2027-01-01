@@ -2406,6 +2406,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _forgetRetry() {
     _newTries();
     _lossTries = 0;
+    _relayWaiting = false;
     _cutAt = null;
     _heldStart = null;
   }
@@ -2459,6 +2460,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       unawaited(_stopIfDefinitive(error, within));
     }
   }
+
+  /// El relevo del directo lleva rato sin datos del proveedor.
+  bool _relayWaiting = false;
 
   /// Reaperturas automáticas seguidas desde que se cortó, para el aviso.
   int _lossTries = 0;
@@ -2568,7 +2572,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (live && (_liveBuffer?.covers ?? false)) return null;
     if (_lossTries > 0) return loc.vivo_conn_lost_n(_lossTries);
     return live &&
-            ((_midPlayBuffering && _emptySamples >= 8) ||
+            (_relayWaiting ||
+                (_midPlayBuffering && _emptySamples >= 8) ||
                 (_liveBuffer?.notice ?? false))
         ? loc.vivo_conn_lost
         : null;
@@ -2981,6 +2986,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
     // Justo antes de abrir un canal: el anterior deja ya de pedir al proveedor.
+    // Otro canal (o el mismo otra vez): lo que esperaba el relevo era del
+    // anterior, y este puede no pasar por él.
+    _relayWaiting = false;
     LiveRelay.closeAll();
   }
 
@@ -3017,6 +3025,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _tvControls?.reset();
     _liveTimer?.cancel();
     _lossTries = 0;
+    _relayWaiting = false;
     // Que «Preparando…» no siga delante, con el foco puesto.
     _preBufferTimer?.cancel();
     _preBufferClock.stop();
@@ -5105,8 +5114,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
       if (isLive) {
-        LiveRelay.onEvent = (event, data) =>
-            LiveEvents.instance.note('relevo $event', data);
+        LiveRelay.onEvent = (event, data) {
+          LiveEvents.instance.note('relevo $event', data);
+          // El relevo lleva rato sin nada que entregar: el aviso de siempre
+          // («Se perdió la conexión. Reintentando…») hasta que vuelva a haber.
+          final waiting = relayWaits(event, _relayWaiting);
+          if (waiting != _relayWaiting && mounted && !_playerDisposed) {
+            _relayWaiting = waiting;
+            _bufferHudTick.value++;
+          }
+        };
         await LiveRelay.ready();
         // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
         unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {
@@ -6535,7 +6552,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             builder: (context, __, ___) => PlayerBufferingIndicator(
               visible: _waitingForData ||
                   starved ||
-                  ((_lossTries > 0 || (_liveBuffer?.notice ?? false)) &&
+                  ((_lossTries > 0 ||
+                          _relayWaiting ||
+                          (_liveBuffer?.notice ?? false)) &&
                       _lossLabel(context.loc) != null),
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,

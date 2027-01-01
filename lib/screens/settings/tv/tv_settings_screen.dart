@@ -434,7 +434,8 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
   }
 
   /// Lo que hace la fila enfocada. Alto fijo: la lista no se mueve al pasar de
-  /// una fila con ayuda a otra sin ella.
+  /// una fila con ayuda a otra sin ella. Tres líneas: con dos, las ayudas largas
+  /// salían cortadas con «…» en la TV.
   Widget _help(BuildContext context) {
     final c = RensiColors.of(context);
     final m = RensiMetrics.of(context);
@@ -442,14 +443,14 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
     final text = _inDetail ? _focused?.help?.call(context.loc) : null;
     return Container(
       key: const ValueKey('ajustes:ayuda'),
-      height: 44 + m.marginV,
+      height: 62 + m.marginV,
       padding: EdgeInsetsDirectional.fromSTEB(
           m.rowPadding, RensiSpace.s2, m.rowPadding, m.marginV),
       alignment: AlignmentDirectional.topStart,
       decoration:
           BoxDecoration(border: Border(top: BorderSide(color: c.hairline))),
       child: Text(text ?? '',
-          maxLines: 2,
+          maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: t.label.copyWith(color: c.text2)),
     );

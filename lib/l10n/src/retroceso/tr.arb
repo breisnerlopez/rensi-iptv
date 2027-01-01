@@ -1,6 +1,6 @@
 {
   "ret_setting": "Canlı yayında geri sarma",
-  "ret_setting_help": "İzlediğin kanalın son bölümünü depolamada tutar; ◀ ▶ ile duraklatabilir, geri ve ileri sarabilirsin. Kanal değiştirince ve çıkınca silinir. Her zaman 1 GB boş bırakır ve boş alanın dörtte birinden fazlasını kullanmaz: sığmazsa daha azını tutar.",
+  "ret_setting_help": "Kanalın son bölümünü saklar; duraklatabilir, geri ve ileri sarabilirsiniz. Kanal değişince veya çıkınca silinir. 1 GB boş bırakır: sığmazsa daha az saklar.",
   "ret_off": "Kapalı",
   "ret_option": "{minutes} dk · en çok ~{gb} GB",
   "ret_already_live": "Zaten canlı yayındasınız",

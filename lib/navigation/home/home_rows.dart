@@ -312,25 +312,22 @@ Future<ContentItem?> _titleOf(WatchHistory h) async {
   }
 }
 
-/// Pregunta antes de quitar algo de «Seguir viendo».
+/// Pregunta antes de quitar algo de «Seguir viendo». Con el diálogo de la casa:
+/// foco visible en la TV, nace en «Cancelar», la cruceta llega a «Eliminar» y
+/// ATRÁS cierra sin quitar nada.
 Future<bool> confirmRemoveFromHistory(BuildContext context) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(context.loc.remove_from_history),
-      content: Text(context.loc.remove_from_history_confirmation),
-      actions: [
-        TextButton(
-          autofocus: true,
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(context.loc.cancel),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text(context.loc.remove),
-        ),
-      ],
-    ),
+  final loc = context.loc;
+  final ok = await showRensiDialog<bool>(
+    context,
+    title: loc.remove_from_history,
+    message: loc.remove_from_history_confirmation,
+    actions: [
+      RensiDialogAction(label: loc.cancel, value: false, autofocus: true),
+      RensiDialogAction(
+          label: loc.remove,
+          value: true,
+          style: RensiButtonStyle.destructive),
+    ],
   );
   return ok ?? false;
 }

@@ -1,9 +1,12 @@
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 
 import 'pref_key.dart';
 import 'setting_descriptor.dart';
 
-String _gb(int bytes) => (bytes / (1024 * 1024 * 1024)).toStringAsFixed(1);
+/// [bytes] en GB con un decimal y el separador de [locale] («0,7» en español).
+String gbLabel(int bytes, String locale) =>
+    NumberFormat('0.0', locale).format(bytes / (1024 * 1024 * 1024));
 
 /// Cuánto de un canal en directo se guarda para retroceder: posición en
 /// [liveShiftChoices] (0 = apagado, 1 = 15 min, 2 = 30 min, 3 = 60 min).
@@ -25,15 +28,16 @@ final liveShiftLevel = PrefKey<int>(
     title: (l) => l.ret_setting,
     // Si en este aparato guarda menos de lo elegido, aquí se dice por qué.
     subtitle: (l) => switch (liveShiftLimit.value) {
-      LiveShiftLimit.noSpace => '${l.ret_setting_help}\n${l.ret_limit_space}',
-      LiveShiftLimit.noPunch => '${l.ret_setting_help}\n${l.ret_limit_storage}',
+      LiveShiftLimit.noSpace => l.ret_limit_space,
+      LiveShiftLimit.noPunch => l.ret_limit_storage,
       null => l.ret_setting_help,
     },
     order: 40,
     options: [
       SettingOption(0, (l) => l.ret_off),
       for (final (i, m) in liveShiftChoices.indexed.skip(1))
-        SettingOption(i, (l) => l.ret_option(m, _gb(liveShiftTypicalBytes(m)))),
+        SettingOption(i, (l) => l.ret_option(
+            m, gbLabel(liveShiftTypicalBytes(m), l.localeName))),
     ],
   ),
 );
