@@ -151,11 +151,11 @@ el título o el identificador, la temporada, el episodio y los idiomas de subtí
 - En Android TV, Rensi puede publicar en la pantalla de inicio títulos y carátulas de tus
   listas y lo que estabas viendo. Se apaga en Ajustes. Los títulos también aparecen en la
   búsqueda del sistema. Lo oculto y lo bloqueado queda fuera.
-- La búsqueda por voz pide el permiso del micrófono solo cuando pulsas el micrófono para
-  buscar; si no la usas, no se pide. Rensi no graba, no guarda y no envía el audio: el
-  reconocimiento lo hace el servicio de voz de tu aparato (normalmente el de Google),
-  según su propia política. Rensi recibe solo el texto reconocido y lo usa únicamente
-  para buscar en tu lista.
+- La búsqueda por voz pide el permiso del micrófono solo cuando la inicias; si no la usas,
+  no se pide. Quien escucha y pasa tu voz a texto es el servicio de voz de tu aparato
+  (normalmente el de Google), según su propia política, y puede enviar el audio a sus
+  servidores. Rensi no recibe, graba ni guarda el audio: recibe solo el texto y lo trata
+  como el que escribes en la búsqueda.
 - Al pulsar Tráiler, Rensi pregunta a YouTube (Google) si el vídeo sigue existiendo,
   enviando solo el identificador del vídeo, y después abre YouTube con ese vídeo o con
   una búsqueda del título y el año.
