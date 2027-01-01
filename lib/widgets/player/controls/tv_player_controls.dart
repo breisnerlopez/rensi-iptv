@@ -191,7 +191,8 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
           right: x,
           top: PlayerTokens.safeY + (c.numberEntry.isNotEmpty ? 56 : 0),
           child: IgnorePointer(
-              child: TvRecordingMark(since: since, label: c.loc.ret_rec)),
+              child: TvRecordingMark(
+                  since: since, label: c.loc.ret_rec, now: c.now)),
         ),
       if (bars)
         Positioned.fill(

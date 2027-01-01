@@ -15,9 +15,17 @@ String recordingElapsed(Duration d) {
 }
 
 class TvRecordingMark extends StatefulWidget {
-  const TvRecordingMark({super.key, required this.since, required this.label});
+  const TvRecordingMark({
+    super.key,
+    required this.since,
+    required this.label,
+    this.now = DateTime.now,
+  });
   final DateTime since;
   final String label;
+
+  /// El reloj (las pruebas llevan el suyo).
+  final DateTime Function() now;
 
   @override
   State<TvRecordingMark> createState() => _TvRecordingMarkState();
@@ -41,7 +49,7 @@ class _TvRecordingMarkState extends State<TvRecordingMark> {
 
   @override
   Widget build(BuildContext context) {
-    final elapsed = recordingElapsed(DateTime.now().difference(widget.since));
+    final elapsed = recordingElapsed(widget.now().difference(widget.since));
     return Semantics(
       label: '${widget.label} $elapsed',
       child: Container(

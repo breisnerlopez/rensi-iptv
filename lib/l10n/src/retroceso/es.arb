@@ -18,7 +18,7 @@
   "ret_rec_stopped_space": "La grabación se paró porque queda poco espacio. Lo grabado está guardado.",
   "ret_recordings": "Grabaciones",
   "ret_recordings_help": "Ver y borrar lo grabado de los canales en directo.",
-  "ret_recordings_empty": "Aún no hay grabaciones. En un canal en directo: OK › Más › Grabar.",
+  "ret_recordings_empty": "Aún no hay grabaciones. En un canal en directo: OK › Grabar.",
   "ret_rec_location": "Carpeta de grabaciones",
   "ret_rec_location_help": "Dónde se guarda lo que grabas.",
   "ret_loc_internal": "Memoria del aparato",
@@ -33,5 +33,10 @@
   "ret_rec_missing": "El archivo ya no está: la unidad puede estar desconectada.",
   "ret_limit_space": "Ahora mismo queda poco espacio en este aparato: solo se puede retroceder el último minuto. Libera espacio para guardar más.",
   "ret_limit_storage": "El almacenamiento de este aparato no permite guardar más: solo se puede retroceder el último minuto.",
-  "ret_hint_first": "OK abre la lista de canales y el último canal. ATRÁS vuelve al directo."
+  "ret_hint_first": "OK abre la lista de canales y el último canal. ATRÁS vuelve al directo.",
+  "ret_rec_chip_start": "Empezar",
+  "ret_rec_chip_stop": "Parar",
+  "ret_rec_stopped_slow": "La grabación se paró: donde se guarda va demasiado lento. Lo grabado está guardado.",
+  "ret_rec_stopped_error": "La grabación se paró por un fallo al escribir. Lo grabado hasta ahí está guardado.",
+  "ret_rec_stopped_channel": "Grabación guardada: se cerró al cambiar de canal o salir."
 }

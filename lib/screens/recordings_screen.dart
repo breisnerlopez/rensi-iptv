@@ -85,20 +85,6 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       RensiToast.show(context, context.loc.ret_rec_missing, isError: true);
       return _load();
     }
-    final item = ContentItem(
-      r.path,
-      r.title,
-      '',
-      ContentType.vod,
-      containerExtension: 'ts',
-      m3uItem: M3uItem(
-        id: r.path,
-        playlistId: offlinePlaylistId,
-        url: r.path,
-        contentType: ContentType.vod,
-        name: r.title,
-      ),
-    );
     // Sin lista: el reproductor abre el archivo tal cual.
     final saved = AppState.currentPlaylist;
     AppState.currentPlaylist = Playlist(
@@ -108,6 +94,22 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       createdAt: DateTime(2026),
     );
     try {
+      // Después de cambiar de lista: con una lista Xtream activa, la dirección
+      // se montaría como la de una película del proveedor.
+      final item = ContentItem(
+        r.path,
+        r.title,
+        '',
+        ContentType.vod,
+        containerExtension: 'ts',
+        m3uItem: M3uItem(
+          id: r.path,
+          playlistId: offlinePlaylistId,
+          url: r.path,
+          contentType: ContentType.vod,
+          name: r.title,
+        ),
+      );
       await Navigator.of(context).push(MaterialPageRoute<void>(
         settings: const RouteSettings(name: 'grabacion'),
         builder: (_) => recordingPlayer(item),

@@ -100,6 +100,9 @@ class TvPlayerController extends ChangeNotifier {
 
   final PlayerControlsDelegate delegate;
   final DateTime Function() _now;
+
+  /// El reloj del reproductor, para lo que pinta duraciones.
+  DateTime now() => _now();
   final PlayerKeyResolver? _resolver;
 
   /// Textos del idioma activo; los fija la vista antes de pintar.
@@ -307,6 +310,7 @@ class TvPlayerController extends ChangeNotifier {
           'audio',
           'subs',
           'fit',
+          if (_snap.canRecord) 'record',
           if (_snap.queueLength > 1) 'channels',
           // Con el retroceso encendido DERECHA ya no es «último canal»: aquí
           // lo tiene cualquier mando.
@@ -1541,6 +1545,10 @@ class TvPlayerController extends ChangeNotifier {
       case 'last_channel':
         _close();
         _lastChannel();
+      case 'record':
+        delegate.toggleRecording();
+        _navigated = true;
+        _arm();
       case 'favorite':
         _toggleFavorite();
         _navigated = true;

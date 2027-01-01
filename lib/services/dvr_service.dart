@@ -9,9 +9,11 @@ import 'package:media_kit/media_kit.dart' hide PlayerState;
 // ignore: implementation_imports
 import 'package:media_kit/src/player/native/core/native_library.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
+import 'package:rensi_iptv/services/dvr/ts_head.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
 /// Una grabación guardada en este aparato.
@@ -29,26 +31,88 @@ class Recording {
   final DateTime startedAt;
   final int bytes;
 
-  /// `Canal_1-1767229200000.ts` → («Canal 1», su fecha). Null si no es nuestro.
+  /// `Canal_1-20270101-213005.ts` → («Canal 1», su fecha). También el nombre
+  /// de antes (`Canal_1-1767229200000.ts`). Null si no es nuestro.
   static Recording? fromFile(File file) {
-    final name = file.uri.pathSegments.last;
-    final m = RegExp(r'^(.*)-(\d{12,14})\.ts$').firstMatch(name);
-    if (m == null) return null;
+    final name = file.path.split('/').last;
     try {
+      DateTime at;
+      String title;
+      final m = RegExp(r'^(.*)-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.ts$')
+          .firstMatch(name);
+      if (m != null) {
+        final n = [for (var i = 2; i <= 7; i++) int.parse(m[i]!)];
+        at = DateTime(n[0], n[1], n[2], n[3], n[4], n[5]);
+        title = m[1]!;
+      } else {
+        final old = RegExp(r'^(.*)-(\d{12,14})\.ts$').firstMatch(name);
+        if (old == null) return null;
+        at = DateTime.fromMillisecondsSinceEpoch(int.parse(old[2]!));
+        title = old[1]!;
+      }
       return Recording(
         path: file.path,
-        title: m[1]!.replaceAll('_', ' '),
-        startedAt: DateTime.fromMillisecondsSinceEpoch(int.parse(m[2]!)),
+        title: title.replaceAll('_', ' '),
+        startedAt: at,
         bytes: file.lengthSync(),
       );
     } catch (_) {
       return null;
     }
   }
+
+  /// El nombre del archivo de [channel] empezado a las [at]: el canal y la
+  /// hora, solo con letras, cifras, guiones y guiones bajos (vale en FAT).
+  static String fileName(String channel, DateTime at) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${_sanitize(channel)}-${at.year}${two(at.month)}${two(at.day)}'
+        '-${two(at.hour)}${two(at.minute)}${two(at.second)}.ts';
+  }
+
+  // (Las letras turcas, por su código: el código no lleva textos en turco.)
+  static const _plain = {
+    'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a', 'ã': 'a', 'å': 'a', //
+    'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e',
+    'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i', '\u0131': 'i',
+    'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o', 'õ': 'o', 'ø': 'o',
+    'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
+    'ñ': 'n', 'ç': 'c', '\u015f': 's', '\u011f': 'g', 'ß': 'ss',
+    'Á': 'A', 'À': 'A', 'Ä': 'A', 'Â': 'A', 'Ã': 'A', 'Å': 'A',
+    'É': 'E', 'È': 'E', 'Ë': 'E', 'Ê': 'E',
+    'Í': 'I', 'Ì': 'I', 'Ï': 'I', 'Î': 'I', '\u0130': 'I',
+    'Ó': 'O', 'Ò': 'O', 'Ö': 'O', 'Ô': 'O', 'Õ': 'O', 'Ø': 'O',
+    'Ú': 'U', 'Ù': 'U', 'Ü': 'U', 'Û': 'U',
+    'Ñ': 'N', 'Ç': 'C', '\u015e': 'S', '\u011e': 'G',
+  };
+
+  static String _sanitize(String name) {
+    final plain = name.split('').map((c) => _plain[c] ?? c).join();
+    final cleaned = plain
+        .replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), ' ')
+        .trim()
+        .replaceAll(RegExp(r'[\s_]+'), '_');
+    // Un nombre en otro alfabeto se queda sin letras: uno genérico.
+    final capped = RegExp('[A-Za-z0-9]').hasMatch(cleaned) ? cleaned : 'canal';
+    return capped.length > 40 ? capped.substring(0, 40) : capped;
+  }
 }
 
-/// Por qué no empezó (o se paró) una grabación.
-enum DvrProblem { noSpace, failed }
+/// Por qué no empezó (o se paró sola) una grabación. [slow]: la memoria donde
+/// se guarda no da abasto. [channelClosed]: el canal se cerró o se cambió.
+enum DvrProblem { noSpace, failed, slow, channelClosed }
+
+/// Quién escribe el archivo.
+enum DvrEngine {
+  /// mpv, lo que va llegando (`stream-record`).
+  stream,
+
+  /// mpv, la caché del retroceso desde lo más antiguo (`dump-cache`).
+  cache,
+
+  /// El relevo local del directo: el TS ya empalmado, sin pasar por mpv. Es
+  /// lo que graba en Android, cuyo libmpv viene sin muxers.
+  relay,
+}
 
 /// Lo libre que hay que dejar en el destino: la memoria interna es del sistema
 /// entero; en una unidad externa basta con no llenarla.
@@ -57,9 +121,11 @@ int dvrReserveFor({required bool internal}) =>
 
 /// Grabar el canal que se está viendo.
 ///
-/// Sin retroceso, mpv vuelca lo que va llegando (`stream-record`). Con
-/// retroceso, se vuelca la caché desde lo más antiguo guardado y se sigue
-/// (`dump-cache`): la grabación incluye lo ya visto.
+/// Tres motores ([DvrEngine]). Si el libmpv sabe escribir y el retroceso
+/// está encendido, se vuelca su caché desde lo más antiguo (`dump-cache`): la
+/// grabación incluye lo ya visto. Si no, y el canal va por el relevo local,
+/// graba el relevo desde ahora. Y si no, mpv vuelca lo que llega
+/// (`stream-record`). Sin ninguno de los tres, no se ofrece grabar.
 ///
 /// No es grabación programada: solo se graba lo que está abierto.
 class DvrService {
@@ -78,6 +144,29 @@ class DvrService {
   /// (la de Android de media_kit, hoy) viene sin ningún muxer de FFmpeg: ahí
   /// ni `stream-record` ni `dump-cache` pueden grabar, y no se ofrece.
   bool get engineCanRecord => canMuxOverride ?? (_canMux ??= _probeMuxer());
+
+  /// Se puede grabar el canal abierto. [relayUrl]: su dirección de verdad si
+  /// va por el relevo local, null si no (HLS, relevo apagado…).
+  bool canRecord({String? relayUrl}) => engineCanRecord || relayUrl != null;
+
+  /// En pruebas, si hay relevo local (ahí no arranca solo).
+  @visibleForTesting
+  static bool? relayOffered;
+
+  /// Tiene sentido enseñar «Grabaciones» y su carpeta: hay con qué grabar. El
+  /// relevo viene encendido; que un canal concreto vaya por él se mira al
+  /// abrirlo ([canRecord]).
+  bool get offered =>
+      engineCanRecord ||
+      (relayOffered ?? !Platform.environment.containsKey('FLUTTER_TEST'));
+
+  /// En pruebas, un relevo de mentira.
+  @visibleForTesting
+  Future<bool> Function(String url, String path, int reserveBytes)
+      relayStart = (url, path, reserve) =>
+          LiveRelay.startRecording(url, path, reserveBytes: reserve);
+  @visibleForTesting
+  Future<int> Function(String url) relayStop = LiveRelay.stopRecording;
 
   static bool _probeMuxer() {
     for (final open in <DynamicLibrary Function()>[
@@ -109,7 +198,11 @@ class DvrService {
   Duration watchEvery = const Duration(seconds: 5);
 
   String? _activePath;
-  bool _dumping = false;
+  DvrEngine? _engine;
+  String? _relayUrl;
+
+  /// Con qué se está grabando; null si no se graba.
+  DvrEngine? get engine => _engine;
   bool _internal = true;
   Timer? _watch;
   Player? _player;
@@ -117,7 +210,8 @@ class DvrService {
   /// Desde cuándo se graba; null si no se graba. La interfaz pinta la duración.
   final ValueNotifier<DateTime?> since = ValueNotifier(null);
 
-  /// La grabación se paró sola (sin sitio): la pantalla lo cuenta.
+  /// La grabación se paró sola (sin sitio, disco lento, fallo, canal
+  /// cerrado): la pantalla lo cuenta. [savedPath]: lo que quedó guardado.
   void Function(DvrProblem problem, String? savedPath)? onStopped;
 
   Future<Directory> _internalDir() async {
@@ -131,13 +225,8 @@ class DvrService {
     final own = await _internalDir();
     final chosen = await recordingsLocation.read();
     if (chosen.isNotEmpty && chosen != own.path) {
-      final dir = Directory(chosen);
-      try {
-        dir.createSync(recursive: true);
-        return (dir, false);
-      } catch (_) {
-        // Unidad desconectada: se graba en la de la app.
-      }
+      // Unidad desconectada o de solo lectura: se graba en la de la app.
+      if (usableFolder(chosen)) return (Directory(chosen), false);
     }
     own.createSync(recursive: true);
     return (own, true);
@@ -174,16 +263,53 @@ class DvrService {
   }
 
   /// Empieza a grabar. [fromPts] y [kept]: con retroceso, desde dónde volcar y
-  /// cuánto hay ya guardado. Devuelve el problema, o null si está grabando.
+  /// cuánto hay ya guardado. [relayUrl]: la dirección de verdad del canal si
+  /// va por el relevo. Devuelve el problema, o null si está grabando.
   Future<DvrProblem?> record(
     Player player, {
     required String channelName,
+    String? relayUrl,
     double? fromPts,
     Duration kept = Duration.zero,
   }) async {
-    if (_activePath != null) return DvrProblem.failed;
+    if (_activePath != null || _starting) return DvrProblem.failed;
     final platform = player.platform;
-    if (platform is! NativePlayer || !engineCanRecord) return DvrProblem.failed;
+    if (platform is! NativePlayer) return DvrProblem.failed;
+    final DvrEngine engine;
+    if (engineCanRecord && fromPts != null) {
+      engine = DvrEngine.cache;
+    } else if (relayUrl != null) {
+      engine = DvrEngine.relay;
+      // El relevo no guarda lo ya enviado: se graba desde ahora.
+      kept = Duration.zero;
+    } else if (engineCanRecord) {
+      engine = DvrEngine.stream;
+    } else {
+      return DvrProblem.failed;
+    }
+    _starting = true;
+    try {
+      return await _record(player, platform, engine,
+          channelName: channelName,
+          relayUrl: relayUrl,
+          fromPts: fromPts,
+          kept: kept);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  bool _starting = false;
+
+  Future<DvrProblem?> _record(
+    Player player,
+    NativePlayer platform,
+    DvrEngine engine, {
+    required String channelName,
+    required String? relayUrl,
+    required double? fromPts,
+    required Duration kept,
+  }) async {
     final Directory dir;
     try {
       final (where, internal) = await target();
@@ -199,21 +325,30 @@ class DvrService {
     if (free == null || free - backlog < reserve) return DvrProblem.noSpace;
 
     final begun = DateTime.now().subtract(kept);
-    final path =
-        '${dir.path}/${_sanitize(channelName)}-${begun.millisecondsSinceEpoch}.ts';
+    var path = '${dir.path}/${Recording.fileName(channelName, begun)}';
+    // Dos en el mismo segundo (parar y volver a grabar): no se pisa.
+    for (var n = 2; File(path).existsSync() && n < 10; n++) {
+      path = '${dir.path}/${Recording.fileName('$channelName $n', begun)}';
+    }
     try {
-      if (fromPts != null) {
-        // La orden no termina hasta que se para el volcado: no se espera.
-        unawaited(platform.command(
-            ['dump-cache', fromPts.toStringAsFixed(3), 'no', path]));
-        _dumping = true;
-      } else {
-        await MpvProperties.write(player, 'stream-record', path);
-        _dumping = false;
+      switch (engine) {
+        case DvrEngine.cache:
+          // La orden no termina hasta que se para el volcado: no se espera.
+          unawaited(platform.command(
+              ['dump-cache', fromPts!.toStringAsFixed(3), 'no', path]));
+        case DvrEngine.stream:
+          await MpvProperties.write(player, 'stream-record', path);
+        case DvrEngine.relay:
+          // Él vuelve a mirar el sitio (y lo vigila mientras escribe).
+          if (!await relayStart(relayUrl!, path, reserve)) {
+            return DvrProblem.failed;
+          }
       }
     } catch (_) {
       return DvrProblem.failed;
     }
+    _engine = engine;
+    _relayUrl = relayUrl;
     _activePath = path;
     _player = player;
     since.value = begun;
@@ -233,6 +368,44 @@ class DvrService {
     onStopped?.call(DvrProblem.noSpace, saved);
   }
 
+  /// Lo que cuenta el relevo ([LiveRelay.onEvent]). Con `grabación fin` el
+  /// archivo ya está cerrado: paró solo, y aquí se avisa del motivo.
+  void relayEvent(String event, Map<String, Object?> data) {
+    if (event != 'grabación fin' || _engine != DvrEngine.relay) return;
+    final path = _activePath;
+    if (path == null) return;
+    _clear();
+    final problem = switch (data['motivo']) {
+      'espacio' => DvrProblem.noSpace,
+      'lento' => DvrProblem.slow,
+      'canal' => DvrProblem.channelClosed,
+      _ => DvrProblem.failed,
+    };
+    final kept = _keep(path);
+    if (kept == null) return onStopped?.call(problem, null);
+    unawaited(tidyTsHead(kept).whenComplete(() => onStopped?.call(problem, kept)));
+  }
+
+  void _clear() {
+    _activePath = null;
+    _engine = null;
+    _relayUrl = null;
+    _watch?.cancel();
+    _watch = null;
+    _player = null;
+    since.value = null;
+  }
+
+  /// El archivo si tiene algo; si quedó vacío se borra.
+  String? _keep(String path) {
+    final f = File(path);
+    try {
+      if (f.existsSync() && f.lengthSync() > 0) return path;
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+    return null;
+  }
+
   /// Path of the recording in progress, or null when idle.
   String? get activePath => _activePath;
   bool get isRecording => _activePath != null;
@@ -242,16 +415,25 @@ class DvrService {
   /// `stream-record` (empty string) tells libmpv to finalize the file.
   Future<String?> stop(Player player) async {
     final path = _activePath;
-    _activePath = null;
-    _watch?.cancel();
-    _watch = null;
-    _player = null;
-    since.value = null;
+    final engine = _engine;
+    final relayUrl = _relayUrl;
+    _clear();
     if (path == null) return null;
+    if (engine == DvrEngine.relay) {
+      // Espera a que lo que estaba en cola quede escrito y el archivo cerrado.
+      try {
+        await relayStop(relayUrl!);
+      } catch (_) {}
+      final kept = _keep(path);
+      // El relevo empieza a copiar en cualquier paquete: que el archivo
+      // arranque en una imagen completa.
+      if (kept != null) await tidyTsHead(kept);
+      return kept;
+    }
     final platform = player.platform;
     if (platform is NativePlayer && !platform.disposed) {
       try {
-        if (_dumping) {
+        if (engine == DvrEngine.cache) {
           // Un nombre vacío para el volcado en curso y cierra el archivo.
           await platform
               .command(['dump-cache', '0', '0', ''])
@@ -263,22 +445,21 @@ class DvrService {
         // Even if the property clear fails, fall through to inspect the file.
       }
     }
-    final f = File(path);
-    if (f.existsSync() && f.lengthSync() > 0) return path;
-    // Nothing was captured — remove the empty stub so it doesn't litter.
-    if (f.existsSync()) {
-      try {
-        f.deleteSync();
-      } catch (_) {}
-    }
-    return null;
+    return _keep(path);
   }
 
-  static String _sanitize(String name) {
-    final cleaned =
-        name.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '').trim();
-    final collapsed = cleaned.replaceAll(RegExp(r'\s+'), '_');
-    final capped = collapsed.isEmpty ? 'recording' : collapsed;
-    return capped.length > 40 ? capped.substring(0, 40) : capped;
+  /// [path] es una carpeta normal en la que se puede escribir (no una
+  /// dirección `content://` ni una unidad de solo lectura).
+  static bool usableFolder(String path) {
+    if (!path.startsWith('/') || path.contains('://')) return false;
+    try {
+      final dir = Directory(path)..createSync(recursive: true);
+      final probe = File('${dir.path}/.rensi_${DateTime.now().microsecondsSinceEpoch}');
+      probe.writeAsBytesSync(const [0], flush: true);
+      probe.deleteSync();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 }

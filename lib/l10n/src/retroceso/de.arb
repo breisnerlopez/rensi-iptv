@@ -18,7 +18,7 @@
   "ret_rec_stopped_space": "Die Aufnahme wurde gestoppt, weil kaum Speicher frei ist. Das Aufgenommene ist gespeichert.",
   "ret_recordings": "Aufnahmen",
   "ret_recordings_help": "Aufnahmen von Live-Sendern ansehen und löschen.",
-  "ret_recordings_empty": "Noch keine Aufnahmen. Auf einem Live-Sender: OK › Mehr › Aufnehmen.",
+  "ret_recordings_empty": "Noch keine Aufnahmen. In einem Live-Sender: OK › Aufnehmen.",
   "ret_rec_location": "Aufnahmeordner",
   "ret_rec_location_help": "Wo deine Aufnahmen gespeichert werden.",
   "ret_loc_internal": "Gerätespeicher",
@@ -33,5 +33,10 @@
   "ret_rec_missing": "Die Datei ist nicht mehr da: Das Laufwerk ist vielleicht getrennt.",
   "ret_limit_space": "Auf diesem Gerät ist gerade wenig Speicher frei: Du kannst nur die letzte Minute zurückspulen. Gib Speicher frei, um mehr zu behalten.",
   "ret_limit_storage": "Der Speicher dieses Geräts kann nicht mehr behalten: Du kannst nur die letzte Minute zurückspulen.",
-  "ret_hint_first": "OK öffnet die Liste (Kanäle) und Letzter Kanal. ZURÜCK kehrt zu Live zurück."
+  "ret_hint_first": "OK öffnet die Liste (Kanäle) und Letzter Kanal. ZURÜCK kehrt zu Live zurück.",
+  "ret_rec_chip_start": "Starten",
+  "ret_rec_chip_stop": "Stoppen",
+  "ret_rec_stopped_slow": "Die Aufnahme wurde beendet: Der Speicher ist zu langsam. Das Aufgenommene ist gespeichert.",
+  "ret_rec_stopped_error": "Die Aufnahme wurde wegen eines Schreibfehlers beendet. Das bis dahin Aufgenommene ist gespeichert.",
+  "ret_rec_stopped_channel": "Aufnahme gespeichert: Sie wurde beim Senderwechsel oder Verlassen beendet."
 }

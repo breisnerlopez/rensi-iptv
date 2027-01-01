@@ -382,6 +382,11 @@ class TvOptionsBar extends StatelessWidget {
               ? '${s.queueIndex + 1} / ${s.queueLength}'
               : episodeCode(s.season, s.episode, loc),
         ),
+      'record' => (
+          RensiIcons.record,
+          loc.dvr_record,
+          s.recording ? loc.ret_rec_chip_stop : loc.ret_rec_chip_start,
+        ),
       'channels' => (
           PlayerIcons.channelList,
           loc.rep_channels,

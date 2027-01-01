@@ -1,0 +1,189 @@
+// Grabar con el relevo local como motor: lo que hace DvrService, con un
+// reproductor de verdad (libmpv) y un relevo de mentira.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const gb = 1024 * 1024 * 1024;
+const mb = 1024 * 1024;
+const url = 'http://proveedor.example/live/u/p/7.ts';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final dvr = DvrService.instance;
+  late Directory dir;
+  late Player player;
+  late int free;
+  final started = <(String, String, int)>[];
+  final stopped = <String>[];
+  final told = <(DvrProblem, String?)>[];
+  var relayAccepts = true;
+  var relayWrites = 1000;
+
+  setUpAll(MediaKit.ensureInitialized);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    dir = Directory.systemTemp.createTempSync('grabar_relevo');
+    player = Player();
+    free = 20 * gb;
+    started.clear();
+    stopped.clear();
+    told.clear();
+    relayAccepts = true;
+    relayWrites = 1000;
+    DvrService.canMuxOverride = false; // como el libmpv de Android
+    dvr
+      ..internalDirectory = (() async => dir)
+      ..freeSpace = ((_) async => free)
+      ..watchEvery = const Duration(milliseconds: 50)
+      ..onStopped = ((p, s) => told.add((p, s)))
+      ..relayStart = (u, path, reserve) async {
+        started.add((u, path, reserve));
+        if (relayAccepts) File(path).writeAsBytesSync(const []);
+        return relayAccepts;
+      }
+      ..relayStop = (u) async {
+        stopped.add(u);
+        final path = started.last.$2;
+        if (relayWrites > 0) {
+          File(path).writeAsBytesSync(List.filled(relayWrites, 0x47));
+        }
+        return relayWrites;
+      };
+  });
+  tearDown(() async {
+    if (dvr.isRecording) await dvr.stop(player);
+    DvrService.canMuxOverride = null;
+    dvr
+      ..internalDirectory = null
+      ..onStopped = null;
+    await player.dispose();
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  });
+
+  Future<void> wait(int ms) =>
+      Future<void>.delayed(Duration(milliseconds: ms));
+
+  test('sin motor que escriba y sin relevo: no se puede', () async {
+    expect(await dvr.record(player, channelName: 'Canal'), DvrProblem.failed);
+    expect(started, isEmpty);
+    expect(dvr.isRecording, isFalse);
+  });
+
+  test('por el relevo: archivo con canal y hora, margen de 1 GB, duración '
+      'en marcha; parar cierra y guarda', () async {
+    final before = DateTime.now();
+    expect(
+        await dvr.record(player, channelName: 'La 1 HD', relayUrl: url), isNull);
+    expect(dvr.isRecording, isTrue);
+    expect(dvr.engine, DvrEngine.relay);
+    final (u, path, reserve) = started.single;
+    expect(u, url, reason: 'la dirección de verdad del canal');
+    expect(reserve, gb);
+    expect(path, startsWith('${dir.path}/La_1_HD-'));
+    expect(RegExp(r'/La_1_HD-\d{8}-\d{6}\.ts$').hasMatch(path), isTrue);
+    expect(dvr.since.value!.difference(before).inSeconds.abs(), lessThan(2));
+    // Mientras graba no sale en «Grabaciones».
+    expect(await dvr.list(), isEmpty);
+    // Otra a la vez, no.
+    expect(await dvr.record(player, channelName: 'Otro', relayUrl: url),
+        DvrProblem.failed);
+
+    expect(await dvr.stop(player), path);
+    expect(stopped, [url]);
+    expect(dvr.isRecording, isFalse);
+    expect(dvr.since.value, isNull);
+    final list = await dvr.list();
+    expect(list.single.title, 'La 1 HD');
+    expect(list.single.bytes, 1000);
+    expect(told, isEmpty, reason: 'parar a mano no es un aviso');
+  });
+
+  test('en una unidad externa el margen es de 200 MB', () async {
+    final usb = Directory('${dir.path}/usb/recordings');
+    SharedPreferences.setMockInitialValues({'rec_location': usb.path});
+    expect(await dvr.record(player, channelName: 'C', relayUrl: url), isNull);
+    expect(started.single.$2, startsWith(usb.path));
+    expect(started.single.$3, 200 * mb);
+    await dvr.stop(player);
+  });
+
+  test('el relevo no puede (canal que no va por él, archivo que no se crea): '
+      'se dice y no queda grabando', () async {
+    relayAccepts = false;
+    expect(await dvr.record(player, channelName: 'C', relayUrl: url),
+        DvrProblem.failed);
+    expect(dvr.isRecording, isFalse);
+    expect(dvr.since.value, isNull);
+  });
+
+  test('sin margen libre no se empieza, y ni se le pide al relevo', () async {
+    free = gb - 1;
+    expect(await dvr.record(player, channelName: 'C', relayUrl: url),
+        DvrProblem.noSpace);
+    expect(started, isEmpty);
+  });
+
+  test('parar sin nada escrito: no deja un archivo vacío', () async {
+    relayWrites = 0;
+    await dvr.record(player, channelName: 'C', relayUrl: url);
+    expect(await dvr.stop(player), isNull);
+    expect(dir.listSync(), isEmpty);
+  });
+
+  for (final (reason, problem) in [
+    ('espacio', DvrProblem.noSpace),
+    ('lento', DvrProblem.slow),
+    ('error', DvrProblem.failed),
+    ('canal', DvrProblem.channelClosed),
+  ]) {
+    test('el relevo para solo por «$reason»: se avisa con lo guardado',
+        () async {
+      await dvr.record(player, channelName: 'C', relayUrl: url);
+      final path = started.single.$2;
+      File(path).writeAsBytesSync(List.filled(500, 0x47));
+      // Lo de otros no cuenta.
+      dvr.relayEvent('empalme', {'ms': 3});
+      expect(dvr.isRecording, isTrue);
+      dvr.relayEvent(
+          'grabación fin', {'motivo': reason, 'bytes': 500, 'ms': 4000});
+      expect(dvr.isRecording, isFalse);
+      expect(dvr.since.value, isNull);
+      await wait(100); // se ordena el principio del archivo y se avisa
+      expect(told, [(problem, path)]);
+      expect(stopped, isEmpty, reason: 'el relevo ya cerró el archivo');
+      // Se puede volver a grabar.
+      await wait(1100);
+      expect(await dvr.record(player, channelName: 'C', relayUrl: url), isNull);
+    });
+  }
+
+  test('un aviso del relevo después de parar a mano no cuenta', () async {
+    await dvr.record(player, channelName: 'C', relayUrl: url);
+    await dvr.stop(player);
+    dvr.relayEvent('grabación fin', {'motivo': 'canal', 'bytes': 0, 'ms': 1});
+    expect(told, isEmpty);
+  });
+
+  test('la app vigila el sitio por su cuenta: al bajar del margen, para y avisa',
+      () async {
+    await dvr.record(player, channelName: 'C', relayUrl: url);
+    final path = started.single.$2;
+    free = gb - 1;
+    await wait(300);
+    expect(dvr.isRecording, isFalse);
+    expect(stopped, [url]);
+    expect(told, [(DvrProblem.noSpace, path)]);
+  });
+
+  test('si el motor sabe escribir pero el canal va por el relevo, graba el '
+      'relevo', () async {
+    DvrService.canMuxOverride = true;
+    expect(await dvr.record(player, channelName: 'C', relayUrl: url), isNull);
+    expect(dvr.engine, DvrEngine.relay);
+    await dvr.stop(player);
+  });
+}

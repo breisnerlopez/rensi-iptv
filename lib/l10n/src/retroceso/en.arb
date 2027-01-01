@@ -28,7 +28,7 @@
   "ret_rec_stopped_space": "Recording stopped because storage is almost full. What was recorded is saved.",
   "ret_recordings": "Recordings",
   "ret_recordings_help": "Watch and delete what you recorded from live channels.",
-  "ret_recordings_empty": "No recordings yet. On a live channel: OK › More › Record.",
+  "ret_recordings_empty": "No recordings yet. On a live channel: OK › Record.",
   "ret_rec_location": "Recordings folder",
   "ret_rec_location_help": "Where your recordings are saved.",
   "ret_loc_internal": "Device storage",
@@ -64,5 +64,10 @@
   "ret_rec_missing": "The file is gone: the drive may be unplugged.",
   "ret_limit_space": "This device is low on storage right now: you can only rewind the last minute. Free up space to keep more.",
   "ret_limit_storage": "This device's storage cannot keep more: you can only rewind the last minute.",
-  "ret_hint_first": "OK opens the list (Channels) and Last channel. BACK returns to live."
+  "ret_hint_first": "OK opens the list (Channels) and Last channel. BACK returns to live.",
+  "ret_rec_chip_start": "Start",
+  "ret_rec_chip_stop": "Stop",
+  "ret_rec_stopped_slow": "Recording stopped: the storage it saves to is too slow. What was recorded is saved.",
+  "ret_rec_stopped_error": "Recording stopped because of a write error. What was recorded up to then is saved.",
+  "ret_rec_stopped_channel": "Recording saved: it was closed when you changed channel or left."
 }

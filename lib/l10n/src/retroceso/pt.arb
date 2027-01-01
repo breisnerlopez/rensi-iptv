@@ -18,7 +18,7 @@
   "ret_rec_stopped_space": "A gravação parou porque resta pouco espaço. O que foi gravado está salvo.",
   "ret_recordings": "Gravações",
   "ret_recordings_help": "Ver e apagar o que foi gravado dos canais ao vivo.",
-  "ret_recordings_empty": "Ainda não há gravações. Em um canal ao vivo: OK › Mais › Gravar.",
+  "ret_recordings_empty": "Ainda não há gravações. Num canal em direto: OK › Gravar.",
   "ret_rec_location": "Pasta de gravações",
   "ret_rec_location_help": "Onde fica o que você grava.",
   "ret_loc_internal": "Memória do aparelho",
@@ -33,5 +33,10 @@
   "ret_rec_missing": "O arquivo não está mais lá: a unidade pode estar desconectada.",
   "ret_limit_space": "Este aparelho está com pouco espaço agora: só é possível retroceder o último minuto. Libere espaço para guardar mais.",
   "ret_limit_storage": "O armazenamento deste aparelho não permite guardar mais: só é possível retroceder o último minuto.",
-  "ret_hint_first": "OK abre a lista (Canais) e Último canal. VOLTAR retorna ao vivo."
+  "ret_hint_first": "OK abre a lista (Canais) e Último canal. VOLTAR retorna ao vivo.",
+  "ret_rec_chip_start": "Iniciar",
+  "ret_rec_chip_stop": "Parar",
+  "ret_rec_stopped_slow": "A gravação parou: o armazenamento é lento demais. O que foi gravado está guardado.",
+  "ret_rec_stopped_error": "A gravação parou por um erro de escrita. O que foi gravado até aí está guardado.",
+  "ret_rec_stopped_channel": "Gravação guardada: foi fechada ao mudar de canal ou sair."
 }

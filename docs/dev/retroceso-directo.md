@@ -152,7 +152,49 @@ error»). `DvrService.engineCanRecord` lo pregunta al motor (`av_guess_format("m
 `--enable-muxer=mpegts`; con el libmpv de escritorio la grabación está probada entera
 (`test/integration/live_shift_real_test.dart`).
 
+### Grabar en Android: el relevo local como motor
+
+Sin esperar a un libmpv con muxers, graba el relevo local del directo (`LiveRelay.startRecording/stopRecording`):
+copia a un archivo el mismo TS ya empalmado que le manda a mpv, en su aislado y sin frenar la imagen.
+`DvrService` elige el motor en cada grabación (`DvrEngine`):
+
+1. `cache` — el motor sabe escribir y el retroceso está encendido: `dump-cache` (incluye lo ya visto).
+2. `relay` — el canal va por el relevo: graba el relevo, desde ahora (no guarda lo ya enviado).
+3. `stream` — el motor sabe escribir: `stream-record`.
+
+Si no hay ninguno (un canal HLS con el libmpv de Android, el relevo apagado, o un `.ts` que resultó ser una
+lista y el relevo mandó directo), «Grabar» no se ofrece. Que el canal va por el relevo se sabe porque lo que
+mpv tiene abierto es una dirección suya (`LiveRelay.original`), y el aviso `directo` lo desmiente.
+
+- «Grabar» es una ficha del directo en TV (OK › Grabar): «Empezar»/«Parar». Grabando, la marca REC con la
+  duración queda arriba aunque no haya controles.
+- Para sola con aviso: `espacio`, `lento` (el destino no da abasto), `error` y `canal` (se cerró o se cambió).
+  Zapear o salir la cierra y lo dice. El sitio lo vigilan los dos: el relevo (`df -Pk`) y `DvrService` cada 5 s
+  con la medida de la app (`StatFs` en Android), que no depende de `df`.
+- Margen libre: 1 GB en la memoria del aparato, 200 MB en una unidad externa.
+- Destino: la memoria del aparato o la carpeta de la app en una unidad USB/SD, y solo si es una ruta de archivo
+  normal en la que se puede escribir (`DvrService.usableFolder`); si no, no se ofrece.
+- Archivo: `Canal-AAAAMMDD-HHMMSS.ts`, solo con letras, cifras, `_` y `-`.
+- «Grabaciones» (Ajustes › Reproducción): ver con el reproductor de la app y borrar.
+- Al cerrar el archivo se ordenan sus extremos (`lib/services/dvr/ts_head.dart`): el relevo empieza y acaba
+  de copiar en cualquier paquete, así que el vídeo arrancaba a mitad de un grupo de imágenes y terminaba en un
+  fotograma a medias (errores de decodificación al verlo). Se convierten en relleno los paquetes de vídeo
+  anteriores a la primera imagen completa y los del último fotograma; el archivo no cambia de tamaño. Mejor
+  aún sería que el relevo empezara a copiar en una imagen completa.
+- `df -Pk` en Android (toybox): mismo formato que en Linux (`Filesystem 1024-blocks Used Available Capacity
+  Mounted on`), la expresión del relevo lo lee. Comprobado en la consola del emulador; no desde dentro de la app.
+
+Medido en el emulador (Google TV API 36, libmpv de media_kit sin muxers): ficha «Grabar», REC con duración,
+dos cortes del proveedor durante la grabación, parar, lista con tamaño, salir grabando (aviso). El archivo
+sacado del emulador: paquetes enteros, sin saltos de continuidad, 0 quejas del decodificador, duración = lo
+grabado. Pendiente en TV real: VER una grabación con el decodificador por hardware. En el emulador, un TS
+local (también uno normal, no grabado por la app) se queda sin imagen en `mediacodec_embed`, mientras que el
+mismo archivo por HTTP y un MP4 local por la misma pantalla sí se ven; el modo por software del emulador no
+llega a crear su contexto gráfico.
+
 ## Sin hacer
+
+- **Grabar incluyendo lo ya visto en Android**: el relevo graba desde que se pide (`backlog` aún no hace nada).
 
 - **Subida a Google Drive** (diseño): al terminar una grabación, subirla con el permiso `drive.file` que ya usa
   la copia de seguridad, a una carpeta «Rensi/Grabaciones» creada por la app. Subida reanudable de Drive
