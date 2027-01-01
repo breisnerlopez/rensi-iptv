@@ -192,7 +192,6 @@
   "aju_double_tap": "Doppeltippen zum Springen",
   "aju_drive_no_password": "Ohne Passwort sind die Namen deiner Listen und die Titel aus Favoriten und Verlauf lesbar; Zugangsdaten, Konten und PIN fehlen: Nach dem Wiederherstellen gibst du sie neu ein.",
   "aju_drive_auto_off": "Die automatische Sicherung in Drive ist anfangs ausgeschaltet. Die auf diesem Gerät, ohne Zugangsdaten, ist anfangs eingeschaltet.",
-  "aju_drive_sync_locked": "Schütze zum Synchronisieren zuerst deine Sicherungen mit einem Passwort",
   "aju_list_edit": "Liste bearbeiten",
   "aju_list_no_access": "Zugangsdaten fehlen",
   "aju_list_no_access_help": "Diese Liste wurde ohne Zugangsdaten wiederhergestellt. Ergänze sie, um sie wieder zu nutzen: Favoriten und Verlauf sind noch gespeichert.",

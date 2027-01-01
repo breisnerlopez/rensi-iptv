@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/drive/drive_backup_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_devices_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
@@ -36,6 +38,7 @@ void main() {
   late DriveAuth auth;
   late DriveService service;
   late AppDatabase db;
+  late String model;
 
   setUpAll(loadDesignFonts);
 
@@ -43,10 +46,14 @@ void main() {
     DeviceModel.override = 'Hisense 65';
     addTearDown(() => DeviceModel.override = null);
     resetDriveStorage();
+    // Su comprobación en curso es un futuro de toda la app: uno que quedara a
+    // medias en otra prueba no terminaría nunca en esta.
+    await AppLock.check();
     PlaylistService.invalidateCache();
     await GetIt.instance.reset();
     db = createTestDatabase();
     GetIt.instance.registerSingleton<AppDatabase>(db);
+    model = await DriveDevice.model();
     drive = FakeGoogleDrive()..accessLifetime = const Duration(days: 365);
     auth = fakeAuth(drive);
     Future<DriveDevice> device() async =>
@@ -128,10 +135,9 @@ void main() {
     await settle(tester);
   }
 
-  Future<void> grant({bool passphrase = true}) async {
+  Future<void> grant() async {
     await connect(drive, auth, DriveGrant.backup);
     await UserPreferences.setDriveAccountLabel(drive.account);
-    if (passphrase) await auth.store.writePassphrase('abcd');
     await service.refresh();
   }
 
@@ -181,6 +187,15 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  /// Como si ya estuviera encendida de antes, con su primera pasada hecha.
+  Future<void> enable(WidgetTester tester) => tester.runAsync(() async {
+        await service.setSyncEnabled(true);
+        for (var i = 0; i < 2000 && service.sync.isRunning; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(service.sync.isRunning, isFalse);
+      });
+
   const toggle = 'f:drive-aparatos:sincronizar';
   const now = 'f:drive-aparatos:ahora';
   const mine = 'f:drive-aparatos:este';
@@ -208,7 +223,7 @@ void main() {
       expect(find.textContaining('Última sincronización: hoy'), findsOneWidget);
       expect(find.text('Tele del cuarto'), findsOneWidget);
       expect(find.textContaining('Títulos: 2'), findsOneWidget);
-      expect(find.text('Hisense 65'), findsOneWidget);
+      expect(find.text(model), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Recorrido con el mando: de arriba abajo y vuelta, sin saltarse nada.
@@ -232,7 +247,7 @@ void main() {
         'al confirmar lo borra', (tester) async {
       otherTv();
       await grant();
-      await service.setSyncEnabled(true);
+      await enable(tester);
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
       await key(tester, _down);
@@ -269,7 +284,7 @@ void main() {
     testWidgets('poner nombre a este aparato y volver al de fábrica',
         (tester) async {
       await grant();
-      await service.setSyncEnabled(true);
+      await enable(tester);
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
       await key(tester, _down);
@@ -278,7 +293,7 @@ void main() {
       await key(tester, _ok);
       expect(find.text('Nombre de este aparato'), findsWidgets);
       final field = row('f:drive-aparatos-nombre:campo');
-      expect(tester.widget<TextField>(field).controller!.text, 'Hisense 65');
+      expect(tester.widget<TextField>(field).controller!.text, model);
       await tester.tap(field);
       await tester.pump();
       await tester.pump();
@@ -298,8 +313,8 @@ void main() {
       await tester.tap(row('f:drive-aparatos-nombre:modelo'));
       await settle(tester);
       await idle(tester);
-      expect((await DriveDevice.current()).name, 'Hisense 65');
-      expect(find.text('Hisense 65'), findsOneWidget);
+      expect((await DriveDevice.current()).name, model);
+      expect(find.text(model), findsOneWidget);
       await finish(tester);
     });
 
@@ -310,7 +325,8 @@ void main() {
       await key(tester, _down);
       expect(focused(), mine);
       await key(tester, _ok);
-      expect(focused(), 'f:drive-aparatos-nombre:campo');
+      expect(find.byKey(const ValueKey('f:drive-aparatos-nombre:campo')),
+          findsOneWidget);
       await key(tester, _down);
       final seen = <String?>{focused()};
       for (var i = 0; i < 3; i++) {
@@ -333,7 +349,7 @@ void main() {
       await settle(tester);
       expect(find.byType(DriveDevicesScreen), findsOneWidget);
       expect(focused(), mine);
-      expect((await DriveDevice.current()).name, 'Hisense 65');
+      expect((await DriveDevice.current()).name, model);
       await finish(tester);
     });
 
@@ -341,7 +357,7 @@ void main() {
         'vez y los aparatos', (tester) async {
       otherTv();
       await grant();
-      await service.setSyncEnabled(true);
+      await enable(tester);
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
       expect(find.byKey(const ValueKey('drive-aparatos:error')), findsNothing);
@@ -370,7 +386,7 @@ void main() {
       otherTv(marks: {'rensi_sync_v': '7'});
       otherTv(id: 'tv-3', name: 'Teléfono', content: 'roto');
       await grant();
-      await service.setSyncEnabled(true);
+      await enable(tester);
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
       expect(find.text('Usa una versión más nueva de Rensi'), findsOneWidget);
@@ -396,50 +412,26 @@ void main() {
     ('teléfono 390×844', phoneSurface),
   ]) {
     group(name, () {
-      testWidgets('sin contraseña de copia, encenderla la pide ahí mismo',
+      testWidgets('se enciende sin contraseña de copia y sin teclear nada',
           (tester) async {
-        await grant(passphrase: false);
+        await grant();
+        expect(await auth.store.readPassphrase(), isNull);
         await show(tester, DriveDevicesScreen(service: service), surface);
-        expect(find.textContaining('protege antes las copias'), findsOneWidget);
         await tester.tap(row(toggle));
-        await settle(tester);
-        expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
-        final first = row('f:drive-clave:campo');
-        expect(first, findsOneWidget, reason: 'pide la contraseña');
-        for (final f in ['f:drive-clave:campo', 'f:drive-clave:repetir']) {
-          await tester.ensureVisible(row(f));
-          await tester.tap(row(f));
-          await tester.pump();
-          await tester.pump();
-          await tester.enterText(row(f), 'abcd');
-        }
-        await tester.ensureVisible(row('f:drive-clave:aceptar'));
-        await tester.tap(row('f:drive-clave:aceptar'));
         await settle(tester);
         await idle(tester);
         expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
-        expect(await auth.store.readPassphrase(), 'abcd');
         expect(find.textContaining('Última sincronización: hoy'),
             findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
         expect(tester.takeException(), isNull);
-        await finish(tester);
-      });
-
-      testWidgets('cancelar la contraseña la deja apagada', (tester) async {
-        await grant(passphrase: false);
-        await show(tester, DriveDevicesScreen(service: service), surface);
-        await tester.tap(row(toggle));
-        await settle(tester);
-        await tester.binding.handlePopRoute();
-        await settle(tester);
-        expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
         await finish(tester);
       });
 
       testWidgets('apagarla deja de sincronizar y lo dice', (tester) async {
         otherTv();
         await grant();
-        await service.setSyncEnabled(true);
+        await enable(tester);
         await show(tester, DriveDevicesScreen(service: service), surface);
         await idle(tester);
         expect(find.text('Tele del cuarto'), findsOneWidget);

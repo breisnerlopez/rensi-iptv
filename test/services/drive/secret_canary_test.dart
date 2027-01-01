@@ -296,10 +296,6 @@ void main() {
       isBusy: () => false,
     );
     addTearDown(sync.dispose);
-    expect(await sync.run(), isFalse, reason: 'sin contraseña no sincroniza');
-    expect(drive.files.values.where((f) => f.properties['rensi_kind'] == 'sync'),
-        isEmpty);
-    await auth.store.writePassphrase('abcd');
     expect(await sync.run(), isTrue, reason: '${sync.error}');
 
     var backups = 0, syncs = 0;

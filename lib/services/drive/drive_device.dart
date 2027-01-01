@@ -4,7 +4,9 @@ import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
-/// Cómo se presenta este aparato en la lista de copias.
+/// La identidad de este aparato: la única, para las copias, para «Mis
+/// aparatos» y para la red local (que la lee, no la escribe). Contrato en
+/// `docs/dev/servicio-de-control.md` de la rama de la red local.
 class DriveDevice {
   const DriveDevice({required this.id, required this.name});
 
@@ -20,8 +22,10 @@ class DriveDevice {
 
   static Future<DriveDevice> current() async {
     final id = await UserPreferences.getCastDeviceId();
-    final custom = cleanName(await driveDeviceName.read());
-    return DriveDevice(id: id, name: custom.isEmpty ? await model() : custom);
+    var name = cleanName(await driveDeviceName.read());
+    // Quien ya le puso nombre a la tele para recibir envíos lo conserva.
+    if (name.isEmpty) name = cleanName(await UserPreferences.getCastTvName());
+    return DriveDevice(id: id, name: name.isEmpty ? await model() : name);
   }
 
   /// El nombre de fábrica: marca y modelo.

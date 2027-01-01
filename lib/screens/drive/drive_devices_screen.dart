@@ -7,7 +7,6 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
-import 'package:rensi_iptv/screens/drive/drive_passphrase.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
@@ -43,7 +42,6 @@ class DriveDevicesScreen extends StatefulWidget {
 class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
   bool _loaded = false;
   bool _on = false;
-  bool _encrypted = false;
   DriveDevice? _device;
 
   DriveService get _service => widget.service;
@@ -68,17 +66,15 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
   Future<void> _open() async {
     await _sync.load();
     await _load();
-    if (_on && _encrypted && _service.backupConnected) unawaited(_sync.run());
+    if (_on && _service.backupConnected) unawaited(_sync.run());
   }
 
   Future<void> _load() async {
     final on = await UserPreferences.getDriveSyncEnabled();
-    final pass = await _service.auth.store.readPassphrase();
     final device = await DriveDevice.current();
     if (!mounted) return;
     setState(() {
       _on = on;
-      _encrypted = pass != null;
       _device = device;
       _loaded = true;
     });
@@ -90,13 +86,7 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
     ));
   }
 
-  /// Sin contraseña de copia no se enciende: se pide aquí mismo.
   Future<void> _toggle(bool on) async {
-    if (on && !_encrypted) {
-      final value = await askNewDrivePassphrase(context);
-      if (value == null) return;
-      await _service.setPassphrase(value);
-    }
     await _service.setSyncEnabled(on);
     await _load();
   }
@@ -179,7 +169,7 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
         onAction: _connect,
       );
     } else {
-      final on = _on && _encrypted;
+      final on = _on;
       final mine = [
         for (final d in _sync.devices)
           if (d.isThis) d,
@@ -217,11 +207,6 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: RensiSpace.s2),
                   child: Text(l.drv_dev_newer, style: t.label),
-                ),
-              if (!_encrypted)
-                Padding(
-                  padding: const EdgeInsets.only(top: RensiSpace.s2),
-                  child: Text(l.aju_drive_sync_locked, style: t.label),
                 ),
             ],
           ),

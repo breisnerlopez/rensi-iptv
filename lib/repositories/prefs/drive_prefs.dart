@@ -51,6 +51,14 @@ const driveDeviceName = PrefKey<String>(
   reason: 'el nombre de ESTE aparato: en otro sería el nombre equivocado',
 );
 
+/// De qué aparato llegó el avance de cada título de «Seguir viendo»: JSON.
+const driveSyncOrigins = PrefKey<String>(
+  'drive_sync_origins',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'qué recibió ESTE aparato de los demás: en otro no sería verdad',
+);
+
 /// Cómo fue la última sincronización y qué aparatos había: JSON.
 const driveSyncState = PrefKey<String>(
   'drive_sync_state',
@@ -82,6 +90,7 @@ final drivePrefs = PrefsFragment(
     driveSyncEnabled,
     driveDeviceName,
     driveSyncState,
+    driveSyncOrigins,
     driveSyncJournal,
   ],
   secrets: const [

@@ -11,12 +11,16 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/source_references.dart';
+import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart' show castSourceKey;
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
+import 'package:rensi_iptv/services/trakt/trakt_library.dart';
+import 'package:rensi_iptv/services/trakt/trakt_store.dart';
+import 'package:rensi_iptv/utils/adult_content.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/source_privacy.dart';
 import 'package:uuid/uuid.dart';
@@ -44,6 +48,16 @@ abstract class SyncCollection {
 
   /// La fuente de [key], o null si no cuelga de ninguna.
   String? sourceOf(String key) => null;
+
+  /// [key] como se escribe hoy: lo que otro aparato (o este, antes de
+  /// actualizarse) guardó con la huella antigua de una fuente es el mismo
+  /// elemento.
+  String canonical(String key, SyncSources sources) {
+    final source = sourceOf(key);
+    if (source == null) return key;
+    final now = sources.current(source);
+    return now == source ? key : '$now${key.substring(source.length)}';
+  }
 
   /// Si lo quitado aquí vuelve cuando cambia en otro aparato.
   bool get returns => true;
@@ -75,6 +89,7 @@ class SyncSources {
       _byKey.putIfAbsent(key, () => p);
       (_allByKey[key] ??= []).add(p.id);
       _keyOf[p.id] = key;
+      _current.putIfAbsent(legacySourceKey(p), () => key);
     }
   }
 
@@ -94,7 +109,18 @@ class SyncSources {
   /// aparato: los identificadores de Drive son los mismos.
   static const _shared = {'__drive__'};
 
-  static String sourceKey(Playlist p) => _hash([
+  /// La huella de una fuente: la misma del envío por la red local
+  /// ([castSourceKey]), para que los dos caminos hablen del mismo título con
+  /// la misma clave. Una lista sin dirección (cargada de un archivo) no tiene
+  /// esa huella y conserva la de antes.
+  static String sourceKey(Playlist p) {
+    final key = castSourceKey(url: p.url, username: p.username);
+    return key.isEmpty ? legacySourceKey(p) : key;
+  }
+
+  /// La huella que escribían las versiones anteriores. Se sigue leyendo:
+  /// [current] la pasa a la de ahora.
+  static String legacySourceKey(Playlist p) => _hash([
         p.type.name,
         (p.url ?? '').trim().toLowerCase().replaceAll(RegExp(r'/+$'), ''),
         p.username ?? '',
@@ -104,6 +130,12 @@ class SyncSources {
       .convert(utf8.encode(jsonEncode(parts)))
       .toString()
       .substring(0, 16);
+
+  /// Huella antigua → la de ahora, para las fuentes de este aparato.
+  final _current = <String, String>{};
+
+  /// [source] con la huella de ahora, si venía con la antigua.
+  String current(String source) => _current[source] ?? source;
 
   String? keyOf(String playlistId) =>
       _shared.contains(playlistId) ? playlistId : _keyOf[playlistId];
@@ -158,8 +190,57 @@ Iterable<List<String>> _chunks(Set<String> all) sync* {
 String _encode(String s) => Uri.encodeComponent(s);
 String _decode(String s) => Uri.decodeComponent(s);
 
+/// Lo que no se cuenta a los otros aparatos ni se acepta de ellos: lo que
+/// AQUÍ está en una categoría oculta, bloqueada o de adultos, o tiene título
+/// de adultos. Es la misma regla del envío por la red local (`CastPrivacy`),
+/// salvo en lo que no se reconoce: sin catálogo (se está recargando) no se
+/// sabe la categoría, y darlo por privado lo haría desaparecer y volver.
+class SyncPrivacy {
+  final _known = <String, bool>{};
+  String _signature = '';
+  DateTime _since = DateTime.fromMillisecondsSinceEpoch(0);
+
+  static const _life = Duration(minutes: 30);
+
+  static String rowKey(WatchHistory h) =>
+      '${h.playlistId}|${h.contentType.index}|${h.streamId}';
+
+  /// De [rows], las claves ([rowKey]) de las que no pueden salir ni entrar.
+  Future<Set<String>> private(List<WatchHistory> rows) async {
+    if (rows.isEmpty) return const {};
+    final signature = jsonEncode([
+      await UserPreferences.getHiddenCategories(),
+      await UserPreferences.getLockedCategories(),
+    ]);
+    final now = DateTime.now();
+    if (signature != _signature || now.difference(_since) > _life) {
+      _known.clear();
+      _signature = signature;
+      _since = now;
+    }
+    final unknown = [
+      for (final h in rows)
+        if (!_known.containsKey(rowKey(h))) h,
+    ];
+    if (unknown.isNotEmpty) {
+      final library =
+          TraktLibrary(_db, TraktStore(MemoryTraktStorage()));
+      // Lo que no se reconoce no se apunta: se volverá a mirar.
+      for (final e in await library.resolve(unknown)) {
+        _known[rowKey(e.row)] = e.id.private;
+      }
+    }
+    return {
+      for (final h in rows)
+        if (isAdultTitle(h.title) || (_known[rowKey(h)] ?? false)) rowKey(h),
+    };
+  }
+}
+
 class HistorySync extends SyncCollection {
   static const collection = 'history';
+
+  final _privacy = SyncPrivacy();
 
   @override
   String get name => collection;
@@ -194,11 +275,14 @@ class HistorySync extends SyncCollection {
     });
     final out = <String, SyncLocalItem>{};
     final incomplete = <String>{};
+    final private = await _privacy.private(all);
     // De la más antigua a la más reciente: si la misma fuente está dos veces,
     // queda lo último visto.
     for (final h in all) {
       final source = sources.keyOf(h.playlistId);
       if (source == null) continue;
+      // Lo oculto, bloqueado o de adultos no sale de este aparato.
+      if (private.contains(SyncPrivacy.rowKey(h))) continue;
       final id =
           m3u(h) ? urls[h.streamId] : SourcePrivacy.mark(h.streamId);
       if (id == null) {
@@ -246,12 +330,44 @@ class HistorySync extends SyncCollection {
     );
     final service = WatchHistoryService();
     final done = <String>{};
+    String? idOf(String k) {
+      final source = _part(k, 0), raw = _decode(_part(k, 1));
+      return sources.isM3u(source)
+          ? ids[(sources.idOf(source)!, raw)]?.id
+          : raw;
+    }
+
+    // Lo que AQUÍ está oculto, bloqueado o es de adultos no se guarda, aunque
+    // el otro aparato no lo sepa o sea de una versión que no filtra.
+    final private = await _privacy.private([
+      for (final k in keys)
+        if (changes[k]!.data case final d? when changes[k]!.isAlive)
+          if (d['t'] case final int t
+              when t >= 0 && t < ContentType.values.length)
+            if (idOf(k) case final id?)
+              WatchHistory(
+                playlistId: sources.idOf(_part(k, 0))!,
+                contentType: ContentType.values[t],
+                streamId: id,
+                seriesId: d['s'] as String?,
+                lastWatched: DateTime.fromMillisecondsSinceEpoch(0),
+                title: d['n'] as String? ?? '',
+              ),
+    ]);
     for (final k in keys) {
       final source = _part(k, 0), playlistId = sources.idOf(source)!;
       final raw = _decode(_part(k, 1));
-      final id = sources.isM3u(source) ? ids[(playlistId, raw)]?.id : raw;
+      final id = idOf(k);
       if (id == null) continue;
       final r = changes[k]!, d = r.data;
+      if (d != null &&
+          r.isAlive &&
+          d['t'] is int &&
+          private.contains('$playlistId|${d['t']}|$id')) {
+        // Consta como visto, para no volver a intentarlo en cada pasada.
+        done.add(k);
+        continue;
+      }
       if (d == null || !r.isAlive) {
         for (final p in sources.idsOf(source)) {
           await service.deleteWatchHistory(

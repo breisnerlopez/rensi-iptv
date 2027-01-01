@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
@@ -300,7 +301,10 @@ class DriveSyncTiming {
 ///
 /// El archivo no va cifrado: nunca lleva fuentes, cuentas, PIN ni direcciones
 /// (`SourcePrivacy`). Las fuentes se añaden en cada aparato y se reconocen por
-/// la huella de su dirección. Aun así, sin contraseña de copia no funciona.
+/// la huella de su dirección. Tampoco sale lo que esté en una categoría oculta,
+/// bloqueada o de adultos, ni nada mientras la app esté cerrada con PIN
+/// ([HistorySync]). No exige contraseña de copia: no cifra nada, y pedirla
+/// daba una seguridad que no existía.
 class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   DriveSync({
     required this.auth,
@@ -520,7 +524,8 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> _guarded(bool force) async {
     if ((!force && _isBusy()) || !await driveSyncEnabled.read()) return false;
-    if (await auth.store.readPassphrase() == null) return false;
+    // Con la app cerrada con PIN no sale ni entra nada.
+    if (await AppLock.blocksPlayback()) return false;
     final grant = await auth.backupGrant();
     if (grant == null) return false;
     await load();
@@ -704,9 +709,14 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     final restored = restoredAt != memory.restoredAt;
 
     final sources = await SyncSources.load(skewMs: skew);
+    // Lo recordado con la huella antigua de una fuente vale para la de ahora.
+    final knownSources = {
+      for (final e in memory.sources.entries) sources.current(e.key): e.value,
+    };
     final after = {...memory.collections};
     for (final c in collections) {
-      final previous = memory.collections[c.name] ?? const SyncMemory();
+      final previous =
+          _canonicalMemory(c, memory.collections[c.name], sources);
       final contents = await c.read(sources);
       final mineOf = [
         for (final r in removals)
@@ -738,10 +748,12 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
               (!c.belongs(key, sources) ||
                   contents.incomplete.contains(source) ||
                   // La lista se quitó y se volvió a añadir: vino vacía.
-                  (sources.ids[source] != memory.sources[source]));
+                  (sources.ids[source] != knownSources[source]));
         },
       );
-      final theirs = [for (final o in others) o[c.name] ?? const <String, SyncRecord>{}];
+      final theirs = [
+        for (final o in others) _canonical(c, o[c.name] ?? const {}, sources),
+      ];
       final merged = withoutOldTombstones(
           mergeRecords([seen.records, ...theirs]), theirs, now);
       final changes = changesToApply(
@@ -777,7 +789,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     // parecer mañana un cambio hecho aquí.
     final next = DriveSyncMemory(
       collections: after,
-      sources: {...memory.sources, ...sources.ids},
+      sources: {...knownSources, ...sources.ids},
       restoredAt: restoredAt,
       uploaded: mine == null ? '' : memory.uploaded,
       skewMs: skew,
@@ -846,6 +858,34 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     }
     await store.write(next.withUploaded(hash));
     return result;
+  }
+
+  /// Pasa a la huella de ahora lo escrito con la antigua. Si un elemento
+  /// está con las dos, se funden: es el mismo.
+  static SyncRecords _canonical(
+      SyncCollection c, SyncRecords records, SyncSources sources) {
+    final out = <String, SyncRecord>{};
+    records.forEach((key, r) {
+      final k = c.canonical(key, sources);
+      final had = out[k];
+      out[k] = had == null ? r : mergeRecord(had, r);
+    });
+    return out;
+  }
+
+  static SyncMemory _canonicalMemory(
+      SyncCollection c, SyncMemory? memory, SyncSources sources) {
+    if (memory == null) return const SyncMemory();
+    final ignored = <String, int>{};
+    memory.ignored.forEach((key, at) {
+      final k = c.canonical(key, sources);
+      ignored[k] = max(at, ignored[k] ?? 0);
+    });
+    return SyncMemory(
+      records: _canonical(c, memory.records, sources),
+      ignored: ignored,
+      pending: {for (final k in memory.pending) c.canonical(k, sources)},
+    );
   }
 
   static int _formatOf(DriveFile f) =>

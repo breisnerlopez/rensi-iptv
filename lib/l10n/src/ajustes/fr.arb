@@ -192,7 +192,6 @@
   "aju_double_tap": "Double appui pour avancer",
   "aju_drive_no_password": "Sans mot de passe, la sauvegarde laisse lisibles le nom de vos listes et les titres des favoris et de l’historique, sans identifiants, comptes ni code PIN : il faudra les saisir après la restauration.",
   "aju_drive_auto_off": "La sauvegarde automatique sur Drive est désactivée au départ. Celle de cet appareil, sans identifiants, est activée au départ.",
-  "aju_drive_sync_locked": "Pour synchroniser, protégez d’abord vos sauvegardes par un mot de passe",
   "aju_list_edit": "Modifier la liste",
   "aju_list_no_access": "Identifiants manquants",
   "aju_list_no_access_help": "Cette liste a été restaurée sans ses identifiants. Complétez-les pour la revoir : vos favoris et votre historique sont conservés.",

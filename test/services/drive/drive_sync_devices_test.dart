@@ -12,6 +12,9 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart' show castSourceKey;
+import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
@@ -88,10 +91,7 @@ class _Device {
       timing: timing,
       isBusy: () => busy,
     );
-    if (secrets.isEmpty) {
-      await connect(drive, auth, DriveGrant.backup);
-      await auth.store.writePassphrase('clave de copia');
-    }
+    if (secrets.isEmpty) await connect(drive, auth, DriveGrant.backup);
   }
 
   Future<void> run() async {
@@ -271,6 +271,234 @@ void main() {
           reason: device.id,
         );
       }
+    });
+  });
+
+  group('privacidad: lo bloqueado no sale ni entra', () {
+    Future<void> movie(_Device d, String list, String id, String name,
+            {String category = '1'}) =>
+        d.db.customStatement(
+          'INSERT INTO vod_streams (stream_id, name, stream_icon, '
+          'category_id, rating, rating5based, container_extension, '
+          "playlist_id) VALUES (?, ?, '', ?, '0', 0, 'mp4', ?)",
+          [id, name, category, list],
+        );
+
+    String uploaded(String device) => utf8.decode(fileOf(device).bytes);
+
+    test('un título de una categoría bloqueada u oculta en la sala no llega '
+        'a Drive ni a la otra tele', () async {
+      await sala.use();
+      await source('a');
+      await movie(sala, 'a', '1', 'Normal');
+      await movie(sala, 'a', '2', 'Con PIN', category: '7');
+      await movie(sala, 'a', '3', 'Escondida', category: '8');
+      await UserPreferences.setLockedCategories(['7']);
+      await UserPreferences.setHiddenCategories(['8']);
+      for (final id in ['1', '2', '3']) {
+        await watch('a', id, 40);
+      }
+      await sala.run();
+      expect(uploaded('tv-sala'), contains('|1"'));
+      expect(uploaded('tv-sala'), isNot(contains('|2"')));
+      expect(uploaded('tv-sala'), isNot(contains('|3"')));
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      expect(await minutes('b', '1'), 40);
+      expect(await minutes('b', '2'), isNull);
+      expect(await minutes('b', '3'), isNull);
+      // Y en la sala sigue todo donde estaba.
+      await sala.run();
+      expect(await minutes('a', '2'), 40);
+    });
+
+    test('un título de adultos por su nombre tampoco sale', () async {
+      await sala.use();
+      await source('a');
+      await WatchHistoryService().saveWatchHistory(WatchHistory(
+        playlistId: 'a',
+        contentType: ContentType.vod,
+        streamId: '9',
+        watchDuration: const Duration(minutes: 5),
+        totalDuration: const Duration(minutes: 100),
+        lastWatched: clock,
+        title: 'XXX Adults only',
+      ));
+      await watch('a', '1', 10);
+      await sala.run();
+      expect(uploaded('tv-sala'), isNot(contains('|9"')));
+      expect(uploaded('tv-sala'), isNot(contains('Adults')));
+    });
+
+    test('lo que llega de otra tele y AQUÍ está bloqueado no se guarda, y no '
+        'se reintenta en cada pasada', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '2', 40);
+      await watch('a', '1', 10);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await movie(cuarto, 'b', '2', 'Con PIN aquí', category: '7');
+      await UserPreferences.setLockedCategories(['7']);
+      await cuarto.run();
+      expect(await minutes('b', '1'), 10);
+      expect(await minutes('b', '2'), isNull);
+      later();
+      await cuarto.run();
+      drive.log.clear();
+      later();
+      await cuarto.run();
+      expect(count('/upload/'), 0);
+      expect(await minutes('b', '2'), isNull);
+      // No lo borra en la sala.
+      await sala.run();
+      expect(await minutes('a', '2'), 40);
+    });
+
+    test('bloquear una categoría después deja de publicarla desde aquí, sin '
+        'borrarla en ningún sitio', () async {
+      await sala.use();
+      await source('a');
+      await movie(sala, 'a', '2', 'Luego con PIN', category: '7');
+      await watch('a', '2', 40);
+      await sala.run();
+      expect(uploaded('tv-sala'), contains('|2"'));
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      await sala.use();
+      await UserPreferences.setLockedCategories(['7']);
+      later();
+      await sala.run();
+      expect(uploaded('tv-sala'), isNot(contains('"p":2400000')));
+      expect(await minutes('a', '2'), 40);
+      await cuarto.run();
+      expect(await minutes('b', '2'), 40, reason: 'faltar no es borrar');
+    });
+
+    test('con la app cerrada con PIN no sube ni baja nada', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '1', 10);
+      AppLock.set(true);
+      addTearDown(() => AppLock.set(false));
+      drive.log.clear();
+      expect(await sala.sync.run(force: true), isFalse);
+      expect(drive.log, isEmpty);
+      expect(sala.sync.error, isNull);
+      AppLock.set(false);
+      await sala.run();
+      expect(syncFiles(), hasLength(1));
+    });
+
+    test('no exige contraseña de copia', () async {
+      await sala.use();
+      expect(await sala.auth.store.readPassphrase(), isNull);
+      await source('a');
+      await watch('a', '1', 10);
+      await sala.run();
+      expect(syncFiles(), hasLength(1));
+    });
+  });
+
+  group('una sola huella de fuente, la del envío por la red local', () {
+    final casa = Playlist(
+      id: 'x',
+      name: 'Casa',
+      type: PlaylistType.xtream,
+      url: 'http://panel.example.org',
+      username: 'u',
+      password: 'x',
+      createdAt: DateTime(2026),
+    );
+    final now = castSourceKey(url: casa.url, username: casa.username);
+    final before = SyncSources.legacySourceKey(casa);
+
+    Map<String, dynamic> history(String device) =>
+        ((jsonDecode(utf8.decode(fileOf(device).bytes)) as Map)['records']
+            as Map)['history'] as Map<String, dynamic>;
+
+    test('lo que se sube lleva la huella común', () async {
+      expect(now, isNot(before));
+      expect(SyncSources.sourceKey(casa), now);
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await sala.run();
+      expect(history('tv-sala').keys, ['$now|7']);
+    });
+
+    test('un aparato sin actualizar (huella antigua) sigue aportando lo suyo',
+        () async {
+      foreign('viejo', content: {
+        'v': 4,
+        'records': {
+          'history': {
+            '$before|7': {
+              'a': clock.millisecondsSinceEpoch,
+              'd': {'t': 1, 'n': 'Siete', 'p': 2400000, 'd': 6000000},
+            },
+          },
+        },
+      });
+      await sala.use();
+      await source('a');
+      await sala.run();
+      expect(await minutes('a', '7'), 40);
+      expect(history('tv-sala').keys, ['$now|7']);
+      // Y su copia antigua no resucita lo que aquí se borra después.
+      later();
+      await WatchHistoryService().deleteWatchHistory('a', '7');
+      await sala.run();
+      later();
+      await sala.run();
+      expect(await minutes('a', '7'), isNull);
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      expect(await minutes('b', '7'), isNull,
+          reason: 'un aparato nuevo no lo recupera del archivo antiguo');
+    });
+
+    test('lo recordado por este aparato con la huella antigua se convierte: '
+        'ni duplica ni pierde', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await sala.run();
+      // Como lo habría dejado la versión anterior: todo con la otra huella.
+      final file = File('${sala.dir.path}/drive_sync.json');
+      file.writeAsStringSync(file
+          .readAsStringSync()
+          .replaceAll(now, before)
+          .replaceFirst(RegExp('"uploaded":"[0-9a-f]+"'), '"uploaded":"antes"'));
+      final mine = fileOf('tv-sala');
+      drive.add(FakeFile(
+        id: mine.id,
+        name: mine.name,
+        bytes: utf8.encode(utf8.decode(mine.bytes).replaceAll(now, before)),
+        properties: mine.properties,
+        appCreated: true,
+      ));
+      later();
+      await sala.run();
+      expect(history('tv-sala').keys, ['$now|7']);
+      expect(await minutes('a', '7'), 40);
+      final row = await WatchHistoryService().getWatchHistory('a', '7');
+      expect(row!.lastWatched, clock.subtract(const Duration(minutes: 5)),
+          reason: 'no parece visto de nuevo');
+    });
+
+    test('una lista sin dirección conserva su huella de siempre', () {
+      final file = Playlist(
+        id: 'f',
+        name: 'Archivo',
+        type: PlaylistType.m3u,
+        createdAt: DateTime(2026),
+      );
+      expect(SyncSources.sourceKey(file), SyncSources.legacySourceKey(file));
     });
   });
 

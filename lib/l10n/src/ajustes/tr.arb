@@ -192,7 +192,6 @@
   "aju_double_tap": "Çift dokunarak atla",
   "aju_drive_no_password": "Parola olmadan yedekte listelerinin adları, favori ve geçmiş başlıkları görünür; giriş bilgileri, hesaplar ve PIN yer almaz: geri yükledikten sonra yeniden girmen gerekir.",
   "aju_drive_auto_off": "Drive’a otomatik yedekleme başta kapalıdır. Bu cihazdaki, giriş bilgileri içermeyen otomatik yedekleme ise başta açıktır.",
-  "aju_drive_sync_locked": "Eşitlemek için önce yedeklerini bir parolayla koru",
   "aju_list_edit": "Listeyi düzenle",
   "aju_list_no_access": "Giriş bilgileri eksik",
   "aju_list_no_access_help": "Bu liste giriş bilgileri olmadan geri yüklendi. Yeniden izlemek için bilgileri tamamla: favorilerin ve geçmişin duruyor.",
