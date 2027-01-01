@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_progress.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
@@ -216,6 +218,43 @@ class GroupWatch {
     }
   }
 
+  /// Lo más que dura algo que se ve.
+  static const _maxPosition = Duration(days: 2);
+
+  /// El único sitio donde se decide si el estado que publicó OTRO se acepta:
+  /// cada campo con su tipo y su rango. [shared] es la hora del servicio.
+  /// Null si algo no cuadra.
+  static ({String key, int position, int at, bool playing, double rate})?
+      _parse(Object? j, int shared) {
+    if (j is! Map || j['v'] != format) return null;
+    final k = j['k'], p = j['p'], t = j['t'], s = j['s'], r = j['r'];
+    if (k is! String || k.length > 200 || !GroupContent.isValid(k)) {
+      return null;
+    }
+    if (p is! int || p < 0 || p > _maxPosition.inMilliseconds) return null;
+    if (s != 0 && s != 1) return null;
+    // Ni del futuro ni de hace tanto que ya no puede ser verdad: en pausa
+    // se guarda más, pero no para siempre.
+    // (Comparando, no restando: con una hora imposible la resta desborda.)
+    if (t is! int || t > shared + 60000) return null;
+    if (t < shared - (s == 1 ? stale : _maxPosition).inMilliseconds) {
+      return null;
+    }
+    if (r != null && (r is! int || r < 250 || r > 4000)) return null;
+    return (
+      key: k,
+      position: p,
+      at: t,
+      playing: s == 1,
+      rate: r is int ? r / 1000 : 1.0,
+    );
+  }
+
+  /// Para las pruebas de valores extremos.
+  @visibleForTesting
+  static bool debugAccepts(Object? state, int shared) =>
+      _parse(state, shared) != null;
+
   /// Quién está viendo algo ahora (con [key], solo ese título). Una consulta
   /// al servicio cada vez que se llama: es lo que hay detrás de «Ponerme
   /// donde va Ana». Lo que no se entiende se ignora.
@@ -230,31 +269,28 @@ class GroupWatch {
       if (d.memberId == m.memberId) continue;
       final who = service.memberOfDevice(d.memberId);
       if (who == null) continue;
-      final j = await service.openAs(d.memberId, _purpose, d.blob);
-      if (j is! Map || j['v'] != format) continue;
-      final k = j['k'], p = j['p'], t = j['t'];
-      if (k is! String || p is! int || t is! int) continue;
-      if (p < 0 || p > const Duration(days: 2).inMilliseconds) continue;
-      if (!GroupContent.isValid(k) || (key != null && k != key)) continue;
-      final playing = j['s'] == 1;
-      final r = j['r'];
-      final rate = r is int && r >= 250 && r <= 4000 ? r / 1000 : 1.0;
-      // Ni del futuro ni de hace tanto que ya no puede ser verdad.
-      if (t > shared + 60000) continue;
-      if (playing && shared - t > stale.inMilliseconds) continue;
-      final watcher = GroupWatcher(
-        memberId: who.id,
-        name: who.name,
-        key: k,
-        isPlaying: playing,
-        isMe: who.isMe,
-        position: Duration(milliseconds: p),
-        at: service.localOf(t),
-        rate: rate,
-      );
-      // Una persona con dos aparatos encendidos: vale el último.
-      final old = latest[who.id];
-      if (old == null || t > old.at) latest[who.id] = (watcher: watcher, at: t);
+      try {
+        final seen = _parse(
+            await service.openAs(d.memberId, _purpose, d.blob), shared);
+        if (seen == null || (key != null && seen.key != key)) continue;
+        final watcher = GroupWatcher(
+          memberId: who.id,
+          name: who.name,
+          key: seen.key,
+          isPlaying: seen.playing,
+          isMe: who.isMe,
+          position: Duration(milliseconds: seen.position),
+          at: service.localOf(seen.at),
+          rate: seen.rate,
+        );
+        // Una persona con dos aparatos encendidos: vale el último.
+        final old = latest[who.id];
+        if (old == null || seen.at > old.at) {
+          latest[who.id] = (watcher: watcher, at: seen.at);
+        }
+      } catch (_) {
+        // Un estado hecho para romper no estropea los de los demás.
+      }
     }
     return [for (final e in latest.values) e.watcher]
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));

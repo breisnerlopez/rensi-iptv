@@ -635,13 +635,22 @@ class FirestoreGroupBackend extends GroupBackend implements GroupWatchChannel {
     try {
       await _commit([
         _patch('groups/$groupId',
-            fields: {'meta': _bytes(meta)}, add: const {'gen': 1}),
+            fields: {'meta': _bytes(meta)},
+            add: const {'gen': 1},
+            stamp: 'mt'),
       ]);
       _cost(writes: 1);
     } on _Rejected catch (e) {
       if (e.missing) throw const GroupException(GroupError.gone);
-      if (e.denied) throw const GroupException(GroupError.notOwner);
-      _unexpected(e, 'nombre');
+      if (!e.denied) _unexpected(e, 'nombre');
+      // O no llevo el grupo, o es demasiado pronto tras el último cambio.
+      final f = await _get('groups/$groupId');
+      _cost(reads: 1);
+      if (f == null) throw const GroupException(GroupError.gone);
+      if (_readStr(f['owner']) != await signIn()) {
+        throw const GroupException(GroupError.notOwner);
+      }
+      throw GroupException(GroupError.server, 'nombre rechazado ${e.code}');
     }
   }
 

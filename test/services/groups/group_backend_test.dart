@@ -239,6 +239,9 @@ class _FakeLab extends RulesLab {
   @override
   Future<void> wait(Duration time) async => world.advance(time);
   @override
+  Future<void> age(String groupId, List<String> devices, Duration time) async =>
+      world.advance(time);
+  @override
   bool get canWait => true;
   @override
   bool get canTravel => true;

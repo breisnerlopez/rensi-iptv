@@ -619,6 +619,35 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await expectLater(ana.claim('g1'), failsWith(GroupError.notOwner));
     });
 
+    test('la invitación general de quien llevaba el grupo deja de valer al '
+        'traspasarlo, y quien lo lleva ahora puede anularla', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await ana.transfer('g1', await beto.signIn());
+      await expectLater(caro.enter('g1', 'inv1', bytes('caro')),
+          failsWith(GroupError.codeExpired));
+      expect(await caro.findInvite('inv1'), isNotNull);
+      await beto.deleteInvite('inv1');
+      expect(await caro.findInvite('inv1'), isNull);
+      // Con una de quien lo lleva ahora, sí.
+      await beto.putInvite(invite('inv2', 'g1'));
+      await caro.enter('g1', 'inv2', bytes('caro'));
+      // Una de aparato sigue siendo de quien la creó.
+      await ana.putInvite(GroupInvite(
+        id: 'mio',
+        groupId: 'g1',
+        wrappedKey: bytes('k'),
+        expires: world.now.add(const Duration(minutes: 5)),
+        person: ana.person.id,
+      ));
+      try {
+        await beto.deleteInvite('mio');
+      } on GroupException {
+        // Puede decirlo o callarlo; lo que importa es que sigue ahí.
+      }
+      expect(await caro.findInvite('mio'), isNotNull);
+    });
+
     test('el nombre del grupo lo vuelve a cifrar solo quien lo lleva',
         () async {
       await casa();
@@ -631,6 +660,11 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       expect(utf8.decode(info.meta), 'con la clave nueva');
       expect(info.gen, gen + 1);
       await expectLater(ana.setMeta('no-existe', bytes('x')), failsSomehow);
+      // No a ráfagas.
+      await expectLater(
+          ana.setMeta('g1', bytes('otra')), failsWith(GroupError.server));
+      world.advance(const Duration(seconds: 61));
+      await ana.setMeta('g1', bytes('otra'));
     });
 
     test('grupo sin dueño: mientras quien lo lleva da señal, nadie lo recoge; '
