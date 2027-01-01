@@ -74,6 +74,11 @@ class InterlacedReport {
     required this.rewritten,
     required this.errors,
     required this.mode,
+    this.fields = 0,
+    this.mbaff = 0,
+    this.frames = 0,
+    this.structureChanges = 0,
+    this.withoutTiming = 0,
   });
 
   /// `inicio` (a los 60 fotogramas), `cambio`, `resumen` (cada minuto) o `fin`.
@@ -93,9 +98,17 @@ class InterlacedReport {
   final int rewritten, errors;
   final InterlacedMarks mode;
 
+  /// Imágenes que vienen como un campo suelto, como cuadro con macrobloques de
+  /// campo (MBAFF) y como cuadro entero; [structureChanges], veces que eso cambió
+  /// de una imagen a la siguiente; [withoutTiming], imágenes sin SEI de
+  /// temporización en un flujo que dice llevarlo.
+  final int fields, mbaff, frames, structureChanges, withoutTiming;
+
   static final _line = RegExp(r'campos (\w+) ent=(\d) img=(\d+) prog_sei=(\d+) '
       r'prog_cod=(\d+) cambios_sei=(\d+) cambios_cod=(\d+) tocados=(\d+) '
-      r'errores=(\d+) modo=(\d)');
+      r'errores=(\d+) modo=(\d)'
+      r'(?: campos=(\d+) mbaff=(\d+) cuadros=(\d+) cambios_est=(\d+) '
+      r'sin_sei=(\d+))?');
 
   static InterlacedReport? parse(String text) {
     final m = _line.firstMatch(text);
@@ -113,6 +126,11 @@ class InterlacedReport {
       errors: n(9),
       mode: InterlacedMarks.values.firstWhere((v) => v.mode == n(10),
           orElse: () => InterlacedMarks.mira),
+      fields: int.parse(m[11] ?? '0'),
+      mbaff: int.parse(m[12] ?? '0'),
+      frames: int.parse(m[13] ?? '0'),
+      structureChanges: int.parse(m[14] ?? '0'),
+      withoutTiming: int.parse(m[15] ?? '0'),
     );
   }
 
@@ -122,6 +140,8 @@ class InterlacedReport {
       interlaced != before.interlaced ||
       changes != before.changes ||
       changesCoded != before.changesCoded ||
+      structureChanges != before.structureChanges ||
+      withoutTiming != before.withoutTiming ||
       errors != before.errors ||
       pictures < before.pictures;
 
@@ -132,6 +152,11 @@ class InterlacedReport {
           'n': changes,
           'prog': progressive,
           'cod_cambia': changesCoded,
+          'est_cambia': structureChanges,
+          'campos': fields,
+          'mbaff': mbaff,
+          'cuadros': frames,
+          'sin_sei': withoutTiming,
           'img': pictures,
           'arreglados': rewritten,
           'errores': errors,

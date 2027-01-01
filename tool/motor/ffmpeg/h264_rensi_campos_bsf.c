@@ -56,6 +56,12 @@ typedef struct CamposContext {
     int avisado;        // imagen del último aviso
     int64_t imagenes, ent_sei, ent_cod, prog_sei, prog_cod;
     int64_t cambios_sei, cambios_cod, tocados, errores;
+    // Cómo viene cada imagen: un campo suelto, un cuadro con macrobloques de campo
+    // (MBAFF) o un cuadro entero. Hay decodificadores que marcan como progresivo
+    // todo lo que no sea un campo. [sin_sei]: imágenes sin SEI de temporización en
+    // un flujo que dice llevarlo.
+    int antes_est;
+    int64_t campos, mbaff, cuadros, cambios_est, sin_sei;
     // Lo último contado, para quien monta el filtro (opciones de solo lectura).
     char *informe;
     int64_t informes;
@@ -73,10 +79,11 @@ static void campos_aviso(AVBSFContext *bsf, const char *por)
     c->informe = av_asprintf(
            "campos %s ent=%d img=%"PRId64" prog_sei=%"PRId64" prog_cod=%"PRId64
            " cambios_sei=%"PRId64" cambios_cod=%"PRId64" tocados=%"PRId64
-           " errores=%"PRId64" modo=%d",
+           " errores=%"PRId64" modo=%d campos=%"PRId64" mbaff=%"PRId64
+           " cuadros=%"PRId64" cambios_est=%"PRId64" sin_sei=%"PRId64,
            por, c->ent_sei + c->ent_cod > 0, c->imagenes, c->prog_sei,
            c->prog_cod, c->cambios_sei, c->cambios_cod, c->tocados, c->errores,
-           c->modo);
+           c->modo, c->campos, c->mbaff, c->cuadros, c->cambios_est, c->sin_sei);
     c->informes++;
     if (c->informe)
         av_log(bsf, AV_LOG_VERBOSE, "%s\n", c->informe);
@@ -89,7 +96,8 @@ static int campos_filter(AVBSFContext *bsf, AVPacket *pkt)
     CodedBitstreamFragment *au = &c->au;
     const H264RawSPS *sps = NULL;
     int err, i, j;
-    int cod = -1, sei = -1, hay_imagen = 0, tocar = 0;
+    int cod = -1, sei = -1, est = -1, hay_sei = 0, hay_imagen = 0, tocar = 0;
+    int cambia = 0;
 
     err = ff_bsf_get_packet_ref(bsf, pkt);
     if (err == AVERROR_EOF && c->imagenes > c->avisado)
@@ -114,6 +122,11 @@ static int campos_filter(AVBSFContext *bsf, AVPacket *pkt)
             if (sps)
                 cod = !sps->frame_mbs_only_flag &&
                       (sh->field_pic_flag || sps->mb_adaptive_frame_field_flag);
+            // 0: campo; 1: cuadro MBAFF; 2: cuadro entero.
+            if (sps)
+                est = sh->field_pic_flag ? 0 :
+                      !sps->frame_mbs_only_flag &&
+                      sps->mb_adaptive_frame_field_flag ? 1 : 2;
         }
     }
     if (!hay_imagen)
@@ -131,7 +144,7 @@ static int campos_filter(AVBSFContext *bsf, AVPacket *pkt)
             int prog, k, n;
             if (m->payload_type != SEI_TYPE_PIC_TIMING || !t)
                 continue;
-            con_tiempo = 1;
+            con_tiempo = hay_sei = 1;
             if (!sps || !sps->vui_parameters_present_flag ||
                 !sps->vui.pic_struct_present_flag)
                 continue;
@@ -181,18 +194,29 @@ static int campos_filter(AVBSFContext *bsf, AVPacket *pkt)
     if (cod >= 0) {
         cod ? c->ent_cod++ : c->prog_cod++;
         if (c->antes_cod >= 0 && c->antes_cod != cod)
-            c->cambios_cod++;
+            c->cambios_cod++, cambia = 1;
         c->antes_cod = cod;
     }
-    if (sei >= 0) {
-        int cambia = c->antes_sei >= 0 && c->antes_sei != sei;
-        sei ? c->ent_sei++ : c->prog_sei++;
-        c->cambios_sei += cambia;
-        c->antes_sei = sei;
-        // Cada cambio, con su hora; si no paran, uno por segundo.
-        if (cambia && c->imagenes - c->avisado >= 30)
-            campos_aviso(bsf, "cambio");
+    if (est >= 0) {
+        est == 0 ? c->campos++ : est == 1 ? c->mbaff++ : c->cuadros++;
+        if (c->antes_est >= 0 && c->antes_est != est)
+            c->cambios_est++, cambia = 1;
+        c->antes_est = est;
     }
+    if (!hay_sei && sps && sps->vui_parameters_present_flag &&
+        sps->vui.pic_struct_present_flag) {
+        c->sin_sei++;
+        cambia = 1;
+    }
+    if (sei >= 0) {
+        if (c->antes_sei >= 0 && c->antes_sei != sei)
+            c->cambios_sei++, cambia = 1;
+        sei ? c->ent_sei++ : c->prog_sei++;
+        c->antes_sei = sei;
+    }
+    // Cada cambio, con su hora; si no paran, cuatro por segundo.
+    if (cambia && c->imagenes - c->avisado >= 8)
+        campos_aviso(bsf, "cambio");
     if (c->imagenes == 60 || c->imagenes - c->avisado >= 1800)
         campos_aviso(bsf, c->imagenes == 60 ? "inicio" : "resumen");
 
@@ -221,7 +245,7 @@ fin:
 static void campos_flush(AVBSFContext *bsf)
 {
     CamposContext *c = bsf->priv_data;
-    c->antes_sei = c->antes_cod = -1;
+    c->antes_sei = c->antes_cod = c->antes_est = -1;
 }
 
 static int campos_init(AVBSFContext *bsf)
@@ -229,7 +253,7 @@ static int campos_init(AVBSFContext *bsf)
     CamposContext *c = bsf->priv_data;
     int err;
 
-    c->antes_sei = c->antes_cod = -1;
+    c->antes_sei = c->antes_cod = c->antes_est = -1;
     err = ff_cbs_init(&c->cbc, AV_CODEC_ID_H264, bsf);
     if (err < 0)
         return err;

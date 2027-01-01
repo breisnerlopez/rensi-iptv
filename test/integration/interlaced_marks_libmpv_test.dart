@@ -65,6 +65,10 @@ void main() {
     expect(last.progressive, 15);
     expect(last.changes, greaterThanOrEqualTo(8));
     expect(last.changesCoded, 0);
+    // La muestra es toda MBAFF y todos sus fotogramas llevan SEI.
+    expect([last.fields, last.mbaff, last.frames], [0, last.pictures, 0]);
+    expect(last.structureChanges, 0);
+    expect(last.withoutTiming, 0);
     expect(last.rewritten, 0);
     expect(last.errors, 0);
     expect(last.mode, InterlacedMarks.mira);

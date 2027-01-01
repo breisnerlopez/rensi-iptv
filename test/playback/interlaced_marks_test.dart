@@ -55,6 +55,11 @@ void main() {
       'n': 4,
       'prog': 6,
       'cod_cambia': 0,
+      'est_cambia': 0,
+      'campos': 0,
+      'mbaff': 0,
+      'cuadros': 0,
+      'sin_sei': 0,
       'img': 183,
       'arreglados': 6,
       'errores': 0,
@@ -69,6 +74,22 @@ void main() {
         'cambios_cod=0 tocados=0 errores=0 modo=0')!;
     expect(r.note.$1, 'entrelazado no marca_cambia');
     expect(r.note.$2['n'], 0);
+  });
+
+  test('campos, cuadros MBAFF, cuadros enteros e imágenes sin SEI', () {
+    final r = InterlacedReport.parse(
+        'campos cambio ent=1 img=900 prog_sei=0 prog_cod=0 cambios_sei=0 '
+        'cambios_cod=0 tocados=0 errores=0 modo=0 campos=1700 mbaff=47 cuadros=3 '
+        'cambios_est=12 sin_sei=2')!;
+    expect(
+        [r.fields, r.mbaff, r.frames, r.structureChanges, r.withoutTiming],
+        [1700, 47, 3, 12, 2]);
+    expect(r.changed(r), isFalse);
+    final before = InterlacedReport.parse(
+        'campos cambio ent=1 img=890 prog_sei=0 prog_cod=0 cambios_sei=0 '
+        'cambios_cod=0 tocados=0 errores=0 modo=0 campos=1690 mbaff=47 cuadros=3 '
+        'cambios_est=11 sin_sei=2')!;
+    expect(r.changed(before), isTrue);
   });
 
   test('otras líneas del motor no son avisos', () {

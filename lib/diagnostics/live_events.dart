@@ -154,9 +154,17 @@ class LiveMonitor {
         // El motor propio cuenta los cambios de la marca de entrelazado.
         final marks = InterlacedReport.parse(l.text);
         // Los resúmenes de cada minuto solo se apuntan si traen algo nuevo.
+        // Un canal que cambia sin parar no llena el registro: tras 40 avisos, uno
+        // cada 10 s.
         if (marks != null && marks.changed(_marks)) {
-          _marks = marks;
-          _log.note(marks.note.$1, marks.note.$2);
+          final now = _log.clock();
+          if (_marksNoted < 40 ||
+              now.difference(_marksAt!) >= const Duration(seconds: 10)) {
+            _marks = marks;
+            _marksNoted++;
+            _marksAt = now;
+            _log.note(marks.note.$1, marks.note.$2);
+          }
         }
       }),
       // El servidor cerró y no se pudo reponer: el reproductor recarga el canal.
@@ -188,6 +196,8 @@ class LiveMonitor {
 
   bool? _buffering;
   InterlacedReport? _marks;
+  int _marksNoted = 0;
+  DateTime? _marksAt;
   int _ticks = 0;
   int _reconnects = 0, _ends = 0;
   Stopwatch? _ended;
