@@ -85,5 +85,6 @@
   "grp_act_pin_body": "نشاط المجموعة محمي برمز PIN للرقابة الأبوية.",
   "grp_act_pin_action": "إدخال رمز PIN",
   "grp_act_count": "{n, plural, =1{عنوان واحد مُشارَك} =2{عنوانان مُشارَكان} few{{n} عناوين مُشارَكة} many{{n} عنوانًا مُشارَكًا} other{{n} عنوان مُشارَك}}",
-  "grp_lista_new": "{name} يوصي بـ «{title}»"
+  "grp_lista_new": "{name} يوصي بـ «{title}»",
+  "grp_act_manual_body": "طابقتَ هذا العنوان يدويًا في كتالوجك: افتحه واختر من أين تتابع."
 }

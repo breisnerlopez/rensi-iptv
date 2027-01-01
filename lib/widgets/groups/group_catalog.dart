@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
@@ -16,7 +17,9 @@ import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/trakt/trakt_library.dart';
+import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Un título del grupo tal como está en MI catálogo. Cada miembro tiene su
 /// proveedor: lo que viaja es la identidad común (TMDb), y esto es dónde la
@@ -24,7 +27,14 @@ import 'package:rensi_iptv/utils/adult_content.dart';
 @immutable
 class GroupTarget {
   const GroupTarget._(this.playlistId, this.type,
-      {this.movie, this.series, this.file});
+      {this.movie, this.series, this.file, this.followable = true});
+
+  GroupTarget _manual() => GroupTarget._(playlistId, type,
+      movie: movie, series: series, file: file, followable: false);
+
+  /// Falso si lo tengo solo porque lo emparejé a mano en su ficha: se puede
+  /// abrir, pero «Seguir donde lo dejó…» no sabe encontrar el episodio.
+  final bool followable;
 
   final String playlistId;
   final ContentType type;
@@ -115,6 +125,10 @@ class GroupCatalog {
         open[movies[e.key]!] = e.value;
       }
     }
+    final wanted = <(bool, int), List<String>>{
+      for (final i in items)
+        if (i.tmdb > 0) (i.isShow, i.tmdb): [i.key],
+    };
 
     final shows = {
       for (final i in items)
@@ -138,6 +152,7 @@ class GroupCatalog {
             series: SeriesStream.fromDriftSeriesStream(r));
       }
     }
+    await _applyManual(open, wanted, followable: true);
     return _filtered(open, hidden, filter);
   }
 
@@ -151,7 +166,91 @@ class GroupCatalog {
     };
     final open = await _targets(
         await service.progress.locate([for (final a in items) a.key]));
+    final wanted = <(bool, int), List<String>>{};
+    for (final a in items) {
+      final ref = TraktRef.fromKey(a.key);
+      final tmdb = ref?.tmdb;
+      if (ref == null || tmdb == null || tmdb <= 0) continue;
+      (wanted[(ref.kind != TraktKind.movie, tmdb)] ??= []).add(a.key);
+    }
+    await _applyManual(open, wanted, followable: false);
     return _filtered(open, hidden, filter);
+  }
+
+  /// Lo que el usuario emparejó a mano en una ficha («Corregir coincidencia»)
+  /// manda sobre lo automático, en los dos sentidos: un título que mi catálogo
+  /// trae sin identidad (o con otra) y que yo até a esta cuenta como lo que se
+  /// recomienda; y uno que el catálogo ata a ella pero yo dije que no lo es.
+  ///
+  /// [wanted]: (es serie, id de TMDb) → las claves del grupo que lo piden.
+  Future<void> _applyManual(
+    Map<String, GroupTarget> open,
+    Map<(bool, int), List<String>> wanted, {
+    required bool followable,
+  }) async {
+    if (wanted.isEmpty) return;
+    final manual = await _manualMatches();
+    if (manual.isEmpty) return;
+    final tmdbOf = <String, int>{
+      for (final e in wanted.entries)
+        for (final k in e.value) k: e.key.$2,
+    };
+    // Lo que el catálogo ata a este título pero yo corregí a otro (o a
+    // ninguno, 0): no es ese.
+    open.removeWhere((key, t) {
+      final mine = manual[(t.playlistId, t.type == ContentType.series, t.id)];
+      return mine != null && mine != tmdbOf[key];
+    });
+    // Lo que yo até a mano a un título que se pide.
+    final preferred = AppState.currentPlaylist?.id;
+    final add = <String, TraktLocalTarget>{};
+    for (final e in manual.entries) {
+      final (pid, isShow, id) = e.key;
+      for (final key in wanted[(isShow, e.value)] ?? const <String>[]) {
+        final has = open[key]?.playlistId ?? add[key]?.playlistId;
+        // Si ya lo tengo, solo gana la copia de la lista activa.
+        if (has != null && (has == preferred || pid != preferred)) continue;
+        add[key] = TraktLocalTarget(
+          playlistId: pid,
+          streamId: isShow ? '' : id,
+          seriesId: isShow ? id : null,
+          title: '',
+          type: isShow ? ContentType.series : ContentType.vod,
+        );
+      }
+    }
+    if (add.isEmpty) return;
+    // Solo lo que sigue existiendo en el catálogo: una corrección de un título
+    // que el proveedor ya retiró no abre nada.
+    for (final e in (await _targets(add)).entries) {
+      open[e.key] = followable ? e.value : e.value._manual();
+    }
+  }
+
+  /// (lista, es serie, id en el catálogo) → id de TMDb elegido a mano; 0 =
+  /// «ninguna coincidencia es correcta». Lo guardan las fichas.
+  static Future<Map<(String, bool, String), int>> _manualMatches() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).get('tmdb.matches');
+      final json = raw is String ? jsonDecode(raw) : null;
+      if (json is! Map) return const {};
+      final out = <(String, bool, String), int>{};
+      for (final e in json.entries) {
+        final key = '${e.key}';
+        final value = e.value;
+        if (value is! int) continue;
+        for (final (mark, isShow) in [('|tv|', true), ('|movie|', false)]) {
+          final at = key.indexOf(mark);
+          if (at <= 0) continue;
+          out[(key.substring(0, at), isShow, key.substring(at + mark.length))] =
+              value;
+          break;
+        }
+      }
+      return out;
+    } catch (_) {
+      return const {};
+    }
   }
 
   GroupCross _filtered(

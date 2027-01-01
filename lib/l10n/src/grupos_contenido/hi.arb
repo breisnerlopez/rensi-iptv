@@ -85,5 +85,6 @@
   "grp_act_pin_body": "ग्रुप की गतिविधि पैरेंटल PIN से सुरक्षित है।",
   "grp_act_pin_action": "PIN दर्ज करें",
   "grp_act_count": "{n, plural, =1{1 साझा शीर्षक} other{{n} साझा शीर्षक}}",
-  "grp_lista_new": "{name} ने “{title}” सुझाया है"
+  "grp_lista_new": "{name} ने “{title}” सुझाया है",
+  "grp_act_manual_body": "आपने इसे अपने कैटलॉग में हाथ से मिलाया है: इसे खोलें और चुनें कि कहाँ से आगे देखना है।"
 }

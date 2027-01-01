@@ -85,5 +85,6 @@
   "grp_act_pin_body": "Die Aktivität der Gruppe ist durch die Kindersicherungs-PIN geschützt.",
   "grp_act_pin_action": "PIN eingeben",
   "grp_act_count": "{n, plural, =1{1 geteilter Titel} other{{n} geteilte Titel}}",
-  "grp_lista_new": "{name} empfiehlt „{title}“"
+  "grp_lista_new": "{name} empfiehlt „{title}“",
+  "grp_act_manual_body": "Du hast diesen Titel in deinem Katalog von Hand zugeordnet: Öffne ihn und wähle, wo du weiterschaust."
 }

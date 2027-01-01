@@ -122,6 +122,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  groupTest('TV: lo que tengo por haberlo emparejado a mano se abre, y dice '
+      'por qué no se ofrece seguir', (tester) async {
+    await world(tester);
+    await tester.runAsync(() async {
+      await beto.movie('b-mano', 'Cosa sin identificar');
+      await UserPreferences.setTmdbMatch('${beto.playlist}|movie|b-mano', 77);
+    });
+    await show(tester);
+    await press(tester, kOk);
+    expect(focusedKey(), 'f:grp:act:m:77');
+    await press(tester, kOk);
+    expect(find.textContaining('lo emparejaste a mano'), findsOneWidget);
+    expect(find.textContaining('Seguir donde lo dejó'), findsNothing);
+    expect(find.textContaining('aquí no se puede seguir'), findsNothing);
+    expect(focusedKey(), 'f:grp:act:abrir');
+    await press(tester, kOk);
+    expect(opened.single.id, 'b-mano');
+    expect(tester.takeException(), isNull);
+  });
+
   groupTest('TV: «Seguir donde lo dejó Ana» pone MI copia donde iba ella, '
       'y se deshace', (tester) async {
     await world(tester);

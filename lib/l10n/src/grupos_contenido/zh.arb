@@ -85,5 +85,6 @@
   "grp_act_pin_body": "群组动态受家长控制 PIN 保护。",
   "grp_act_pin_action": "输入 PIN",
   "grp_act_count": "{n, plural, other{已分享 {n} 部}}",
-  "grp_lista_new": "{name} 推荐了“{title}”"
+  "grp_lista_new": "{name} 推荐了“{title}”",
+  "grp_act_manual_body": "你在自己的片库里手动匹配了这个标题：打开它，选择从哪里继续。"
 }

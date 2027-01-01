@@ -85,5 +85,6 @@
   "grp_act_pin_body": "A atividade do grupo está protegida pelo PIN parental.",
   "grp_act_pin_action": "Introduzir o PIN",
   "grp_act_count": "{n, plural, =1{1 título partilhado} other{{n} títulos partilhados}}",
-  "grp_lista_new": "{name} recomenda «{title}»"
+  "grp_lista_new": "{name} recomenda «{title}»",
+  "grp_act_manual_body": "Associaste este título à mão no teu catálogo: abre-o e escolhe onde continuar."
 }

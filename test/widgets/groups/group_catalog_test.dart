@@ -140,6 +140,94 @@ void main() {
     });
   });
 
+  group('lo emparejado a mano en la ficha', () {
+    Future<void> match(GroupDevice d, String kind, String id, int? tmdb) =>
+        UserPreferences.setTmdbMatch('${d.playlist}|$kind|$id', tmdb);
+
+    test('una serie que mi catálogo trae sin identidad y até yo, se abre',
+        () async {
+      await beto.series('b-s', 'GoT (Latino)');
+      await beto.movie('b-9', 'Matrix Recargado');
+      await w.together(ana, [beto]);
+      await recommend([(true, 1399, 'Juego de tronos'), (false, 604, 'Matrix 2')]);
+      var cross = await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.open, isEmpty, reason: 'sin emparejar, no la tengo');
+
+      await match(beto, 'tv', 'b-s', 1399);
+      await match(beto, 'movie', 'b-9', 604);
+      cross = await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.open['tv|1399']!.id, 'b-s');
+      expect(cross.open['tv|1399']!.type, ContentType.series);
+      expect(cross.open['tv|1399']!.playlistId, beto.playlist);
+      expect(cross.open['movie|604']!.id, 'b-9');
+    });
+
+    test('lo que el catálogo ata mal y yo corregí, deja de ser ese título',
+        () async {
+      // El proveedor dice que «Otra serie» es 1399; Beto lo corrigió a 55, y
+      // de «Documental» dijo que ninguna coincidencia es correcta.
+      await beto.series('b-mal', 'Otra serie', tmdb: 1399);
+      await beto.series('b-doc', 'Documental', tmdb: 2000);
+      await w.together(ana, [beto]);
+      await recommend([
+        (true, 1399, 'Juego de tronos'),
+        (true, 55, 'Otra serie'),
+        (true, 2000, 'Serie dos mil'),
+      ]);
+      await match(beto, 'tv', 'b-mal', 55);
+      await match(beto, 'tv', 'b-doc', 0);
+      final cross =
+          await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.open.keys.toSet(), {'tv|55'});
+      expect(cross.open['tv|55']!.id, 'b-mal');
+    });
+
+    test('una corrección de otra lista o de algo que ya no existe no abre nada',
+        () async {
+      await beto.series('b-s', 'GoT (Latino)');
+      await w.together(ana, [beto]);
+      await recommend([(true, 1399, 'Juego de tronos')]);
+      await UserPreferences.setTmdbMatch('otra-lista|tv|b-s', 1399);
+      await match(beto, 'tv', 'retirada', 1399);
+      final cross =
+          await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.open, isEmpty);
+    });
+
+    test('lo emparejado a mano respeta igual el control parental', () async {
+      await beto.movie('b-9', 'Matrix Recargado');
+      await w.together(ana, [beto]);
+      await recommend([(false, 604, 'Matrix 2')]);
+      await match(beto, 'movie', 'b-9', 604);
+      await UserPreferences.setHiddenCategories(['1']);
+      final cross =
+          await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.open, isEmpty);
+      expect(cross.shows('movie|604'), isFalse);
+      await UserPreferences.setHiddenCategories([]);
+    });
+
+    test('en la actividad, el episodio de una serie atada a mano se abre por '
+        'su serie, pero no se ofrece seguir', () async {
+      await ana.series('a-s', 'Tronos', tmdb: 1399);
+      await beto.series('b-s', 'GoT (Latino)');
+      await w.together(ana, [beto]);
+      await ana.watch('a-s-e2', 0.5, episode: true, title: 'Episodio 2');
+      await w.settle();
+      await w.use(beto);
+      final items = beto.service.activityOf(beto.idOf(ana));
+      expect({for (final a in items) a.key}, {'e:1399:1:2'});
+      var cross = await GroupCatalog(beto.service).crossActivity(items);
+      expect(cross.open, isEmpty);
+
+      await match(beto, 'tv', 'b-s', 1399);
+      cross = await GroupCatalog(beto.service).crossActivity(items);
+      final t = cross.open['e:1399:1:2']!;
+      expect(t.id, 'b-s');
+      expect(t.followable, isFalse);
+    });
+  });
+
   group('qué se puede recomendar', () {
     test('lo oculto, lo bloqueado y lo de adultos no sale del aparato',
         () async {

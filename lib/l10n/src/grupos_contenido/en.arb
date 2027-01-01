@@ -275,5 +275,6 @@
         "type": "String"
       }
     }
-  }
+  },
+  "grp_act_manual_body": "You matched this by hand in your catalog: open it and pick where to continue."
 }
