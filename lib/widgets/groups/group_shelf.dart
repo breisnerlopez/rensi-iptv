@@ -70,9 +70,12 @@ class GroupShelf extends ChangeNotifier {
     return s != null && s.isConfigured && s.hasGroup ? s : null;
   }
 
-  /// Hay grupo y la función está encendida: la fila existe (aunque sea solo
-  /// con la tarjeta que abre la lista).
-  bool get visible => service != null;
+  /// Hay grupo, la función está encendida y ya se sabe qué enseñar: la fila
+  /// existe (aunque sea solo con la tarjeta que abre la lista). Hasta el
+  /// primer cruce con el catálogo no se pinta, para que no nazca diciendo
+  /// «Aún no hay recomendaciones» y cambie bajo el foco.
+  bool get visible => _ready && service != null;
+  bool _ready = false;
 
   void _onScope() {
     _bind();
@@ -103,6 +106,7 @@ class GroupShelf extends ChangeNotifier {
 
   Future<void> load() async {
     final turn = ++_turn;
+    if (_fixed == null) await GroupScope.ensure();
     final s = _fixed ?? GroupScope.listenable.value;
     try {
       await s?.load();
@@ -141,6 +145,7 @@ class GroupShelf extends ChangeNotifier {
       }
     }
     _loadedFor = signature;
+    _ready = true;
     cards = open;
     missing = out;
     notifyListeners();

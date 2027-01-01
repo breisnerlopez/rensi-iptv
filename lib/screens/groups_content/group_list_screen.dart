@@ -15,6 +15,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/groups/group_catalog.dart';
 import 'package:rensi_iptv/widgets/groups/group_parts.dart';
+import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
 
 /// «Lista del grupo» a pantalla completa. El servicio llega por parámetro.
@@ -100,6 +101,7 @@ class _GroupListViewState extends State<GroupListView> {
     super.initState();
     _catalog = widget.catalog ?? GroupCatalog(_service);
     _service.addListener(_onService);
+    GroupScope.enter();
     // Al llegar catálogo nuevo, lo que «no estaba» puede estar.
     _catalogueSub = EventBus()
         .on<dynamic>('catalogue_changed')
@@ -122,6 +124,7 @@ class _GroupListViewState extends State<GroupListView> {
 
   @override
   void dispose() {
+    GroupScope.leave();
     _service.removeListener(_onService);
     _catalogueSub?.cancel();
     for (final n in _nodes.values) {
@@ -139,9 +142,7 @@ class _GroupListViewState extends State<GroupListView> {
     await _crossNow(force: true);
     _known ??= {for (final i in _service.list) i.key};
     if (!mounted || !widget.syncOnOpen) return;
-    if (_service.isConfigured &&
-        _service.hasGroup &&
-        _service.error != GroupError.quota) {
+    if (GroupStatus.maySyncOnOpen(_service)) {
       // Una sola vez al abrir. El motivo de un fallo queda en `error` y sale
       // en la franja: aquí no hay «Reintentar».
       unawaited(_service.sync().catchError((Object _) => false));

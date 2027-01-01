@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiToast;
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
@@ -62,15 +61,7 @@ void main() {
 
   final series = ContentItem('s1', 'Los Faros', '', ContentType.series);
 
-  /// La caché de imágenes de la ficha deja una limpieza a 10 s la primera vez
-  /// que se usa: se la deja vencer antes de acabar.
-  Future<void> finish(WidgetTester tester) async {
-    RensiToast.hide();
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 11));
-  }
-
-  testWidgets('nace apagada: sin servicio inyectado, la ficha no cambia',
+  groupTest('nace apagada: sin servicio inyectado, la ficha no cambia',
       (tester) async {
     await world(tester, tv: true, attach: false);
     await openDetail(tester, MovieScreen(contentItem: movieItem()));
@@ -78,19 +69,17 @@ void main() {
     await openMore(tester);
     expect(find.text('Más información'), findsWidgets);
     expect(find.text('Recomendar al grupo'), findsNothing);
-    await finish(tester);
   });
 
-  testWidgets('sin grupo no se ofrece', (tester) async {
+  groupTest('sin grupo no se ofrece', (tester) async {
     await world(tester, tv: true, group: false);
     await openDetail(tester, MovieScreen(contentItem: movieItem()));
     await wait(tester);
     await openMore(tester);
     expect(find.text('Recomendar al grupo'), findsNothing);
-    await finish(tester);
   });
 
-  testWidgets('TV, película: un OK recomienda; el panel nace en «Listo» y '
+  groupTest('TV, película: un OK recomienda; el panel nace en «Listo» y '
       'desde él se deshace', (tester) async {
     await world(tester, tv: true);
     await openDetail(tester, MovieScreen(contentItem: movieItem()));
@@ -119,10 +108,9 @@ void main() {
     // El foco vuelve a la ficha: no se queda en el aire.
     expect(focusKey(), startsWith('f:ficha:'));
     expect(tester.takeException(), isNull);
-    await finish(tester);
   });
 
-  testWidgets('TV: un segundo OK sobre «Listo» no deshace nada, y la entrada '
+  groupTest('TV: un segundo OK sobre «Listo» no deshace nada, y la entrada '
       'pasa a «Quitar del grupo»', (tester) async {
     await world(tester, tv: true);
     await openDetail(tester, MovieScreen(contentItem: movieItem()));
@@ -140,10 +128,9 @@ void main() {
     await wait(tester);
     expect(ana.service.list, isEmpty);
     expect(find.text('Recomendación retirada'), findsOneWidget);
-    await finish(tester);
   });
 
-  testWidgets('TV: desde el panel se llega a «Lista del grupo»',
+  groupTest('TV: desde el panel se llega a «Lista del grupo»',
       (tester) async {
     await world(tester, tv: true);
     await openDetail(tester, MovieScreen(contentItem: movieItem()));
@@ -157,10 +144,9 @@ void main() {
     await wait(tester);
     expect(find.byType(GroupListScreen), findsOneWidget);
     expect(find.text('Lista del grupo'), findsOneWidget);
-    await finish(tester);
   });
 
-  testWidgets('teléfono, serie: el aviso lleva «Deshacer»', (tester) async {
+  groupTest('teléfono, serie: el aviso lleva «Deshacer»', (tester) async {
     await world(tester, tv: false);
     services.tmdbResult = const TmdbDetailResult(
       id: 1399,
@@ -181,10 +167,9 @@ void main() {
     await wait(tester);
     expect(ana.service.list, isEmpty);
     expect(tester.takeException(), isNull);
-    await finish(tester);
   });
 
-  testWidgets('sin conexión con el grupo no promete de más: «Se enviará…»',
+  groupTest('sin conexión con el grupo no promete de más: «Se enviará…»',
       (tester) async {
     await world(tester, tv: false);
     await tester.runAsync(() async {
@@ -202,10 +187,31 @@ void main() {
     expect(find.text('Recomendada al grupo'), findsNothing);
     // Guardada aquí: no se pierde.
     expect(ana.service.list.single.key, 'movie|7');
-    await finish(tester);
   });
 
-  testWidgets('lo de una categoría bloqueada u oculta ni se ofrece',
+  groupTest('con la cuota agotada tampoco promete de más, ni pide nada',
+      (tester) async {
+    await world(tester, tv: false);
+    await tester.runAsync(() async {
+      w.server.exhausted = true;
+      w.clock.advance(const Duration(minutes: 5));
+      await ana.sync();
+    });
+    final requests = w.server.requests;
+    await openDetail(tester, MovieScreen(contentItem: movieItem()),
+        dp: phoneDp);
+    await wait(tester);
+    await openMore(tester);
+    await tester.tap(find.text('Recomendar al grupo'), warnIfMissed: false);
+    await wait(tester);
+    expect(find.text('Se enviará cuando vuelva la conexión con el grupo'),
+        findsOneWidget);
+    expect(ana.service.list.single.key, 'movie|7');
+    expect(ana.service.hasPending, isTrue);
+    expect(w.server.requests, requests);
+  });
+
+  groupTest('lo de una categoría bloqueada u oculta ni se ofrece',
       (tester) async {
     await world(tester, tv: true);
     await tester
@@ -215,10 +221,9 @@ void main() {
     await openMore(tester);
     expect(find.text('Más información'), findsWidgets);
     expect(find.text('Recomendar al grupo'), findsNothing);
-    await finish(tester);
   });
 
-  testWidgets('canario: del proveedor no viaja nada, solo la identidad común',
+  groupTest('canario: del proveedor no viaja nada, solo la identidad común',
       (tester) async {
     await world(tester, tv: true);
     await openDetail(tester, MovieScreen(contentItem: movieItem()));
@@ -240,6 +245,5 @@ void main() {
     ]) {
       expect(plain.contains(leak), isFalse, reason: 'se escapó «$leak»');
     }
-    await finish(tester);
   });
 }

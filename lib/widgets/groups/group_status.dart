@@ -10,12 +10,13 @@ import 'package:rensi_iptv/services/groups/group_service.dart';
 /// con la antigüedad de los datos, límite diario con la hora de vuelta, o
 /// nada. Nunca un error genérico ni un «Reintentar» que gaste cuota.
 abstract final class GroupStatus {
-  /// Hay cambios míos que aún no han podido subir: lo que se recomiende ahora
-  /// «se enviará cuando vuelva la conexión con el grupo».
-  ///
-  /// PENDIENTE DE LA API (anunciado para el cierre de M2 del motor): sustituir
-  /// por `service.hasPending`. Hasta entonces se deduce del último intento.
-  static bool hasPending(GroupService s) => switch (s.error) {
+  /// Lo que se recomiende o marque ahora no puede salir todavía: en vez de
+  /// «Recomendada», se dice «Se enviará cuando vuelva la conexión con el
+  /// grupo». (Recién hecho un cambio siempre hay algo pendiente unos segundos;
+  /// eso no es un problema que contar.)
+  static bool cannotSendNow(GroupService s) =>
+      s.quotaUntil != null ||
+      switch (s.error) {
         GroupError.offline ||
         GroupError.quota ||
         GroupError.server ||
@@ -24,42 +25,10 @@ abstract final class GroupStatus {
         _ => false,
       };
 
-  /// Cuándo vuelve el servicio tras agotarse la cuota, en la hora del aparato.
-  ///
-  /// PENDIENTE DE LA API (cierre de M2): sustituir por `service.quotaUntil`.
-  /// Hasta entonces, la medianoche del Pacífico (así se renueva la cuota) más
-  /// el margen de 20 minutos con que la app reparte los reintentos.
-  static DateTime quotaUntil(GroupService s, [DateTime? now]) =>
-      nextPacificMidnight(now ?? clock.now())
-          .add(const Duration(minutes: 20))
-          .toLocal();
-
-  /// La próxima medianoche de Los Ángeles, en UTC. El horario de verano de
-  /// EE. UU. va del segundo domingo de marzo al primero de noviembre, a las
-  /// 2:00 locales.
-  @visibleForTesting
-  static DateTime nextPacificMidnight(DateTime now) {
-    final utc = now.toUtc();
-    final pacific = utc.subtract(_pacificOffset(utc));
-    final midnight = DateTime.utc(pacific.year, pacific.month, pacific.day + 1);
-    // El desfase es el de ESA medianoche: el día del cambio de hora no es el
-    // de ahora.
-    return midnight.add(_pacificOffset(midnight.add(_pacificOffset(utc))));
-  }
-
-  static Duration _pacificOffset(DateTime utc) {
-    DateTime sunday(int month, int nth) {
-      final first = DateTime.utc(utc.year, month);
-      final day = 1 + (DateTime.sunday - first.weekday) % 7 + 7 * (nth - 1);
-      return DateTime.utc(utc.year, month, day);
-    }
-
-    // 2:00 PST = 10:00 UTC; 2:00 PDT = 9:00 UTC.
-    final start = sunday(3, 2).add(const Duration(hours: 10));
-    final end = sunday(11, 1).add(const Duration(hours: 9));
-    final summer = !utc.isBefore(start) && utc.isBefore(end);
-    return Duration(hours: summer ? 7 : 8);
-  }
+  /// Se puede pedir la sincronización de «al abrir la pantalla»: hay grupo y
+  /// la cuota del servicio no está agotada.
+  static bool maySyncOnOpen(GroupService s) =>
+      s.isConfigured && s.hasGroup && s.quotaUntil == null;
 
   /// «hace 2 h».
   static String ago(AppLocalizations loc, Duration d) {
@@ -74,22 +43,26 @@ abstract final class GroupStatus {
       {DateTime? now}) {
     final loc = context.loc;
     final here = now ?? clock.now();
+    // La cuota manda: mientras dure no se pide nada, diga lo que diga el
+    // último intento.
+    final until = s.quotaUntil;
+    if (until != null) {
+      final hour = MaterialLocalizations.of(context).formatTimeOfDay(
+          TimeOfDay.fromDateTime(until),
+          alwaysUse24HourFormat:
+              MediaQuery.maybeOf(context)?.alwaysUse24HourFormat ?? true);
+      return loc.grp_estado_quota(hour);
+    }
     switch (s.error) {
-      case null:
+      case null || GroupError.quota:
+        // Cuota ya renovada: el planificador lo reintenta solo.
         return null;
-      case GroupError.quota:
-        final at = quotaUntil(s, here);
-        final hour = MaterialLocalizations.of(context).formatTimeOfDay(
-            TimeOfDay.fromDateTime(at),
-            alwaysUse24HourFormat:
-                MediaQuery.maybeOf(context)?.alwaysUse24HourFormat ?? true);
-        return loc.grp_estado_quota(hour);
       case GroupError.offline:
         final last = s.lastAt;
         return last == null
             ? loc.grp_estado_offline_never
             : loc.grp_estado_offline(ago(loc, here.difference(last)));
-      case GroupError.expelled:
+      case GroupError.expelled || GroupError.banned:
         return loc.grp_fin_expelled;
       case GroupError.gone:
         return loc.grp_fin_gone;
@@ -133,7 +106,8 @@ class GroupStatusBanner extends StatelessWidget {
           children: [
             ExcludeSemantics(
               child: Icon(
-                service.error == GroupError.offline
+                service.quotaUntil == null &&
+                        service.error == GroupError.offline
                     ? RensiIcons.offline
                     : RensiIcons.info,
                 size: m.iconSize,

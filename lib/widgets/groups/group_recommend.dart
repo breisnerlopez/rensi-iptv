@@ -90,7 +90,7 @@ abstract final class GroupRecommend {
     }
     if (!context.mounted) return;
     // Promesa cierta: sin servicio no se dice «recomendada», sino cuándo irá.
-    final pending = GroupStatus.hasPending(service);
+    final pending = GroupStatus.cannotSendNow(service);
     final said = pending ? loc.grp_rec_pending : loc.grp_rec_done;
     if (!RensiMetrics.of(context).isTv) {
       RensiToast.show(

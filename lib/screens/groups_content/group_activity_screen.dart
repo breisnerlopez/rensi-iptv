@@ -14,6 +14,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/groups/group_catalog.dart';
 import 'package:rensi_iptv/widgets/groups/group_parts.dart';
+import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
@@ -156,6 +157,7 @@ class _GroupActivityViewState extends State<GroupActivityView> {
   void initState() {
     super.initState();
     _service.addListener(_onService);
+    GroupScope.enter();
     unawaited(_start());
   }
 
@@ -170,6 +172,7 @@ class _GroupActivityViewState extends State<GroupActivityView> {
 
   @override
   void dispose() {
+    GroupScope.leave();
     _service.removeListener(_onService);
     super.dispose();
   }
@@ -183,9 +186,7 @@ class _GroupActivityViewState extends State<GroupActivityView> {
     if (!mounted) return;
     setState(() => _loaded = true);
     if (widget.syncOnOpen &&
-        _service.isConfigured &&
-        _service.hasGroup &&
-        _service.error != GroupError.quota) {
+        GroupStatus.maySyncOnOpen(_service)) {
       unawaited(_service.sync().catchError((Object _) => false));
     }
   }
@@ -399,12 +400,14 @@ class _GroupMemberActivityScreenState
   void initState() {
     super.initState();
     _service.addListener(_onService);
+    GroupScope.enter();
     _name = groupNick(_member?.name ?? '');
     unawaited(_crossNow());
   }
 
   @override
   void dispose() {
+    GroupScope.leave();
     _service.removeListener(_onService);
     super.dispose();
   }

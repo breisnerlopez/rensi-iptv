@@ -78,12 +78,39 @@ void main() {
     await wait(tester);
   }
 
+  /// Las tarjetas de «De tu grupo»: las únicas del Inicio con «Lo recomienda…»
+  /// (el mismo título puede estar además en «Películas recientes»).
+  List<RensiPosterCard> groupCards(WidgetTester tester) => [
+        for (final c in tester
+            .widgetList<RensiPosterCard>(find.byType(RensiPosterCard)))
+          if (c.badge?.startsWith('Lo recomienda') ?? false) c,
+      ];
+
+  /// El foco está en una carátula de «De tu grupo».
+  bool onGroupCard() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null) return false;
+    var card = context.findAncestorWidgetOfExactType<RensiPosterCard>();
+    void look(Element e) {
+      if (card != null) return;
+      final w = e.widget;
+      if (w is RensiPosterCard) {
+        card = w;
+      } else {
+        e.visitChildElements(look);
+      }
+    }
+
+    if (card == null) (context as Element).visitChildElements(look);
+    return card?.badge?.startsWith('Lo recomienda') ?? false;
+  }
+
   Future<void> press(WidgetTester tester, LogicalKeyboardKey k) async {
     await key(tester, k);
     await wait(tester);
   }
 
-  testWidgets('nace apagada: sin servicio inyectado no hay fila',
+  groupTest('nace apagada: sin servicio inyectado no hay fila',
       (tester) async {
     await world(tester, attach: false);
     await home(tester);
@@ -92,20 +119,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TV: solo lo que está en MI proveedor, con quién lo recomienda; '
+  groupTest('TV: solo lo que está en MI proveedor, con quién lo recomienda; '
       'lo demás, contado', (tester) async {
     await world(tester);
     await home(tester);
 
     expect(find.text('De tu grupo'), findsOneWidget);
-    final cards = tester
-        .widgetList<RensiPosterCard>(find.byType(RensiPosterCard))
-        .toList();
+    final cards = groupCards(tester);
     expect([for (final c in cards) c.title], ['The Matrix']);
     expect(cards.single.badge, 'Lo recomienda Ana');
     expect(find.text('Forrest Gump'), findsNothing);
     expect(find.text('No está en tu proveedor (1)'), findsOneWidget);
 
+    // Con el mando se llega a la fila, y el foco cae en su primera carátula.
+    for (var i = 0; i < 6 && !onGroupCard(); i++) {
+      await press(tester, kUp);
+    }
+    expect(onGroupCard(), isTrue);
     expect(focusedKey(), 'f:home:vod:b-77');
     await press(tester, kOk);
     expect(opened.single.id, 'b-77');
@@ -118,49 +148,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TV: grupo sin recomendaciones: una tarjeta que lo dice y '
+  groupTest('TV: grupo sin recomendaciones: una tarjeta que lo dice y '
       'lleva a la lista, nunca una fila vacía', (tester) async {
     await world(tester, recommend: false);
     await home(tester);
     expect(find.text('De tu grupo'), findsOneWidget);
     expect(find.text('Aún no hay recomendaciones'), findsOneWidget);
+    for (var i = 0; i < 6 && focusedKey() != 'f:home:grupo:lista'; i++) {
+      await press(tester, kUp);
+    }
     expect(focusedKey(), 'f:home:grupo:lista');
+    await press(tester, kOk);
+    expect(find.byType(GroupListScreen), findsOneWidget);
   });
 
-  testWidgets('la fila se rehace sola cuando llega una recomendación',
+  groupTest('la fila se rehace sola cuando llega una recomendación',
       (tester) async {
     await world(tester, recommend: false);
     await home(tester);
-    expect(find.byType(RensiPosterCard), findsNothing);
+    expect(groupCards(tester), isEmpty);
     await tester.runAsync(() async {
       await w.use(ana);
       await ana.service.addToList(
           isShow: false, tmdb: 603, title: 'Matrix', year: 1999);
-      await w.settle();
+      await w.settle([ana]);
+      // Llega al aparato de Beto con SU catálogo delante, como en la vida.
       await w.use(beto);
+      await w.settle([beto]);
     });
     await wait(tester);
-    expect(find.byType(RensiPosterCard), findsOneWidget);
+    expect(groupCards(tester), hasLength(1));
     expect(find.text('Ver toda la lista del grupo'), findsOneWidget);
   });
 
-  testWidgets('se puede ocultar desde «Personalizar Inicio»', (tester) async {
+  groupTest('se puede ocultar desde «Personalizar Inicio»', (tester) async {
     await world(tester);
     await tester.runAsync(() => HomeLayout.decode(['-group']).save());
     await home(tester);
     expect(find.text('De tu grupo'), findsNothing);
   });
 
-  testWidgets('lo oculto en este aparato no asoma en la fila', (tester) async {
+  groupTest('lo oculto en este aparato no asoma en la fila', (tester) async {
     await world(tester);
     await tester.runAsync(() => UserPreferences.setHiddenCategories(['1']));
     await home(tester);
-    expect(find.byType(RensiPosterCard), findsNothing);
+    expect(groupCards(tester), isEmpty);
     // Ni se cuenta como «no está»: solo Forrest Gump falta de verdad.
     expect(find.text('No está en tu proveedor (1)'), findsOneWidget);
   });
 
-  testWidgets('teléfono: la fila y su tarjeta final se tocan', (tester) async {
+  groupTest('teléfono: la fila y su tarjeta final se tocan', (tester) async {
     await world(tester, tv: false);
     await home(tester, tv: false);
     expect(find.text('De tu grupo'), findsOneWidget);
@@ -172,7 +209,7 @@ void main() {
   });
 
   for (final group in [true, false]) {
-    testWidgets(
+    groupTest(
         '«Personalizar Inicio» ${group ? 'ofrece' : 'no ofrece'} la fila '
         '${group ? 'con' : 'sin'} grupo', (tester) async {
       await world(tester, attach: group);

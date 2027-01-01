@@ -80,7 +80,7 @@ void main() {
 
   String anaId() => beto.idOf(ana);
 
-  testWidgets('TV: una fila por persona, sin «visto por última vez»',
+  groupTest('TV: una fila por persona, sin «visto por última vez»',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -96,7 +96,7 @@ void main() {
     expect(focusedKey(), 'f:grp:miembro:${anaId()}');
   });
 
-  testWidgets('TV: la actividad de Ana, con lo que tengo y lo que no',
+  groupTest('TV: la actividad de Ana, con lo que tengo y lo que no',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -122,7 +122,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TV: «Seguir donde lo dejó Ana» pone MI copia donde iba ella, '
+  groupTest('TV: «Seguir donde lo dejó Ana» pone MI copia donde iba ella, '
       'y se deshace', (tester) async {
     await world(tester);
     // Nada de Ana ha llegado solo a mi historial.
@@ -151,7 +151,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TV: lo seguido lleva su marca de origen y se deshace después, '
+  groupTest('TV: lo seguido lleva su marca de origen y se deshace después, '
       'volviendo a MI avance de antes', (tester) async {
     await world(tester);
     await tester.runAsync(() => beto.watch('b-77', 0.1));
@@ -175,7 +175,7 @@ void main() {
     expect(find.textContaining('Tu avance viene de Ana'), findsNothing);
   });
 
-  testWidgets('TV: de un episodio se sigue el episodio y se abre su serie',
+  groupTest('TV: de un episodio se sigue el episodio y se abre su serie',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -194,7 +194,7 @@ void main() {
     expect(await tester.runAsync(() => beto.positionOf('b-s-e2')), isNotNull);
   });
 
-  testWidgets('con PIN parental, sin darlo no se ve nada de nadie',
+  groupTest('con PIN parental, sin darlo no se ve nada de nadie',
       (tester) async {
     await world(tester);
     var allow = false;
@@ -210,7 +210,7 @@ void main() {
     expect(find.text('Ana'), findsOneWidget);
   });
 
-  testWidgets('lo que en MI aparato está oculto no asoma en la actividad',
+  groupTest('lo que en MI aparato está oculto no asoma en la actividad',
       (tester) async {
     await world(tester);
     await tester.runAsync(() => UserPreferences.setHiddenCategories(['1']));
@@ -220,7 +220,7 @@ void main() {
     expect(find.text('Matrix'), findsNothing);
   });
 
-  testWidgets('quien pausa lo que comparte: se dice, sin lista',
+  groupTest('quien pausa lo que comparte: se dice, sin lista',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -231,7 +231,7 @@ void main() {
     expect(find.text('Volver'), findsOneWidget);
   });
 
-  testWidgets('la persona sale con su actividad abierta: se explica',
+  groupTest('la persona sale con su actividad abierta: se explica',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -251,7 +251,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('nadie comparte: se dice, y las personas siguen ahí',
+  groupTest('nadie comparte: se dice, y las personas siguen ahí',
       (tester) async {
     await world(tester);
     await tester.runAsync(() async {
@@ -266,7 +266,7 @@ void main() {
     expect(FocusManager.instance.primaryFocus?.context, isNotNull);
   });
 
-  testWidgets('teléfono: seguir avisa con «Deshacer» en el propio aviso',
+  groupTest('teléfono: seguir avisa con «Deshacer» en el propio aviso',
       (tester) async {
     await world(tester, tv: false);
     await show(tester, tv: false);

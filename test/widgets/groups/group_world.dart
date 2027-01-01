@@ -1,15 +1,19 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiToast;
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 
 import '../../../tool/fake_grupos/memory_group_backend.dart';
-import '../../services/groups/group_crypto_test.dart' show fastCrypto;
 import '../../services/groups/group_harness.dart';
 
 export '../../../tool/fake_grupos/memory_group_backend.dart';
@@ -51,7 +55,8 @@ class GroupWorld {
     for (var round = 0; round < 2; round++) {
       for (final d in only ?? devices) {
         if (!d.service.hasGroup) continue;
-        clock.advance(const Duration(seconds: 1));
+        // El servicio no admite dos subidas del mismo documento en un minuto.
+        clock.advance(const Duration(seconds: 61));
         await d.sync();
       }
     }
@@ -73,20 +78,15 @@ class GroupWorld {
     );
   }
 
-  /// El documento de [d] tal como está en el servicio, ya descifrado: lo que
-  /// los demás miembros pueden leer de esa persona.
-  ///
-  /// ÚNICO sitio que mira dentro del servidor simulado: si cambia su forma
-  /// (documento partido), se arregla aquí.
-  Future<String> plainOf(GroupDevice d) async {
-    final m = d.service.membership!;
-    final doc = server.members[m.groupId]![m.memberId]!;
-    return jsonEncode(await fastCrypto()
-        .open(doc.blob, m.key, '${m.groupId}|${m.memberId}'));
-  }
+  /// Todo lo que [d] tiene en el servicio, ya descifrado: lo que los demás
+  /// miembros pueden leer de esa persona.
+  Future<String> plainOf(GroupDevice d) async => jsonEncode([
+        for (final part in GroupPart.values) await d.plain(part),
+      ]);
 
   Future<void> close() async {
     GroupScope.detach();
+    GroupService.debugInstance = null;
     ParentalService.instance.relock();
     AppState.currentPlaylist = null;
     for (final d in devices) {
@@ -96,4 +96,17 @@ class GroupWorld {
     PlaylistService.invalidateCache();
     await GetIt.instance.reset();
   }
+}
+
+/// Un `testWidgets` que acaba limpio: retira el aviso que quede en pantalla y
+/// deja vencer la limpieza que la caché de imágenes programa a 10 s la
+/// primera vez que se usa (las carátulas). Sin esto, la prueba fallaría por
+/// un temporizador pendiente que no es de la pantalla.
+void groupTest(String description, Future<void> Function(WidgetTester) body) {
+  testWidgets(description, (tester) async {
+    await body(tester);
+    RensiToast.hide();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
+  });
 }

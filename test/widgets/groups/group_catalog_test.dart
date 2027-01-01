@@ -6,7 +6,6 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/widgets/groups/group_catalog.dart';
 import 'package:rensi_iptv/widgets/groups/group_parts.dart';
-import 'package:rensi_iptv/widgets/groups/group_status.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../fakes/trakt_harness.dart';
@@ -184,25 +183,6 @@ void main() {
       ]) {
         expect(GroupThumb.urlOf(bad), isNull, reason: bad);
       }
-    });
-  });
-
-  group('hora de vuelta de la cuota', () {
-    test('la medianoche del Pacífico, en invierno y en verano', () {
-      // Invierno (UTC−8): medianoche = 08:00 UTC.
-      expect(GroupStatus.nextPacificMidnight(DateTime.utc(2027, 1, 10, 20)),
-          DateTime.utc(2027, 1, 11, 8));
-      // Ya pasada la de hoy en UTC, pero no en el Pacífico.
-      expect(GroupStatus.nextPacificMidnight(DateTime.utc(2027, 1, 11, 3)),
-          DateTime.utc(2027, 1, 11, 8));
-      // Verano (UTC−7): 07:00 UTC.
-      expect(GroupStatus.nextPacificMidnight(DateTime.utc(2027, 7, 1, 12)),
-          DateTime.utc(2027, 7, 2, 7));
-      // El cambio de hora de 2027: 14 de marzo y 7 de noviembre.
-      expect(GroupStatus.nextPacificMidnight(DateTime.utc(2027, 3, 14, 9)),
-          DateTime.utc(2027, 3, 15, 7));
-      expect(GroupStatus.nextPacificMidnight(DateTime.utc(2027, 11, 7, 10)),
-          DateTime.utc(2027, 11, 8, 8));
     });
   });
 }

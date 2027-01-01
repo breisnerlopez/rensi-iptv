@@ -7,15 +7,11 @@ con la base local; ninguna pantalla hace peticiones por su cuenta salvo **una** 
 
 ## Encender la función
 
-Nace apagada. Se enciende con una línea en el arranque, cuando exista el servicio de la app:
-
-```dart
-GroupScope.attach(GroupService.instance());
-```
-
-Sin esa línea (o con `isConfigured == false`, o sin grupo) la ficha no ofrece «Recomendar al grupo», el
-Inicio no pinta «De tu grupo» y «Personalizar Inicio» no lista la fila. `GroupScope` solo lo leen los dos
-enganches en código ajeno; las pantallas propias reciben el servicio por parámetro.
+Nace apagada: sin los dos valores del servicio al compilar (`GRUPOS_PROJECT_ID`, `GRUPOS_API_KEY`),
+`GroupScope.ensure()` no construye nada y la ficha no ofrece «Recomendar al grupo», el Inicio no pinta «De tu
+grupo» y «Personalizar Inicio» no lista la fila. Con ellos, la primera ficha o el Inicio enganchan
+`GroupService.instance()` sin tocar la red. `GroupScope` solo lo leen los dos enganches en código ajeno; las
+pantallas propias reciben el servicio por parámetro. En pruebas: `GroupScope.attach(servicio)`.
 
 ## Piezas
 
@@ -50,11 +46,8 @@ GroupPinGate(child: GroupActivityView(service: service))   // la actividad pide 
   en «No está en tu proveedor (n)».
 - **Lo recibido es hostil.** Apodos y títulos se sanean (`groupSafe`); de un póster solo se acepta una ruta de
   TMDb bien formada.
+- **Gasto.** Las pantallas no sincronizan tras recomendar o marcar (lo hace `GroupScheduler`, con su calma);
+  piden una `sync()` al abrirse si la cuota no está agotada, y avisan al planificador de que están a la vista
+  (`GroupScope.enter/leave`).
 - **Sin foco muerto.** Cada estado tiene texto y una salida enfocable; lo que no está en mi proveedor abre un
   panel con «La vi», «Me apunto» y «Buscar en mi catálogo».
-
-## Pendiente de la API del motor (cierre de M2)
-
-`GroupStatus.hasPending` y `GroupStatus.quotaUntil` son puentes: cuando `GroupService` tenga `hasPending` y
-`quotaUntil`, se sustituyen ahí (dos líneas) y nada más cambia. El único sitio de las pruebas que mira dentro
-del servidor simulado es `GroupWorld.plainOf` (`test/widgets/groups/group_world.dart`).

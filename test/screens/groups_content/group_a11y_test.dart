@@ -139,7 +139,7 @@ void main() {
   }
 
   for (final lang in ['es', 'de', 'ru', 'ar']) {
-    testWidgets('Lista del grupo · TV · $lang · ×1,3', (tester) async {
+    groupTest('Lista del grupo · TV · $lang · ×1,3', (tester) async {
       await world(tester);
       final r = await walk(
           tester, GroupListScreen(service: beto.service, onOpen: (_) {}),
@@ -150,7 +150,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Actividad · TV · $lang · ×1,3', (tester) async {
+    groupTest('Actividad · TV · $lang · ×1,3', (tester) async {
       await world(tester);
       final r = await walk(
         tester,
@@ -170,7 +170,7 @@ void main() {
   }
 
   for (final lang in ['de', 'ar']) {
-    testWidgets('Lista del grupo · teléfono · $lang · ×1,3', (tester) async {
+    groupTest('Lista del grupo · teléfono · $lang · ×1,3', (tester) async {
       await world(tester, tv: false);
       final r = await walk(
           tester, GroupListScreen(service: beto.service, onOpen: (_) {}),
@@ -180,7 +180,7 @@ void main() {
     });
   }
 
-  testWidgets('en árabe la pantalla va de derecha a izquierda', (tester) async {
+  groupTest('en árabe la pantalla va de derecha a izquierda', (tester) async {
     await world(tester);
     await pumpAt(tester,
         GroupListScreen(service: beto.service, onOpen: (_) {}), tv960,
@@ -194,7 +194,7 @@ void main() {
     expect(thumb.dx, greaterThan(tester.getCenter(row).dx));
   });
 
-  testWidgets('cada fila se lee entera: título, quién, y las marcas',
+  groupTest('cada fila se lee entera: título, quién, y las marcas',
       (tester) async {
     await world(tester);
     final semantics = tester.ensureSemantics();
@@ -210,7 +210,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('el avance de la actividad se lee con su porcentaje escrito',
+  groupTest('el avance de la actividad se lee con su porcentaje escrito',
       (tester) async {
     await world(tester);
     final semantics = tester.ensureSemantics();
@@ -226,7 +226,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('el aviso de estado se anuncia solo (región viva) y no se '
+  groupTest('el aviso de estado se anuncia solo (región viva) y no se '
       'enfoca', (tester) async {
     await world(tester);
     await tester.runAsync(() async {
@@ -249,7 +249,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('una recomendación que llega con la lista abierta se dice en '
+  groupTest('una recomendación que llega con la lista abierta se dice en '
       'voz, con quién y qué', (tester) async {
     await world(tester);
     final said = <String>[];

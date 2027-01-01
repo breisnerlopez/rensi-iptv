@@ -21,8 +21,9 @@ import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 /// función apagada, o si es de una categoría oculta, bloqueada o de adultos
 /// (aunque se haya dado el PIN): entonces la entrada ni aparece.
 Future<bool> groupAllows(ContentItem item) async {
-  if (GroupScope.active == null) return false;
   if (item.contentType == ContentType.liveStream) return false;
+  await GroupScope.ensure();
+  if (GroupScope.active == null) return false;
   String? category;
   try {
     if (isM3u && item.contentType == ContentType.series) {

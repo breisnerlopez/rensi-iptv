@@ -87,7 +87,7 @@ void main() {
   GroupListItem item(String key) =>
       beto.service.list.firstWhere((i) => i.key == key);
 
-  testWidgets('TV: arriba lo que puedo abrir; el resto, plegado con su cuenta',
+  groupTest('TV: arriba lo que puedo abrir; el resto, plegado con su cuenta',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -113,7 +113,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TV: OK abre las acciones; «Abrir» lleva a MI copia',
+  groupTest('TV: OK abre las acciones; «Abrir» lleva a MI copia',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -132,7 +132,7 @@ void main() {
     expect(focusedKey(), 'f:grp:lista:movie|603');
   });
 
-  testWidgets('TV: «La vi» y «Me apunto» se marcan, se cambian y se quitan',
+  groupTest('TV: «La vi» y «Me apunto» se marcan, se cambian y se quitan',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -158,7 +158,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('las marcas de los demás se leen con su nombre', (tester) async {
+  groupTest('las marcas de los demás se leen con su nombre', (tester) async {
     await world(tester);
     await tester.runAsync(() async {
       await w.use(ana);
@@ -170,7 +170,7 @@ void main() {
     expect(find.textContaining('La vio Ana'), findsOneWidget);
   });
 
-  testWidgets('TV: lo que no está en mi proveedor no es un foco muerto',
+  groupTest('TV: lo que no está en mi proveedor no es un foco muerto',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -190,7 +190,7 @@ void main() {
     expect(item('movie|550').mine, GroupMark.joining);
   });
 
-  testWidgets('TV: quitar pregunta, nace en «Cancelar» y no deja el foco '
+  groupTest('TV: quitar pregunta, nace en «Cancelar» y no deja el foco '
       'en el aire', (tester) async {
     await world(tester);
     await show(tester);
@@ -219,7 +219,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('nada abrible: texto, cuenta y un botón que lo enseña',
+  groupTest('nada abrible: texto, cuenta y un botón que lo enseña',
       (tester) async {
     await world(tester);
     await tester.runAsync(() async {
@@ -237,7 +237,7 @@ void main() {
     expect(focusedKey(), 'f:grp:lista:faltan');
   });
 
-  testWidgets('lista vacía: texto que dice cómo se recomienda, y salida',
+  groupTest('lista vacía: texto que dice cómo se recomienda, y salida',
       (tester) async {
     await world(tester, recommend: false);
     await show(tester);
@@ -247,7 +247,7 @@ void main() {
     expect(FocusManager.instance.primaryFocus?.context, isNotNull);
   });
 
-  testWidgets('grupo de uno: lo dice, y ofrece invitar si hay cómo',
+  groupTest('grupo de uno: lo dice, y ofrece invitar si hay cómo',
       (tester) async {
     await world(tester, alone: true);
     var invited = 0;
@@ -262,7 +262,7 @@ void main() {
     expect(invited, 1);
   });
 
-  testWidgets('sin grupo: lo dice y deja volver', (tester) async {
+  groupTest('sin grupo: lo dice y deja volver', (tester) async {
     await world(tester);
     await tester.runAsync(() async => beto.service.leave());
     await show(tester);
@@ -270,7 +270,7 @@ void main() {
     expect(find.text('Volver'), findsOneWidget);
   });
 
-  testWidgets('me quitaron del grupo con la lista abierta: lo dice',
+  groupTest('me quitaron del grupo con la lista abierta: lo dice',
       (tester) async {
     await world(tester);
     await show(tester);
@@ -287,7 +287,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sin red: se ve lo último con su aviso, sin «Reintentar»',
+  groupTest('sin red: se ve lo último con su aviso, sin «Reintentar»',
       (tester) async {
     await world(tester);
     await tester.runAsync(() async {
@@ -305,7 +305,35 @@ void main() {
     expect(w.server.reads, reads);
   });
 
-  testWidgets('la franja dice la antigüedad y la hora de vuelta de la cuota',
+  groupTest('cuota diaria agotada: un aviso con la hora de vuelta, lo último '
+      'a la vista y NI UNA petición al abrir', (tester) async {
+    await world(tester);
+    await tester.runAsync(() async {
+      w.server.exhausted = true;
+      w.clock.advance(const Duration(minutes: 20));
+      await beto.sync();
+    });
+    expect(beto.service.quotaUntil, isNotNull);
+    final requests = w.server.requests;
+    await show(tester);
+    expect(
+        find.textContaining(RegExp(
+            r'^Se alcanzó el límite de hoy\. Tu grupo se pondrá al día hacia '
+            r'las \d{1,2}:\d\d; no se pierde nada\.$')),
+        findsOneWidget);
+    expect(find.text('Matrix'), findsOneWidget);
+    expect(find.text('Reintentar'), findsNothing);
+    // Marcar sigue funcionando: se guarda aquí y saldrá después.
+    await press(tester, kOk);
+    await press(tester, kDown);
+    await press(tester, kOk);
+    expect(item('movie|603').mine, GroupMark.seen);
+    expect(beto.service.hasPending, isTrue);
+    expect(w.server.requests, requests);
+    expect(tester.takeException(), isNull);
+  });
+
+  groupTest('la franja dice la antigüedad de los datos',
       (tester) async {
     await world(tester);
     await tester.runAsync(() async {
@@ -321,7 +349,7 @@ void main() {
     expect(find.text('Sin conexión · datos de hace 2 h'), findsOneWidget);
   });
 
-  testWidgets('teléfono: tocar un título abre sus acciones', (tester) async {
+  groupTest('teléfono: tocar un título abre sus acciones', (tester) async {
     await world(tester, tv: false);
     await show(tester, tv: false);
     expect(find.text('Matrix'), findsOneWidget);
