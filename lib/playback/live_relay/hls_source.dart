@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:rensi_iptv/playback/live_relay/hls_playlist.dart';
 
 /// El relevo no puede con esta lista: la abre el reproductor, como siempre.
@@ -75,14 +76,192 @@ class HlsSource {
   /// `TARGETDURATION` de la lista que se sigue.
   int targetMs = 6000;
 
-  /// Cada cuánto, como mucho, se pide la lista.
-  int get reloadMs => targetMs < minReloadMs ? minReloadMs : targetMs;
+  /// Cada cuánto, como mucho, se pide la lista: su `TARGETDURATION`, que va
+  /// de 2 a 30 s (fuera de eso la lista no se sirve).
+  int get reloadMs =>
+      targetMs.clamp(HlsPlaylist.minTargetMs, HlsPlaylist.maxTargetMs);
+
+  /// Lo más que puede pesar un trozo: por encima se deja de bajar y se salta
+  /// (un «trozo» sin fin no es un trozo).
+  @visibleForTesting
+  static int maxSegmentBytes = 64 << 20;
+
+  /// Si faltan por entregar más trozos que estos (la lista ha corrido mucho:
+  /// una espera larga, una lista hostil), no se bajan todos: se salta al
+  /// final.
+  static const maxBehind = 6;
+
+  /// Redirecciones que se siguen en una petición.
+  static const maxRedirects = 5;
+
+  /// Lo más que se espera una lista entera (una servida a goteo).
+  static const listPatience = Duration(seconds: 15);
+
+  /// De qué red es una dirección: 0 pública, 1 este aparato, 2 enlace local,
+  /// 3 red privada.
+  static int netOf(InternetAddress address) {
+    final b = address.rawAddress;
+    if (b.length == 4) {
+      if (b[0] == 127 || b[0] == 0) return 1;
+      if (b[0] == 169 && b[1] == 254) return 2;
+      if (b[0] == 10 ||
+          (b[0] == 172 && b[1] >= 16 && b[1] < 32) ||
+          (b[0] == 192 && b[1] == 168) ||
+          (b[0] == 100 && b[1] >= 64 && b[1] < 128)) {
+        return 3;
+      }
+      return 0;
+    }
+    if (b.length == 16) {
+      final zeros = b.take(10).every((x) => x == 0);
+      // Una IPv4 metida en una IPv6.
+      if (zeros && b[10] == 0xff && b[11] == 0xff) {
+        return netOf(InternetAddress.fromRawAddress(
+            Uint8List.fromList(b.sublist(12))));
+      }
+      if (zeros && b.skip(10).take(5).every((x) => x == 0) && b[15] <= 1) {
+        return 1;
+      }
+      if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return 2;
+      if ((b[0] & 0xfe) == 0xfc) return 3;
+    }
+    return 0;
+  }
+
+  /// Las direcciones del servidor [host].
+  static Future<List<InternetAddress>> _resolve(String host) async {
+    var name = host;
+    if (name.startsWith('[') && name.endsWith(']')) {
+      name = name.substring(1, name.length - 1);
+    }
+    final literal = InternetAddress.tryParse(name);
+    if (literal != null) return [literal];
+    return InternetAddress.lookup(name).timeout(patience);
+  }
+
+  Future<int>? _origin;
+
+  /// La red de la que vino la lista del canal (la peor de sus direcciones).
+  Future<int> _originNet() => _origin ??= () async {
+        var net = 0;
+        try {
+          for (final a in await _resolve(url.host)) {
+            final n = netOf(a);
+            if (n != 0) net = n;
+          }
+        } catch (_) {}
+        return net;
+      }();
+
+  /// Las direcciones de [target] a las que se puede ir: solo HTTP(S); y a
+  /// este aparato, al enlace local o a una red privada, solo si la lista del
+  /// canal vino de esa misma clase de red (hay quien tiene el servidor en
+  /// casa; una lista de fuera no manda al relevo a husmear dentro). Se mira
+  /// la dirección ya resuelta, que es a la que luego se conecta.
+  Future<List<InternetAddress>> reachable(Uri target) async {
+    if (!_web(target) || target.host.isEmpty) return const [];
+    final List<InternetAddress> all;
+    try {
+      all = await _resolve(target.host);
+    } catch (_) {
+      return const [];
+    }
+    final origin = await _originNet();
+    return [
+      for (final a in all)
+        if (netOf(a) == 0 || netOf(a) == origin) a
+    ];
+  }
+
+  /// Conecta con quien sirve [uri], a una de sus direcciones permitidas
+  /// ([reachable]) y a ninguna otra: lo usa el cliente HTTP del canal, así
+  /// que lo que se comprueba es exactamente a lo que se conecta.
+  Future<ConnectionTask<Socket>> connect(
+      Uri uri, String? proxyHost, int? proxyPort) async {
+    final allowed = await reachable(uri);
+    if (allowed.isEmpty) {
+      unsupported ??= 'destino';
+      throw const SocketException('destino no permitido');
+    }
+    Future<Socket> dial() async {
+      Object? last;
+      for (final address in allowed) {
+        try {
+          final socket =
+              await Socket.connect(address, uri.port, timeout: patience);
+          if (!uri.isScheme('https')) return socket;
+          return await SecureSocket.secure(socket,
+              host: uri.host, onBadCertificate: (_) => true);
+        } catch (e) {
+          last = e;
+        }
+      }
+      throw last ?? const SocketException('sin dirección');
+    }
+
+    return ConnectionTask.fromSocket(dial(), () {});
+  }
 
   /// Lo que es normal estar sin datos entre un trozo y el siguiente.
   int get quietMs => 2 * reloadMs + 2000;
 
   final _sinceList = Stopwatch();
-  final _jar = <String, Map<String, String>>{};
+
+  /// Galletas: de qué servidor o dominio, si valen para sus subdominios, y
+  /// nombre y valor.
+  final _jar = <(String, bool, String, String)>[];
+
+  /// El dominio registrable de [host] (`ejemplo.com`, `ejemplo.co.uk`), a ojo:
+  /// sin lista de sufijos públicos, los de dos letras con un segundo nivel
+  /// corto cuentan como sufijo. `null` si no tiene (una IP, un nombre suelto).
+  static String? registrable(String host) {
+    if (InternetAddress.tryParse(host) != null || host.contains(':')) {
+      return null;
+    }
+    final labels = host.toLowerCase().split('.');
+    if (labels.length < 2 || labels.any((l) => l.isEmpty)) return null;
+    var take = 2;
+    if (labels.length >= 3 &&
+        labels.last.length == 2 &&
+        labels[labels.length - 2].length <= 3) {
+      take = 3;
+    }
+    return labels.sublist(labels.length - take).join('.');
+  }
+
+  /// Guarda una galleta que puso [host]. Con `Domain`, vale para ese dominio
+  /// y sus subdominios solo si [host] es de él y no es más ancho que su
+  /// dominio registrable; si no, solo para [host].
+  void keepCookie(String host, String name, String value, [String? domain]) {
+    final from = host.toLowerCase();
+    var scope = (domain ?? '').toLowerCase();
+    if (scope.startsWith('.')) scope = scope.substring(1);
+    var wide = false;
+    if (scope.isNotEmpty) {
+      final own = registrable(from);
+      if (own == null ||
+          !(from == scope || from.endsWith('.$scope')) ||
+          !(scope == own || scope.endsWith('.$own'))) {
+        return; // de otro dominio, o demasiado ancho: no se guarda
+      }
+      wide = true;
+    } else {
+      scope = from;
+    }
+    _jar
+      ..removeWhere((c) => c.$1 == scope && c.$3 == name)
+      ..add((scope, wide, name, value));
+    if (_jar.length > 50) _jar.removeAt(0);
+  }
+
+  /// Lo que se manda en `Cookie` a [host] (vacío: nada).
+  String cookiesFor(String host) {
+    final to = host.toLowerCase();
+    return [
+      for (final c in _jar)
+        if (c.$1 == to || (c.$2 && to.endsWith('.${c.$1}'))) '${c.$3}=${c.$4}'
+    ].join('; ');
+  }
   int _run = 0;
   int _failedSeq = -1;
   bool _partial = false, _gap = false, _delivered = false;
@@ -97,7 +276,7 @@ class HlsSource {
   void keepCookies(Uri from, HttpClientResponse response) {
     try {
       for (final c in response.cookies) {
-        (_jar[from.host] ??= {})[c.name] = c.value;
+        keepCookie(from.host, c.name, c.value, c.domain);
       }
     } catch (_) {}
   }
@@ -140,6 +319,7 @@ class HlsSource {
     final target = base.resolve(pending.first.uri);
     if (!_web(target)) return const HlsUnsupported('ilegible');
     final first = await _get(target, run);
+    if (unsupported case final why?) return HlsUnsupported(why);
     if (first is! _Got) return null;
     final input = StreamIterator<List<int>>(first.response);
     final head = BytesBuilder(copy: false);
@@ -189,18 +369,23 @@ class HlsSource {
   Future<Object?> _get(Uri uri, int run) async {
     var at = uri;
     try {
-      for (var hop = 0; hop < 6; hop++) {
-        if (run != _run || !_web(at)) return null;
+      for (var hop = 0; hop <= maxRedirects; hop++) {
+        if (run != _run) return null;
+        if ((await reachable(at)).isEmpty) {
+          // Ni se pide ni se sigue: que lo abra el reproductor, como hoy.
+          unsupported ??= 'destino';
+          return null;
+        }
+        if (run != _run) return null;
         requests++;
         final call = await client().getUrl(at).timeout(patience);
         call.followRedirects = false;
         call.headers
           ..removeAll(HttpHeaders.acceptEncodingHeader)
           ..set(HttpHeaders.acceptHeader, '*/*');
-        final cookies = _jar[at.host];
-        if (cookies != null && cookies.isNotEmpty) {
-          call.headers.set(HttpHeaders.cookieHeader,
-              cookies.entries.map((e) => '${e.key}=${e.value}').join('; '));
+        final cookies = cookiesFor(at.host);
+        if (cookies.isNotEmpty) {
+          call.headers.set(HttpHeaders.cookieHeader, cookies);
         }
         final response = await call.close().timeout(patience);
         if (run != _run) {
@@ -235,15 +420,18 @@ class HlsSource {
       ..reset()
       ..start();
     final got = await _get(variant, run);
+    if (unsupported case final why?) return HlsUnsupported(why);
     if (got is! _Got) {
       note('hls_fallo', {'que': 'lista', 'estado': got is int ? got : 'fallo'});
       return got;
     }
     final body = BytesBuilder(copy: false);
+    final whole = Stopwatch()..start();
     try {
       await for (final chunk in got.response.timeout(patience)) {
         body.add(chunk);
         if (body.length > HlsPlaylist.maxBytes) break;
+        if (whole.elapsed > listPatience) throw TimeoutException('lista');
       }
     } catch (_) {
       note('hls_fallo', const {'que': 'lista', 'estado': 'fallo'});
@@ -276,6 +464,10 @@ class HlsSource {
       _gap = true;
     } else if (next > all.last.seq + 1 + (all.length > 10 ? all.length : 10)) {
       // La numeración ha vuelto a empezar.
+      _next = all[back].seq;
+      _gap = true;
+    } else if (all.last.seq - next + 1 > maxBehind) {
+      // Se ha quedado muy atrás: no se baja todo lo que falta.
       _next = all[back].seq;
       _gap = true;
     }
@@ -311,6 +503,7 @@ class HlsSource {
       } else {
         final target = base.resolve(s.uri);
         final got = await _get(target, run);
+        if (unsupported != null) return false;
         if (got is! _Got) {
           note('hls_fallo',
               {'que': 'trozo', 'estado': got is int ? got : 'fallo'});
@@ -350,6 +543,14 @@ class HlsSource {
         while (live() && await input.moveNext().timeout(stall)) {
           final chunk = input.current;
           sent += chunk.length;
+          if (sent > maxSegmentBytes) {
+            note('hls_fallo', const {'que': 'trozo', 'estado': 'grande'});
+            _next = s.seq + 1;
+            _gap = true;
+            _partial = false;
+            _delivered = true;
+            return false;
+          }
           await deliver(chunk);
         }
         if (!live()) return false;

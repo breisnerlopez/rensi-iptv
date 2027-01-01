@@ -69,8 +69,14 @@ class HlsPlaylist {
 
   bool get isMaster => variants.isNotEmpty;
 
-  /// Lo más que se lee de una lista.
+  /// Lo más que se lee de una lista, y lo más que puede traer.
   static const maxBytes = 2 << 20;
+  static const maxSegments = 2000, maxVariants = 64;
+
+  /// `TARGETDURATION` que se admite. Fuera de esto la lista no se sirve: una
+  /// que diga 0 haría pedir sin parar, y una que diga una hora dejaría el
+  /// canal latiendo sin datos y sin darse por cortado.
+  static const minTargetMs = 2000, maxTargetMs = 30000;
 
   /// ¿Es una lista HLS? Por el tipo o por cómo empieza.
   static bool looksLike(String type, List<int> start) {
@@ -181,11 +187,17 @@ class HlsPlaylist {
           why ??= 'baja_latencia';
       }
     }
+    if (variants.length > maxVariants || segments.length > maxSegments) {
+      return bad;
+    }
     if (variants.isNotEmpty) {
       return HlsPlaylist._(
           unsupported: why, variants: variants, separateAudio: separate);
     }
-    if (why == null && (segments.isEmpty || target <= 0)) return bad;
+    if (why == null &&
+        (segments.isEmpty || target < minTargetMs || target > maxTargetMs)) {
+      return bad;
+    }
     return HlsPlaylist._(
         unsupported: why, segments: segments, targetMs: target);
   }

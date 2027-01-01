@@ -6,7 +6,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/playback/live_relay/hls_playlist.dart';
+import 'package:rensi_iptv/playback/live_relay/hls_source.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 
 const _video = 0x100, _pmt = 0x1000;
 
@@ -119,8 +121,14 @@ class _Hls {
   int estadoLista = HttpStatus.ok;
 
   /// La lista redirige a otra ruta (con testigo), y los trozos piden la
-  /// galleta que da la lista.
-  bool redirige = false, exigeGalleta = false;
+  /// galleta que da la lista (o, con [galletaEnSalto], la redirección).
+  bool redirige = false, exigeGalleta = false, galletaEnSalto = false;
+
+  /// Cada trozo redirige a esta dirección.
+  String? trozoRedirige;
+
+  /// Las listas, desde ahora, se sirven a goteo: una línea por segundo.
+  bool gotea = false;
 
   int listas = 0, trozos = 0, vivas = 0, maxVivas = 0, sinGalleta = 0;
   final pedidos = <int>[], cuandoLista = <int>[], variantes = <String>[];
@@ -201,7 +209,22 @@ class _Hls {
   Future<void> _lista(HttpRequest r, String texto) async {
     r.response.headers.contentType =
         ContentType('application', 'vnd.apple.mpegurl');
-    if (exigeGalleta) r.response.headers.add('set-cookie', 'galleta=si; Path=/');
+    if (exigeGalleta && !galletaEnSalto) {
+      r.response.headers.add('set-cookie', 'galleta=si; Path=/');
+    }
+    if (gotea) {
+      r.response.bufferOutput = false;
+      if (_contadas.remove(r)) vivas--;
+      try {
+        r.response.write('#EXTM3U\n');
+        for (var i = 0; i < 40; i++) {
+          r.response.write('# gota $i\n');
+          await r.response.flush();
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+      } catch (_) {}
+      return r.response.close().catchError((_) {});
+    }
     await _acaba(r, texto.codeUnits);
   }
 
@@ -218,6 +241,9 @@ class _Hls {
       if (path.startsWith('/u/p/')) {
         if (redirige) {
           r.response.statusCode = HttpStatus.found;
+          if (galletaEnSalto) {
+            r.response.headers.add('set-cookie', 'galleta=si; Path=/');
+          }
           r.response.headers.set(HttpHeaders.locationHeader,
               '/r/ficha-secreta/lista.m3u8?token=abc123');
           return _acaba(r);
@@ -235,6 +261,11 @@ class _Hls {
             .contains('galleta=si')) {
       sinGalleta++;
       r.response.statusCode = HttpStatus.forbidden;
+      return _acaba(r);
+    }
+    if (trozoRedirige case final destino?) {
+      r.response.statusCode = HttpStatus.found;
+      r.response.headers.set(HttpHeaders.locationHeader, destino);
       return _acaba(r);
     }
     if ((niega[seq] ?? 0) > 0) {
@@ -428,6 +459,168 @@ void main() {
     });
   });
 
+  group('a dónde puede ir el cliente HLS y con qué galletas', () {
+    HlsSource fuente(String url) => HlsSource(
+          url: Uri.parse(url),
+          client: HttpClient.new,
+          note: (_, __) {},
+          limits: (maxHeight: 1080, hevc: false, maxBandwidth: 0),
+          isTs: (_) => true,
+        );
+    Future<bool> va(HlsSource f, String destino) async =>
+        (await f.reachable(Uri.parse(destino))).isNotEmpty;
+
+    test('de qué red es cada dirección (IPv4 e IPv6)', () {
+      int red(String ip) => HlsSource.netOf(InternetAddress(ip));
+      expect([red('192.0.2.7'), red('2001:db8::1')], [0, 0]);
+      expect([red('127.0.0.1'), red('127.9.9.9'), red('0.0.0.0'), red('::1'),
+        red('::'), red('::ffff:127.0.0.1')], everyElement(1));
+      expect([red('169.254.169.254'), red('fe80::1')], everyElement(2));
+      expect([red('10.0.0.2'), red('172.20.1.9'), 
+        red('192.168.1.1'), red('100.70.1.2'), red('fd00::1'),
+        red('::ffff:10.0.0.2')], everyElement(3));
+      expect([red('172.32.0.1'), red('100.128.0.1'), red('192.169.0.1')],
+          everyElement(0));
+    });
+
+    test('una lista de fuera no lleva a este aparato ni a una red privada',
+        () async {
+      final f = fuente('http://192.0.2.7/canal.m3u8');
+      expect(await va(f, 'http://192.0.2.99/t.ts'), isTrue);
+      expect(await va(f, 'https://192.0.2.99/t.ts'), isTrue);
+      for (final dentro in [
+        'http://127.0.0.1/t.ts',
+        'http://localhost/t.ts',
+        'http://[::1]/t.ts',
+        'http://[::ffff:127.0.0.1]/t.ts',
+        'http://0.0.0.0/t.ts',
+        'http://169.254.169.254/t.ts',
+        'http://[fe80::1]/t.ts',
+        'http://10.0.0.2/t.ts',
+        'http://172.20.1.9/t.ts',
+        'http://192.168.1.1/t.ts',
+        'http://100.70.1.2/t.ts',
+        'http://[fd00::1]/t.ts',
+      ]) {
+        expect(await va(f, dentro), isFalse, reason: dentro);
+      }
+      for (final otro in ['file:///etc/hosts', 'ftp://192.0.2.99/t.ts', 'data:,x']) {
+        expect(await va(f, otro), isFalse, reason: otro);
+      }
+    });
+
+    test('con el servidor en casa, a esa misma clase de red sí; a otra no',
+        () async {
+      final casa = fuente('http://192.168.1.10/canal.m3u8');
+      expect(await va(casa, 'http://192.168.1.9/t.ts'), isTrue);
+      expect(await va(casa, 'http://10.0.0.2/t.ts'), isTrue);
+      expect(await va(casa, 'http://192.0.2.99/t.ts'), isTrue);
+      expect(await va(casa, 'http://127.0.0.1/t.ts'), isFalse);
+      expect(await va(casa, 'http://169.254.169.254/t.ts'), isFalse);
+      final aqui = fuente('http://127.0.0.1:8080/canal.m3u8');
+      expect(await va(aqui, 'http://127.0.0.1:9090/t.ts'), isTrue);
+      expect(await va(aqui, 'http://localhost/t.ts'), isTrue);
+      expect(await va(aqui, 'http://192.168.1.9/t.ts'), isFalse);
+    });
+
+    test('las galletas vuelven solo a quien las puso; con Domain, a los '
+        'subdominios del mismo dominio y nunca a otro', () {
+      final f = fuente('http://tv.ejemplo.example/canal.m3u8');
+      f.keepCookie('tv.ejemplo.example', 'a', '1');
+      f.keepCookie('tv.ejemplo.example', 'b', '2', '.ejemplo.example');
+      // De otro dominio, o tan ancho como un sufijo: no se guardan.
+      f.keepCookie('tv.ejemplo.example', 'c', '3', 'otro.example');
+      f.keepCookie('tv.ejemplo.example', 'd', '4', 'example');
+      f.keepCookie('tv.ejemplo.co.uk', 'e', '5', 'co.uk');
+      f.keepCookie('192.0.2.7', 'f', '6', '0.2.7');
+      expect(f.cookiesFor('tv.ejemplo.example'), 'a=1; b=2');
+      expect(f.cookiesFor('cdn.ejemplo.example'), 'b=2');
+      expect(f.cookiesFor('ejemplo.example'), 'b=2');
+      expect(f.cookiesFor('otro.example'), '');
+      expect(f.cookiesFor('malejemplo.example'), '');
+      expect(f.cookiesFor('example'), '');
+      expect(f.cookiesFor('ejemplo.co.uk'), '');
+      expect(f.cookiesFor('192.0.2.7'), '');
+      f.keepCookie('192.0.2.7', 'g', '7');
+      expect(f.cookiesFor('192.0.2.7'), 'g=7');
+      expect(f.cookiesFor('192.0.2.8'), '');
+      expect(HlsSource.registrable('a.b.ejemplo.co.uk'), 'ejemplo.co.uk');
+      expect(HlsSource.registrable('a.ejemplo.example'), 'ejemplo.example');
+      expect(HlsSource.registrable('192.0.2.7'), isNull);
+    });
+
+    test('un trozo que pasa del tope de tamaño se deja de bajar y se salta',
+        () async {
+      HttpOverrides.global = null;
+      final p = _Hls();
+      await p.abre();
+      HlsSource.maxSegmentBytes = 30000; // cada trozo de prueba pesa más
+      addTearDown(() async {
+        HlsSource.maxSegmentBytes = 64 << 20;
+        await p.cierra();
+      });
+      final cliente = HttpClient();
+      addTearDown(() => cliente.close(force: true));
+      final dicho = <Map<String, Object>>[];
+      final url = Uri.parse(p.canal('canal.m3u8'));
+      final f = HlsSource(
+        url: url,
+        client: () => cliente,
+        note: (e, d) {
+          if (e == 'hls_fallo') dicho.add(d);
+        },
+        limits: (maxHeight: 1080, hevc: false, maxBandwidth: 0),
+        isTs: (_) => true,
+      );
+      final texto = await (await (await cliente.getUrl(url)).close())
+          .transform(const SystemEncoding().decoder)
+          .join();
+      final flujo = await f.start(texto, url);
+      expect(flujo, isA<Stream<List<int>>>());
+      var bytes = 0;
+      await for (final d in flujo as Stream<List<int>>) {
+        bytes += d.length;
+      }
+      // Como mucho, el tope más lo que ya había llegado de una lectura.
+      expect(bytes, lessThan(_trozo(8).length));
+      expect(bytes, lessThanOrEqualTo(30000 + 65536));
+      expect(dicho, [
+        {'que': 'trozo', 'estado': 'grande'}
+      ]);
+      expect(p.pedidos, [8], reason: 'no sigue bajando en esa sesión');
+      // La sesión siguiente empieza por el trozo de después, y avisa del
+      // hueco.
+      final otra = await f.reopen();
+      final primero = await (otra as Stream<List<int>>).first;
+      expect(identical(primero, HlsSource.jumpGap), isTrue);
+      f.close();
+      expect(p.pedidos.contains(8) && p.pedidos.where((s) => s == 8).length == 1,
+          isTrue);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('la calidad, según el aparato: HEVC solo si declara un '
+        'decodificador por hardware; sin datos, 1080 y sin HEVC', () {
+      addTearDown(() => LiveRelay.hlsHevc = false);
+      expect((LiveRelay.hlsMaxHeight, LiveRelay.hlsHevc), (1080, false));
+      expect(LiveRelay.applyDevice(null), isFalse);
+      expect(LiveRelay.applyDevice(const DeviceVideoFacts()), isFalse);
+      expect(
+          LiveRelay.applyDevice(const DeviceVideoFacts(decoders: [
+            VideoCodecInfo('a', 'video/avc', hardware: true),
+            VideoCodecInfo('b', 'video/hevc', hardware: false),
+          ])),
+          isFalse,
+          reason: 'HEVC solo por software no cuenta');
+      expect(LiveRelay.hlsHevc, isFalse);
+      expect(
+          LiveRelay.applyDevice(const DeviceVideoFacts(decoders: [
+            VideoCodecInfo('c', 'video/hevc', hardware: true),
+          ])),
+          isTrue);
+      expect((LiveRelay.hlsMaxHeight, LiveRelay.hlsHevc), (1080, true));
+    });
+  });
+
   group('canal HLS por el relevo', () {
     late _Hls p;
     late List<(String, Map<String, Object>)> pasa;
@@ -546,26 +739,91 @@ void main() {
 
     // Lo que el relevo no cubre lo abre el reproductor, como hoy: 302 a la
     // dirección de verdad y el aviso `directo` con su motivo.
-    final noCubierto = <String, void Function(_Hls)>{
-      'fmp4': (p) => p.extra = ['#EXT-X-MAP:URI="init.mp4"'],
-      'cifrado': (p) => p.extra = ['#EXT-X-KEY:METHOD=AES-128,URI="k.bin"'],
-      'rangos': (p) => p.extra = ['#EXT-X-BYTERANGE:1000@0'],
-      'vod': (p) => p.extra = ['#EXT-X-ENDLIST'],
-      'baja_latencia': (p) => p.extra = ['#EXT-X-PART-INF:PART-TARGET=0.5'],
-      'audio_aparte': (p) => p
-        ..maestra = true
-        ..audioAparte = true,
-      'sin_variante': (p) => p
-        ..maestra = true
-        ..soloGrande = true,
-      'ilegible': (p) => p.cuerpo = '#EXTM3U\n#EXT-X-VERSION:3\n',
-      'no_ts': (p) => p.basura = true,
-    };
-    for (final caso in noCubierto.entries) {
-      test('no cubierto (${caso.key}): lo abre el reproductor, con su aviso',
+    String lista(int objetivo, List<String> trozos) => [
+          '#EXTM3U',
+          '#EXT-X-TARGETDURATION:$objetivo',
+          '#EXT-X-MEDIA-SEQUENCE:1',
+          for (final t in trozos) ...['#EXTINF:$objetivo.0,', t],
+          '',
+        ].join('\n');
+    final noCubierto = <(String, String, void Function(_Hls))>[
+      ('fmp4', 'fmp4', (p) => p.extra = ['#EXT-X-MAP:URI="init.mp4"']),
+      (
+        'cifrado',
+        'cifrado',
+        (p) => p.extra = ['#EXT-X-KEY:METHOD=AES-128,URI="k.bin"']
+      ),
+      ('rangos', 'rangos', (p) => p.extra = ['#EXT-X-BYTERANGE:1000@0']),
+      ('vod', 'vod', (p) => p.extra = ['#EXT-X-ENDLIST']),
+      (
+        'baja_latencia',
+        'baja_latencia',
+        (p) => p.extra = ['#EXT-X-PART-INF:PART-TARGET=0.5']
+      ),
+      (
+        'audio_aparte',
+        'audio_aparte',
+        (p) => p
+          ..maestra = true
+          ..audioAparte = true
+      ),
+      (
+        'sin_variante',
+        'sin_variante',
+        (p) => p
+          ..maestra = true
+          ..soloGrande = true
+      ),
+      ('sin_trozos', 'ilegible', (p) => p.cuerpo = '#EXTM3U\n#EXT-X-VERSION:3\n'),
+      ('no_ts', 'no_ts', (p) => p.basura = true),
+      // Una lista hostil no marca el ritmo: ni sin parar, ni casi nunca.
+      ('objetivo_de_1_s', 'ilegible', (p) => p.cuerpo = lista(1, ['t1.ts'])),
+      ('objetivo_de_45_s', 'ilegible', (p) => p.cuerpo = lista(45, ['t1.ts'])),
+      (
+        'demasiados_trozos',
+        'ilegible',
+        (p) => p.cuerpo = lista(2, [for (var i = 0; i < 2001; i++) 't$i.ts'])
+      ),
+      // Solo HTTP(S): nunca un archivo de este aparato.
+      (
+        'trozo_file',
+        'ilegible',
+        (p) => p.cuerpo = lista(2, ['file:///etc/hosts'])
+      ),
+      // La lista vino de este aparato (la prueba): un trozo en una red
+      // privada es OTRA clase de red, y no se pide.
+      (
+        'trozo_en_red_privada',
+        'destino',
+        (p) => p.cuerpo = lista(2, ['http://10.2.3.4/t1.ts'])
+      ),
+      (
+        'trozo_en_enlace_local',
+        'destino',
+        (p) => p.cuerpo = lista(2, ['http://169.254.169.254/t1.ts'])
+      ),
+      (
+        'trozo_en_privada_ipv6',
+        'destino',
+        (p) => p.cuerpo = lista(2, ['http://[fd00::1]/t1.ts'])
+      ),
+      (
+        'trozo_que_redirige_a_red_privada',
+        'destino',
+        (p) => p.trozoRedirige = 'http://192.168.1.20/t.ts'
+      ),
+      (
+        'calidad_en_red_privada',
+        'destino',
+        (p) => p.cuerpo = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n'
+            'http://10.2.3.4/v.m3u8\n'
+      ),
+    ];
+    for (final (nombre, motivo, prepara) in noCubierto) {
+      test('no cubierto ($nombre): lo abre el reproductor, con su aviso',
           () async {
-        caso.value(p);
-        final url = p.canal('${caso.key}.m3u8');
+        prepara(p);
+        final url = p.canal('$nombre.m3u8');
         final local = LiveRelay.urlFor(url);
         expect(local, isNot(url));
         final o = _Oyente();
@@ -574,7 +832,7 @@ void main() {
         expect(o.destino, url);
         await _hasta(() => de('directo').isNotEmpty);
         expect(de('directo').single,
-            {'motivo': 'hls_${caso.key}', 'canal': LiveRelay.channelKey(url)});
+            {'motivo': 'hls_$motivo', 'canal': LiveRelay.channelKey(url)});
         expect(de('activo'), isEmpty);
         expect(p.maxVivas, 1);
         // El relevo ya no tiene nada abierto con el proveedor.
@@ -701,6 +959,54 @@ void main() {
         expect(dicho, isNot(contains(privado)), reason: privado);
       }
     }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('la galleta que pone la redirección de la PRIMERA petición también '
+        'se guarda: los trozos la llevan', () async {
+      p
+        ..redirige = true
+        ..exigeGalleta = true
+        ..galletaEnSalto = true;
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(p.canal('canal.m3u8')));
+      expect(o.estado, 200);
+      await _hasta(() => p.pedidos.length >= 4, 20);
+      o.cierra();
+      expect(p.sinGalleta, 0);
+      expect(p.maxVivas, 1);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('si la lista corre mucho no se bajan todos los trozos que faltan: '
+        'se salta al final, y se dice (hueco)', () async {
+      p.ventana = 30;
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(p.canal('canal.m3u8')));
+      await _hasta(() => p.pedidos.length >= 3);
+      p.ultimo += 20;
+      await _hasta(() => de('discontinuidad').isNotEmpty, 20);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      o.cierra();
+      expect(de('discontinuidad'), [
+        {'motivo': 'hueco'}
+      ]);
+      expect(p.pedidos.length, lessThanOrEqualTo(3 + 3 + 2),
+          reason: 'los tres del principio y los del final, no los veinte');
+      expect(p.pedidos.toSet().length, p.pedidos.length);
+      final s = _saltos(o.ts);
+      expect((s.cc, s.serie), (0, 1));
+      expect(p.maxVivas, 1);
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('una lista servida a goteo se deja a los 15 s', () async {
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(p.canal('canal.m3u8')));
+      await _hasta(() => p.pedidos.length >= 3);
+      p.gotea = true;
+      final reloj = Stopwatch()..start();
+      await _hasta(
+          () => de('hls_fallo').any((e) => e['que'] == 'lista'), 30);
+      expect(reloj.elapsed.inSeconds, inInclusiveRange(12, 22));
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 90)));
 
     test('si la lista pasa a ser algo no cubierto, el canal se acaba y la '
         'próxima vez lo abre el reproductor', () async {

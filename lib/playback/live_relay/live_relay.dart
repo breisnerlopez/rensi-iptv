@@ -14,6 +14,8 @@ import 'package:rensi_iptv/playback/live_relay/ts_ring.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_splicer.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Relevo local del directo. Muchos proveedores cierran la conexión de un canal
@@ -244,8 +246,35 @@ abstract final class LiveRelay {
   static bool hlsHevc = false;
   static int hlsMaxBandwidth = 0;
 
-  static void _sendHls() => _commands
-      ?.send(('hls', hls, hlsMaxHeight, hlsHevc, hlsMaxBandwidth));
+  static void _sendHls() {
+    _commands?.send(('hls', hls, hlsMaxHeight, hlsHevc, hlsMaxBandwidth));
+    // Encendido, se le pregunta al aparato (una vez) con qué puede.
+    if (hls && !_deviceAsked) {
+      _deviceAsked = true;
+      unawaited(VideoDecoderService.deviceFacts().then((facts) {
+        if (applyDevice(facts)) {
+          _commands?.send(('hls', hls, hlsMaxHeight, hlsHevc, hlsMaxBandwidth));
+        }
+      }).catchError((_) {}));
+    }
+  }
+
+  static bool _deviceAsked = false;
+
+  /// Ajusta los límites de calidad a lo que declara el aparato ([facts], la
+  /// lista de decodificadores que ya usa la app para elegir decodificador):
+  /// HEVC solo si tiene uno por hardware. El alto se queda en 1080: esa lista
+  /// no dice hasta qué tamaño llega cada decodificador, así que 4K no se
+  /// puede dar por declarado. Sin datos no cambia nada (1080, sin HEVC).
+  /// Verdadero si ha cambiado algo.
+  static bool applyDevice(DeviceVideoFacts? facts) {
+    if (facts == null || facts.decoders.isEmpty) return false;
+    final hevc = facts.decoders
+        .any((d) => d.hardware && d.mime.toLowerCase() == 'video/hevc');
+    if (hevc == hlsHevc) return false;
+    hlsHevc = hevc;
+    return true;
+  }
 
   /// Dirección con la que abrir el canal [url]: la del relevo, o la misma si
   /// no le toca (apagado, no es HTTP, ya se vio que no es un flujo continuo…).
@@ -902,17 +931,25 @@ class _Channel {
   /// El canal es una lista HLS y el relevo hace de cliente (R4).
   HlsSource? _hls;
 
+  /// De dónde vino al final lo que se abrió (tras las redirecciones), y las
+  /// galletas que se pusieron por el camino.
+  Uri? _openedAt;
+  final _openCookies = <(Uri, List<Cookie>)>[];
+
   /// Lee el resto de la lista que ha contestado el proveedor y arranca el
   /// cliente HLS. Devuelve el flujo seguido, un [HlsUnsupported] (que lo abra
   /// el reproductor), o `null`/un código si el proveedor falla.
   Future<Object?> _hlsBegin(HttpClientResponse first,
       StreamIterator<List<int>> input, Uint8List start, bool ended) async {
     final body = BytesBuilder(copy: false)..add(start);
+    final whole = Stopwatch()..start();
     try {
       while (!ended &&
           body.length <= HlsPlaylist.maxBytes &&
           await input.moveNext().timeout(_patience)) {
         body.add(input.current);
+        // Una lista servida a goteo no tiene al canal esperando sin fin.
+        if (whole.elapsed > HlsSource.listPatience) return null;
       }
     } catch (_) {
       return null;
@@ -921,17 +958,27 @@ class _Channel {
       return const HlsUnsupported('ilegible');
     }
     final asked = Uri.parse(url);
-    var from = asked;
-    for (final hop in first.redirects) {
-      from = from.resolve(hop.location.toString());
-    }
+    final from = _openedAt ?? asked;
     final hls = HlsSource(
       url: asked,
       client: () => _client!,
       note: _note,
       limits: _hlsLimits,
       isTs: (bytes) => _isTs('', bytes),
-    )..keepCookies(from, first);
+    );
+    for (final (setter, cookies) in _openCookies) {
+      for (final c in cookies) {
+        hls.keepCookie(setter.host, c.name, c.value, c.domain);
+      }
+    }
+    hls.keepCookies(from, first);
+    // La primera petición llevó a otra red (una redirección hacia dentro):
+    // hasta aquí. Nada de lo leído se usa.
+    if ((await hls.reachable(from)).isEmpty) {
+      return const HlsUnsupported('destino');
+    }
+    // Desde ahora, toda conexión del canal pasa por la comprobación de red.
+    _client?.connectionFactory = hls.connect;
     final begun = await hls.start(
         utf8.decode(body.takeBytes(), allowMalformed: true), from);
     if (begun is! Stream<List<int>>) return begun;
@@ -944,7 +991,7 @@ class _Channel {
 
   /// Otra sesión del cliente HLS (hace de «otra conexión»).
   Future<Object?> _hlsOpen(HlsSource hls) async {
-    _newClient();
+    _newClient().connectionFactory = hls.connect;
     final clock = Stopwatch()..start();
     final got = await hls.reopen();
     if (_gone) return null;
@@ -993,16 +1040,42 @@ class _Channel {
     final client = _newClient();
     final clock = Stopwatch()..start();
     try {
-      final call = await client.getUrl(Uri.parse(url)).timeout(_patience);
-      call.headers
-        ..removeAll(HttpHeaders.acceptEncodingHeader)
-        ..set(HttpHeaders.acceptHeader, '*/*');
-      final response = await call.close().timeout(_patience);
+      var at = Uri.parse(url);
+      var hops = 0;
+      _openCookies.clear();
+      HttpClientResponse response;
+      while (true) {
+        final call = await client.getUrl(at).timeout(_patience);
+        // Con HLS encendido las redirecciones se siguen a mano: así no se
+        // pierden las galletas que ponga el proveedor al redirigir, que los
+        // trozos pueden necesitar.
+        if (_hlsOn) call.followRedirects = false;
+        call.headers
+          ..removeAll(HttpHeaders.acceptEncodingHeader)
+          ..set(HttpHeaders.acceptHeader, '*/*');
+        response = await call.close().timeout(_patience);
+        if (!_hlsOn || !response.isRedirect) break;
+        final location = response.headers.value(HttpHeaders.locationHeader);
+        if (location == null || hops >= HlsSource.maxRedirects) break;
+        try {
+          _openCookies.add((at, response.cookies.toList()));
+        } catch (_) {}
+        await response
+            .drain<void>()
+            .timeout(const Duration(seconds: 2))
+            .catchError((_) {});
+        at = at.resolve(location);
+        hops++;
+      }
+      for (final hop in response.redirects) {
+        at = at.resolve(hop.location.toString());
+      }
+      _openedAt = at;
       // Dónde se va el tiempo de abrir, sin nombres ni direcciones.
       _note('abre', {
         'estado': response.statusCode,
         'ms': clock.elapsedMilliseconds,
-        'conexiones': response.redirects.length + 1,
+        'conexiones': response.redirects.length + hops + 1,
       });
       if (response.statusCode != HttpStatus.ok) {
         final code = response.statusCode;

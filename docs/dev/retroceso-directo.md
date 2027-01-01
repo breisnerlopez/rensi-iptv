@@ -360,8 +360,12 @@ que la grabación (R1–R3) vale igual para estos canales. Para el resto del rel
 del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con un flujo continuo.
 
 - **Peticiones al proveedor.** Nunca dos a la vez por canal: lista y trozos se piden en fila, por un solo
-  cliente. La lista no se vuelve a pedir antes de `TARGETDURATION` (mínimo 2 s), tampoco al reponerse de un
-  fallo. Cada trozo se pide una vez; si falla, otra en la sesión siguiente, y si el proveedor lo niega dos
+  cliente. La lista no se vuelve a pedir antes de `TARGETDURATION`, tampoco al reponerse de un fallo; y
+  `TARGETDURATION` tiene que estar entre 2 y 30 s: fuera de eso la lista no se sirve (`hls_ilegible`), porque
+  de él cuelgan el ritmo de recarga y lo que se aguanta sin datos. Si al recargar faltan más de 6 trozos por
+  entregar (la lista ha corrido mucho), no se bajan todos: se salta a los 3 últimos con `discontinuidad`
+  (`motivo: hueco`). Topes: lista de 2 MiB, 2000 trozos o 64 calidades y 15 s para llegar entera (una servida a
+  goteo se deja); trozo de 64 MiB (por encima se deja de bajar y se salta: `hls_fallo`, `estado: grande`). Cada trozo se pide una vez; si falla, otra en la sesión siguiente, y si el proveedor lo niega dos
   veces se salta (`discontinuidad`, `motivo: hueco`). Si la lista falla, la sesión se acaba y mandan los
   reintentos del canal: a 0, 1 y 2 s (más la espera de la lista) y `fin` (`sin_respuesta`); un 4xx acaba el
   canal (`fin`, `estado`); grabando para seguir sin nadie, los espaciados de R1 (1, 2, 4, 8, 15, 30 s…).
@@ -374,8 +378,12 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
 - **Calidad.** De una lista con varias, la de más ancho de banda con la que el aparato puede, no la mayor:
   alto hasta `LiveRelay.hlsMaxHeight` (1080 de fábrica: 4K solo si el aparato lo declara), HEVC solo con
   `LiveRelay.hlsHevc`, nunca AV1/VP9, y sin pasar de `LiveRelay.hlsMaxBandwidth` si hay preferencia de calidad
-  (0: sin tope). Hoy la app no tiene preferencia de calidad ni se le pregunta al aparato: quien encienda el
-  interruptor debe poner estos tres valores. La calidad se elige al abrir y no cambia (no es adaptativo).
+  (0: sin tope). Cableado: con el interruptor encendido el relevo pregunta una vez al aparato
+  (`VideoDecoderService.deviceFacts()`, la lista de decodificadores que ya usa la app) y enciende `hlsHevc`
+  solo si declara un decodificador HEVC por hardware (`LiveRelay.applyDevice`). Esa lista no dice hasta qué
+  tamaño llega cada decodificador, así que el alto se queda en 1080 (4K no se da por declarado) y, sin datos,
+  todo queda de fábrica: 1080 y sin HEVC. La app no tiene hoy preferencia de calidad: `hlsMaxBandwidth` queda
+  en 0 hasta que exista. La calidad se elige al abrir y no cambia (no es adaptativo).
 - **Continuidad.** Aguas abajo los contadores de continuidad salen siempre seguidos (cada trozo puede traer los
   suyos de cero). `EXT-X-DISCONTINUITY` llega como `discontinuidad` (`motivo: hls`); trozos perdidos, como
   `discontinuidad` (`motivo: hueco`). Un trozo cortado a medias se repite y se cose con el `empalme` de siempre
@@ -383,9 +391,20 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
 - **Privacidad.** Las direcciones de la lista elegida, de los trozos y de las redirecciones (con sus testigos)
   no se apuntan ni salen en ningún aviso: los avisos nuevos solo llevan números (`hls`: `variantes`, `alto`,
   `kbps`; `hls_fallo`: `que` = `lista`/`trozo`, `estado`). Lo que conteste el proveedor al negar un trozo no
-  se lee. Las galletas que da el proveedor se devuelven al mismo servidor en las peticiones siguientes, con el
-  mismo agente de usuario que el flujo continuo; las redirecciones se siguen a mano (hasta 5) y los trozos se
-  resuelven contra la dirección final de la lista.
+  se lee. Las galletas que da el proveedor (también las de una redirección de la primera petición) se devuelven
+  solo al servidor que las puso; con `Domain`, a ese dominio y sus subdominios si quien la pone es de él y no
+  es más ancho que su dominio registrable (calculado a ojo, sin lista de sufijos públicos: `a.b` o `a.co.uk`),
+  nunca a otro dominio. Mismo agente de usuario que el flujo continuo; las redirecciones se siguen a mano
+  (hasta 5) y los trozos se resuelven contra la dirección final de la lista.
+- **A dónde va (SSRF).** Solo `http`/`https` (nunca `file:` ni otro esquema). La lista de la calidad, los
+  trozos y cualquier redirección hacia este aparato (127/8, `::1`), enlace local (169.254/16, `fe80::/10`) o
+  red privada (10/8, 172.16/12, 192.168/16, 100.64/10, `fc00::/7`, y las IPv4 metidas en IPv6) solo se piden
+  si la lista original vino de esa misma clase de red (hay quien tiene el servidor en casa); si no,
+  `hls_destino` y lo abre el reproductor como hoy. Se comprueba la dirección ya resuelta y se conecta a esa
+  misma (`HlsSource.connect`, la fábrica de conexiones del cliente), para que no se salte con DNS. Límite: en
+  la PRIMERA sesión las conexiones al servidor de la lista original van por el camino normal (ese servidor es
+  el origen); y si la primera petición redirige hacia dentro, esa petición ya se ha hecho cuando se ve (no se
+  usa nada de ella: `hls_destino`).
 - **Lo que NO cubre** cae al 302 de hoy (lo abre el reproductor) con `directo` y su motivo, y esa dirección ya
   no vuelve a pasar por el relevo en esta ejecución:
 
@@ -398,7 +417,8 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
   | `hls_vod` | Lista cerrada (`EXT-X-ENDLIST`, `PLAYLIST-TYPE:VOD`) |
   | `hls_baja_latencia` | LL-HLS (`EXT-X-PART`, `PART-INF`, `PRELOAD-HINT`, `SKIP`) |
   | `hls_sin_variante` | Ninguna calidad con la que el aparato pueda |
-  | `hls_ilegible` | Sin trozos, sin `TARGETDURATION`, de más de 2 MiB, o direcciones que no son HTTP |
+  | `hls_ilegible` | Sin trozos, `TARGETDURATION` fuera de 2–30 s, de más de 2 MiB / 2000 trozos / 64 calidades, o direcciones que no son HTTP(S) |
+  | `hls_destino` | La calidad, un trozo o una redirección llevan a este aparato o a una red privada y la lista no vino de ahí |
   | `hls_no_ts` | Los trozos no son MPEG-TS (por su extensión o por cómo empieza el primero) |
 
   Si la lista pasa a ser algo de esto con el canal en marcha, el canal se acaba con ese `directo` y al recargar
@@ -407,6 +427,7 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
 - **Sin datos entre trozos es lo normal.** En un canal HLS, `espera`, el corte por silencio y el tope sin datos
   no saltan antes de `2 × T + 2 s` (los trozos llegan de golpe cada T); de un trozo que se atasca a media
   bajada (8 s sin bytes) se ocupa el cliente HLS. No se apunta `pausa` entre trozos.
-- **Límites conocidos.** Una galleta puesta en una redirección de la PRIMERA petición no se guarda (sí las de
-  las siguientes). `EXT-X-PROGRAM-DATE-TIME` se ignora. No probado: en Android/TV, con lo ya visto (anillo) ni
+- **Límites conocidos.** `EXT-X-PROGRAM-DATE-TIME` se ignora. Con el interruptor encendido, la primera
+  petición de CUALQUIER canal sigue sus redirecciones a mano (para guardar esas galletas), también si luego
+  resulta ser un flujo continuo. No probado: en Android/TV, con lo ya visto (anillo) ni
   con proveedores reales; el reproductor recibe el contenido a golpes de un trozo, no a ritmo continuo.
