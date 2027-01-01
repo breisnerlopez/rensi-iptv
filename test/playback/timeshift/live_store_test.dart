@@ -686,6 +686,35 @@ void main() {
       LiveStore.debugEject();
     });
 
+    test('expulsado y vuelto a montar sin que nadie mirase entre medias: no '
+        'se toca mientras Android desmonta, y a los 30 s ya se usa', () async {
+      var at = DateTime(2027, 1, 1, 21);
+      LiveStore.clock = () => at;
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      free = {usbDir.path: 58 * gb};
+      final s = onUsb(budget: 10 * gb);
+      await s.applyOptions();
+      await live(s, 10);
+      File('${s.directory!.path}/mpv-cache-x.dat').writeAsBytesSync([1, 2, 3]);
+      LiveStore.debugEject();
+      await Future<void>.delayed(Duration.zero);
+      expect(s.exhausted, isTrue);
+      // El volumen sigue montado unos segundos: no se vuelve a abrir nada en él.
+      at = at.add(const Duration(seconds: 10));
+      final soon = (await open())!;
+      expect(soon.volume, isNull);
+      await soon.dispose();
+      // Y su archivo, que mpv ya soltó, se borra si aún se puede.
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(s.directory!.listSync().whereType<File>(), isEmpty);
+      await s.dispose();
+      at = at.add(const Duration(seconds: 25));
+      final later = (await open())!;
+      expect(later.volume!.id, '1A2B-3C4D');
+      await later.dispose();
+      expect(notices, [LiveShiftNotice.storageLost]);
+    });
+
     test('el motor deja de contestar (parado escribiendo en el USB): se deja '
         'dicho que siga sin él', () async {
       final s = onUsb(budget: 10 * gb);

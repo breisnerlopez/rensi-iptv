@@ -586,13 +586,36 @@ class LiveShiftSession {
   Future<void> _lost(String cause) async {
     if (_disposed || _exhausted) return;
     _lostStorage = true;
-    LiveStore.markFailed(_volumeId);
+    // Si se fue (expulsado, arrancado), vale en cuanto vuelva; si falló
+    // estando puesto, no se insiste en un buen rato.
+    final gone = cause == 'ausente' || cause.startsWith('expulsion');
+    LiveStore.markFailed(_volumeId,
+        hold: gone ? LiveStore.ejectHold : LiveStore.quarantine);
     storeLog({
       'perdido': cause,
       'sitio': volume == null ? 'interna' : 'usb',
       'archivoMB': trimmer.fileLength ~/ (1024 * 1024),
     });
     await _exhaust(lost: true);
+    // mpv suelta su archivo al reabrir; si el volumen sigue ahí unos segundos
+    // (Android avisa antes de desmontar), se borra. Sin esperar ni insistir:
+    // lo que quede se barre cuando el volumen vuelva.
+    for (final after in const [1, 3]) {
+      Timer(Duration(seconds: after), _dropFiles);
+    }
+  }
+
+  void _dropFiles() {
+    final dir = directory;
+    if (dir == null) return;
+    unawaited(() async {
+      try {
+        await for (final f in dir.list()) {
+          if (f is File) await f.delete();
+        }
+      } catch (_) {}
+    }()
+        .timeout(const Duration(seconds: 2), onTimeout: () {}));
   }
 
   void _ejected(String cause) => unawaited(_lost('expulsion-$cause'));
@@ -992,8 +1015,7 @@ class LiveShiftSession {
       _live.remove(dir.path);
       // En un volumen que se ha ido no se toca nada: se barre al volver. En
       // un USB, sin esperar: puede tardar.
-      if (_lostStorage) {
-      } else if (volume != null) {
+      if (_lostStorage || volume != null) {
         unawaited(
             dir.delete(recursive: true).then<void>((_) {}).catchError((_) {}));
       } else {

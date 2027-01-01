@@ -209,9 +209,14 @@ class LiveStore {
   /// Lo que escribe la sonda de velocidad (una vez por volumen y arranque).
   static const int probeBytes = 4 * 1024 * 1024;
 
-  /// Un volumen que falló no se vuelve a probar hasta que se saca y se vuelve
-  /// a poner, o hasta pasado este rato.
+  /// Un volumen que falló al escribir no se vuelve a probar hasta que se saca
+  /// y se vuelve a poner, o hasta pasado este rato.
   static const quarantine = Duration(minutes: 15);
+
+  /// Un volumen que se ha ido (expulsado o arrancado) no ha fallado: basta con
+  /// no tocarlo mientras Android termina de desmontarlo. Pasado esto, si
+  /// vuelve a estar montado, se usa en el siguiente canal.
+  static const ejectHold = Duration(seconds: 30);
 
   /// Dónde se guarda ahora y por qué; null hasta la primera mirada.
   static final ValueNotifier<StoreStatus?> status = ValueNotifier(null);
@@ -300,7 +305,7 @@ class LiveStore {
     final present = {for (final v in found.usb) v.id, StoreVolume.internalId};
     final now = clock();
     _failed.removeWhere(
-        (id, at) => !present.contains(id) || now.difference(at) > quarantine);
+        (id, until) => !present.contains(id) || !now.isBefore(until));
     _slow.removeWhere((id, _) => !present.contains(id));
     _rates.removeWhere((id, _) => !present.contains(id));
     _learned.removeWhere((id, _) => !present.contains(id));
@@ -362,9 +367,9 @@ class LiveStore {
   // --- Lo aprendido de cada volumen (solo en memoria) ------------------------
 
   /// El volumen falló al escribir o se sacó: no se usa hasta que se vuelva a
-  /// poner (o pase [quarantine]).
-  static void markFailed(String id) {
-    _failed[id] = clock();
+  /// poner, o pase [hold] (un rato largo si falló; corto si solo se fue).
+  static void markFailed(String id, {Duration hold = quarantine}) {
+    _failed[id] = clock().add(hold);
     final now = status.value;
     status.value = StoreStatus(
       kind: StoreKind.memory,

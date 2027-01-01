@@ -186,6 +186,10 @@ pista para cuando la prueba de los 4 GB no contesta. Si ni prueba ni nombre dice
 FAT32 (rotar antes de tiempo, nunca tarde). Y si un archivo deja de crecer con el volumen escribiendo, ese tamaño se
 aprende como máximo (`LiveStore.learnFileLimit`).
 
+En ese mismo emulador, a través de la capa FUSE de Android, las tres pruebas contestan (`fs=vfat
+max_archivo=4095MB huecos=no escritura_mb_s=25`), mpv escribe su archivo en
+`/storage/<UUID>/Android/data/<paquete>/cache/live_shift/…` y, con el tope bajado a 40 MB, rota a los 36.
+
 Todo queda en una línea para leerla en la TV:
 `RENSI_LIVE almacen volumen=1A2B-3C4D fs=vfat max_archivo=4095MB huecos=no escritura_mb_s=6.3`, seguida de
 `RENSI_LIVE almacen sitio=usb pref=auto huecos=no libreMB=… topeMB=…` (con `motivo=` si no se guarda donde se pidió).
@@ -217,8 +221,10 @@ canal» (~2,5 GB/h) hasta que se cambia de canal.
 ### Si el USB se va con un canal abierto
 
 El canal SIGUE: la caché vuelve a memoria, el canal se reabre una vez, un solo aviso por sesión de la app
-(`LiveShiftNotice.storageLost`), el volumen queda en cuarentena (`LiveStore.markFailed`) hasta que se saque y se
-vuelva a poner (o 15 min) y el siguiente canal usa lo que toque (la interna en Automático). Se nota por cuatro vías:
+(`LiveShiftNotice.storageLost`) y el siguiente canal usa lo que toque (la interna en Automático). El volumen queda
+apartado (`LiveStore.markFailed`): si **se fue** (expulsado, arrancado), 30 s, lo justo para no tocarlo mientras
+Android lo desmonta, y al volver a estar montado se usa en el siguiente canal; si **falló estando puesto** (escritura,
+atasco), 15 min o hasta que se saque y se vuelva a poner. Se nota por cuatro vías:
 
 | Qué pasa | Cómo se nota | Registro |
 |---|---|---|
@@ -230,9 +236,14 @@ vuelva a poner (o 15 min) y el siguiente canal usa lo que toque (la interna en A
 **La señal.** Al desmontar un volumen público, `vold` manda `SIGINT` a los procesos con archivos abiertos en él,
 espera unos segundos, repite con `SIGTERM` y, si siguen, `SIGKILL`. Una app corriente no atiende `SIGINT` y muere a
 la primera: por eso, mientras haya un canal guardando en un USB extraíble (y solo entonces), `LiveStore.watchEject`
-atiende las dos señales y la sesión suelta el archivo en el acto. **Sin verificar en una TV real** (es el
-comportamiento de AOSP; un fabricante puede cambiarlo): si esa TV mata sin avisar, sacar el USB con un canal abierto
-cierra la app. Lo seguro es expulsarlo desde los ajustes de la TV con el canal cerrado, y así lo dice la ayuda.
+atiende las dos señales y la sesión suelta el archivo en el acto.
+
+Comprobado en un emulador (Google TV API 36) con un volumen público FAT32 de verdad (`sm set-virtual-disk true`,
+`sm partition disk:… public`) y `sm unmount` con un canal abierto: `vold: Sending Interrupt to pid …`, 3 ms después
+`RENSI_LIVE almacen perdido=expulsion-SIGINT`, el canal se reabre en memoria, el proceso sigue vivo y `vold`
+desmonta a los 5 s sin matar a nadie. **Sin verificar en una TV real** (Android 12 de un fabricante, que puede
+cambiarlo; y arrancar el pendrive no es lo mismo que expulsarlo): si esa TV mata sin avisar, sacar el USB con un
+canal abierto cierra la app. Lo seguro es expulsarlo desde los ajustes de la TV, y así lo dice la ayuda.
 
 **Lo que no se puede garantizar: cero tirones con un USB que se atasca.** mpv escribe su caché en el hilo que lee el
 canal, con su cerrojo cogido: si `write` se para porque el pendrive no da abasto, la imagen se para lo que dure esa
