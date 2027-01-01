@@ -15,7 +15,11 @@ import 'dart:typed_data';
 ///  3. si el reloj nuevo no tiene nada que ver (otro programa, reinicio), se deja
 ///     pasar tal cual: es una discontinuidad de verdad.
 class TsSplicer {
-  TsSplicer({this.onEvent});
+  TsSplicer({this.onEvent, int Function()? clock})
+      : _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  /// Milisegundos de reloj de pared.
+  final int Function() _clock;
 
   /// `corte`, `empalme` (modo, descartado_ms, hueco_ms) y `discontinuidad`.
   final void Function(String event, Map<String, Object> data)? onEvent;
@@ -37,6 +41,10 @@ class TsSplicer {
   final _open = <int>{};
   int? _pcrPid, _lastPcr, _firstDiff;
   int _seekPackets = 0;
+  int? _rateWall, _ratePcr;
+
+  /// Cada cuánto se mira a qué ritmo llega lo que se descarta.
+  static const _rateWindow = 2000;
 
   /// Huella de los últimos paquetes entregados (sin contar los de relleno) y de
   /// los últimos recibidos mientras se busca.
@@ -58,6 +66,7 @@ class TsSplicer {
     _seen.clear();
     _seekPackets = 0;
     _firstDiff = null;
+    _rateWall = _ratePcr = null;
     onEvent?.call('corte', const {});
   }
 
@@ -167,7 +176,24 @@ class TsSplicer {
     if (diff > _wrap ~/ 2) diff -= _wrap;
     _firstDiff ??= diff;
     if (diff.abs() > _comparable) return _pass('otro_reloj');
-    if (diff <= 0) return false;
+    if (diff <= 0) {
+      // Una ráfaga de lo ya visto llega DEPRISA y alcanza al último entregado.
+      // Si lo que llega va a ritmo de emisión y sigue por detrás, no es una
+      // ráfaga: el proveedor ha reiniciado su reloj y esto es contenido NUEVO.
+      final now = _clock();
+      final w0 = _rateWall, p0 = _ratePcr;
+      if (w0 == null || p0 == null) {
+        _rateWall = now;
+        _ratePcr = pcr;
+      } else if (now - w0 >= _rateWindow) {
+        var advanced = (pcr - p0) % _wrap;
+        if (advanced > _wrap ~/ 2) advanced -= _wrap;
+        if (advanced ~/ 90 < (now - w0) * 3 ~/ 2) return _pass('reloj_reiniciado');
+        _rateWall = now;
+        _ratePcr = pcr;
+      }
+      return false;
+    }
     _done('reloj', gated: true);
     return true;
   }

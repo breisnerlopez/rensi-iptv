@@ -216,4 +216,53 @@ void main() {
     expect(pasa.where((p) => p.$1 == 'empalme').map((p) => p.$2['modo']),
         ['reloj', 'exacto']);
   });
+
+  test('el proveedor reinicia su reloj en cada conexión y emite a su ritmo: '
+      'no es una ráfaga, a los 2 s se deja pasar como discontinuidad', () {
+    var ahora = 0;
+    final t = TsSplicer(
+        onEvent: (e, d) => pasa.add((e, d)), clock: () => ahora);
+    final out = BytesBuilder()..add(t.add(_Canal().tramo(0, 1000))); // 40 s
+    t.cut();
+    // Reloj desde cero otra vez, con otros datos, fotograma a fotograma.
+    final b = _Canal(ccBase: 7);
+    var pasados = 0;
+    for (var f = 0; f < 200; f++) {
+      ahora = f * 40;
+      final o = t.add(_serieNueva(b.tramo(f, f + 1)));
+      if (o.isNotEmpty && pasados == 0) pasados = f;
+      out.add(o);
+    }
+    expect(pasa.map((p) => p.$1), ['corte', 'discontinuidad']);
+    expect(pasa.last.$2['motivo'], 'reloj_reiniciado');
+    expect(pasados, inInclusiveRange(50, 60), reason: 'a los ~2 s');
+  });
+
+  test('una ráfaga que llega despacio pero más deprisa que la emisión se '
+      'sigue descartando hasta empalmar', () {
+    var ahora = 0;
+    final t = TsSplicer(
+        onEvent: (e, d) => pasa.add((e, d)), clock: () => ahora);
+    final canal = _Canal();
+    final out = BytesBuilder()..add(t.add(canal.tramo(0, 500)));
+    t.cut();
+    // 12 s ya vistos a 2 veces el ritmo de emisión: 6 s de reloj.
+    for (var f = 200; f < 560; f++) {
+      ahora = (f - 200) * 20;
+      out.add(t.add(canal.tramo(f, f + 1)));
+    }
+    expect(pasa.map((p) => p.$1), ['corte', 'empalme']);
+    expect(_series(out.toBytes(), _video),
+        _series(canal.tramo(0, 560), _video));
+  });
+}
+
+/// Los mismos paquetes con otros datos dentro: contenido que no se ha visto.
+Uint8List _serieNueva(Uint8List ts) {
+  final out = Uint8List.fromList(ts);
+  for (var i = 0; i + 188 <= out.length; i += 188) {
+    out[i + 187] ^= 0x5a;
+    out[i + 100] ^= 0x33;
+  }
+  return out;
 }

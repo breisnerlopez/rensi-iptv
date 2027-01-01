@@ -160,6 +160,7 @@ abstract final class LiveRelay {
     ].join();
     final sessions = <int, (String, String)>{};
     final open = <int, _Channel>{};
+    final direct = <String>{};
     final commands = ReceivePort();
     commands.listen((message) {
       if (message case ('open', final int id, final String url, final String a)) {
@@ -178,11 +179,25 @@ abstract final class LiveRelay {
         unawaited(request.response.close().catchError((_) {}));
         return;
       }
-      // El reproductor recarga el canal sin haber soltado aún la conexión
-      // anterior: se cierra aquí antes de abrir otra con el proveedor.
+      // Antes de abrir nada con el proveedor se cierra TODO lo anterior: el
+      // mismo canal que se recarga, o el canal del que se viene al zapear, que
+      // el reproductor aún no ha soltado. Nunca dos conexiones a la vez (hay
+      // cuentas que van al límite).
       final id = int.parse(parts[1]);
-      open.remove(id)?._leave();
-      final channel = open[id] = _Channel(request, session.$1, session.$2, main);
+      for (final previous in open.values.toList()) {
+        previous._leave();
+      }
+      open.clear();
+      // Ya se vio que no es un flujo continuo (una lista HLS, que FFmpeg
+      // vuelve a pedir por aquí): directo, sin preguntar otra vez al proveedor.
+      if (direct.contains(session.$1)) {
+        request.response.statusCode = HttpStatus.found;
+        request.response.headers.set(HttpHeaders.locationHeader, session.$1);
+        unawaited(request.response.close().catchError((_) {}));
+        return;
+      }
+      final channel = open[id] =
+          _Channel(request, session.$1, session.$2, main, direct);
       unawaited(channel.run().catchError((_) {}).whenComplete(() {
         if (identical(open[id], channel)) open.remove(id);
       }));
@@ -192,7 +207,10 @@ abstract final class LiveRelay {
 
 /// Un canal abierto por el reproductor.
 class _Channel {
-  _Channel(this.request, this.url, this.agent, this.main);
+  _Channel(this.request, this.url, this.agent, this.main, this.direct);
+
+  /// Direcciones que resultaron no ser un flujo continuo.
+  final Set<String> direct;
 
   final HttpRequest request;
   final String url, agent;
@@ -270,7 +288,11 @@ class _Channel {
     if (!_isTs(type, start)) {
       await input.cancel();
       _client?.close(force: true);
-      main.send(('direct', url));
+      // Un 200 sin nada dentro no dice qué es: que se vuelva a mirar.
+      if (start.isNotEmpty) {
+        direct.add(url);
+        main.send(('direct', url));
+      }
       _note('directo', {'motivo': type.isEmpty ? 'no_es_ts' : type});
       answer.statusCode = HttpStatus.found;
       answer.headers.set(HttpHeaders.locationHeader, url);
