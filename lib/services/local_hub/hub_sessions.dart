@@ -4,8 +4,49 @@
 //
 // Los pases no viajan en la copia de seguridad: tras restaurar se conecta otra
 // vez. Dart puro; quien lo usa pone dónde se guarda.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 import '../cast/cast_protocol_v2.dart';
 import '../commands/app_commands.dart';
+
+/// Lo que el dueño deja hacer a un pase. Cada orden dice cuál necesita
+/// (`AppCommand.permission`); un pase sin lista puede todo lo de su papel.
+abstract final class HubPermission {
+  /// Enviar algo a este aparato (`item.open`).
+  static const send = 'send';
+
+  /// Llevarse lo que se ve aquí (`player.now`, `player.release`).
+  static const bring = 'bring';
+
+  /// Manejar la reproducción y moverse por la app (cara app y página).
+  static const control = 'control';
+
+  static const all = {send, bring, control};
+}
+
+/// Algo que pasó con un pase y que la pantalla puede contar.
+class HubNotice {
+  const HubNotice(this.kind, {this.id = '', this.name = ''});
+
+  /// Se conectó un aparato con pase.
+  static const connected = 'connected';
+
+  /// Alguien está escribiendo el código de esta pantalla.
+  static const typing = 'typing';
+
+  /// Se olvidó un pase (a mano, por caducar o por tope).
+  static const forgotten = 'forgotten';
+
+  /// Un código incorrecto o un pase que ya no vale.
+  static const refused = 'refused';
+
+  final String kind;
+  final String id;
+  final String name;
+}
 
 class HubSession {
   const HubSession({
@@ -15,8 +56,20 @@ class HubSession {
     this.deviceId = '',
     this.role = CommandRole.device,
     this.face = CommandFace.app,
+    this.allowed,
     DateTime? lastSeen,
   }) : _lastSeen = lastSeen;
+
+  /// Nombre estable del pase para la pantalla y para `forget`: sale del pase
+  /// pero no lo revela.
+  String get id =>
+      sha256.convert(utf8.encode('hub-session:$token')).toString().substring(0, 16);
+
+  /// Lo que puede ([HubPermission]). Null = todo lo de su papel.
+  final Set<String>? allowed;
+
+  /// Otro nombre de [lastSeen], como lo llaman las pantallas.
+  DateTime get lastUsedAt => lastSeen;
 
   /// El pase: secreto de 256 bits que emite este aparato al emparejar.
   final String token;
@@ -30,8 +83,13 @@ class HubSession {
   final DateTime? _lastSeen;
   DateTime get lastSeen => _lastSeen ?? pairedAt;
 
-  HubSession copyWith({String? name, String? deviceId, DateTime? lastSeen}) =>
+  HubSession copyWith(
+          {String? name,
+          String? deviceId,
+          DateTime? lastSeen,
+          Set<String>? allowed}) =>
       HubSession(
+        allowed: allowed ?? this.allowed,
         token: token,
         pairedAt: pairedAt,
         name: name ?? this.name,
@@ -51,6 +109,7 @@ class HubSession {
         if (role != CommandRole.device) 'role': role.name,
         if (face != CommandFace.app) 'face': face.name,
         if (_lastSeen != null) 'seen': _lastSeen.millisecondsSinceEpoch,
+        if (allowed != null) 'can': allowed!.toList()..sort(),
       };
 
   static HubSession? fromJson(Map<String, dynamic> j) {
@@ -62,7 +121,12 @@ class HubSession {
     final role = rawRole.isEmpty ? CommandRole.device : CommandRole.parse(rawRole);
     if (role == null || role == CommandRole.owner) return null;
     final rawFace = wireString(j['face']);
+    final can = j['can'];
     return HubSession(
+      // Lo que no se entiende no concede nada.
+      allowed: can is List
+          ? can.whereType<String>().where(HubPermission.all.contains).toSet()
+          : null,
       token: t,
       pairedAt: DateTime.fromMillisecondsSinceEpoch(wireInt(j['iat'])),
       name: wireString(j['name']),
@@ -104,6 +168,38 @@ class HubSessions {
   final Duration guestLife;
 
   final List<HubSession> _all = [];
+
+  final _notices = StreamController<HubNotice>.broadcast();
+
+  /// Lo que va pasando con los pases, para avisarlo en pantalla.
+  Stream<HubNotice> get notices => _notices.stream;
+
+  /// Lo apunta quien sirve las puertas (conexión, código en curso, rechazo).
+  void notify(HubNotice notice) {
+    if (!_notices.isClosed) _notices.add(notice);
+  }
+
+  HubSession? byId(String id) => _all.where((s) => s.id == id).firstOrNull;
+
+  /// Cambia lo que puede el pase [id]. Vale desde la siguiente orden.
+  bool setAllowed(String id, Set<String> allowed) {
+    final at = _all.indexWhere((s) => s.id == id);
+    if (at < 0) return false;
+    _all[at] = _all[at]
+        .copyWith(allowed: allowed.where(HubPermission.all.contains).toSet());
+    onChanged?.call();
+    return true;
+  }
+
+  /// «Olvidar», por [HubSession.id].
+  bool forget(String id) {
+    final s = byId(id);
+    if (s == null) return false;
+    revoke(s.token);
+    return true;
+  }
+
+  void dispose() => _notices.close();
 
   List<HubSession> get all => List.unmodifiable(_all);
   bool get isEmpty => _all.isEmpty;
@@ -223,6 +319,7 @@ class HubSessions {
 
   void _drop(HubSession s) {
     _all.remove(s);
+    notify(HubNotice(HubNotice.forgotten, id: s.id, name: s.name));
     onRevoked?.call(s.token);
   }
 }

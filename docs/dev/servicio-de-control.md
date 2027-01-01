@@ -27,10 +27,10 @@ Dos reglas que no se negocian:
 |---|---|---|
 | B1 | Registro de órdenes `AppCommands`; órdenes del relevo | **hecho, API congelada** |
 | B2 | Puerta cifrada genérica (`cmd` / `cmd_result` / `event`) y `HubClient` | **hecho, API congelada** |
-| B3 | Registro de sesiones `HubSessions`: papel, cara, caducidad, «Olvidar» | núcleo hecho; permisos por pase, avisos y QR, pendientes |
+| B3 | Registro de sesiones `HubSessions`: papel, cara, caducidad, permisos por pase, avisos, «Olvidar» | hecho |
 | B4 | Avisos `HubEvents` y suscripción «player» | hecho por la puerta cifrada |
-| B5 | `LanListener`: una sola pieza abre puertos; guarda de `HttpServer.bind` | pendiente |
-| B6 | Puerta HTTP versionada para el navegador | pendiente |
+| B5 | `LanListener`: una sola pieza abre puertos; guarda de `HttpServer.bind` | hecho (los 7 servidores antiguos, apuntados para migrar) |
+| B6 | Puerta HTTP `HubGate` + `LocalHub`: emparejar, socket de órdenes, página de un solo uso | hecho; falta la página (cara web) |
 | B7 | Batería de contrato por las dos puertas | pendiente |
 | — | Migrar los servidores sueltos; quitar usuario y clave del LOAD teléfono → TV | después de B5/B6 |
 
@@ -184,12 +184,63 @@ El descubrimiento no está en el cliente: lo da `PhoneSenderService.discover()`
   caducidad, hasta «Olvidar». Navegador: 30 días sin uso. Visita: 12 h. Tope
   de 6 pases ligeros. `CastReceiverRuntime.sessions` y `trustedPhones` leen de
   ahí; `forget` corta la conexión abierta en el acto.
+  Además: `HubSession.id` (estable, no es el pase), `allowed`
+  (`HubPermission.send | bring | control`; null = todo lo de su papel),
+  `lastUsedAt`; `HubSessions.forget(id)`, `setAllowed(id, permisos)`,
+  `notices` (`HubNotice.connected | forgotten | refused | typing`, con nombre);
+  `CastReceiverRuntime.isConnected(sesión)`. Cada orden declara el permiso
+  que necesita (`AppCommand.permission`); sin él → `forbidden`. `typing` está
+  declarado pero aún no lo emite nadie.
 - **Copia de seguridad**: los pases NO viajan. Los que guarda quien envía
   (`CastTrustStore`) y los que emite la TV (`cast.tv.tokens`), igual que el
   certificado y el id de la TV, están en el almacén cifrado del sistema, no en
   las preferencias: no hay clave que excluir.
 
-## Página local de un solo uso (propuesta; nace con B6)
+## Puerta HTTP (navegadores)
+
+`lib/services/local_hub/{lan_listener,hub_gate,local_hub}.dart`. Puerto 48656
+(otro si está ocupado), solo en las direcciones privadas del aparato y solo
+mientras hace falta: hay invitación en pantalla, hay una página de un solo uso,
+o hay un navegador con pase y `companion_web` encendido (nace apagado).
+
+```
+POST /api/v1/pair    {s | code, name}   → 200 {ok, r:{role, commands}} + cookie
+POST /api/v1/leave                      → olvida este navegador
+GET  /api/v1/ws      (cookie)           → {i, m, a}  ⇄  {i, ok, e?, r?}   ·   {ev, d}
+GET|POST /o/<ruta>                      → página de un solo uso
+GET  lo demás                           → `pages` (archivos de la cara web) o 404
+```
+
+```dart
+// LocalHub.current (lo pone CastReceiverRuntime al arrancar; runtime.hub)
+Future<({Uri uri, String code, DateTime expires})?> invite({CommandRole role, Duration life});
+void closeInvite();
+Future<OneTimeSession?> publishOnce({required OneTimePage page,
+    required Future<OneTimeReply> Function(Map<String, String>) onSubmit,
+    Duration life, int maxTries});
+```
+
+- **Invitación**: el QR lleva un secreto de 128 bits tras `#` (el navegador no
+  lo manda al pedir la página); quien no escanea escribe 6 cifras. Un uso,
+  5 minutos, 5 fallos la queman, 6 intentos por minuto y dirección.
+- **Pase de navegador**: cookie `HttpOnly; SameSite=Strict; Path=/api`. Papel
+  `web` (o `guest`), nunca `device`. Ese pase NO vale por la puerta cifrada, y
+  el de un aparato con la app no vale por esta.
+- **`Origin` = `Host`** en `pair`, `leave` y el socket: otra web abierta en el
+  mismo navegador no puede usar la cookie ni probar códigos. El `Host` ya
+  viene filtrado a direcciones locales (`lan_guard.dart`, contra DNS
+  rebinding).
+- El pase se vuelve a mirar en CADA orden: «Olvidar» cierra el socket y los
+  permisos cambian en la siguiente.
+- Por aquí `CommandContext.urlKey` es null: no hay huellas de dirección, así
+  que una lista M3U no se resuelve desde el navegador; y ninguna orden devuelve
+  direcciones ni credenciales (regla 1).
+- Va **en claro**: quien escuche la red de casa puede ver la cookie y lo que
+  se pide. Por eso el papel `web` tiene menos permisos y caduca a los 30 días
+  sin uso. No se puede dar HTTPS de confianza a una IP local sin avisos del
+  navegador.
+
+## Página local de un solo uso
 
 Para lo que hoy abre su propio servidor a fin de recibir UN dato desde el
 teléfono: unirse a un grupo, la clave del asistente, el código de Trakt o de
@@ -205,7 +256,8 @@ class OneTimePage {
 
 class OneTimeReply {
   const OneTimeReply.done([String html]);        // se acabó: la página se retira
-  const OneTimeReply.retry(String code);         // cuenta como intento fallido
+  const OneTimeReply.retry(String code,          // cuenta como intento fallido;
+      [String html]);                            // la página sigue en su dirección
 }
 
 abstract class OneTimeSession {
@@ -215,7 +267,7 @@ abstract class OneTimeSession {
   Future<void> close();
 }
 
-// En LocalHub (B5/B6). null si no hay red local o el servicio está apagado.
+// En LocalHub. null si no hay red local o ya hay 4 publicadas.
 Future<OneTimeSession?> publishOnce({
   required OneTimePage page,
   required Future<OneTimeReply> Function(Map<String, String> fields) onSubmit,
@@ -233,6 +285,14 @@ Garantías, con su prueba en la batería de B7:
 - Un uso: el primer `done` retira la página. `retry` gasta uno de
   `maxTries`; agotados, se retira. Al caducar, se retira sola.
 - Solo se aceptan los campos declarados, con su largo; lo demás se descarta.
+  Un campo más largo que su tope se descarta ENTERO (no se recorta): a
+  `onSubmit` le llega sin esa clave.
+- Las páginas no llevan scripts (`default-src 'none'`): son un
+  `<form method="post">` normal. Tras `retry(code, html)` el navegador recibe
+  ese HTML (estado 422, mismas cabeceras que el GET) en la misma dirección;
+  sin `html`, un JSON `{"ok":false,"e":code}` pensado para pruebas.
+- `onSubmit` se atiende de uno en uno: un segundo envío mientras hay uno en
+  curso recibe 403, sin llamar y sin gastar intento.
 - Lo enviado no se escribe en registros ni en errores, ni vuelve en la
   respuesta; cabeceras `no-store`, `no-referrer` y CSP sin orígenes externos.
 - Como mucho 4 páginas publicadas a la vez. No da pase ni sesión: no toca

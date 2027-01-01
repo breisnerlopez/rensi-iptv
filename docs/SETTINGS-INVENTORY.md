@@ -212,6 +212,7 @@ montado.
 | `user_agent_global` | Fuentes | `` |
 | `launch_on_boot` | Ayuda y acerca de | `false` |
 | `companion_control` | fila de otro flujo | `false` |
+| `companion_web` | fila de otro flujo | `false` |
 
 <!-- tabla generada: fin -->
 
