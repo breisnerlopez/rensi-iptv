@@ -65,6 +65,7 @@ montado.
 | Reproducir el siguiente episodio | `autoplay_next` | sí | sí | `autoplay_next` | `true` |
 | Ofrecer el siguiente | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |
 | Preguntar si sigues ahí | `still_there_enabled` | sí | sí | `still_there_enabled` | `true` |
+| Búfer de TV en vivo | `live_buffer_seconds` | sí | sí | `live_buffer_seconds` | `15` |
 | Gesto de brillo | `brightness_gesture` | no | sí | `brightness_gesture` | `true` |
 | Gesto de volumen | `volume_gesture` | no | sí | `volume_gesture` | `true` |
 | Gesto de avance y retroceso | `seek_gesture` | no | sí | `seek_gesture` | `true` |

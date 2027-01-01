@@ -1,0 +1,424 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:media_kit/media_kit.dart';
+
+import '../diagnostics/live_events.dart';
+import '../services/mpv_properties.dart';
+
+/// El colchón de la TV en vivo: cuántos segundos de emisión se guardan por
+/// delante de lo que se ve, para que un corte corto no llegue a la pantalla.
+///
+/// Un proveedor de TS continuo manda una ráfaga al conectar (10–19 s, medido) y
+/// después entrega a tiempo real: el colchón se queda donde lo dejó la ráfaga.
+/// Pedirle más al motor no lo hace crecer; lo único que lo hace crecer sin
+/// parar la imagen es verla un poco más despacio ([LiveBufferController]).
+abstract final class LiveBuffer {
+  static const choices = [15, 30, 60];
+
+  /// 15 s es lo de siempre: lo que deje la ráfaga, sin tocar el ritmo. Ganar
+  /// más colchón (30 o 60 s) cuesta unos minutos a 0,96× tras cada cambio de
+  /// canal, y eso lo elige el usuario: 30 s cubren una recarga tras un
+  /// servidor colgado (hasta 22 s), que la ráfaga sola (10–19 s) no cubre.
+  static const defaultSeconds = 15;
+
+  /// La opción más cercana a un valor guardado (una copia de otra versión).
+  static int nearest(int seconds) => choices.reduce(
+      (a, b) => (b - seconds).abs() < (a - seconds).abs() ? b : a);
+
+  /// Con el valor de fábrica no hay nada de esto (ni caché distinta, ni ritmo,
+  /// ni aviso nuevo): el directo va exactamente como antes.
+  static bool paced(int seconds) => seconds > defaultSeconds;
+
+  /// Lo que se reserva por segundo: un canal 4K a 20 Mbps.
+  static const _bytesPerSecond = 20 * 1000 * 1000 ~/ 8;
+  static const _mib = 1024 * 1024;
+
+  /// Con el plano de vídeo (TV de 32 bits) el tope ya medido es 96 MiB; sin él,
+  /// 128. Con 96 MiB, 60 s caben hasta ~13 Mbps; un 4K a 20 Mbps se queda en
+  /// unos 40 s, y [LiveBufferController] lo da por alcanzado ahí.
+  static int forwardBytes(int seconds, {required bool plane}) {
+    if (!paced(seconds)) return (plane ? 96 : 128) * _mib;
+    final want = (seconds * _bytesPerSecond / _mib).ceil();
+    return want.clamp(32, plane ? 96 : 128) * _mib;
+  }
+
+  /// El objetivo del canal abierto, para quien ajusta el tope al enganchar el
+  /// plano.
+  static int current = defaultSeconds;
+
+  /// LA función que decide la caché de mpv en directo. [rewind]: con el
+  /// retroceso en directo encendido manda su propia caché; quien lo implemente
+  /// sustituye esa rama.
+  static Map<String, String> cacheOptions({
+    required int seconds,
+    bool plane = false,
+    bool rewind = false,
+  }) {
+    current = seconds;
+    // De fábrica, EXACTAMENTE la caché de siempre: lo de abajo cambia el
+    // directo y solo lo lleva quien elige 30 o 60 s.
+    if (!paced(seconds)) {
+      return const {
+        'cache': 'yes',
+        'cache-on-disk': 'no',
+        'demuxer-max-bytes': '128MiB',
+        'demuxer-max-back-bytes': '32MiB',
+        'demuxer-readahead-secs': '15',
+        'cache-pause': 'no',
+      };
+    }
+    return {
+      'cache': 'yes',
+      // En la memoria interna de una TV, la caché en disco da tirones.
+      'cache-on-disk': 'no',
+      'demuxer-max-bytes': '${forwardBytes(seconds, plane: plane) ~/ _mib}MiB',
+      // Lo ya visto solo sirve para retroceder: sin retroceso, no se guarda.
+      // Y mpv, de fábrica, le presta a lo ya visto lo que no se use por
+      // delante: con 15 s de colchón en 128 MiB eran más de 100 MiB de emisión
+      // ya vista (la memoria nativa subía 100 MB en 4–5 min, medido en TV).
+      'demuxer-max-back-bytes': rewind ? '32MiB' : '0',
+      'demuxer-donate-buffer': rewind ? 'yes' : 'no',
+      // Algo más que el objetivo: mpv deja de leer al llegar aquí.
+      'demuxer-readahead-secs': '${seconds + readaheadMargin}',
+      // Con el colchón a cero, una pausa corta para rellenar antes que ir a
+      // trompicones; nunca al abrir.
+      'cache-pause': 'yes',
+      'cache-pause-wait': '1.5',
+      'cache-pause-initial': 'no',
+    };
+  }
+
+  static const readaheadMargin = 5;
+}
+
+/// Lo que se le lee al motor en cada mirada.
+@immutable
+class LiveBufferSample {
+  const LiveBufferSample({
+    required this.buffer,
+    required this.position,
+    this.input,
+    this.forwardBytes,
+    this.userPaused = false,
+    this.waiting = false,
+    this.fixedRate = false,
+    this.reason = '',
+    this.audioKnown = true,
+  });
+
+  /// Segundos guardados por delante.
+  final double buffer;
+  final double position;
+
+  /// Bytes por segundo que llegan; null si el motor no lo dice.
+  final double? input;
+  final int? forwardBytes;
+  final bool userPaused;
+
+  /// mpv se ha parado a rellenar (`paused-for-cache`).
+  final bool waiting;
+
+  /// No se puede tocar el ritmo: lo eligió el usuario, o el sonido sale tal
+  /// cual al receptor (passthrough) y no se puede estirar.
+  final bool fixedRate;
+  final String reason;
+
+  /// Ya se sabe por dónde sale el sonido. Hasta entonces no se baja el ritmo:
+  /// podría ser passthrough.
+  final bool audioKnown;
+}
+
+/// Decide el ritmo y el aviso de conexión. Sin motor ni reloj propios: se le da
+/// una muestra cada [every] y contesta.
+///
+/// - Por debajo del objetivo: 0,96× (con el tono corregido no se nota; es lo
+///   que se aleja un PAL de un cine) hasta alcanzarlo; después, 1,00×. Nunca
+///   más de 1×: no se «alcanza el directo».
+/// - Aviso solo si quedan menos de [noticeBelow] s y se está vaciando, o si la
+///   imagen se ha parado. Mientras el colchón cubra el corte, silencio.
+class LiveBufferController {
+  LiveBufferController({
+    required this.target,
+    required this.maxBytes,
+    void Function(String event, Map<String, Object?> data)? log,
+  })  : _log = log ?? LiveEvents.instance.note,
+        _goal = target.toDouble();
+
+  final int target;
+
+  /// El tope de la caché por delante; con el plano de vídeo baja.
+  int maxBytes;
+  final void Function(String event, Map<String, Object?> data) _log;
+
+  static const every = Duration(seconds: 2);
+  static const gainRate = 0.96;
+
+  /// Por debajo de objetivo − esto se vuelve a ganar retraso.
+  static const hysteresis = 3.0;
+
+  /// Por debajo de esto se gana retraso ya, sin esperar a confirmarlo.
+  static const low = 2.0;
+  static const noticeBelow = 3.0;
+  static const noticeClear = 5.0;
+
+  /// Tanto tiempo más despacio sin que el colchón suba: el objetivo no se
+  /// alcanza en este canal (el servidor no da más) y se deja donde está.
+  static const giveUpAfter = Duration(minutes: 10);
+
+  double rate = 1;
+  bool notice = false;
+
+  /// La imagen se mueve y queda colchón: lo que pase con la conexión no se ve.
+  bool get covers => _played && !notice && _still == 0;
+
+  /// mpv está parado rellenando (`paused-for-cache`), según la última mirada.
+  bool refilling = false;
+
+  double _goal;
+  bool _announced = false;
+  bool _played = false;
+  int _still = 0, _under = 0, _steady = 0;
+  double? _lastPosition, _logged;
+  final List<double> _recent = [];
+  int _gainTicks = 0;
+  double _gainFrom = 0;
+  String _why = '';
+
+  void update(LiveBufferSample s) {
+    if (!_announced) {
+      // Aquí y no al crearlo: el registro solo apunta con el canal abierto.
+      _announced = true;
+      _log('bufer objetivo=$target', {'tope_mb': maxBytes ~/ (1024 * 1024)});
+    }
+    refilling = s.waiting;
+    _level(s);
+    _picture(s);
+    _rate(s);
+    _notice(s);
+    _recent.add(s.buffer);
+    if (_recent.length > 5) _recent.removeAt(0);
+  }
+
+  void _level(LiveBufferSample s) {
+    final before = _logged;
+    if (before != null && (s.buffer - before).abs() < 5) return;
+    _logged = s.buffer;
+    _log('bufer nivel=${s.buffer.toStringAsFixed(1)}', {
+      if (s.forwardBytes case final b?) 'mb': (b / 1048576).toStringAsFixed(1),
+    });
+  }
+
+  /// El motor ha vuelto a abrir (recarga o cambio de canal): lo que se sabía de
+  /// la imagen ya no vale. El aviso, si estaba, sigue hasta que se vea.
+  void reopened() {
+    _played = false;
+    refilling = false;
+    _still = _under = _steady = 0;
+    _lastPosition = null;
+    _recent.clear();
+    // Un objetivo rebajado (tope de bytes, servidor que no da más) era de
+    // aquel canal: el siguiente empieza con el elegido.
+    _goal = target.toDouble();
+    _gainTicks = 0;
+  }
+
+  void _picture(LiveBufferSample s) {
+    var before = _lastPosition;
+    // Un salto: es otra apertura, no la imagen que avanza.
+    if (before != null &&
+        (s.position < before - 1 || s.position > before + 10)) {
+      reopened();
+      before = null;
+    }
+    _lastPosition = s.position;
+    if (s.userPaused) {
+      _still = 0;
+      return;
+    }
+    final moved = before != null && s.position > before + 0.2 && !s.waiting;
+    if (moved) {
+      _played = true;
+      _still = 0;
+    } else if (before != null) {
+      _still++;
+    }
+  }
+
+  void _rate(LiveBufferSample s) {
+    if (s.fixedRate) return _set(1, s, s.reason);
+    final capped =
+        s.forwardBytes != null && s.forwardBytes! >= maxBytes * 0.9;
+    if (rate < 1) {
+      _gainTicks++;
+      if (s.buffer >= _goal) return _set(1, s, 'objetivo');
+      if (capped) {
+        _goal = s.buffer;
+        return _set(1, s, 'tope_bytes');
+      }
+      if (every * _gainTicks >= giveUpAfter) {
+        if (s.buffer < _gainFrom + 2 && s.buffer > low) {
+          _goal = s.buffer;
+          return _set(1, s, 'sin_avance');
+        }
+        _gainTicks = 0;
+        _gainFrom = s.buffer;
+      }
+      return;
+    }
+    if (capped || !s.audioKnown) return;
+    _under = s.buffer < _goal - hysteresis ? _under + 1 : 0;
+    // Tres muestras seguidas: la caché baila un segundo arriba y abajo.
+    if (_under >= 3 || (s.buffer < low && s.buffer < _goal)) {
+      _gainTicks = 0;
+      _gainFrom = s.buffer;
+      // Un objetivo rebajado no baja de ahí, pero tampoco se queda en nada.
+      if (_goal < target && s.buffer < low) _goal = target.toDouble();
+      _set(gainRate, s, s.buffer < low ? 'bufer_bajo' : 'ganar');
+    }
+  }
+
+  void _set(double next, LiveBufferSample s, String why) {
+    if (next == rate && (why == _why || !_fixed(why))) return;
+    rate = next;
+    _why = why;
+    _under = 0;
+    _log('ritmo ${next.toStringAsFixed(2)}', {
+      'motivo': why,
+      'bufer': s.buffer.toStringAsFixed(1),
+    });
+  }
+
+  static bool _fixed(String why) => why == 'usuario' || why == 'passthrough';
+
+  void _notice(LiveBufferSample s) {
+    if (s.userPaused) return _say(false, s, '');
+    if (!_played) return;
+    final stopped = s.waiting || _still >= 2;
+    final peak = _recent.fold<double>(0, (a, b) => a > b ? a : b);
+    final draining = s.buffer < noticeBelow &&
+        ((s.input != null && s.input! <= 0) || peak - s.buffer >= 1.5);
+    if (stopped) return _say(true, s, 'imagen_parada');
+    if (draining) return _say(true, s, 'bufer_bajo');
+    if (!notice) return;
+    // Para quitarlo: que se vea y que haya vuelto a llenarse, o que lleve un
+    // rato sin bajar.
+    final before = _recent.isEmpty ? s.buffer : _recent.last;
+    _steady = s.buffer >= before - 0.2 ? _steady + 1 : 0;
+    if (s.buffer >= noticeClear || _steady >= 3) _say(false, s, '');
+  }
+
+  void _say(bool on, LiveBufferSample s, String why) {
+    if (on == notice) return;
+    notice = on;
+    _steady = 0;
+    _log('aviso_conexion', {
+      'estado': on ? 'si' : 'no',
+      if (on) 'motivo': why,
+      'bufer': s.buffer.toStringAsFixed(1),
+    });
+  }
+}
+
+/// Mira el motor cada dos segundos y le aplica lo que decide el controlador.
+class LiveBufferDriver {
+  LiveBufferDriver(
+    this.player, {
+    required int seconds,
+    this.onChange,
+  }) : controller = LiveBufferController(
+          target: seconds,
+          maxBytes: LiveBuffer.forwardBytes(seconds, plane: false),
+        ) {
+    _timer = Timer.periodic(LiveBufferController.every, (_) => tick());
+  }
+
+  final Player player;
+  final LiveBufferController controller;
+
+  /// Ha cambiado el aviso (o si el colchón cubre): hay que repintar.
+  final VoidCallback? onChange;
+  Timer? _timer;
+  bool _busy = false, _disposed = false;
+
+  bool get notice => controller.notice;
+  bool get covers => controller.covers;
+
+  static const _names = [
+    'demuxer-cache-duration',
+    'time-pos',
+    'cache-speed',
+    'demuxer-cache-state',
+    'pause',
+    'paused-for-cache',
+    'speed',
+    'audio-out-params/format',
+    'demuxer-max-bytes',
+    'aid',
+  ];
+
+  @visibleForTesting
+  Future<void> tick() async {
+    if (_busy || _disposed) return;
+    _busy = true;
+    try {
+      final values = await Future.wait(_names.map((n) =>
+          MpvProperties.read(player, n)
+              .timeout(const Duration(seconds: 1), onTimeout: () => '')));
+      if (_disposed) return;
+      final p = Map.fromIterables(_names, values);
+      final buffer = double.tryParse(p['demuxer-cache-duration']!);
+      final position = double.tryParse(p['time-pos']!);
+      // Sin canal abierto (o reabriendo) no hay nada que decidir.
+      if (buffer == null || position == null) {
+        controller.reopened();
+        return;
+      }
+      final format = p['audio-out-params/format']!;
+      final passthrough = format.startsWith('spdif');
+      final user = player.state.rate != 1;
+      final most = int.tryParse(p['demuxer-max-bytes']!);
+      if (most != null && most > 0) controller.maxBytes = most;
+      final before = (controller.notice, controller.covers);
+      controller.update(LiveBufferSample(
+        buffer: buffer,
+        position: position,
+        input: double.tryParse(p['cache-speed']!),
+        forwardBytes: forwardBytesOf(p['demuxer-cache-state']!),
+        userPaused: p['pause'] == 'yes',
+        waiting: p['paused-for-cache'] == 'yes',
+        fixedRate: user || passthrough,
+        reason: user ? 'usuario' : 'passthrough',
+        audioKnown: format.isNotEmpty || p['aid'] == 'no',
+      ));
+      // El ritmo que eligió el usuario es suyo: no se toca.
+      final now = double.tryParse(p['speed']!);
+      if (!user && now != null && (now - controller.rate).abs() > 0.001) {
+        await MpvProperties.write(
+            player, 'speed', controller.rate.toStringAsFixed(2));
+      }
+      if (before != (controller.notice, controller.covers)) onChange?.call();
+    } catch (_) {
+      // Sin muestra: la siguiente.
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+  }
+}
+
+/// `fw-bytes` de `demuxer-cache-state` (JSON), o null si no lo da.
+int? forwardBytesOf(String state) {
+  if (state.isEmpty) return null;
+  try {
+    final v = (jsonDecode(state) as Map)['fw-bytes'];
+    return v is num ? v.toInt() : null;
+  } catch (_) {
+    return null;
+  }
+}
