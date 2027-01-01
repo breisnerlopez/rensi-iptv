@@ -2,7 +2,6 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 
 const gb = 1024 * 1024 * 1024;
@@ -28,9 +27,17 @@ class FakeEngine implements LiveShiftEngine {
   int reopened = 0;
   void Function()? onReopen;
 
+  /// Como mpv: dónde guarda se decide AL ABRIR el canal, no al cambiar la
+  /// opción. null = aún no se ha abierto.
+  bool? onDisk;
+
+  /// Había otra reapertura en curso: la pedida no hace nada.
+  bool discardReopen = false;
+
   void advance(int seconds) {
     end += seconds;
-    fileBytes += seconds * mb;
+    onDisk ??= props['cache-on-disk'] == 'yes';
+    if (onDisk!) fileBytes += seconds * mb;
     if (props['pause'] != 'yes') pos += seconds;
   }
 
@@ -38,7 +45,7 @@ class FakeEngine implements LiveShiftEngine {
   Future<String> option(String name) async => switch (name) {
         'time-pos' => '$pos',
         'demuxer-cache-state' => '{"cache-end":$end,"total-bytes":${(end - start) * 20000 ~/ 1},'
-            '"file-cache-bytes":$fileBytes,'
+            '${onDisk == true ? '"file-cache-bytes":$fileBytes,' : ''}'
             '"seekable-ranges":[{"start":$start,"end":$end}]}',
         _ => props[name] ?? '',
       };
@@ -66,6 +73,9 @@ class FakeEngine implements LiveShiftEngine {
     reopened++;
     log.add('reopen');
     onReopen?.call();
+    if (discardReopen) return;
+    onDisk = props['cache-on-disk'] == 'yes';
+    fileBytes = 0;
     end = 0;
     pos = 0;
     start = 0;
@@ -312,10 +322,7 @@ void main() {
     final file = File('${dir.path}/mpv-cache-x.dat');
     // Al reabrir, mpv abre según lo que tenga puesto EN ESE MOMENTO.
     String? atReopen;
-    engine.onReopen = () {
-      atReopen = engine.props['cache-on-disk'];
-      engine.fileBytes = 0; // abierto ya sin archivo de caché
-    };
+    engine.onReopen = () => atReopen = engine.props['cache-on-disk'];
     free = 200 * mb; // otra cosa llenó la memoria
     await live(s, 20);
     expect(s.exhausted, isTrue);
@@ -323,8 +330,9 @@ void main() {
     expect(notices, [LiveShiftNotice.noSpace]);
     expect(engine.reopened, 1);
     expect(atReopen, 'no');
-    expect(engine.props['demuxer-max-bytes'], '134217728');
-    expect(engine.props['demuxer-max-back-bytes'], '33554432');
+    // Lo del directo sin retroceso (LiveBuffer), con el tope del plano.
+    expect(engine.props['demuxer-max-bytes'], '96MiB');
+    expect(engine.props['demuxer-max-back-bytes'], '32MiB');
     // Sigue vigilando: el archivo que quedara se borra.
     await live(s, 5);
     expect(file.existsSync(), isFalse);
@@ -341,18 +349,20 @@ void main() {
     final file = File('${dir.path}/mpv-cache-x.dat');
     // Había otra reapertura en curso: esta no hace nada, y el motor sigue con
     // su archivo de caché (file-cache-bytes > 0).
+    engine.discardReopen = true;
     free = 200 * mb;
     await live(s, 20);
     expect(s.exhausted, isTrue);
-    expect(engine.reopened, 1);
     await live(s, 4);
     expect(file.existsSync(), isFalse, reason: 'el archivo ya se borró');
     // Sin archivo a la vista, mpv sigue escribiendo en el borrado: se insiste.
+    final gone = engine.reopened;
     await live(s, 10);
-    expect(engine.reopened, greaterThan(2));
+    expect(engine.reopened, greaterThan(gone));
     // Por fin se reabre de verdad: deja de insistir.
-    engine.fileBytes = 0;
-    await live(s, 3);
+    engine.discardReopen = false;
+    await live(s, 8);
+    expect(engine.onDisk, isFalse);
     final settled = engine.reopened;
     await live(s, 30);
     expect(engine.reopened, settled);
@@ -365,19 +375,17 @@ void main() {
     await s.applyOptions();
     engine.end = 3;
     await live(s, 60);
-    engine.onReopen = () => engine.fileBytes = 0;
     free = 200 * mb;
     await live(s, 30);
     expect(engine.reopened, 1);
     // Un canal nuevo abierto con la caché en disco repuesta por otro.
-    engine.onReopen = null;
     engine.props['cache-on-disk'] = 'yes';
-    engine.fileBytes = 5 * mb;
+    engine.onDisk = true;
     await live(s, 2);
     expect(engine.props['cache-on-disk'], 'no');
-    engine.onReopen = () => engine.fileBytes = 0;
     await live(s, 6);
     expect(engine.reopened, 2);
+    expect(engine.onDisk, isFalse);
     await live(s, 20);
     expect(engine.reopened, 2);
     await s.dispose();

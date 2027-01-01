@@ -72,3 +72,15 @@ error»). `DvrService.engineCanRecord` lo pregunta al motor (`av_guess_format("m
 - Grabación programada desde la guía y grabar con la pantalla apagada.
 - Retroceso en el reproductor táctil (móvil): hoy solo tiene mando la interfaz de TV.
 - Medir en la TV real la escritura y la liberación de espacio (f2fs).
+
+## Convivencia con el colchón y el relevo local
+
+- Las opciones de caché del directo las decide una sola función, `LiveBuffer.cacheOptions(seconds, rewind:)`. Con
+  el retroceso encendido la sesión le pasa un `LiveRewindCache` (carpeta, ventana, tope del índice) y aplica lo que
+  devuelve; al quedarse sin sitio vuelve a `cacheOptions(seconds)` con el tope de memoria del plano (96 MiB).
+- El relevo local no cambia nada aquí: mpv abre `127.0.0.1` y guarda en disco lo que el relevo le entrega ya
+  empalmado; un corte del proveedor no reabre el canal, así que lo guardado se conserva.
+- El colchón de 30/60 s sigue ganando a 0,96×: con la caché en disco, `fw-bytes` y `demuxer-max-bytes` cuentan los
+  dos solo el índice, así que no se da por lleno antes de tiempo.
+- Sin sitio, la vigilancia mira al motor (`file-cache-bytes`), no a la carpeta: mientras mpv siga con un archivo de
+  caché abierto, se insiste en reabrir, aunque el archivo ya esté borrado.

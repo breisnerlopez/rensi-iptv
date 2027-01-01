@@ -1,0 +1,5 @@
+{
+  "buf_live_title": "Búfer de TV en vivo",
+  "buf_live_hint": "Ves los canales con hasta ese retraso a cambio de aguantar cortes de conexión sin perder la imagen. Con 30 o 60 s, tras cada cambio de canal se ve un poco más despacio (4 %) durante unos minutos hasta ganar ese margen.",
+  "buf_live_seconds": "{n} s"
+}

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
+
 import 'live_cut_support.dart';
 import 'player_e2e_support.dart';
 
@@ -10,6 +12,9 @@ void main() {
   testWidgets('tras un corte, una recarga que no trae vídeo («Failed to '
       'recognize file format») no saca la pantalla de error: vuelve sola',
       (t) async {
+    // Sin el relevo (apagado, o un canal que no pasa por él): la recarga es
+    // cosa del reproductor.
+    LiveRelay.forced = false;
     final d = SeCorta(t, aTrozos: true, basura: 2);
     await d.abre();
     await d.hasta(() => d.posicion.inSeconds >= 3, 20);

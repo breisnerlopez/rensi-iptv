@@ -1,0 +1,5 @@
+{
+  "buf_live_title": "Puffer für Live-TV",
+  "buf_live_hint": "Du siehst die Sender mit höchstens dieser Verzögerung; dafür übersteht das Bild Verbindungsabbrüche. Bei 30 oder 60 s läuft das Bild nach jedem Senderwechsel einige Minuten lang etwas langsamer (4 %), bis dieser Vorrat aufgebaut ist.",
+  "buf_live_seconds": "{n} s"
+}

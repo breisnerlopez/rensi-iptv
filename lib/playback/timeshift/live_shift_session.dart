@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/diagnostics/system_bridge.dart';
+import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
 import 'hole_punch.dart';
@@ -196,6 +197,7 @@ class LiveShiftSession {
     'demuxer-cache-unlink-files',
     'demuxer-max-bytes',
     'demuxer-max-back-bytes',
+    'demuxer-donate-buffer',
     'cache-secs',
     'demuxer-seekable-cache',
   ];
@@ -238,22 +240,18 @@ class LiveShiftSession {
           _before[name] = await engine.option(name);
         }
       }
-      final secs = minutes * 60;
+      // Qué opciones son: lo decide [LiveBuffer], como todo el directo.
+      final options = LiveBuffer.cacheOptions(
+        seconds: LiveBuffer.current,
+        rewind: LiveRewindCache(
+          directory: directory.path,
+          keepSeconds: _readAhead,
+          indexBytes: _indexCap(minutes * 60 * 24 * 1024),
+        ),
+      );
       await Future.wait([
-        engine.setOption('cache-on-disk', 'yes'),
-        engine.setOption('demuxer-cache-dir', directory.path),
-        // mpv borra su archivo al cerrar el canal; lo que quede de un cierre
-        // brusco lo quita [sweep].
-        engine.setOption('demuxer-cache-unlink-files', 'whendone'),
-        // Con la caché en disco estos topes cuentan solo el índice en memoria
-        // (~20 KB por segundo de vídeo); se afinan al medirlo.
-        engine.setOption('demuxer-max-bytes', '${_indexCap(secs * 24 * 1024)}'),
-        engine.setOption('demuxer-max-back-bytes', '${4 * 1024 * 1024}'),
-        // En pausa se sigue recibiendo hasta llenar la ventana; ahí mpv deja
-        // de leer solo.
-        engine.setOption('cache-secs', '$_readAhead'),
-        // Un directo no deja saltar en origen: se salta dentro de lo guardado.
-        engine.setOption('demuxer-seekable-cache', 'yes'),
+        for (final name in _optionNames)
+          if (options[name] case final value?) engine.setOption(name, value),
       ]);
     } catch (_) {}
     _resetTracking();
@@ -262,9 +260,21 @@ class LiveShiftSession {
 
   Future<void> _restoreOptions() async {
     try {
-      await Future.wait([
+      // Lo del directo sin retroceso, según [LiveBuffer]; lo que él no fija
+      // (carpeta, `cache-secs`…), como estaba antes de tocarlo.
+      final off = LiveBuffer.cacheOptions(seconds: LiveBuffer.current);
+      final plane = LiveBuffer.forwardBytes(LiveBuffer.current, plane: true);
+      final options = {
         for (final e in _before.entries)
-          if (e.value.isNotEmpty) engine.setOption(e.key, e.value),
+          if (e.value.isNotEmpty) e.key: e.value,
+        for (final name in _optionNames)
+          if (off[name] case final value?) name: value,
+        // No se sabe desde aquí si el vídeo va por el plano (TV de 32 bits):
+        // el tope menor vale para los dos casos.
+        'demuxer-max-bytes': '${plane ~/ (1024 * 1024)}MiB',
+      };
+      await Future.wait([
+        for (final e in options.entries) engine.setOption(e.key, e.value),
       ]);
     } catch (_) {}
   }

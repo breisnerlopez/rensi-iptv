@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/video_surface_strategy.dart';
@@ -158,9 +159,11 @@ Future<PlaneAttempt> openOnPlane(
     }
     final platform = player.platform;
     if (isLive && platform is NativePlayer && !platform.disposed) {
-      // En directo la app reserva 128 MiB; con el plano, en una TV de 32 bits,
-      // el tope es 96. Como orden: `setProperty` pararía el hilo principal.
-      unawaited(platform.command(['set', 'demuxer-max-bytes', '96MiB']));
+      // Con el plano, en una TV de 32 bits, el tope de la caché es 96 MiB.
+      // Como orden: `setProperty` pararía el hilo principal.
+      final most = LiveBuffer.forwardBytes(LiveBuffer.current, plane: true);
+      unawaited(platform.command(
+          ['set', 'demuxer-max-bytes', '${most ~/ (1024 * 1024)}MiB']));
     }
     logVideoOutput(mode, plane: true, reason: engine.mpvPaints ? '${engine.name}_gpu' : '');
     return PlaneAttempt._(plane, false, lost);

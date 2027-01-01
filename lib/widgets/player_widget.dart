@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
-import 'package:rensi_iptv/playback/live_reconnect.dart';
+import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
+import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
@@ -1981,7 +1983,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _periodicHistoryTimer?.cancel();
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
-    _reconnectGuard.dispose();
+    _liveBuffer?.dispose();
+    if (contentItem.contentType == ContentType.liveStream) {
+      LiveRelay.closeAll();
+    }
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2403,7 +2408,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   Media _quickMedia(String url, Duration? at, {bool direct = false}) {
+    // Un canal va por el relevo, que no deja que se acabe cuando el proveedor
+    // cierra la conexión.
     final start = mediaStart(at);
+    if (contentItem.contentType == ContentType.liveStream) {
+      return Media(LiveRelay.urlFor(url), start: start);
+    }
     return Media(
         ResponsiveHelper.isTelevisionDevice && !direct
             ? QuickOpen.urlFor(url, resume: start != null)
@@ -2551,8 +2561,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       return !live && _lossTries > 0 ? loc.vivo_retrying_n(_lossTries) : null;
     }
     if (_waiting) return null; // lo dice el aviso grande
+    // Se ve y queda colchón: lo que pase con la conexión no llega a la imagen.
+    if (live && (_liveBuffer?.covers ?? false)) return null;
     if (_lossTries > 0) return loc.vivo_conn_lost_n(_lossTries);
-    return live && _midPlayBuffering && _emptySamples >= 8
+    return live &&
+            ((_midPlayBuffering && _emptySamples >= 8) ||
+                (_liveBuffer?.notice ?? false))
         ? loc.vivo_conn_lost
         : null;
   }
@@ -2953,44 +2967,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await MpvProperties.write(_player, 'alang',
         const {'auto', 'null', 'no'}.contains(language) ? '' : language);
     await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
-    // Cada canal, lo suyo: uno continuo repone la conexión; una lista HLS, no.
-    await MpvProperties.write(
-        _player, 'stream-lavf-o', LiveReconnect.optionsFor(contentItem.url));
-    _reconnectGuard.opened();
-  }
-
-  static final _reconnectAt = RegExp(r'Will reconnect at (\S+) in');
-
-  /// Ver [LiveReconnectGuard].
-  late final _reconnectGuard = LiveReconnectGuard(
-    // La posición, que se sabe sin preguntar a mpv (que puede estar ocupado
-    // abriendo): con lo descargado por delante tarda más en notarlo, pero un
-    // canal que se ve nunca cuenta como parado.
-    marker: () => _player.state.playing
-        ? '${_player.state.position.inMilliseconds}'
-        : null,
-    onStuck: _onReconnectStuck,
-  );
-
-  /// Veces seguidas que un canal, sin llegar a verse, agotó el tope.
-  (String, int)? _stuckUnseen;
-
-  void _onReconnectStuck(bool list) {
-    if (!mounted || _playerDisposed || hasError) return;
-    if (contentItem.contentType != ContentType.liveStream) return;
-    final url = contentItem.url;
-    final never = _player.state.position <= Duration.zero;
-    // Una vez puede ser un canal caído o un arranque lento; dos sin verse, ya
-    // es que reponer no le sirve.
-    final again = never && _stuckUnseen?.$1 == url ? _stuckUnseen!.$2 + 1 : 1;
-    _stuckUnseen = never ? (url, again) : null;
-    if (list || again >= 2) LiveReconnect.givenUp(url);
-    debugPrint('RENSI_DIRECTO reconexion_interna=agotada visto=${!never}'
-        ' lista=$list');
-    LiveEvents.instance.note('reconexion_interna agotada',
-        {'visto': never ? 'no' : 'si', 'lista': list ? 'si' : 'no'});
-    // Por el camino de siempre (y sin las opciones, si era una lista).
-    unawaited(never ? _reopenWhenFree() : _autoReopen());
+    // Justo antes de abrir un canal: el anterior deja ya de pedir al proveedor.
+    LiveRelay.closeAll();
   }
 
   /// Lo que hace la vuelta de la red, un vigilante o un reintento tardío.
@@ -3110,6 +3088,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     _reopenInProgress = true;
     LiveEvents.instance.note('reapertura', {'n': _opens + 1});
+    // Otra apertura: lo que el colchón sabía de la imagen ya no vale.
+    _liveBuffer?.controller.reopened();
     _liveTimer?.cancel();
     _errorHandler.cancelPending(); // esta reapertura es ese reintento
     try {
@@ -4025,7 +4005,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // puesta después, mpv calla lo adelantado y puede quedarse colgado.
         await _primeLiveAudio();
         if (_playerDisposed) return;
-        await _player.open(Media(contentItem.url));
+        await _player.open(Media(LiveRelay.urlFor(contentItem.url)));
       }
       _loadStage = 'ready';
     } else {
@@ -4478,6 +4458,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (isLiveContent && contentItem.url.isNotEmpty) {
         _stallTimer = Timer(const Duration(seconds: 15), () {
           if (!mounted || _playerDisposed) return;
+          // Parado rellenando el colchón (`cache-pause`): de eso se ocupa,
+          // como siempre, el vigilante de los 20 s sin avanzar.
+          if (_liveBuffer?.controller.refilling ?? false) return;
           if (_player.state.buffering) _recoverLive(waited: 15);
         });
       } else if (!isLiveContent) {
@@ -4509,10 +4492,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     });
 
-    _player.stream.log.listen((l) {
-      final m = _reconnectAt.firstMatch(l.text);
-      if (m != null) _reconnectGuard.reconnected(m[1]);
-    });
     _player.stream.error.listen((error) async {
       if (_held) return; // de los que venían detrás del título retenido
       if (error.contains('Failed to open') || error.contains('recognize')) {
@@ -4739,7 +4718,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             } else {
               await _primeLiveAudio();
               if (_playerDisposed || !identical(contentItem, item)) return;
-              await _player.open(Playlist([Media(item.url)]), play: true);
+              await _player.open(
+                  Playlist([Media(LiveRelay.urlFor(item.url))]),
+                  play: true);
             }
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no
             // arrastrar la posición del canal anterior.
@@ -5072,6 +5053,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
         resumeOnReturn: resumeOnReturn);
   }
 
+  /// El colchón del directo: ritmo y aviso de conexión ([LiveBuffer]).
+  LiveBufferDriver? _liveBuffer;
+
+  void _startLiveBuffer(int seconds) {
+    _liveBuffer?.dispose();
+    if (_playerDisposed || !mounted) return;
+    _liveBuffer = LiveBufferDriver(
+      _player,
+      seconds: seconds,
+      onChange: () {
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
   /// Solo en la app de pruebas: [qaLavf].
   static String _qaLavf = '';
 
@@ -5087,33 +5083,42 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (_player.platform is NativePlayer) {
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
+      if (isLive) {
+        LiveRelay.onEvent = (event, data) =>
+            LiveEvents.instance.note('relevo $event', data);
+        await LiveRelay.ready();
+        // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
+        unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {
+          if (agent.isNotEmpty) LiveRelay.agent = agent;
+        }).catchError((_) {}));
+      }
       // Todas de una vez, sin esperar una a una: tienen que llegar a mpv antes de
       // abrir el título.
       final sent = <Future<void>>[];
       void set(String name, String value) =>
           sent.add(MpvProperties.write(_player, name, value));
       try {
-        set('cache', 'yes');
-        // Root cause of the stutter on TV boxes: media_kit defaults to caching
-        // to DISK; on slow eMMC/flash that causes periodic I/O stalls. Cache in
-        // RAM instead.
-        set('cache-on-disk', 'no');
-        // Perfil de caché diferenciado live/VOD (esto es lo AUTORITATIVO: pisa
-        // los valores que bufferSize dejó en la construcción — ver nota arriba).
-        // VIVO queda IGUAL que antes (señal débil en cajas de TV). En VOD el
-        // TECHO de demuxer baja 128→64 MiB; pero lo que gobierna el consumo y el
-        // BURST inicial es readahead-secs (abajo): mpv solo llena esos segundos,
-        // acotado por este techo. 64 MiB deja holgura para VOD 4K de bitrate alto
-        // (10s a ~50 Mbps ≈ 62 MB).
-        set('demuxer-max-bytes', isLive ? '128MiB' : '64MiB');
-        set('demuxer-max-back-bytes', isLive ? '32MiB' : '16MiB');
-        // Colchón de lectura anticipada — la palanca REAL contra el arranque
-        // lento: mpv descarga A TOPE para llenar estos segundos, así que en VOD
-        // 20→10 ~halva el burst inicial que saturaba red/memoria. Vivo se
-        // mantiene en 15s (era 5s; se subió para señal débil).
-        set('demuxer-readahead-secs', isLive ? '15' : '10');
-        // Don't freeze on brief IPTV network hiccups.
-        set('cache-pause', 'no');
+        if (isLive) {
+          // El directo: lo decide [LiveBuffer] (objetivo elegido en Ajustes).
+          final seconds =
+              LiveBuffer.nearest(await liveBufferSeconds.read());
+          LiveBuffer.cacheOptions(seconds: seconds).forEach(set);
+          if (LiveBuffer.paced(seconds)) _startLiveBuffer(seconds);
+        } else {
+          set('cache', 'yes');
+          // Root cause of the stutter on TV boxes: media_kit defaults to
+          // caching to DISK; on slow eMMC/flash that causes periodic I/O
+          // stalls. Cache in RAM instead.
+          set('cache-on-disk', 'no');
+          // 64 MiB deja holgura para VOD 4K de bitrate alto (10 s a ~50 Mbps
+          // ≈ 62 MB); lo que gobierna el consumo y la ráfaga inicial es
+          // readahead-secs: mpv solo llena esos segundos.
+          set('demuxer-max-bytes', '64MiB');
+          set('demuxer-max-back-bytes', '16MiB');
+          set('demuxer-readahead-secs', '10');
+          // Don't freeze on brief network hiccups.
+          set('cache-pause', 'no');
+        }
         // AUTO-RECONEXIÓN de red (ffmpeg): si el stream HTTP se corta un instante
         // (señal débil), reconecta solo en vez de quedarse entrecortado o parar
         // (evita además el reopen que reinicia). Clave para conexiones malas.
@@ -5127,10 +5132,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // como entrelazados (respeta el flag de campo), así que el contenido
         // PROGRESIVO no se toca ni se suaviza.
         set('deinterlace', 'yes');
-        if (isLive) {
-          set('stream-lavf-o',
-              LiveReconnect.optionsFor(widget.contentItem.url));
-        }
         await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
@@ -6513,7 +6514,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
             builder: (context, __, ___) => PlayerBufferingIndicator(
               visible: _waitingForData ||
                   starved ||
-                  (_lossTries > 0 && _lossLabel(context.loc) != null),
+                  ((_lossTries > 0 || (_liveBuffer?.notice ?? false)) &&
+                      _lossLabel(context.loc) != null),
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,
               label: _lossLabel(context.loc) ??
