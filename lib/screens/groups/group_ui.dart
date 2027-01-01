@@ -1,0 +1,423 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/groups/group_crypto.dart';
+import 'package:rensi_iptv/services/groups/group_service.dart';
+
+/// Qué se estaba haciendo cuando falló: el mismo motivo se explica distinto.
+enum GroupTask {
+  /// Poner al día el grupo en segundo plano.
+  sync,
+
+  /// Crear un grupo, crear o anular un código, unirse.
+  signUp,
+
+  /// Unirse: un «ya no eres miembro» aquí es un veto.
+  join,
+
+  /// Quitar a alguien, salir o borrar.
+  manage,
+}
+
+/// Frase para cada motivo de fallo: qué pasó y qué se puede hacer. Nunca un
+/// texto genérico, y nunca el nombre del servicio.
+String groupErrorText(
+  BuildContext context,
+  GroupError e, {
+  GroupTask task = GroupTask.sync,
+  DateTime? now,
+}) {
+  final l = context.loc;
+  return switch (e) {
+    GroupError.notConfigured => l.grupos_err_not_configured,
+    GroupError.offline => l.grupos_err_offline,
+    GroupError.server || GroupError.invalidResponse => l.grupos_err_server,
+    GroupError.tooLarge => l.grupos_err_too_large,
+    GroupError.quota => switch (task) {
+        GroupTask.signUp || GroupTask.join => l.grupos_err_quota_signup,
+        GroupTask.manage =>
+          l.grupos_err_quota_manage(groupQuotaHour(context, now: now)),
+        GroupTask.sync =>
+          l.grupos_err_quota(groupQuotaHour(context, now: now)),
+      },
+    GroupError.gone => l.grupos_err_gone,
+    GroupError.expelled => task == GroupTask.join
+        ? l.grupos_err_banned
+        : l.grupos_err_expelled,
+    GroupError.badCode => l.grupos_err_bad_code,
+    GroupError.codeExpired => l.grupos_err_code_expired,
+    GroupError.full => l.grupos_err_full(GroupService.maxMembers),
+    GroupError.notOwner => l.grupos_err_not_owner,
+  };
+}
+
+/// Cuándo vuelve el servicio tras agotarse el límite del día: la medianoche
+/// del Pacífico, en la hora de este aparato.
+///
+/// Es un cálculo de la pantalla mientras el servicio no exponga `quotaUntil`.
+DateTime groupQuotaRenewal(DateTime now) {
+  final utc = now.toUtc();
+  // Horario de verano de EE. UU.: del segundo domingo de marzo al primero de
+  // noviembre, a las 2:00 locales (10:00 y 9:00 UTC).
+  DateTime sunday(int year, int month, int nth) {
+    final first = DateTime.utc(year, month, 1);
+    final toSunday = (DateTime.sunday - first.weekday) % 7;
+    return DateTime.utc(year, month, 1 + toSunday + 7 * (nth - 1));
+  }
+
+  bool summer(DateTime t) {
+    final start = sunday(t.year, 3, 2).add(const Duration(hours: 10));
+    final end = sunday(t.year, 11, 1).add(const Duration(hours: 9));
+    return !t.isBefore(start) && t.isBefore(end);
+  }
+
+  final offset = Duration(hours: summer(utc) ? 7 : 8);
+  final pacific = utc.subtract(offset);
+  final midnight =
+      DateTime.utc(pacific.year, pacific.month, pacific.day + 1).add(offset);
+  return midnight.toLocal();
+}
+
+/// «3:00», en el formato de hora del aparato.
+String groupQuotaHour(BuildContext context, {DateTime? now}) =>
+    groupTime(context, groupQuotaRenewal(now ?? DateTime.now()));
+
+String groupTime(BuildContext context, DateTime date) =>
+    MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+
+/// «hace 2 h»: la antigüedad de lo último que se supo del grupo.
+String groupAge(AppLocalizations l, Duration age) {
+  if (age.inMinutes < 1) return l.grupos_age_now;
+  if (age.inHours < 1) return l.grupos_age_minutes(age.inMinutes);
+  if (age.inDays < 1) return l.grupos_age_hours(age.inHours);
+  return l.grupos_age_days(age.inDays);
+}
+
+/// «Caduca en 47 h».
+String groupExpiry(AppLocalizations l, Duration left) {
+  if (left.inHours >= 1) return l.grupos_expires_hours(left.inHours);
+  final minutes = left.inMinutes < 1 ? 1 : left.inMinutes;
+  return l.grupos_expires_minutes(minutes);
+}
+
+/// Dice algo en voz alta a quien usa lector de pantalla.
+void groupAnnounce(BuildContext context, String message) {
+  // ignore: deprecated_member_use
+  SemanticsService.announce(message, Directionality.of(context));
+}
+
+/// Pantalla con título. En el móvil lleva flecha de volver; en TV vuelve ATRÁS.
+class GroupPage extends StatelessWidget {
+  const GroupPage({super.key, required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => RensiScreen(
+        child: Builder(builder: (context) {
+          final m = RensiMetrics.of(context);
+          return SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      m.marginH, m.marginV, m.marginH, RensiSpace.s3),
+                  child: Row(children: [
+                    if (!m.isTv)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                            end: RensiSpace.s2),
+                        child: RensiIconButton(
+                          icon: RensiIcons.back,
+                          label: MaterialLocalizations.of(context)
+                              .backButtonTooltip,
+                          filled: false,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                      ),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: RensiType.of(context).title,
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+                Expanded(child: child),
+              ],
+            ),
+          );
+        }),
+      );
+}
+
+/// Lista de filas centrada y con ancho legible.
+class GroupList extends StatelessWidget {
+  const GroupList({super.key, required this.children, this.controller});
+
+  final List<Widget> children;
+  final ScrollController? controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = RensiMetrics.of(context);
+    return Align(
+      alignment: AlignmentDirectional.topStart,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: ListView(
+          controller: controller,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, m.marginV),
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// Espera con rótulo: ninguna pasa de un segundo sin decir qué se hace.
+class GroupBusy extends StatelessWidget {
+  const GroupBusy({super.key, required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Semantics(
+          liveRegion: true,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const RensiLoadingDots(),
+            const SizedBox(height: RensiSpace.s4),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s5),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: RensiType.of(context).bodyLarge,
+              ),
+            ),
+          ]),
+        ),
+      );
+}
+
+/// Un aviso dentro de la pantalla: texto, nunca solo color. Con [error] se
+/// lee en voz alta al aparecer.
+class GroupNotice extends StatelessWidget {
+  const GroupNotice(this.text,
+      {super.key, this.error = false, this.icon, this.live = true});
+
+  final String text;
+  final bool error;
+  final IconData? icon;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    final t = RensiType.of(context);
+    return Semantics(
+      liveRegion: live,
+      container: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: RensiSpace.s3),
+        padding: const EdgeInsets.all(RensiSpace.s3),
+        decoration: BoxDecoration(
+          color: c.surface2,
+          borderRadius: RensiRadius.containerAll,
+          border: Border.all(color: error ? c.error : c.hairline),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: RensiSpace.s3),
+            child: ExcludeSemantics(
+              child: Icon(
+                icon ?? (error ? RensiIcons.error : RensiIcons.info),
+                size: 24,
+                color: error ? c.errorText : c.text2,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(text,
+                style: t.bodyLarge
+                    .copyWith(color: error ? c.errorText : c.text)),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// El código de invitación, lo más grande de la pantalla: dos bloques de
+/// cuatro, siempre de izquierda a derecha y leído carácter a carácter.
+///
+/// Con menos de ocho caracteres enseña los huecos que faltan.
+class GroupCodeView extends StatelessWidget {
+  const GroupCodeView(this.code, {super.key, this.size, this.live = false});
+
+  final String code;
+
+  /// Alto de letra; por defecto 52 en TV y 40 en el resto.
+  final double? size;
+
+  /// Anuncia cada cambio (mientras se escribe).
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    final c = RensiColors.of(context);
+    final m = RensiMetrics.of(context);
+    final font = size ?? (m.isTv ? 52.0 : 40.0);
+    final chars = code.split('');
+    final style = RensiType.of(context).bodyLarge.copyWith(
+          fontSize: font,
+          height: 1.15,
+          fontWeight: FontWeight.w700,
+          color: c.text,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
+    Widget cell(int i) => Container(
+          width: font * 0.82,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                width: 3,
+                color: i < chars.length
+                    ? c.text2
+                    : i == chars.length
+                        ? c.accent
+                        : c.hairline2,
+              ),
+            ),
+          ),
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          child: Text(i < chars.length ? chars[i] : ' ', style: style),
+        );
+    final complete = chars.length >= GroupCode.length;
+    final spoken = chars.join(' ');
+    return Semantics(
+      label: complete
+          ? spoken
+          : chars.isEmpty
+              ? l.grupos_code_progress(0, GroupCode.length)
+              : '$spoken. ${l.grupos_code_progress(chars.length, GroupCode.length)}',
+      liveRegion: live,
+      child: ExcludeSemantics(
+        // El código no se invierte en los idiomas de derecha a izquierda.
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            // A tamaño fijo: ya es lo más grande de la pantalla, y ampliado
+            // dejaría de caber entero.
+            child: MediaQuery.withNoTextScaling(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                for (var i = 0; i < 4; i++) cell(i),
+                SizedBox(width: font * 0.45),
+                for (var i = 4; i < 8; i++) cell(i),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Inicial del miembro en un círculo. Todos iguales: nada depende del color.
+class GroupInitial extends StatelessWidget {
+  const GroupInitial(this.name, {super.key});
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    final t = name.trim();
+    return ExcludeSemantics(
+      child: Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c.surface3,
+          shape: BoxShape.circle,
+          border: Border.all(color: c.hairline2),
+        ),
+        // ignore: avoid_unnecessary_containers
+        child: t.isEmpty
+            ? Icon(RensiIcons.person, size: 22, color: c.text2)
+            : MediaQuery.withNoTextScaling(
+                child: Text(
+                  t.characters.first.toUpperCase(),
+                  style: RensiType.of(context)
+                      .heading
+                      .copyWith(color: c.text),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// «Qué ven los demás de ti», tal cual se enseña antes de crear o unirse.
+class GroupPrivacyText extends StatelessWidget {
+  const GroupPrivacyText({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    Widget line(String s) => Padding(
+          padding: const EdgeInsets.only(top: RensiSpace.s2),
+          child: Text(s, style: t.bodyLarge.copyWith(color: c.text2)),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(l.grupos_privacy_title, style: t.heading),
+        ),
+        line(l.grupos_privacy_seen),
+        line(l.grupos_privacy_never),
+        line(l.grupos_privacy_pause),
+      ],
+    );
+  }
+}
+
+/// Diálogo con «Qué ven los demás de ti».
+Future<void> showGroupPrivacy(BuildContext context) {
+  final l = context.loc;
+  return showRensiDialog<bool>(
+    context,
+    title: l.grupos_privacy_title,
+    message: [
+      l.grupos_privacy_seen,
+      l.grupos_privacy_never,
+      l.grupos_privacy_pause,
+    ].join('\n\n'),
+    actions: [
+      RensiDialogAction(label: l.grupos_understood, value: true),
+    ],
+  );
+}

@@ -1,0 +1,685 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/groups/group_create_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_fields.dart';
+import 'package:rensi_iptv/screens/groups/group_invite_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_join_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_ui.dart';
+import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/groups/group_service.dart';
+import 'package:rensi_iptv/services/groups/group_store.dart';
+
+/// Una fila que otra parte de la app añade a «Mi grupo» (la lista del grupo,
+/// la actividad…), sin tocar esta pantalla.
+class GroupHomeEntry {
+  const GroupHomeEntry({
+    required this.id,
+    required this.title,
+    required this.open,
+    this.subtitle,
+    this.icon,
+  });
+
+  /// Para la clave de la fila: `f:grupo:<id>`.
+  final String id;
+  final String Function(AppLocalizations l) title;
+  final String? Function(AppLocalizations l, GroupService service)? subtitle;
+  final IconData? icon;
+  final Future<void> Function(BuildContext context, GroupService service) open;
+}
+
+/// Algo que se puede hacer con un miembro desde su ficha («Ver su actividad»,
+/// «Seguir donde lo dejó»), que aporta otra parte de la app.
+class GroupMemberAction {
+  const GroupMemberAction({
+    required this.id,
+    required this.label,
+    required this.run,
+    this.visible,
+  });
+
+  final String id;
+  final String Function(AppLocalizations l, GroupMember member) label;
+  final bool Function(GroupService service, GroupMember member)? visible;
+  final Future<void> Function(
+      BuildContext context, GroupService service, GroupMember member) run;
+}
+
+/// «Mi grupo»: sin grupo, crear o unirse; con grupo, las personas, mi nombre,
+/// lo que comparto, invitar y salir o borrar.
+class GroupHomeScreen extends StatefulWidget {
+  const GroupHomeScreen({
+    super.key,
+    required this.service,
+    this.entries,
+    this.memberActions,
+    this.now,
+    this.initialCode,
+  });
+
+  final GroupService service;
+
+  /// Por defecto, [extraEntries].
+  final List<GroupHomeEntry>? entries;
+
+  /// Por defecto, [extraMemberActions].
+  final List<GroupMemberAction>? memberActions;
+  final DateTime Function()? now;
+
+  /// Un código que llegó por un enlace: abre «Unirme» ya relleno.
+  final String? initialCode;
+
+  /// Lo que otras partes de la app enchufan aquí al arrancar.
+  static final List<GroupHomeEntry> extraEntries = [];
+  static final List<GroupMemberAction> extraMemberActions = [];
+
+  @override
+  State<GroupHomeScreen> createState() => _GroupHomeScreenState();
+}
+
+class _GroupHomeScreenState extends State<GroupHomeScreen> {
+  GroupService get _s => widget.service;
+  DateTime get _now => (widget.now ?? DateTime.now)();
+
+  bool _loading = true;
+
+  /// Por qué se acabó el grupo; se enseña una vez.
+  GroupError? _ended;
+
+  /// Algo que se pidió aquí (quitar, salir, borrar) y falló.
+  GroupError? _failed;
+  String? _working;
+  Set<String> _known = {};
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _s.addListener(_onService);
+    // «datos de hace 2 h» avanza solo.
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+    unawaited(_start());
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    _s.removeListener(_onService);
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    try {
+      await _s.load();
+    } catch (_) {
+      // Sin lo guardado se enseña «sin grupo»; no hay nada más que hacer.
+    }
+    if (!mounted) return;
+    _known = _otherIds();
+    _takeEnded();
+    setState(() => _loading = false);
+    final code = widget.initialCode;
+    if (code != null && code.isNotEmpty && !_s.hasGroup && _s.isConfigured) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_join(code));
+      });
+    }
+    _syncOnce();
+  }
+
+  /// Una puesta al día al entrar; no hay botón para repetirla a mano en la TV.
+  /// Con el límite del día agotado no se pide nada hasta que vuelva.
+  void _syncOnce({bool full = false}) {
+    if (!_s.hasGroup || !_s.isConfigured) return;
+    if (_s.error == GroupError.quota) {
+      final last = _s.lastAt;
+      if (last == null || _now.isBefore(groupQuotaRenewal(last))) return;
+    }
+    unawaited(_s.sync(full: full));
+  }
+
+  Set<String> _otherIds() => {
+        for (final m in _s.members)
+          if (!m.isMe) m.id,
+      };
+
+  void _takeEnded() {
+    final ended = _s.ended;
+    if (ended == null) return;
+    _ended = ended;
+    _s.ended = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        groupAnnounce(context, groupErrorText(context, ended));
+      }
+    });
+  }
+
+  void _onService() {
+    if (!mounted) return;
+    _takeEnded();
+    // «Ana se ha unido»: quien aparece mientras se mira la pantalla.
+    final now = _otherIds();
+    if (_s.hasGroup && !_loading) {
+      final l = context.loc;
+      for (final m in _s.members) {
+        if (!m.isMe && !_known.contains(m.id) && m.name.isNotEmpty) {
+          final text = l.grupos_member_joined(m.name);
+          RensiToast.show(context, text, icon: RensiIcons.person);
+          groupAnnounce(context, text);
+        }
+      }
+    }
+    _known = now;
+    setState(() {});
+  }
+
+  Future<T?> _push<T>(Widget screen) => Navigator.of(context)
+      .push<T>(MaterialPageRoute(builder: (_) => screen));
+
+  Future<void> _create() async {
+    setState(() => _ended = null);
+    final created = await _push<bool>(GroupCreateScreen(service: _s));
+    if (created == true && mounted) {
+      _known = _otherIds();
+      // Un grupo de uno no sirve de nada: lo siguiente es invitar.
+      await _push<void>(GroupInviteScreen(service: _s));
+    }
+  }
+
+  Future<void> _join([String? code]) async {
+    setState(() => _ended = null);
+    await _push<bool>(GroupJoinScreen(service: _s, initialCode: code));
+    if (mounted) _known = _otherIds();
+  }
+
+  Future<void> _invite() async {
+    await _push<void>(GroupInviteScreen(service: _s));
+    if (mounted) _syncOnce();
+  }
+
+  /// Algo que necesita al servicio: con rótulo mientras dura y con su motivo
+  /// si falla.
+  Future<bool> _run(String label, Future<void> Function() action,
+      {String? done}) async {
+    if (_working != null) return false;
+    setState(() {
+      _working = label;
+      _failed = null;
+    });
+    GroupError? error;
+    try {
+      await action();
+    } on GroupException catch (e) {
+      error = e.error;
+    } catch (_) {
+      error = GroupError.invalidResponse;
+    }
+    if (!mounted) return error == null;
+    setState(() {
+      _working = null;
+      _failed = error;
+    });
+    if (error != null) {
+      groupAnnounce(
+          context, groupErrorText(context, error, task: GroupTask.manage));
+    } else if (done != null) {
+      RensiToast.show(context, done, icon: RensiIcons.check);
+      groupAnnounce(context, done);
+    }
+    return error == null;
+  }
+
+  Future<void> _editNick() async {
+    final l = context.loc;
+    final nick = await showGroupNickEditor(context, _s.membership?.nick ?? '');
+    if (nick == null || !mounted) return;
+    await _s.setNick(nick);
+    if (!mounted) return;
+    RensiToast.show(context, l.grupos_nick_saved, icon: RensiIcons.check);
+    _syncOnce();
+  }
+
+  Future<void> _setShare(bool share) async {
+    final l = context.loc;
+    await _s.setShare(share);
+    if (!mounted) return;
+    final text = share ? l.grupos_share_resumed : l.grupos_share_paused;
+    RensiToast.show(context, text, icon: RensiIcons.check);
+    groupAnnounce(context, text);
+    _syncOnce();
+  }
+
+  Future<void> _expel(GroupMember member) async {
+    final l = context.loc;
+    final name = _nameOf(l, member);
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: l.grupos_expel_title(name),
+      message: l.grupos_expel_body(name),
+      actions: [
+        RensiDialogAction(label: l.grupos_cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: l.grupos_expel,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    _known.remove(member.id);
+    await _run(l.grupos_expelling(name), () => _s.expel(member.id),
+        done: l.grupos_expelled_done(name));
+  }
+
+  Future<void> _leave() async {
+    final l = context.loc;
+    final name = _s.membership?.name ?? '';
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: l.grupos_leave_title,
+      message: l.grupos_leave_body,
+      actions: [
+        RensiDialogAction(label: l.grupos_cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: l.grupos_leave,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    await _run(l.grupos_leaving, _s.leave, done: l.grupos_left_done(name));
+  }
+
+  Future<void> _delete() async {
+    final l = context.loc;
+    final others = _s.members.length - 1;
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: l.grupos_delete_title,
+      message: others > 0
+          ? l.grupos_delete_body(others)
+          : l.grupos_delete_body_alone,
+      actions: [
+        RensiDialogAction(label: l.grupos_cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: l.grupos_delete,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    await _run(l.grupos_deleting, _s.deleteGroup, done: l.grupos_deleted_done);
+  }
+
+  String _nameOf(AppLocalizations l, GroupMember m) =>
+      m.name.trim().isEmpty ? l.grupos_member_unnamed : m.name;
+
+  /// Lo que se sabe de un miembro, en palabras.
+  String _about(AppLocalizations l, GroupMember m) {
+    final parts = <String>[
+      if (m.isMe) l.grupos_member_you,
+      if (m.isOwner) l.grupos_member_owner,
+      if (m.devices.length == 1)
+        m.devices.first
+      else if (m.devices.length > 1)
+        l.grupos_member_devices(m.devices.length),
+    ];
+    final state = switch (m.state) {
+      GroupPeerState.newer => l.grupos_member_newer,
+      GroupPeerState.damaged => l.grupos_member_damaged,
+      GroupPeerState.ok => m.share ? null : (m.isMe
+          ? l.grupos_member_paused_me
+          : l.grupos_member_paused),
+    };
+    return [parts.join(' · '), if (state != null) state]
+        .where((s) => s.isNotEmpty)
+        .join(' · ');
+  }
+
+  Future<void> _openMember(GroupMember member) async {
+    final l = context.loc;
+    final owner = _s.membership?.isOwner ?? false;
+    final extras = [
+      for (final a in widget.memberActions ?? GroupHomeScreen.extraMemberActions)
+        if (a.visible?.call(_s, member) ?? true) a,
+    ];
+    final name = _nameOf(l, member);
+    final choice = await showRensiDialog<String>(
+      context,
+      title: name,
+      message: [
+        _about(l, member),
+        if (member.state == GroupPeerState.newer) l.grupos_member_newer_help,
+        if (member.state == GroupPeerState.damaged)
+          l.grupos_member_damaged_help,
+        if (!owner && !member.isMe) l.grupos_member_only_owner,
+      ].where((s) => s.isNotEmpty).join('\n\n'),
+      actions: [
+        RensiDialogAction(label: l.grupos_close, value: '', autofocus: true),
+        for (final a in extras)
+          RensiDialogAction(label: a.label(l, member), value: 'x:${a.id}'),
+        if (owner && !member.isMe)
+          RensiDialogAction(
+            label: l.grupos_expel,
+            value: 'expel',
+            style: RensiButtonStyle.destructive,
+          ),
+      ],
+    );
+    if (!mounted || choice == null || choice.isEmpty) return;
+    if (choice == 'expel') return _expel(member);
+    for (final a in extras) {
+      if ('x:${a.id}' == choice) return a.run(context, _s, member);
+    }
+  }
+
+  // ── Lo que se ve ──────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    final working = _working;
+    final Widget body;
+    if (_loading) {
+      body = GroupBusy(label: l.grupos_loading);
+    } else if (working != null) {
+      body = GroupBusy(label: working);
+    } else if (!_s.isConfigured) {
+      body = RensiStateView.error(
+        icon: RensiIcons.info,
+        message: l.grupos_err_not_configured,
+        actionLabel: l.grupos_back,
+        onAction: () => Navigator.of(context).pop(),
+      );
+    } else if (!_s.hasGroup) {
+      body = _noGroup(context);
+    } else {
+      body = _group(context);
+    }
+    return PopScope(
+      canPop: working == null,
+      child: GroupPage(
+        title: _s.hasGroup && (_s.membership?.name ?? '').isNotEmpty
+            ? _s.membership!.name
+            : l.grupos_title,
+        child: body,
+      ),
+    );
+  }
+
+  Widget _noGroup(BuildContext context) {
+    final l = context.loc;
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final ended = _ended;
+    return GroupList(children: [
+      if (ended != null)
+        GroupNotice(
+          groupErrorText(context, ended),
+          key: const ValueKey('f:grupo:terminado'),
+          icon: RensiIcons.info,
+        ),
+      if (_failed != null)
+        GroupNotice(
+          groupErrorText(context, _failed!, task: GroupTask.manage),
+          key: const ValueKey('f:grupo:fallo'),
+          error: true,
+        ),
+      Text(l.grupos_intro, style: t.bodyLarge),
+      const SizedBox(height: RensiSpace.s2),
+      Text(l.grupos_intro_own, style: t.bodyLarge.copyWith(color: c.text2)),
+      const SizedBox(height: RensiSpace.s5),
+      Wrap(spacing: RensiSpace.s2, runSpacing: RensiSpace.s2, children: [
+        RensiButton.primary(
+          key: const ValueKey('f:grupo:crear'),
+          label: l.grupos_create,
+          autofocus: true,
+          onPressed: () => unawaited(_create()),
+        ),
+        RensiButton(
+          key: const ValueKey('f:grupo:unirme'),
+          label: l.grupos_join_title,
+          onPressed: () => unawaited(_join()),
+        ),
+        RensiButton(
+          key: const ValueKey('f:grupo:privacidad'),
+          label: l.grupos_privacy_title,
+          onPressed: () => unawaited(showGroupPrivacy(context)),
+        ),
+      ]),
+    ]);
+  }
+
+  /// Cómo está la conexión con el grupo, siempre en palabras.
+  Widget? _status(BuildContext context) {
+    final l = context.loc;
+    final error = _s.error;
+    final last = _s.lastAt;
+    final age = last == null ? null : groupAge(l, _now.difference(last));
+    if (error == null) return null;
+    final text = switch (error) {
+      GroupError.offline => age == null
+          ? l.grupos_status_offline
+          : l.grupos_status_offline_age(age),
+      GroupError.quota => groupErrorText(context, error, now: _now),
+      _ => age == null
+          ? groupErrorText(context, error)
+          : l.grupos_status_stale(groupErrorText(context, error), age),
+    };
+    return GroupNotice(
+      text,
+      key: const ValueKey('f:grupo:estado'),
+      icon: error == GroupError.offline ? RensiIcons.offline : RensiIcons.info,
+    );
+  }
+
+  Widget _group(BuildContext context) {
+    final l = context.loc;
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final m = _s.membership!;
+    final members = _s.members;
+    final owner = members.where((x) => x.isOwner).firstOrNull;
+    final status = _status(context);
+    final entries = widget.entries ?? GroupHomeScreen.extraEntries;
+    final alone = members.length <= 1;
+    final list = GroupList(children: [
+      if (_failed != null)
+        GroupNotice(
+          groupErrorText(context, _failed!, task: GroupTask.manage),
+          key: const ValueKey('f:grupo:fallo'),
+          error: true,
+        ),
+      if (status != null) status,
+      if (_s.isRunning && status == null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: RensiSpace.s2),
+          child: Text(l.grupos_status_syncing,
+              style: t.body.copyWith(color: c.text2)),
+        ),
+      if (alone) ...[
+        Text(l.grupos_alone, style: t.bodyLarge),
+        const SizedBox(height: RensiSpace.s3),
+      ],
+      if (m.isOwner)
+        RensiListRow(
+          key: const ValueKey('f:grupo:invitar'),
+          icon: RensiIcons.add,
+          title: l.grupos_invite_title,
+          subtitle: members.length >= GroupService.maxMembers
+              ? l.grupos_err_full(GroupService.maxMembers)
+              : l.grupos_invite_row_help,
+          subtitleLines: 2,
+          chevron: true,
+          autofocus: true,
+          onPressed: () => unawaited(_invite()),
+        )
+      else
+        Padding(
+          padding: const EdgeInsets.only(bottom: RensiSpace.s2),
+          child: Text(
+            owner == null || owner.name.isEmpty
+                ? l.grupos_invite_ask_owner
+                : l.grupos_invite_ask(owner.name),
+            style: t.bodyLarge.copyWith(color: c.text2),
+          ),
+        ),
+      for (final e in entries)
+        RensiListRow(
+          key: ValueKey('f:grupo:${e.id}'),
+          icon: e.icon,
+          title: e.title(l),
+          subtitle: e.subtitle?.call(l, _s),
+          chevron: true,
+          onPressed: () => unawaited(e.open(context, _s)),
+        ),
+      RensiRowGroup(
+        title: l.grupos_members_of(members.length, GroupService.maxMembers),
+        flat: true,
+        children: [
+          for (final (i, member) in members.indexed)
+            RensiListRow(
+              key: ValueKey('f:grupo:miembro:${member.id}'),
+              leading: GroupInitial(member.name),
+              title: _nameOf(l, member),
+              subtitle: _about(l, member),
+              subtitleLines: 2,
+              autofocus: !m.isOwner && i == 0,
+              onPressed: () => unawaited(
+                  member.isMe ? _editNick() : _openMember(member)),
+            ),
+        ],
+      ),
+      RensiRowGroup(title: l.grupos_section_me, flat: true, children: [
+        RensiListRow(
+          key: const ValueKey('f:grupo:apodo'),
+          icon: RensiIcons.edit,
+          title: l.grupos_nick_label,
+          value: m.nick,
+          onPressed: () => unawaited(_editNick()),
+        ),
+        RensiListRow.toggle(
+          key: const ValueKey('f:grupo:pausar'),
+          title: l.grupos_pause_share,
+          subtitle: m.share
+              ? l.grupos_pause_share_off_help
+              : l.grupos_pause_share_on_help,
+          subtitleLines: 3,
+          on: !m.share,
+          onChanged: (paused) => unawaited(_setShare(!paused)),
+        ),
+        RensiListRow(
+          key: const ValueKey('f:grupo:privacidad'),
+          icon: RensiIcons.info,
+          title: l.grupos_privacy_title,
+          chevron: true,
+          onPressed: () => unawaited(showGroupPrivacy(context)),
+        ),
+      ]),
+      RensiRowGroup(title: l.grupos_section_group, flat: true, children: [
+        if (m.isOwner)
+          RensiListRow(
+            key: const ValueKey('f:grupo:borrar'),
+            title: l.grupos_delete,
+            subtitle: l.grupos_delete_help,
+            subtitleLines: 2,
+            destructive: true,
+            onPressed: () => unawaited(_delete()),
+          )
+        else
+          RensiListRow(
+            key: const ValueKey('f:grupo:salir'),
+            title: l.grupos_leave,
+            subtitle: l.grupos_leave_help,
+            subtitleLines: 2,
+            destructive: true,
+            onPressed: () => unawaited(_leave()),
+          ),
+      ]),
+    ]);
+    if (RensiMetrics.of(context).isTv) return list;
+    // En el teléfono, tirar hacia abajo pone al día; salvo con el límite
+    // agotado, que no se gasta nada.
+    return RefreshIndicator(
+      onRefresh: () async => _syncOnce(full: true),
+      child: list,
+    );
+  }
+}
+
+/// Pide «Tu nombre en el grupo». Devuelve el nuevo, o null si no cambia.
+Future<String?> showGroupNickEditor(BuildContext context, String current) =>
+    Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => _NickScreen(current: current)),
+    );
+
+class _NickScreen extends StatefulWidget {
+  const _NickScreen({required this.current});
+  final String current;
+
+  @override
+  State<_NickScreen> createState() => _NickScreenState();
+}
+
+class _NickScreenState extends State<_NickScreen> {
+  late final _nick = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _nick.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final next = clipGroupText(_nick.text, GroupService.maxNick);
+    if (next.isEmpty) return;
+    Navigator.of(context).pop(next == widget.current ? null : next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    final tv = RensiMetrics.of(context).isTv;
+    return GroupPage(
+      title: l.grupos_nick_label,
+      child: GroupList(children: [
+        Text(l.grupos_nick_help, style: t.bodyLarge.copyWith(color: c.text2)),
+        const SizedBox(height: RensiSpace.s4),
+        GroupTextField(
+          key: const ValueKey('f:grupo-apodo:campo'),
+          controller: _nick,
+          label: l.grupos_nick_label,
+          maxLength: GroupService.maxNick,
+          autofocus: true,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: tv ? null : _save,
+          error: _nick.text.trim().isEmpty ? l.grupos_nick_empty : null,
+        ),
+        const SizedBox(height: RensiSpace.s4),
+        Wrap(spacing: RensiSpace.s2, runSpacing: RensiSpace.s2, children: [
+          RensiButton.primary(
+            key: const ValueKey('f:grupo-apodo:guardar'),
+            label: l.grupos_save,
+            onPressed: _nick.text.trim().isEmpty ? null : _save,
+          ),
+          RensiButton(
+            key: const ValueKey('f:grupo-apodo:cancelar'),
+            label: l.grupos_cancel,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ]),
+      ]),
+    );
+  }
+}

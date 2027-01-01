@@ -1,0 +1,63 @@
+import 'package:rensi_iptv/services/groups/group_crypto.dart';
+
+/// El enlace de invitación: una página web pública que enseña el código y
+/// ofrece abrir la app. La publica quien distribuye la app; sin ella no hay
+/// enlace y se comparte solo el código.
+///
+/// El código viaja en el fragmento (`#K7QM2XRD`): el navegador no lo manda al
+/// servidor y no queda en ningún registro.
+class GroupInviteLinks {
+  const GroupInviteLinks([this.base = _fromBuild]);
+
+  /// Dirección `https` de la página, sin fragmento. Vacía = no hay página.
+  final String base;
+
+  static const _fromBuild = String.fromEnvironment('GRUPOS_INVITE_URL');
+
+  /// El que usan las pantallas. Sustituible en los tests.
+  static GroupInviteLinks current = const GroupInviteLinks();
+
+  bool get available => linkFor('00000000') != null;
+
+  /// El enlace para [code]; null si no hay página publicada.
+  Uri? linkFor(String code) {
+    final uri = Uri.tryParse(base.trim());
+    if (uri == null || !uri.isScheme('https') || uri.host.isEmpty) return null;
+    return uri.replace(fragment: code);
+  }
+
+  /// El código que hay en [text]: un código suelto (con o sin guion), lo que
+  /// lleva un QR, un enlace de invitación o el mensaje entero que se
+  /// compartió. Null si no hay ninguno.
+  static String? codeIn(String text) {
+    final whole = GroupCode.parse(text);
+    if (whole != null) return whole;
+    // El enlace primero: es lo menos ambiguo de un mensaje.
+    for (final m in RegExp(r'https?://\S+').allMatches(text)) {
+      final fragment = Uri.tryParse(m.group(0)!)?.fragment ?? '';
+      final code = GroupCode.parse(fragment);
+      if (code != null) return code;
+    }
+    final prefixed = RegExp(
+      '${RegExp.escape(GroupCode.qrPrefix)}([0-9A-Za-z-]{8,9})',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (prefixed != null) {
+      final code = GroupCode.parse(prefixed.group(1)!);
+      if (code != null) return code;
+    }
+    // Un código escrito como se enseña: XXXX-XXXX, o los ocho seguidos en
+    // mayúsculas. Una palabra cualquiera de ocho letras no cuenta.
+    for (final m in RegExp(r'(?<![0-9A-Za-z])([0-9A-Za-z]{4})-([0-9A-Za-z]{4})(?![0-9A-Za-z])')
+        .allMatches(text)) {
+      final code = GroupCode.parse('${m.group(1)}${m.group(2)}');
+      if (code != null) return code;
+    }
+    for (final m
+        in RegExp(r'(?<![0-9A-Za-z])[0-9A-Z]{8}(?![0-9A-Za-z])').allMatches(text)) {
+      final code = GroupCode.parse(m.group(0)!);
+      if (code != null && RegExp(r'\d').hasMatch(code)) return code;
+    }
+    return null;
+  }
+}
