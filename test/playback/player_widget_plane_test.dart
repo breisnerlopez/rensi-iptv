@@ -1649,7 +1649,8 @@ void main() {
       expect(salida(), containsPair('salida', 'gpu'));
       expect(salida(), containsPair('hwdec', 'mediacodec'));
       expect(engine.commands.last, isNot('set deinterlace yes'));
-      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+          reason: 'el flujo abierto sigue: ni otra conexión ni corte de sonido');
       expect(find.byType(PlaneVideoView), findsOneWidget);
       expect(await recordados(), [clave(canal)]);
       expect(registro(), ['entrelazado modo=copia motivo=detectado']);
@@ -1686,7 +1687,9 @@ void main() {
             'interlaced_channels': [clave(canal)]
           });
       LiveEvents.instance.clear();
+      engine.ordenes.clear();
       await campos(t, canal, false);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
       expect(abiertos(), 2);
       expect(salida(), isNot(contains('salida')));
       expect(await recordados(), isEmpty);

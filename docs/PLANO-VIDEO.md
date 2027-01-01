@@ -105,7 +105,7 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
       canal HLS o con el relevo apagado no se detecta.
     - **Qué se hace:** solo en directo, en el plano de una TV MediaTek, con el decodificador en «Automático» y el ajuste
       «Evitar parpadeos en canales entrelazados» (`interlaced_copy`, encendido de fábrica). La primera vez se remonta
-      la salida **una vez** con el canal abierto; el canal queda apuntado (`interlaced_channels`: un resumen de lista + id, 300 como
+      la salida **una vez** con el canal abierto, sin reabrir el flujo (ni otra conexión con el proveedor); el canal queda apuntado (`interlaced_channels`: un resumen de lista + id, 300 como
       mucho, no viaja en la copia) y las siguientes veces abre ya pintando mpv, también al zapear. Al salir a otro canal se
       vuelve al plano directo. Si un canal apuntado abre progresivo, se olvida y vuelve al directo. Un cambio por
       canal elegido, nunca de vuelta a mitad. Si el cambio a entrelazado llega a mitad de emisión con el usuario en

@@ -100,4 +100,66 @@ void main() {
       LiveRelay.closeOwner(owner);
     }, timeout: const Timeout(Duration(seconds: 60)));
   }
+
+  test('cambiar quién pinta no reabre el flujo: el vídeo vuelve solo, con una '
+      'sola conexión al proveedor', () async {
+    final server = await canal('directo_entrelazado.ts');
+    var connections = 0;
+    final counting = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => counting.close(force: true));
+    // Delante del canal, solo para contar las veces que se le pide.
+    counting.listen((r) async {
+      connections++;
+      final c = HttpClient();
+      final up = await (await c.getUrl(
+              Uri.parse('http://127.0.0.1:${server.port}/u/p/1')))
+          .close();
+      r.response.headers.contentType = ContentType('video', 'mp2t');
+      r.response.bufferOutput = false;
+      try {
+        await r.response.addStream(up);
+      } catch (_) {
+      } finally {
+        c.close(force: true);
+      }
+    });
+    final url = 'http://127.0.0.1:${counting.port}/u/p/1';
+    final owner = LiveRelay.newOwner();
+    MediaKit.ensureInitialized();
+    final player = Player();
+    addTearDown(player.dispose);
+    final mpv = player.platform as NativePlayer;
+    await mpv.setProperty('ao', 'null');
+    await mpv.setProperty('vo', 'null');
+    await mpv.setProperty('hwdec', 'no');
+    await player.open(Media(LiveRelay.urlFor(url, owner: owner)), play: true);
+    await mpv.setProperty('vid', 'auto');
+    Future<double> frames() async =>
+        double.tryParse(await MpvProperties.read(
+            player, 'estimated-frame-number')) ??
+        -1;
+    Future<bool> painting() async {
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        if (await MpvProperties.read(player, 'video-frame-info/interlaced') ==
+            'yes') {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    expect(await painting(), isTrue);
+    // Lo que hace el plano al soltarse y volver a engancharse.
+    await mpv.setProperty('vid', 'no');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(await MpvProperties.read(player, 'video-frame-info/interlaced'), '');
+    await mpv.setProperty('vid', 'auto');
+    expect(await painting(), isTrue, reason: 'el vídeo vuelve sin reabrir');
+    final before = await frames();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await frames(), greaterThan(before), reason: 'y sigue avanzando');
+    expect(connections, 1);
+    LiveRelay.closeOwner(owner);
+  }, timeout: const Timeout(Duration(seconds: 60)));
 }

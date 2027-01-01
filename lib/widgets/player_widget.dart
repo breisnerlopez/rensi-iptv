@@ -3670,7 +3670,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Vuelve a elegir por dónde sale el vídeo, desde cero, y reabre en [start] (o
   /// donde iba). [software]: sin salir del plano, decodifica el procesador.
-  Future<void> _remountOutput([Duration? start, bool software = false]) async {
+  /// Sin [reopen], el flujo abierto sigue: solo cambia quién lo pinta (mpv
+  /// vuelve a crear el decodificador de vídeo, como al volver de INICIO), sin
+  /// otra conexión con el proveedor y sin cortar el sonido.
+  Future<void> _remountOutput(
+      [Duration? start, bool software = false, bool reopen = true]) async {
     final decoder = _decoder;
     final plane = _plane;
     _decoder = null;
@@ -3685,6 +3689,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     if (VideoDecoderSession.processStuck) return _onDecoderDead();
     setState(() {});
+    // Sin plano (cayó a textura) el vídeo no vuelve solo: ahí sí se reabre.
+    if (!reopen && _plane != null) return;
     await _reopenCurrent(startAt: start);
   }
 
@@ -3773,7 +3779,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       LiveEvents.instance
           .note('entrelazado', {'modo': 'directo', 'motivo': 'progresivo'});
     }
-    await _remountOutput(_resumePoint);
+    // El canal ya está abierto: no se vuelve a pedir al proveedor. Si así no
+    // llegara imagen, el vigilante del plano reintenta reabriendo.
+    await _remountOutput(_resumePoint, false, false);
   }
 
   /// Espera a que acabe la apertura en marcha. False si no acaba o se cerró.
