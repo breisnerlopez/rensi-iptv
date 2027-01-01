@@ -310,19 +310,29 @@ class _TvNewPinDialogState extends State<_TvNewPinDialog> {
   /// The first entry, once accepted; from then on the pad asks to repeat it.
   String? _chosen;
   String? _error;
+  final _firstKey = FocusNode(debugLabel: 'pin:1');
+
+  @override
+  void dispose() {
+    _firstKey.dispose();
+    super.dispose();
+  }
 
   void _submit() {
     final loc = context.loc;
     if (_chosen == null) {
+      if (_value.length < parentalPinMinLength) {
+        setState(() => _error = loc.foc_pin_too_short(parentalPinMinLength));
+        return;
+      }
       setState(() {
-        if (_value.length < parentalPinMinLength) {
-          _error = loc.foc_pin_too_short(parentalPinMinLength);
-        } else {
-          _chosen = _value;
-          _value = '';
-          _error = null;
-        }
+        _chosen = _value;
+        _value = '';
+        _error = null;
       });
+      _firstKey.requestFocus();
+    } else if (_value.isEmpty) {
+      return; // un OK de más en ✓ no tira lo elegido
     } else if (_value == _chosen) {
       Navigator.of(context).pop(_value);
     } else {
@@ -331,6 +341,7 @@ class _TvNewPinDialogState extends State<_TvNewPinDialog> {
         _value = '';
         _error = loc.foc_pin_mismatch;
       });
+      _firstKey.requestFocus();
     }
   }
 
@@ -344,6 +355,7 @@ class _TvNewPinDialogState extends State<_TvNewPinDialog> {
           : loc.foc_pin_repeat,
       error: _error,
       value: _value,
+      firstKey: _firstKey,
       onChanged: (v) => setState(() {
         _value = v;
         _error = null;
@@ -380,6 +392,7 @@ class _TvPinDialog extends StatelessWidget {
     this.error,
     this.busy = false,
     this.working = false,
+    this.firstKey,
   });
 
   final String title;
@@ -390,6 +403,7 @@ class _TvPinDialog extends StatelessWidget {
 
   /// Shows that it is checking; [busy] is also the wait after failing.
   final bool working;
+  final FocusNode? firstKey;
   final ValueChanged<String> onChanged;
   final VoidCallback onSubmit;
   final VoidCallback onCancel;
@@ -420,6 +434,7 @@ class _TvPinDialog extends StatelessWidget {
             const SizedBox(height: 3),
             TvPinPad(
               value: value,
+              firstKey: firstKey,
               onChanged: busy ? (_) {} : onChanged,
               onSubmit: busy ? () {} : onSubmit,
             ),
