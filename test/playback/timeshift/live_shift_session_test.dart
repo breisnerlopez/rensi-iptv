@@ -352,6 +352,21 @@ void main() {
     await s.dispose();
   });
 
+  test('si otro pisa el tope del índice (plano de vídeo: 96 MiB), se repone',
+      () async {
+    final s = make();
+    await s.applyOptions();
+    final mine = engine.props['demuxer-max-bytes'];
+    engine.end = 3;
+    await live(s, 5);
+    engine.props['demuxer-max-bytes'] = '96MiB';
+    await live(s, 21);
+    expect(engine.props['demuxer-max-bytes'], isNot('96MiB'));
+    expect(int.parse(engine.props['demuxer-max-bytes']!),
+        lessThanOrEqualTo(int.parse(mine!)));
+    await s.dispose();
+  });
+
   test('cambio de canal (archivo nuevo): lo guardado empieza de cero', () async {
     final s = make();
     await s.applyOptions();
