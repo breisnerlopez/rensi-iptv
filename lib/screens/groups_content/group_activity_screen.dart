@@ -356,7 +356,7 @@ class _Initial extends StatelessWidget {
   }
 }
 
-enum _Do { follow, open, undo, search }
+enum _Do { follow, open, undo, search, hide }
 
 /// La actividad de UNA persona, y desde ella «Seguir donde lo dejó {nombre}»,
 /// título a título y con deshacer. Nada de otros llega solo a mi «Seguir
@@ -583,12 +583,23 @@ class _GroupMemberActivityScreenState
                 titleLines: 2,
                 onPressed: () => Navigator.of(context).pop(_Do.undo),
               ),
+            // Solo en mi propia actividad: lo que los demás no han de ver.
+            if (mine)
+              RensiListRow(
+                key: const ValueKey('f:grp:act:ocultar'),
+                title: loc.grupos_hide_title,
+                subtitle: loc.grupos_hide_on,
+                subtitleLines: 2,
+                icon: RensiIcons.lock,
+                autofocus: target == null,
+                onPressed: () => Navigator.of(context).pop(_Do.hide),
+              ),
             if (target == null)
               RensiListRow(
                 key: const ValueKey('f:grp:act:buscar'),
                 title: loc.grp_lista_search,
                 icon: RensiIcons.search,
-                autofocus: true,
+                autofocus: !mine,
                 chevron: true,
                 onPressed: () => Navigator.of(context).pop(_Do.search),
               ),
@@ -604,6 +615,8 @@ class _GroupMemberActivityScreenState
         await _open(target!);
       case _Do.undo:
         await _undo(a.key);
+      case _Do.hide:
+        await _hide(a, title);
       case _Do.search:
         await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => SearchRedesign(
@@ -666,7 +679,8 @@ class _GroupMemberActivityScreenState
       for (final a in _service.activityOf(widget.memberId))
         if (cross.shows(a.key)) a,
     ];
-    if (items.isEmpty) {
+    final hidden = member.isMe ? _service.hidden.length : 0;
+    if (items.isEmpty && hidden == 0) {
       return _state(
           member.isMe
               ? loc.grp_act_mine_empty_title
@@ -685,11 +699,59 @@ class _GroupMemberActivityScreenState
             children: [
               for (final (n, a) in items.indexed)
                 _row(loc, a, cross.open[a.key], autofocus: n == 0),
+              if (hidden > 0)
+                RensiListRow(
+                  key: const ValueKey('f:grp:act:ocultos'),
+                  icon: RensiIcons.lock,
+                  title: loc.grupos_hidden_count(hidden),
+                  subtitle: loc.grupos_hidden_help,
+                  subtitleLines: 2,
+                  autofocus: items.isEmpty,
+                  onPressed: () => unawaited(_restoreHidden()),
+                ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  /// «No compartir este título»: sale de lo que ven los demás, también lo
+  /// ya subido. Con deshacer a mano, porque aquí deja de verse.
+  Future<void> _hide(GroupActivity a, String title) async {
+    final loc = context.loc;
+    await _service.setHidden(a.key, true);
+    if (!mounted) return;
+    RensiToast.show(
+      context,
+      loc.grupos_hide_done(title),
+      icon: RensiIcons.lock,
+      actionLabel: loc.grupos_hide_undo,
+      onAction: () => unawaited(_service.setHidden(a.key, false)),
+    );
+  }
+
+  /// Los títulos ocultos no tienen fila propia (ya no están en mi
+  /// actividad): se recuperan todos a la vez.
+  Future<void> _restoreHidden() async {
+    final loc = context.loc;
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: loc.grupos_hidden_restore_title,
+      message: loc.grupos_hidden_restore_body,
+      actions: [
+        RensiDialogAction(
+            label: loc.grupos_cancel, value: false, autofocus: true),
+        RensiDialogAction(label: loc.grupos_hidden_restore, value: true),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    for (final key in _service.hidden.toList()) {
+      await _service.setHidden(key, false);
+    }
+    if (!mounted) return;
+    RensiToast.show(context, loc.grupos_hidden_restored,
+        icon: RensiIcons.check);
   }
 
   Widget _row(AppLocalizations loc, GroupActivity a, GroupTarget? target,

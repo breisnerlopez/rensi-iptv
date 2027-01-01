@@ -5,6 +5,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/groups/group_create_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_device_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_fields.dart';
 import 'package:rensi_iptv/screens/groups/group_invite_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_join_screen.dart';
@@ -101,6 +102,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
 
   /// Algo que se pidió aquí (quitar, salir, borrar) y falló.
   GroupError? _failed;
+  GroupTask _failedTask = GroupTask.manage;
   String? _working;
   Set<String> _known = {};
   Timer? _clock;
@@ -259,11 +261,12 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
   /// Algo que necesita al servicio: con rótulo mientras dura y con su motivo
   /// si falla.
   Future<bool> _run(String label, Future<void> Function() action,
-      {String? done}) async {
+      {String? done, GroupTask task = GroupTask.manage}) async {
     if (_working != null) return false;
     setState(() {
       _working = label;
       _failed = null;
+      _failedTask = task;
     });
     GroupError? error;
     try {
@@ -279,10 +282,8 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       _failed = error;
     });
     if (error != null) {
-      groupAnnounce(
-          context,
-          groupErrorText(context, error,
-              task: GroupTask.manage, until: _s.quotaUntil));
+      groupAnnounce(context,
+          groupErrorText(context, error, task: task, until: _s.quotaUntil));
     } else if (done != null) {
       RensiToast.show(context, done, icon: RensiIcons.check);
       groupAnnounce(context, done);
@@ -347,7 +348,8 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       ],
     );
     if (ok != true || !mounted) return;
-    await _run(l.grupos_leaving, _s.leave, done: l.grupos_left_done(name));
+    await _run(l.grupos_leaving, _s.leave,
+        done: l.grupos_left_done(name), task: GroupTask.leave);
   }
 
   Future<void> _delete() async {
@@ -370,6 +372,57 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     );
     if (ok != true || !mounted) return;
     await _run(l.grupos_deleting, _s.deleteGroup, done: l.grupos_deleted_done);
+  }
+
+  Future<void> _addDevice() async {
+    await _push<bool>(GroupDeviceScreen(service: _s, now: widget.now));
+  }
+
+  /// Quita un aparato que ya no se usa. No es una expulsión.
+  Future<void> _removeDevice(GroupMember member, GroupMemberDevice d) async {
+    final l = context.loc;
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: l.grupos_device_remove_title(d.name),
+      message: member.isMe
+          ? l.grupos_device_remove_body_mine
+          : l.grupos_device_remove_body_other(_nameOf(l, member)),
+      actions: [
+        RensiDialogAction(label: l.grupos_cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: l.grupos_device_remove_action,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    await _run(l.grupos_device_removing, () => _s.removeDevice(d.id),
+        done: l.grupos_device_removed);
+  }
+
+  /// Pasa el grupo a otra persona, o a otro aparato mío ([device]).
+  Future<void> _transfer(GroupMember member, {String? device}) async {
+    final l = context.loc;
+    final name = _nameOf(l, member);
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: device != null
+          ? l.grupos_transfer_mine_title(device)
+          : l.grupos_transfer_title(name),
+      message: device != null
+          ? l.grupos_transfer_mine_body(device)
+          : l.grupos_transfer_body(name),
+      actions: [
+        RensiDialogAction(label: l.grupos_cancel, value: false, autofocus: true),
+        RensiDialogAction(label: l.grupos_transfer_action, value: true),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    await _run(l.grupos_transferring, () => _s.transferOwnership(member.id),
+        done: device != null
+            ? l.grupos_transfer_mine_done(device)
+            : l.grupos_transfer_done(name));
   }
 
   String _nameOf(AppLocalizations l, GroupMember m) =>
@@ -411,6 +464,16 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       if (member.state == GroupPeerState.damaged) l.grupos_member_damaged_help,
       if (!owner && !member.isMe) l.grupos_member_only_owner,
     ].where((s) => s.isNotEmpty).join('\n\n');
+    final devices = _s.devicesOf(member.id);
+    // Quitar un aparato: los otros míos; o, si llevo el grupo, uno de alguien
+    // que tiene más (con uno solo, eso es «Quitar del grupo»).
+    bool removable(GroupMemberDevice d) =>
+        !d.isThis && (member.isMe || (owner && devices.length > 1));
+    final showDevices = member.isMe || devices.any(removable);
+    // A quién se traspasa: a otra persona, o a mi otro aparato.
+    final other =
+        member.isMe ? devices.where((d) => !d.isThis).firstOrNull : null;
+    final canTransfer = owner && (member.isMe ? other != null : true);
     final from = FocusManager.instance.primaryFocus;
     // Un panel con las acciones en columna: con tres o más, los botones de un
     // diálogo se parten en dos filas. El foco nace en lo primero que se puede
@@ -441,6 +504,43 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
                   autofocus: i == 0,
                   onPressed: () => Navigator.of(context).pop('x:${a.id}'),
                 ),
+              if (showDevices) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      RensiSpace.s2, RensiSpace.s2, RensiSpace.s2, RensiSpace.s1),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      member.isMe
+                          ? l.grupos_devices_mine
+                          : l.grupos_devices_of(name),
+                      style: t.label.copyWith(color: c.text2),
+                    ),
+                  ),
+                ),
+                for (final d in devices)
+                  RensiListRow(
+                    key: ValueKey('f:grupo-miembro:aparato:${d.id}'),
+                    title: d.name,
+                    subtitle: [
+                      if (d.isThis) l.grupos_device_this,
+                      if (d.isOwner) l.grupos_member_owner,
+                      if (removable(d)) l.grupos_device_remove_action,
+                    ].join(' · '),
+                    subtitleLines: 2,
+                    // Sin nada que hacer con él, solo se lee.
+                    enabled: removable(d),
+                    onPressed: () => Navigator.of(context).pop('d:${d.id}'),
+                  ),
+              ],
+              if (canTransfer)
+                RensiListRow(
+                  key: const ValueKey('f:grupo-miembro:traspasar'),
+                  title: other != null
+                      ? l.grupos_transfer_mine(other.name)
+                      : l.grupos_transfer(name),
+                  onPressed: () => Navigator.of(context).pop('transfer'),
+                ),
               if (owner && !member.isMe)
                 RensiListRow(
                   key: const ValueKey('f:grupo-miembro:quitar'),
@@ -468,6 +568,14 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       return;
     }
     if (choice == 'expel') return _expel(member);
+    if (choice == 'transfer') {
+      return _transfer(member, device: other?.name);
+    }
+    if (choice.startsWith('d:')) {
+      final d = devices.where((d) => 'd:${d.id}' == choice).firstOrNull;
+      if (d != null) return _removeDevice(member, d);
+      return;
+    }
     for (final a in extras) {
       if ('x:${a.id}' == choice) return a.run(context, _s, member);
     }
@@ -522,7 +630,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       if (_failed != null)
         GroupNotice(
           groupErrorText(context, _failed!,
-              task: GroupTask.manage, until: _s.quotaUntil),
+              task: _failedTask, until: _s.quotaUntil),
           key: const ValueKey('f:grupo:fallo'),
           error: true,
         ),
@@ -596,7 +704,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       if (_failed != null)
         GroupNotice(
           groupErrorText(context, _failed!,
-              task: GroupTask.manage, until: _s.quotaUntil),
+              task: _failedTask, until: _s.quotaUntil),
           key: const ValueKey('f:grupo:fallo'),
           error: true,
         ),
@@ -628,9 +736,16 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: RensiSpace.s2),
           child: Text(
-            owner == null || owner.name.isEmpty
-                ? l.grupos_invite_ask_owner
-                : l.grupos_invite_ask(owner.name),
+            owner != null && owner.isMe
+                ? l.grupos_owner_other_device(_s
+                        .devicesOf(owner.id)
+                        .where((d) => d.isOwner)
+                        .firstOrNull
+                        ?.name ??
+                    '')
+                : owner == null || owner.name.isEmpty
+                    ? l.grupos_invite_ask_owner
+                    : l.grupos_invite_ask(owner.name),
             style: t.bodyLarge.copyWith(color: c.text2),
           ),
         ),
@@ -655,8 +770,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
               subtitle: _about(l, member),
               subtitleLines: 2,
               autofocus: !m.isOwner && i == 0,
-              onPressed: () => unawaited(
-                  member.isMe ? _editNick() : _openMember(member)),
+              onPressed: () => unawaited(_openMember(member)),
             ),
         ],
       ),
@@ -667,6 +781,15 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
           title: l.grupos_nick_label,
           value: m.nick,
           onPressed: () => unawaited(_editNick()),
+        ),
+        RensiListRow(
+          key: const ValueKey('f:grupo:aparato'),
+          icon: RensiIcons.add,
+          title: l.grupos_device_add,
+          subtitle: l.grupos_device_add_help,
+          subtitleLines: 2,
+          chevron: true,
+          onPressed: () => unawaited(_addDevice()),
         ),
         RensiListRow.toggle(
           key: const ValueKey('f:grupo:pausar'),

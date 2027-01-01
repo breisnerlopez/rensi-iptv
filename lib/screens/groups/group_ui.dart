@@ -18,8 +18,11 @@ enum GroupTask {
   /// Unirse: un «ya no eres miembro» aquí es un veto.
   join,
 
-  /// Quitar a alguien, salir o borrar.
+  /// Quitar a alguien, traspasar o borrar.
   manage,
+
+  /// Salir: un «no eres quien lleva el grupo» aquí es «traspásalo antes».
+  leave,
 }
 
 /// Frase para cada motivo de fallo: qué pasó y qué se puede hacer. Nunca un
@@ -42,7 +45,9 @@ String groupErrorText(
     GroupError.tooLarge => l.grupos_err_too_large,
     GroupError.quota => switch (task) {
         GroupTask.signUp || GroupTask.join => l.grupos_err_quota_signup,
-        GroupTask.manage => l.grupos_err_quota_manage(hour()),
+        GroupTask.manage ||
+        GroupTask.leave =>
+          l.grupos_err_quota_manage(hour()),
         GroupTask.sync => l.grupos_err_quota(hour()),
       },
     GroupError.gone => l.grupos_err_gone,
@@ -52,7 +57,11 @@ String groupErrorText(
     GroupError.badCode => l.grupos_err_bad_code,
     GroupError.codeExpired => l.grupos_err_code_expired,
     GroupError.full => l.grupos_err_full(GroupService.maxMembers),
-    GroupError.notOwner => l.grupos_err_not_owner,
+    GroupError.notOwner => task == GroupTask.leave
+        ? l.grupos_err_leave_owner
+        : l.grupos_err_not_owner,
+    GroupError.tooManyDevices =>
+      l.grupos_err_too_many_devices(GroupService.maxDevicesPerMember),
     GroupError.alreadyOwner => l.grupos_err_already_owner,
     GroupError.banned => l.grupos_err_banned,
   };

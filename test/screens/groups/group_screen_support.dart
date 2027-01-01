@@ -65,8 +65,17 @@ class FlakyBackend extends GroupBackend {
     return _go(inner.now);
   }
   @override
-  Future<void> createGroup(String g, Uint8List meta, Uint8List head) async =>
-      _go(() => inner.createGroup(g, meta, head));
+  Future<void> createGroup(
+          String g, Uint8List meta, Uint8List head, GroupSeat seat) async =>
+      _go(() => inner.createGroup(g, meta, head, seat));
+  @override
+  Future<GroupSeatInfo?> seat(String g, String person) async =>
+      _go(() => inner.seat(g, person));
+  @override
+  Future<void> transfer(String g, String member) async =>
+      _go(() => inner.transfer(g, member));
+  @override
+  Future<void> claim(String g) async => _go(() => inner.claim(g));
   @override
   Future<GroupInfo> group(String g) async => _go(() => inner.group(g));
   @override
@@ -78,8 +87,8 @@ class FlakyBackend extends GroupBackend {
   Future<GroupInvite?> findInvite(String id) async =>
       _go(() => inner.findInvite(id));
   @override
-  Future<void> join(String g, String invite, Uint8List head) async =>
-      _go(() => inner.join(g, invite, head));
+  Future<void> join(GroupInvite invite, Uint8List head, GroupSeat seat) async =>
+      _go(() => inner.join(invite, head, seat));
   @override
   Future<List<GroupDoc>> read(String g, {int since = 0}) async =>
       _go(() => inner.read(g, since: since));
@@ -105,11 +114,12 @@ class Person {
 
   /// Otro servicio sobre los mismos datos: cerrar y abrir la app.
   GroupService reopen() => service = GroupService(
-        random: Random(device.name.hashCode),
+        random: Random(Object.hash(device.name, device.deviceName)),
         backend: net,
         progress: device.service.progress,
-        deviceName: () async => 'TV de ${device.name}',
-        crypto: fastCrypto(device.name.hashCode),
+        deviceName: () async => device.deviceName,
+        crypto: fastCrypto(Object.hash(device.name, device.deviceName)),
+        persons: device.persons,
         store: device.store,
         secrets: device.secrets,
         clock: () => device.now,
@@ -128,8 +138,9 @@ class GroupWorld {
   late final MemoryGroupServer server;
   final _devices = <GroupDevice>[];
 
-  Future<Person> person(String name) async {
-    final d = GroupDevice(name, server, clock);
+  /// [deviceName]: otro aparato de la misma persona lleva otro nombre.
+  Future<Person> person(String name, {String? deviceName}) async {
+    final d = GroupDevice(name, server, clock, deviceName: deviceName);
     _devices.add(d);
     await d.setUp();
     return Person(d);

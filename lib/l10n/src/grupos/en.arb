@@ -80,14 +80,87 @@
     }
   },
   "grupos_delete_body_alone": "The group, its list and its invitation code are deleted. This cannot be undone.",
-  "grupos_delete_help": "It is deleted for everyone. The person who created the group cannot leave without deleting it",
+  "grupos_delete_help": "It is deleted for everyone. To leave without deleting it, hand it over to someone else first",
   "grupos_delete_title": "Delete the group for everyone?",
   "grupos_deleted_done": "Group deleted",
   "grupos_deleting": "Deleting the group…",
+  "grupos_device_add": "Add another device of mine",
+  "grupos_device_add_help": "Your TV, phone or tablet joins as you, not as another person",
+  "grupos_device_expired": "This code has expired. Get another when you have the other device at hand.",
+  "grupos_device_intro": "On your other device open {settings}, “{group}” and “{join}”, and type this code. It will join as you, with your same name.",
+  "@grupos_device_intro": {
+    "placeholders": {
+      "settings": {
+        "type": "String"
+      },
+      "group": {
+        "type": "String"
+      },
+      "join": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_device_joined": "“{device}” is now in the group",
+  "@grupos_device_joined": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_device_left": "Expires in {time}",
+  "@grupos_device_left": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_device_left_spoken": "{n, plural, one{Expires in less than 1 minute} other{Expires in less than {n} minutes}}",
+  "@grupos_device_left_spoken": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grupos_device_preparing": "Preparing the code…",
+  "grupos_device_remove_action": "Remove device",
+  "grupos_device_remove_body_mine": "That device will stop receiving and sharing. Use this for one you no longer have or that was left duplicated after reinstalling the app. You can add it again with a new code.",
+  "grupos_device_remove_body_other": "That device will stop receiving and sharing. {name} stays in the group with their other devices and can add it again.",
+  "@grupos_device_remove_body_other": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_device_remove_title": "Remove “{device}” from the group?",
+  "@grupos_device_remove_title": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_device_removed": "Device removed",
+  "grupos_device_removing": "Removing the device…",
+  "grupos_device_this": "This device",
+  "grupos_device_warning": "For your own devices only: whoever uses this code joins the group as if they were you. Do not send it to anyone.",
+  "grupos_devices_mine": "My devices",
+  "grupos_devices_of": "{name}’s devices",
+  "@grupos_devices_of": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "grupos_done": "Done",
   "grupos_err_already_owner": "A group that is still open was already created from this device, and there can only be one. It has to be deleted before creating another.",
   "grupos_err_bad_code": "Wrong code. Check it and try again.",
-  "grupos_err_banned": "You cannot rejoin this group from this device. Talk to the person who created it.",
+  "grupos_err_banned": "You cannot rejoin this group from this device. Talk to the person who runs it.",
   "grupos_err_code_expired": "This code has expired. Ask for a new one.",
   "grupos_err_expelled": "You are no longer in this group.",
   "grupos_err_full": "The group is full ({max}).",
@@ -99,8 +172,9 @@
     }
   },
   "grupos_err_gone": "This group has been deleted.",
+  "grupos_err_leave_owner": "This device runs the group. Before leaving, hand it over to someone else or delete it.",
   "grupos_err_not_configured": "This version of the app does not include groups.",
-  "grupos_err_not_owner": "Only the person who created the group can do this.",
+  "grupos_err_not_owner": "Only the person who runs the group can do this.",
   "grupos_err_offline": "Offline. Check this device’s network and try again.",
   "grupos_err_quota": "Today’s limit has been reached. Your group will catch up at about {time}; nothing is lost.",
   "@grupos_err_quota": {
@@ -121,6 +195,14 @@
   "grupos_err_quota_signup": "Groups cannot be created or joined today. Try tomorrow.",
   "grupos_err_server": "The group is not responding right now. Nothing has been lost: try again in a while.",
   "grupos_err_too_large": "Your activity is too large to send to the group. Everything else keeps working.",
+  "grupos_err_too_many_devices": "You already have {n} devices in this group, which is the maximum. Remove one you no longer use from your entry in “My group”.",
+  "@grupos_err_too_many_devices": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "grupos_expel": "Remove from the group",
   "grupos_expel_body": "{name} will not receive anything new from the group and will not be able to join again from that device. The current invitation code will stop working. What they already received stays on their device.",
   "@grupos_expel_body": {
@@ -170,6 +252,30 @@
       }
     }
   },
+  "grupos_hidden_count": "{n, plural, one{You are not sharing 1 title} other{You are not sharing {n} titles}}",
+  "@grupos_hidden_count": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grupos_hidden_help": "The group cannot see them. You can share them all again",
+  "grupos_hidden_restore": "Share them again",
+  "grupos_hidden_restore_body": "The group will again see that you watched them and how far you have got. Afterwards you can stop sharing any of them, one by one.",
+  "grupos_hidden_restore_title": "Share those titles again?",
+  "grupos_hidden_restored": "You are sharing them again",
+  "grupos_hide_done": "“{title}” is no longer shared",
+  "@grupos_hide_done": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_hide_on": "The group does not see that you watched it or how far you have got",
+  "grupos_hide_title": "Do not share this title",
+  "grupos_hide_undo": "Undo",
   "grupos_intro": "Recommend films and series to each other and see how far everyone has got, with no messages or screenshots.",
   "grupos_intro_own": "Only the people you invite can join, and everyone watches with their own subscription: no playlists or accounts are shared here.",
   "grupos_invite_ask": "Only {name} can invite: ask them for a code if you want someone else to join or to add another TV.",
@@ -180,7 +286,7 @@
       }
     }
   },
-  "grupos_invite_ask_owner": "Only the person who created the group can invite: ask them for a code if you want someone else to join or to add another TV.",
+  "grupos_invite_ask_owner": "Only the person who runs the group can invite other people: ask them for a code. You do not need one to add another device of yours.",
   "grupos_invite_full": "The group is full ({max}). To invite someone else, a person has to be removed first.",
   "@grupos_invite_full": {
     "placeholders": {
@@ -256,8 +362,8 @@
   },
   "grupos_member_newer": "Uses a newer version of the app",
   "grupos_member_newer_help": "Update Rensi IPTV on this device to see what they share.",
-  "grupos_member_only_owner": "Only the person who created the group can remove someone.",
-  "grupos_member_owner": "Created the group",
+  "grupos_member_only_owner": "Only the person who runs the group can remove someone.",
+  "grupos_member_owner": "Runs the group",
   "grupos_member_paused": "Not sharing what they watch",
   "grupos_member_paused_me": "You have paused what you share",
   "grupos_member_unnamed": "No name",
@@ -278,6 +384,14 @@
   "grupos_nick_help": "This is how the others will see you. 20 characters at most.",
   "grupos_nick_label": "Your name in the group",
   "grupos_nick_saved": "Name changed",
+  "grupos_owner_other_device": "You run the group from “{device}”: invite and remove people from there.",
+  "@grupos_owner_other_device": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
   "grupos_page_code_label": "Invitation or code",
   "grupos_page_failed": "Could not join. The reason is on the TV screen.",
   "grupos_page_intro": "Paste the invitation or the 8-character code here. This TV will join the group.",
@@ -352,5 +466,71 @@
   },
   "grupos_status_syncing": "Updating the group…",
   "grupos_title": "My group",
+  "grupos_transfer": "Hand the group over to {name}",
+  "@grupos_transfer": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transfer_action": "Hand over",
+  "grupos_transfer_body": "From then on {name} will be the one who invites, removes people and can delete the group. You stay in as one more member, and only {name} can hand it back to you. Any existing invitation code stops working.",
+  "@grupos_transfer_body": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transfer_done": "{name} now runs the group",
+  "@grupos_transfer_done": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transfer_mine": "Run the group from “{device}”",
+  "@grupos_transfer_mine": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transfer_mine_body": "From then on, inviting and removing people is done from “{device}”, not from this device. This one stays in the group. Any existing invitation code stops working.",
+  "@grupos_transfer_mine_body": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transfer_mine_done": "The group is now run from “{device}”",
+  "@grupos_transfer_mine_done": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transfer_mine_title": "Run the group from “{device}”?",
+  "@grupos_transfer_mine_title": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transfer_title": "Hand the group over to {name}?",
+  "@grupos_transfer_title": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grupos_transferring": "Handing the group over…",
   "grupos_understood": "Got it"
 }
