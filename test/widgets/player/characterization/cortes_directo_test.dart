@@ -30,14 +30,18 @@ void main() {
   setUpAll(PlayerBench.prepara);
 
   group('aviso', () {
-    testReproductor('colgado: dice que se perdió la conexión y el intento',
-        (b) async {
+    testReproductor('colgado: dice que se perdió la conexión y el intento', (
+      b,
+    ) async {
       await _viendo(b);
       b.motor.cargaSolo = false;
       b.motor.emiteBuffering(true);
       await b.avanza(_s * 2);
-      expect(find.textContaining('Se perdió'), findsNothing,
-          reason: 'un búfer corto no es un corte');
+      expect(
+        find.textContaining('Se perdió'),
+        findsNothing,
+        reason: 'un búfer corto no es un corte',
+      );
       await b.avanza(_s * 5);
       expect(find.text('Se perdió la conexión. Reintentando…'), findsOneWidget);
       await b.avanza(_s * 9);
@@ -48,8 +52,9 @@ void main() {
       expect(b.capas(), isNot(contains('error')));
     });
 
-    testReproductor('un canal que aún no ha abierto no «perdió» nada',
-        (b) async {
+    testReproductor('un canal que aún no ha abierto no «perdió» nada', (
+      b,
+    ) async {
       await directoReproduciendo(b);
       b.motor.cargaSolo = false;
       b.motor.emiteError(_noAbre);
@@ -59,8 +64,9 @@ void main() {
   });
 
   group('tope', () {
-    testReproductor('se cierra siempre: 12 seguidas y luego una cada 45 s',
-        (b) async {
+    testReproductor('se cierra siempre: 12 seguidas y luego una cada 45 s', (
+      b,
+    ) async {
       await _viendo(b);
       final cuando = <int>[];
       for (var t = 0; t < 400; t++) {
@@ -84,40 +90,47 @@ void main() {
       expect(find.text('Intentar de nuevo'), findsNothing);
     });
 
-    testReproductor('rechazo (403): 5 y pantalla; no insiste por debajo',
+    for (final rechazo in [401, 403]) {
+      testReproductor(
+        'rechazo ($rechazo): 5 y pantalla; no insiste por debajo',
         (b) async {
-      await _viendo(b);
-      b.motor.cargaSolo = false;
-      for (final e in [1, 2, 4, 8, 16, 0]) {
-        b.motor.emiteCompletado(true); // mpv da también el final
-        b.motor.emiteHttp(403);
-        b.motor.emiteError(_noAbre);
-        await b.avanza(_s * e + const Duration(milliseconds: 100));
-      }
-      expect(_aperturas(b), 5);
-      expect(b.capas(), contains('error'));
-      b.motor.emiteCompletado(false);
-      b.motor.emiteCompletado(true);
-      b.motor.emiteBuffering(false);
-      b.motor.emiteBuffering(true);
-      await b.avanza(_s * 120);
-      expect(_aperturas(b), 5);
-    });
+          await _viendo(b);
+          b.motor.estadoHttp = rechazo;
+          b.motor.cargaSolo = false;
+          for (final e in [1, 2, 4, 8, 16, 0]) {
+            b.motor.emiteCompletado(true); // mpv da también el final
+            b.motor.emiteError(_noAbre);
+            await b.avanza(_s * e + const Duration(milliseconds: 100));
+          }
+          expect(_aperturas(b), 5);
+          expect(b.capas(), contains('error'));
+          b.motor.emiteCompletado(false);
+          b.motor.emiteCompletado(true);
+          b.motor.emiteBuffering(false);
+          b.motor.emiteBuffering(true);
+          await b.avanza(_s * 120);
+          expect(_aperturas(b), 5);
+        },
+      );
+    }
 
-    testReproductor('«Connection refused» no salta a la pantalla de error',
-        (b) async {
+    testReproductor('«Connection refused» no salta a la pantalla de error', (
+      b,
+    ) async {
       await _viendo(b);
       b.motor.cargaSolo = false;
       b.motor.emiteError(
-          'tcp: Connection to tcp://panel.invalid:80 failed: Connection refused');
+        'tcp: Connection to tcp://panel.invalid:80 failed: Connection refused',
+      );
       b.motor.emiteError(_noAbre);
       await b.avanza(_s * 2);
       expect(b.capas(), isNot(contains('error')));
       expect(_aperturas(b), 1);
     });
 
-    testReproductor('servidor caído: sigue más allá de 5 y vuelve sola',
-        (b) async {
+    testReproductor('servidor caído: sigue más allá de 5 y vuelve sola', (
+      b,
+    ) async {
       await _viendo(b);
       b.motor.cargaSolo = false;
       b.motor.emiteError(_noAbre);
@@ -143,8 +156,9 @@ void main() {
       (5, 'se cuelga'),
       (15, 'se cuelga'),
     ]) {
-      testReproductor('caída de $minutos min ($como): al volver, se ve sola',
-          (b) async {
+      testReproductor('caída de $minutos min ($como): al volver, se ve sola', (
+        b,
+      ) async {
         await _viendo(b);
         final rechaza = como == 'rechaza la conexión';
         b.motor.cargaSolo = false;
@@ -155,7 +169,10 @@ void main() {
           if (rechaza && _aperturas(b) > antes) b.motor.emiteError(_noAbre);
         }
         expect(b.capas(), isNot(contains('error')));
-        expect(find.text('Se perdió la conexión. Reintentando…'), findsOneWidget);
+        expect(
+          find.text('Se perdió la conexión. Reintentando…'),
+          findsOneWidget,
+        );
         expect(b.foco(), 'Intentar de nuevo');
         b.motor.cargaSolo = true;
         b.motor.ordenes.clear();
@@ -169,30 +186,81 @@ void main() {
       });
     }
 
-    testReproductor('esperando, un rechazo repetido (403) sí es definitivo',
-        (b) async {
-      await _viendo(b);
-      b.motor.cargaSolo = false;
-      b.motor.emiteError(_noAbre);
-      var estado = 0;
-      Future<void> pasa(int n) async {
-        for (var seg = 0; seg < n; seg++) {
-          final antes = _aperturas(b);
-          await b.avanza(_s);
-          if (_aperturas(b) == antes) continue;
-          if (estado > 0) b.motor.emiteHttp(estado);
-          b.motor.emiteError(_noAbre);
-        }
+    /// Se corta, se agotan los intentos rápidos y pasan [seg] segundos más.
+    Future<void> caido(PlayerBench b, int seg) async {
+      for (var i = 0; i < seg; i++) {
+        final antes = _aperturas(b);
+        await b.avanza(_s);
+        if (_aperturas(b) > antes) b.motor.emiteError(_noAbre);
       }
+    }
 
-      await pasa(300);
-      estado = 502; // el proxy contesta, la emisión sigue caída
-      await pasa(300);
+    for (final rechazo in [401, 403]) {
+      testReproductor('esperando, un $rechazo repetido sí es definitivo', (
+        b,
+      ) async {
+        await _viendo(b);
+        b.motor.cargaSolo = false;
+        b.motor.emiteError(_noAbre);
+        await caido(b, 300);
+        b.motor.estadoHttp = 502; // el proxy contesta, la emisión sigue caída
+        await caido(b, 300);
+        expect(b.capas(), isNot(contains('error')));
+        b.motor.estadoHttp = rechazo;
+        b.motor.ordenes.clear();
+        await caido(b, 600);
+        expect(_aperturas(b), 3);
+        expect(b.capas(), contains('error'));
+      });
+    }
+
+    testReproductor('404 pasajero en un canal que se veía: vuelve solo', (
+      b,
+    ) async {
+      await _viendo(b);
+      b.motor
+        ..cargaSolo = false
+        ..estadoHttp = 404
+        ..emiteError(_noAbre);
+      await caido(b, 360);
       expect(b.capas(), isNot(contains('error')));
-      estado = 403;
+      b.motor
+        ..cargaSolo = true
+        ..estadoHttp = 200;
+      await b.avanza(_s * 46);
+      await _avanza(b, 2);
+      expect(find.textContaining('Se perdió'), findsNothing);
+      expect(b.capas(), isNot(contains('error')));
+    });
+
+    testReproductor(
+      '404 que no se pasa: pantalla de error y se deja de pedir',
+      (b) async {
+        await _viendo(b);
+        b.motor
+          ..cargaSolo = false
+          ..estadoHttp = 404
+          ..emiteError(_noAbre);
+        await caido(b, 900);
+        expect(b.capas(), contains('error'));
+        expect(b.foco(), 'Intentar de nuevo');
+        b.motor.ordenes.clear();
+        await caido(b, 300);
+        expect(_aperturas(b), 0);
+      },
+    );
+
+    testReproductor('404 en un canal que no llegó a verse: 5 y pantalla', (
+      b,
+    ) async {
+      await directoReproduciendo(b);
       b.motor.ordenes.clear();
-      await pasa(600);
-      expect(_aperturas(b), 3);
+      b.motor
+        ..cargaSolo = false
+        ..estadoHttp = 404
+        ..emiteError(_noAbre);
+      await caido(b, 40);
+      expect(_aperturas(b), 5);
       expect(b.capas(), contains('error'));
     });
 
@@ -214,8 +282,9 @@ void main() {
     });
 
     for (final cada in [8, 13, 20]) {
-      testReproductor('emisión que se cierra cada $cada s: se sigue viendo',
-          (b) async {
+      testReproductor('emisión que se cierra cada $cada s: se sigue viendo', (
+        b,
+      ) async {
         await _viendo(b);
         for (var i = 0; i < 40; i++) {
           b.motor.emitePlaying(false);
@@ -229,8 +298,9 @@ void main() {
       });
     }
 
-    testReproductor('tras medio minuto viéndose, la cuenta empieza de cero',
-        (b) async {
+    testReproductor('tras medio minuto viéndose, la cuenta empieza de cero', (
+      b,
+    ) async {
       await _viendo(b);
       for (var i = 0; i < 15; i++) {
         b.motor.emiteCompletado(true);
@@ -243,8 +313,9 @@ void main() {
   });
 
   group('audio', () {
-    testReproductor('falla sin parar y el vídeo avanza: avisa una vez',
-        (b) async {
+    testReproductor('falla sin parar y el vídeo avanza: avisa una vez', (
+      b,
+    ) async {
       await _viendo(b);
       for (var i = 0; i < 30; i++) {
         b.motor.emiteError(_audio);
@@ -252,7 +323,11 @@ void main() {
         if (i == 2) expect(find.textContaining('Sin sonido'), findsNothing);
         if (i == 7) expect(find.textContaining('Sin sonido'), findsOneWidget);
       }
-      expect(find.textContaining('Sin sonido'), findsNothing, reason: 'una vez');
+      expect(
+        find.textContaining('Sin sonido'),
+        findsNothing,
+        reason: 'una vez',
+      );
       expect(b.capas(), isNot(contains('error')));
       expect(_aperturas(b), 0);
     });
@@ -268,8 +343,9 @@ void main() {
       expect(find.textContaining('Sin sonido'), findsNothing);
     });
 
-    testReproductor('si se recupera con el reintento en espera, no reabre',
-        (b) async {
+    testReproductor('si se recupera con el reintento en espera, no reabre', (
+      b,
+    ) async {
       await _viendo(b);
       b.motor.emiteError(_audio);
       await b.avanza(const Duration(milliseconds: 10500)); // pedido, en espera
@@ -284,16 +360,18 @@ void main() {
     });
   });
 
-  testReproductor('película que acaba antes de tiempo: error y sigue donde iba',
-      (b) async {
-    await peliculaReproduciendo(b);
-    b.motor.ordenes.clear();
-    b.motor.emiteCompletado(true);
-    b.motor.emitePlaying(false);
-    await b.avanza(_s * 4);
-    expect(b.capas(), contains('error'));
-    expect(find.textContaining('Se cortó antes del final'), findsOneWidget);
-    await b.pulsa(Tecla.ok);
-    expect(b.motor.ordenes, contains('open pelicula.mkv @600s'));
-  });
+  testReproductor(
+    'película que acaba antes de tiempo: error y sigue donde iba',
+    (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.ordenes.clear();
+      b.motor.emiteCompletado(true);
+      b.motor.emitePlaying(false);
+      await b.avanza(_s * 4);
+      expect(b.capas(), contains('error'));
+      expect(find.textContaining('Se cortó antes del final'), findsOneWidget);
+      await b.pulsa(Tecla.ok);
+      expect(b.motor.ordenes, contains('open pelicula.mkv @600s'));
+    },
+  );
 }
