@@ -37,6 +37,59 @@ Playlist _list(String id) => Playlist(
       createdAt: DateTime(2026),
     );
 
+/// El servicio de voz del aparato, de mentira.
+class _Mic {
+  _Mic({this.state = 'granted', this.grants = true});
+
+  String state;
+  bool grants;
+  int asked = 0, started = 0;
+
+  /// La sesión con el micrófono abierto, o null si está suelto.
+  int? open;
+  final calls = <String>[];
+
+  Object? onCall(MethodCall call) {
+    if (call.method != 'listenState') calls.add(call.method);
+    switch (call.method) {
+      case 'listenState':
+        return state;
+      case 'askMicrophone':
+        asked++;
+        state = grants ? 'granted' : 'denied';
+        return grants;
+      case 'startListening':
+        started++;
+        open = (call.arguments as Map)['session'] as int;
+      case 'cancelListening':
+        open = null;
+    }
+    return null;
+  }
+
+  Future<void> says(WidgetTester tester, String type,
+      {String? text, String? code, int? session}) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'info.breisner.rensi.iptv/voice',
+      const StandardMethodCodec().encodeMethodCall(MethodCall('listening', {
+        'session': session ?? open,
+        'type': type,
+        'text': text,
+        'code': code,
+      })),
+      (_) {},
+    );
+    await tester.pump();
+  }
+}
+
+_Mic? _mic;
+
+String? _heard(WidgetTester tester) => tester
+    .widgetList<Text>(find.byKey(const ValueKey('search_heard')))
+    .firstOrNull
+    ?.data;
+
 Future<void> _movies(List<String> names,
         {String pl = 'a', String genre = ''}) =>
     harnessDb.batch((b) => b.insertAll(harnessDb.vodStreams, [
@@ -92,9 +145,16 @@ Future<void> _start(
   await setUpHarness(tv: tv);
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     const MethodChannel('info.breisner.rensi.iptv/voice'),
-    (call) async => call.method == 'isVoiceAvailable'
-        ? voice
-        : onVoice?.call(call),
+    (call) async => switch (call.method) {
+      'isVoiceAvailable' => voice,
+      'listenState' ||
+      'askMicrophone' ||
+      'startListening' ||
+      'stopListening' ||
+      'cancelListening' =>
+        _mic?.onCall(call) ?? (call.method == 'listenState' ? 'none' : null),
+      _ => onVoice?.call(call),
+    },
   );
   await tester.runAsync(() async {
     final sp = await SharedPreferences.getInstance();
@@ -544,6 +604,274 @@ void main() {
       await settle(tester);
       expect(find.byType(EditableText), findsNothing);
       expect(_card(), 'Dune');
+    });
+
+    group('escuchar aquí mismo:', () {
+      setUp(() => _mic = _Mic());
+      tearDown(() => _mic = null);
+
+      Future<void> toVoice(WidgetTester tester) async {
+        if (_onKeyed(const ValueKey('f:buscar:voz'))) return;
+        await dpad(tester, LogicalKeyboardKey.arrowLeft);
+        for (var n = 0; n < 9 && !_onKeyed(const ValueKey('f:buscar:voz')); n++) {
+          await up(tester);
+        }
+      }
+
+      /// OK en Voz sin esperar a que todo se pare: hay algo animándose.
+      Future<void> press(WidgetTester tester) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+      }
+
+      Future<void> land(WidgetTester tester) async {
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await settle(tester);
+      }
+
+      testWidgets('las palabras se ven mientras se dicen, y luego resultados',
+          (tester) async {
+        var overlay = 0;
+        await _start(tester, voice: true, onVoice: (_) => overlay++,
+            seed: () => _movies(['Dune']));
+        await toVoice(tester);
+        await press(tester);
+        expect(_heard(tester), 'Abriendo el micrófono…');
+        await _mic!.says(tester, 'ready');
+        expect(_heard(tester), 'Te escucho…');
+        await _mic!.says(tester, 'partial', text: 'du');
+        expect(_heard(tester), 'du');
+        expect(_query(tester), 'du');
+        await _mic!.says(tester, 'partial', text: 'dune');
+        expect(_heard(tester), 'dune');
+        await _mic!.says(tester, 'final', text: 'dune');
+        await land(tester);
+        expect(_heard(tester), isNull);
+        expect(_card(), 'Dune');
+        expect(_mic!.open, isNull, reason: 'el micrófono queda suelto');
+        expect(overlay, 0);
+        expect(_mic!.asked, 0);
+      });
+
+      testWidgets('diez veces seguidas, con fallos entre medias',
+          (tester) async {
+        const long = 'el larguísimo viaje de vuelta a la isla del tesoro';
+        await _start(tester,
+            voice: true, seed: () => _movies(['Dune', long]));
+        for (var i = 0; i < 10; i++) {
+          await toVoice(tester);
+          await press(tester);
+          expect(_mic!.started, i + 1);
+          final session = _mic!.open!;
+          await _mic!.says(tester, 'ready');
+          switch (i % 5) {
+            case 0 || 3:
+              await _mic!.says(tester, 'partial', text: 'dune');
+              await _mic!.says(tester, 'final', text: 'dune');
+              await land(tester);
+              expect(_card(), 'Dune', reason: '$i');
+            case 1:
+              await _mic!.says(tester, 'partial', text: 'el larguísimo');
+              await _mic!.says(tester, 'partial', text: long);
+              await _mic!.says(tester, 'end');
+              // El definitivo llega vacío: vale lo ya entendido.
+              await _mic!.says(tester, 'error', code: 'no_match');
+              await land(tester);
+              expect(_card(), long, reason: '$i');
+            case 2:
+              await _mic!.says(tester, 'error', code: 'no_match');
+              await land(tester);
+              expect(_onKeyed(const ValueKey('f:buscar:voz')), isTrue);
+              await tester.pump(const Duration(seconds: 7));
+            case 4:
+              await _back(tester);
+              await land(tester);
+              expect(_heard(tester), isNull);
+              expect(find.byType(TvKeyboard), findsOneWidget);
+              expect(_onKeyed(const ValueKey('f:buscar:voz')), isTrue);
+          }
+          expect(_mic!.open, isNull, reason: 'suelto tras $i');
+          // Lo que llegue tarde de ese dictado ya no escribe.
+          final shown = _query(tester);
+          await _mic!.says(tester, 'final', text: 'tarde', session: session);
+          await land(tester);
+          expect(_query(tester), shown);
+        }
+      });
+
+      testWidgets('callarse cierra la frase aunque el servicio no lo haga',
+          (tester) async {
+        await _start(tester, voice: true, seed: () => _movies(['Dune']));
+        await toVoice(tester);
+        await press(tester);
+        await _mic!.says(tester, 'ready');
+        await _mic!.says(tester, 'partial', text: 'dune');
+        await tester.pump(VoiceSearchService.silenceLimit);
+        expect(_mic!.calls, contains('stopListening'));
+        await tester.pump(VoiceSearchService.finalLimit);
+        await land(tester);
+        expect(_card(), 'Dune');
+        expect(_mic!.open, isNull);
+      });
+
+      testWidgets('micrófono abierto y nadie habla: lo dice y lo suelta',
+          (tester) async {
+        await _start(tester, voice: true);
+        await toVoice(tester);
+        await press(tester);
+        await _mic!.says(tester, 'ready');
+        await tester.pump(VoiceSearchService.speechLimit);
+        await tester.pump(VoiceSearchService.finalLimit);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('No se ha entendido nada. Inténtalo otra vez.'),
+            findsOneWidget);
+        expect(_mic!.open, isNull);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('el servicio no arranca o falla: pantalla del sistema',
+          (tester) async {
+        for (final silent in [true, false]) {
+          _mic = _Mic();
+          await _start(tester,
+              voice: true,
+              onVoice: (_) => 'dune',
+              seed: () => _movies(['Dune']));
+          await toVoice(tester);
+          await press(tester);
+          if (silent) {
+            await tester.pump(VoiceSearchService.openLimit);
+          } else {
+            await _mic!.says(tester, 'error', code: 'failed');
+          }
+          expect(_mic!.open, isNull);
+          await tester.pump(const Duration(milliseconds: 700));
+          await land(tester);
+          expect(_card(), 'Dune', reason: 'silencioso: $silent');
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('el permiso se explica y se pide solo al pulsar Voz',
+          (tester) async {
+        _mic = _Mic(state: 'ask');
+        await _start(tester, voice: true, seed: () => _movies(['Dune']));
+        expect(_mic!.calls, isEmpty);
+        await toVoice(tester);
+        await ok(tester);
+        expect(find.text('Buscar con la voz'), findsOneWidget);
+        expect(_mic!.asked, 0);
+        await press(tester); // Continuar
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(_mic!.asked, 1);
+        expect(_mic!.started, 1);
+        await _mic!.says(tester, 'ready');
+        await _mic!.says(tester, 'final', text: 'dune');
+        await land(tester);
+        expect(_card(), 'Dune');
+      });
+
+      testWidgets('permiso denegado: pantalla del sistema, sin volver a pedirlo',
+          (tester) async {
+        _mic = _Mic(state: 'ask', grants: false);
+        var overlay = 0;
+        await _start(tester, voice: true, onVoice: (_) {
+          overlay++;
+          return 'dune';
+        }, seed: () => _movies(['Dune']));
+        for (var i = 1; i <= 2; i++) {
+          await toVoice(tester);
+          await ok(tester);
+          if (i == 1) await ok(tester); // Continuar
+          await tester.pump(const Duration(milliseconds: 700));
+          await land(tester);
+          expect(overlay, i);
+          expect(_card(), 'Dune');
+        }
+        expect(_mic!.asked, 1);
+        expect(_mic!.started, 0);
+      });
+
+      testWidgets('permiso denegado y sin pantalla del sistema: lo explica',
+          (tester) async {
+        _mic = _Mic(state: 'denied');
+        await _start(tester);
+        await toVoice(tester);
+        await ok(tester);
+        expect(find.textContaining('Rensi no tiene permiso para el micrófono'),
+            findsOneWidget);
+        expect(_onKeyed(const ValueKey('f:buscar:voz')), isTrue);
+        await tester.pump(const Duration(seconds: 7));
+      });
+
+      testWidgets('ATRÁS en la explicación no pide ni escucha nada',
+          (tester) async {
+        _mic = _Mic(state: 'ask');
+        var overlay = 0;
+        await _start(tester, voice: true, onVoice: (_) => overlay++);
+        await toVoice(tester);
+        await ok(tester);
+        await Navigator.of(tester.element(find.text('Buscar con la voz')))
+            .maybePop();
+        await settle(tester);
+        expect(_mic!.calls, isEmpty);
+        expect(overlay, 0);
+        expect(_onKeyed(const ValueKey('f:buscar:voz')), isTrue);
+      });
+
+      testWidgets('en el teléfono: se ve lo dicho y ATRÁS cancela sin salir',
+          (tester) async {
+        await _start(tester,
+            tv: false, voice: true, seed: () => _movies(['Dune']));
+        await tester.tap(find.byIcon(RensiIcons.mic));
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await _mic!.says(tester, 'ready');
+        await _mic!.says(tester, 'partial', text: 'dune');
+        expect(_heard(tester), 'dune');
+        await _back(tester);
+        expect(_mic!.open, isNull);
+        expect(_heard(tester), isNull);
+        expect(find.byType(EditableText), findsOneWidget);
+      });
+
+      testWidgets('salir de Buscar o de la app suelta el micrófono',
+          (tester) async {
+        await _start(tester, voice: true);
+        await toVoice(tester);
+        await press(tester);
+        await _mic!.says(tester, 'ready');
+        for (final s in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(s);
+        }
+        await tester.pump();
+        expect(_mic!.open, isNull);
+        for (final s in [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(s);
+        }
+        await land(tester);
+        await press(tester);
+        await _mic!.says(tester, 'ready');
+        expect(_mic!.open, isNotNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        expect(_mic!.open, isNull);
+      });
     });
 
     testWidgets('texto dictado por otra vía (prueba, Asistente)',

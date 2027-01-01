@@ -59,5 +59,14 @@
   "nav_home_locked_title": "Há conteúdo protegido com PIN",
   "nav_home_locked_hint": "Digite o PIN para ver aqui seus filmes e séries.",
   "nav_settings_no_list_help": "Idioma, tamanho do texto, enviar para a TV, Drive e diagnóstico",
-  "nav_home_loading": "Carregando sua lista…"
+  "nav_home_loading": "Carregando sua lista…",
+  "nav_voice_empty": "O ditado não devolveu texto. Tente novamente ou use o teclado.",
+  "nav_voice_opening": "Abrindo o microfone…",
+  "nav_voice_listening": "Estou ouvindo…",
+  "nav_voice_hint": "Diga um título, um canal ou uma pessoa. VOLTAR cancela.",
+  "nav_voice_mic_title": "Pesquisar por voz",
+  "nav_voice_mic_body": "O Android vai pedir permissão para usar o microfone. Só há escuta quando você toca em Voz. O áudio é processado pelo serviço de voz do seu aparelho, não pelo Rensi: o Rensi recebe o texto e não grava nem guarda sua voz.",
+  "nav_voice_mic_allow": "Continuar",
+  "nav_voice_mic_later": "Agora não",
+  "nav_voice_mic_denied": "O Rensi não tem permissão para o microfone. Ative-a nas configurações do Android ou use o teclado."
 }

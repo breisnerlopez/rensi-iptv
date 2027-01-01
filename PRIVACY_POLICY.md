@@ -151,8 +151,11 @@ title or identifier, season, episode and subtitle languages.
 - On Android TV, Rensi can publish titles and artwork from your playlists, and what you
   were watching, on the home screen. You can turn this off in Settings. Titles are also
   available to the system's search. Hidden and locked titles are left out.
-- Voice search uses the device's speech recogniser, which processes your voice under
-  its own policy. Rensi receives only the text.
+- Voice search asks for the microphone permission only when you start it; if you never
+  use it, it is never requested. Your device's speech service (usually Google's) listens
+  and turns your voice into text under its own policy, and may send the audio to its
+  servers. Rensi does not receive, record or store the audio: it receives only the text
+  and treats it like text you type in search.
 - When you open a trailer, share something or play in another app, that app receives
   what it needs; an external player receives the video address, which may contain your
   credentials.

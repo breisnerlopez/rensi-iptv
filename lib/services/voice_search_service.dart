@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Cómo terminó un dictado.
@@ -27,6 +28,36 @@ class VoiceResult {
   final String? text;
 }
 
+/// Si se puede escuchar sin salir de la pantalla (ver VoiceListener.kt).
+enum ListenState {
+  /// El aparato no tiene servicio de voz.
+  none,
+  granted,
+
+  /// Falta el permiso del micrófono y aún se puede pedir.
+  ask,
+
+  /// La persona ya dijo que no. Solo se cambia en los ajustes de Android.
+  denied,
+}
+
+/// Lo que se ve mientras se escucha.
+@immutable
+class VoiceListening {
+  const VoiceListening({this.ready = false, this.text = ''});
+
+  /// El micrófono ya está abierto: se puede hablar.
+  final bool ready;
+
+  /// Lo entendido hasta ahora.
+  final String text;
+}
+
+/// Dos maneras de dictar. [listen] escucha dentro de la app con el servicio de
+/// voz del aparato y va enseñando las palabras; pide permiso de micrófono.
+/// [dictate] abre la pantalla de dictado del sistema, para cuando la primera no
+/// se puede.
+///
 /// Bridges to the Android system voice-recognition overlay
 /// (`RecognizerIntent.ACTION_RECOGNIZE_SPEECH`) over a native [MethodChannel].
 ///
@@ -117,10 +148,133 @@ class VoiceSearchService {
     }
   }
 
-  /// Launches the system voice overlay and resolves to the recognized text, or
-  /// `null` when the user cancelled, nothing was heard, or the platform failed.
-  Future<String?> listen({String? localeTag, String? prompt}) async =>
-      (await dictate(localeTag: localeTag, prompt: prompt)).text;
+  // --- Escuchar dentro de la app ----------------------------------------------
+
+  /// No nulo mientras se escucha.
+  ValueListenable<VoiceListening?> get listening => _listening;
+  final ValueNotifier<VoiceListening?> _listening = ValueNotifier(null);
+
+  /// El servicio no llegó a abrir el micrófono. Con margen: la primera vez puede
+  /// tener que arrancar.
+  static const Duration openLimit = Duration(seconds: 8);
+
+  /// Micrófono abierto y ni una palabra.
+  static const Duration speechLimit = Duration(seconds: 10);
+
+  /// Palabras dichas y luego silencio: se da por acabada la frase. Casi siempre
+  /// la cierra antes el propio servicio.
+  static const Duration silenceLimit = Duration(milliseconds: 2500);
+
+  /// Lo que se espera el texto definitivo; si no llega, vale el provisional.
+  static const Duration finalLimit = Duration(milliseconds: 1500);
+
+  /// Nadie dicta tanto un título.
+  static const Duration listenLimit = Duration(seconds: 30);
+
+  int _lastListen = 0;
+  Completer<VoiceResult>? _listen;
+  Timer? _watch, _whole;
+
+  Future<ListenState> listenState() async {
+    try {
+      final name = await _channel.invokeMethod<String>('listenState');
+      return ListenState.values.asNameMap()[name] ?? ListenState.none;
+    } catch (_) {
+      return ListenState.none;
+    }
+  }
+
+  /// Pide el permiso del micrófono. Solo tras pulsar Voz.
+  Future<bool> askMicrophone() async {
+    try {
+      return await _channel.invokeMethod<bool>('askMicrophone') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Escucha hasta que se calla quien habla, se llama a [stopListening] o falla.
+  /// Termina siempre: cada espera tiene su límite. Otra llamada anula la
+  /// anterior.
+  Future<VoiceResult> listen({String? localeTag}) {
+    stopListening();
+    final done = _listen = Completer<VoiceResult>();
+    final id = ++_lastListen;
+    _listening.value = const VoiceListening();
+    _channel.setMethodCallHandler(_onNative);
+    _wait(openLimit, () => _finish(VoiceOutcome.failed));
+    _whole = Timer(listenLimit, _closePhrase);
+    unawaited(_channel.invokeMethod<void>('startListening', {
+      'session': id,
+      'locale': localeTag,
+    }).catchError((Object _) {
+      if (id == _lastListen) _finish(VoiceOutcome.failed);
+    }));
+    return done.future;
+  }
+
+  /// Deja de escuchar y suelta el micrófono, sin texto.
+  void stopListening() => _finish(VoiceOutcome.cancelled);
+
+  void _wait(Duration limit, void Function() then) {
+    _watch?.cancel();
+    _watch = Timer(limit, then);
+  }
+
+  Future<void> _onNative(MethodCall call) async {
+    if (call.method != 'listening' || _listen == null) return;
+    final event = call.arguments as Map;
+    if (event['session'] != _lastListen) return;
+    final now = _listening.value ?? const VoiceListening();
+    final text = (event['text'] as String?)?.trim() ?? '';
+    switch (event['type']) {
+      case 'ready':
+        _listening.value = VoiceListening(ready: true, text: now.text);
+        _wait(speechLimit, _closePhrase);
+      case 'speech':
+        if (now.text.isEmpty) _wait(speechLimit, _closePhrase);
+      case 'partial':
+        // Algunos servicios repiten el mismo provisional en silencio.
+        if (text.isEmpty || text == now.text) return;
+        _listening.value = VoiceListening(ready: true, text: text);
+        _wait(silenceLimit, _closePhrase);
+      case 'end':
+        _wait(finalLimit * 2, () => _finish(VoiceOutcome.nothingHeard));
+      case 'final':
+        _finish(VoiceOutcome.nothingHeard, text);
+      case 'error':
+        _finish(switch (event['code']) {
+          'no_match' => VoiceOutcome.nothingHeard,
+          'network' => VoiceOutcome.offline,
+          'stopped' => VoiceOutcome.cancelled,
+          _ => VoiceOutcome.failed,
+        });
+    }
+  }
+
+  void _closePhrase() {
+    _wait(finalLimit, () => _finish(VoiceOutcome.nothingHeard));
+    unawaited(
+        _channel.invokeMethod<void>('stopListening').catchError((Object _) {}));
+  }
+
+  /// [otherwise] si no hay ningún texto: ni el definitivo ni el provisional.
+  void _finish(VoiceOutcome otherwise, [String text = '']) {
+    final done = _listen;
+    if (done == null) return;
+    final heard = cleanDictation(
+        text.isNotEmpty ? text : _listening.value?.text ?? '');
+    _listen = null;
+    _watch?.cancel();
+    _whole?.cancel();
+    _listening.value = null;
+    unawaited(_channel
+        .invokeMethod<void>('cancelListening')
+        .catchError((Object _) {}));
+    done.complete(otherwise == VoiceOutcome.cancelled || heard.isEmpty
+        ? VoiceResult(otherwise)
+        : VoiceResult(VoiceOutcome.recognized, heard));
+  }
 
   static final RegExp _command = RegExp(
     r'^(?:b[uú]sca(?:r|me)?|p[oó]n(?:me)?|quiero ver|search for)\s+(?=\S)',
