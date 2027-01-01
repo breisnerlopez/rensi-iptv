@@ -3876,6 +3876,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final decoder = _decoder;
     final plane = _plane;
     _decoder = null;
+    // Cambiar de salida reinicia el decodificador, se reabra o no el flujo:
+    // nunca con el re-temporizado puesto.
+    await _retimeBeforeOpen();
     setState(() => _videoController = _plane = null);
     await plane?.close();
     await decoder?.close();
@@ -4088,6 +4091,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   String? _retimePending;
   Duration? _retimeAt, _retimeSplice, _retimeSpliceFrom;
   Timer? _retimeTimer, _retimeBack;
+
+  /// Conmutando: con la opción quitada hasta que pasen los 200 ms.
+  bool _retimeWindow = false;
+  double? _retimeWindowFrom;
   final _retimeWatch = LiveRetimeWatch();
   final _retimeBudget = LiveRetimeBudget();
 
@@ -4111,7 +4118,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _retimeBeforeOpen() async {
     if (!_retimeEver) return;
     _retimeBack?.cancel();
-    _retimeOn = false;
+    _retimeOn = _retimeWindow = false;
+    _retimeWindowFrom = null;
     _retimeSteady = 0;
     _retimeAt = _retimeSplice = _retimeSpliceFrom = null;
     if (_retimed != null) _retimePending = 'reapertura';
@@ -4124,7 +4132,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       [String why = 'otro_canal', bool always = false]) async {
     final had = _retimed != null;
     _retimed = null;
-    _retimeOn = false;
+    _retimeOn = _retimeWindow = false;
+    _retimeWindowFrom = null;
     _retimePending = null;
     _retimeTimer?.cancel();
     _retimeTimer = null;
@@ -4168,7 +4177,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _retimeAt = pos;
     _retimeSteady++;
     if (!_retimeOn) {
-      if (_retimeSteady >= 2) await _retimeSet(channel);
+      // A mitad de una conmutación manda su ventana, no este tic.
+      if (_retimeSteady >= 2 && !_retimeWindow) await _retimeSet(channel);
       return;
     }
     _retimeSince++;
@@ -4199,18 +4209,30 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _retimePaused = false;
     if (why == null) return;
     if (why == 'empalme' || jumped) _retimeSplice = _retimeSpliceFrom = null;
-    if (!_retimeBudget.allow(_retimeSeconds)) {
+    // Pausas y saltos son del usuario: no gastan del tope.
+    final free = why == 'reanuda' || why == 'salto';
+    if (!free && !_retimeBudget.allow(_retimeSeconds)) {
       _retimeDropped = channel;
       return _clearRetime('reanclajes');
     }
     // Conmutar: unas imágenes con su marca real, y otra vez a repartir.
     _retimeOn = false;
+    _retimeWindow = true;
     _retimePending = why;
+    _retimeWindowFrom = double.tryParse(await read('time-pos'));
+    if (gone()) return;
     await MpvProperties.write(_player, 'correct-pts', 'yes');
     if (gone()) return;
     _retimeBack?.cancel();
+    // Los 200 ms cuentan desde que la opción está quitada de verdad.
     _retimeBack = Timer(const Duration(milliseconds: 200), () {
-      if (!gone() && _player.state.playing) unawaited(_retimeSet(channel));
+      _retimeWindow = false;
+      if (gone()) return;
+      // En pausa (del usuario o de la caché) no pasan imágenes: lo pondrá el
+      // tic cuando vuelva a haber dos segundos de marcha.
+      if (_player.state.playing && !_player.state.buffering) {
+        unawaited(_retimeSet(channel));
+      }
     });
   }
 
@@ -4218,6 +4240,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _retimeSet(String channel) async {
     if (_retimed != channel || _playerDisposed || _retimeOn) return;
     final why = _retimePending ?? 'inicio';
+    final from = _retimeWindowFrom;
+    _retimeWindowFrom = null;
+    // ¿Pasó al menos una imagen con su marca real mientras estuvo quitada?
+    // Al ponerlo por primera vez (o tras abrir) lleva dos segundos en marcha.
+    var crossed = from == null;
+    if (from != null) {
+      final at = double.tryParse(await MpvProperties.read(_player, 'time-pos')
+          .timeout(const Duration(seconds: 1), onTimeout: () => ''));
+      crossed = at != null && at - from >= 1 / (_retimeFps > 0 ? _retimeFps : 30);
+      if (_retimed != channel || _playerDisposed || _retimeOn) return;
+    }
     _retimeOn = _retimeEver = true;
     _retimePending = null;
     _retimeSince = 0;
@@ -4240,7 +4273,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         'fps': _retimeFps.toStringAsFixed(2),
       });
     }
-    final result = now == 'no' ? 'ok' : (now.isEmpty ? 'sin_lectura' : 'fallo');
+    final result = now.isEmpty
+        ? 'sin_lectura'
+        : now != 'no'
+            ? 'fallo'
+            : (crossed ? 'ok' : 'ok_sin_comprobar');
     LiveEvents.instance.note('cadencia', {'reancla': why, 'resultado': result});
     if (result == 'fallo') {
       _retimeDropped = channel;

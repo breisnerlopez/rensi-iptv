@@ -142,7 +142,7 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
       `avsync` pasa de 80 ms dos segundos. Tope: 6 por minuto (`liveRetimeMaxAnchors`); pasado, el remedio se quita en
       ese canal hasta el siguiente. **La sincronía real de labios solo se comprueba mirando la TV.**
     - **Registro:** `RENSI_LIVE cadencia remedio=retemporiza camino=plano|copia fps=29.97`; después de cada ancla,
-      `cadencia reancla=inicio|reapertura|periodo|empalme|reanuda|salto|descartes|desfase resultado=ok|sin_lectura|
+      `cadencia reancla=inicio|reapertura|periodo|empalme|reanuda|salto|descartes|desfase resultado=ok|ok_sin_comprobar|sin_lectura|
       fallo`; `cadencia remedio=nada motivo=otro_canal|otra_cadencia|salida|no_ts|reanclajes|sin_efecto`.
     - **App de pruebas:** `qa_pref 's:qa_cadence_remedy=nada'` lo apaga (`copia`, `ritmo`, `retemporiza` lo fuerzan).
 

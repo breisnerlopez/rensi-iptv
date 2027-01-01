@@ -2152,8 +2152,10 @@ void main() {
     Map salida() =>
         native.lastWhere((c) => c.method == 'abrir').arguments as Map;
     int abiertos() => names().where((m) => m == 'abrir').length;
+    // Sin la línea `cadencia fps=…` del plano, que es otra cosa.
     List<String> registro() => LiveEvents.instance.lines
-        .where((l) => l.contains(' cadencia '))
+        .where((l) =>
+            l.contains(' cadencia remedio=') || l.contains(' cadencia reancla='))
         .map((l) => l.substring(l.indexOf('cadencia')))
         .toList();
     List<String> ordenes() => engine.commands
@@ -2391,6 +2393,108 @@ void main() {
       await cabecera(t, canal);
       await settle(t, 65000);
       expect(ordenes(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('pausas y saltos del usuario no gastan del tope', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      for (var i = 0; i < 8; i++) {
+        engine.state = engine.state.copyWith(playing: false);
+        await settle(t, 2000);
+        engine.state = engine.state.copyWith(playing: true);
+        await settle(t, 3000);
+      }
+      expect(registro().where((l) => l.contains('reancla=reanuda')),
+          hasLength(8));
+      // Y un salto (retroceso, «Volver al directo»).
+      engine.state = engine.state.copyWith(
+          position: engine.state.position + const Duration(seconds: 40));
+      await settle(t, 2500);
+      expect(registro().last, startsWith('cadencia reancla=salto'));
+      expect(registro().where((l) => l.contains('remedio=nada')), isEmpty);
+      expect(ordenes().last, pone);
+      await close(t);
+    });
+
+    testPlane('pausa de caché a mitad de una conmutación: no se pone hasta '
+        'que vuelve a haber imagen', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      await settle(t, 2000);
+      engine.commands.clear();
+      lee['avsync'] = '0.300';
+      // Hasta que conmuta (tres lecturas), y ahí se queda sin datos.
+      for (var i = 0; i < 40 && ordenes().isEmpty; i++) {
+        await settle(t, 100);
+      }
+      expect(ordenes(), [quita]);
+      lee['avsync'] = '0.001';
+      engine.state = engine.state.copyWith(buffering: true);
+      await settle(t, 5000);
+      expect(ordenes(), [quita], reason: 'sin imágenes no hay ancla que tomar');
+      engine.state = engine.state.copyWith(buffering: false);
+      await settle(t, 3000);
+      expect(ordenes(), [quita, pone]);
+      await close(t);
+    });
+
+    testPlane('el resultado dice si en la ventana pasó alguna imagen',
+        (t) async {
+      final canal = canales().first;
+      lee['correct-pts'] = 'no';
+      lee['time-pos'] = '10.0';
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      expect(registro().last, 'cadencia reancla=inicio resultado=ok');
+      // La posición no se mueve durante la ventana: no consta.
+      engine.state = engine.state.copyWith(playing: false);
+      await settle(t, 2000);
+      engine.state = engine.state.copyWith(playing: true);
+      await settle(t, 3000);
+      expect(registro().last,
+          'cadencia reancla=reanuda resultado=ok_sin_comprobar');
+      // Ahora avanza con cada lectura.
+      var pos = 10.0;
+      MpvProperties.readOverride = (_, name) async =>
+          name == 'time-pos' ? '${pos += 0.1}' : lee[name] ?? '';
+      engine.state = engine.state.copyWith(playing: false);
+      await settle(t, 2000);
+      engine.state = engine.state.copyWith(playing: true);
+      await settle(t, 3000);
+      expect(registro().last, 'cadencia reancla=reanuda resultado=ok');
+      await close(t);
+    });
+
+    testPlane('el hardware no puede y pasa a software: se quita antes de '
+        'cambiar de salida y no vuelve', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await announce(
+          t,
+          const Tracks(video: [
+            VideoTrack('1', null, null, w: 1920, h: 1080, codec: 'h264')
+          ]));
+      props.addAll(healthy);
+      await play(t, 6);
+      await cabecera(t, canal);
+      expect(ordenes(), [pone]);
+      engine.commands.clear();
+      await play(t, 14, picture: false);
+      await play(t, 3);
+      await play(t, 14, picture: false);
+      await settle(t, 3000);
+      final abre = native.lastWhere((c) => c.method == 'abrir').arguments as Map;
+      expect(abre['hwdec'], 'no', reason: 'acabó por software');
+      // Antes, un intento reabriendo por hardware: ahí se quitó antes de
+      // abrir y volvió en caliente. Ya por software, fuera y no vuelve.
+      expect(registro().last, 'cadencia remedio=nada motivo=salida');
+      engine.commands.clear();
+      await play(t, 8);
+      expect(ordenes(), isNot(contains(pone)));
+      expect(registro().last, 'cadencia remedio=nada motivo=salida');
       await close(t);
     });
 
