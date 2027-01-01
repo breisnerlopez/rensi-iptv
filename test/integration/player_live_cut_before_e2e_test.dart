@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/playback/live_reconnect.dart';
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 
 import 'live_cut_support.dart';
 import 'player_e2e_support.dart';
@@ -8,9 +8,9 @@ import 'player_e2e_support.dart';
 void main() {
   preparaCortes();
 
-  testWidgets('como era antes (sin reponer la conexión): cada cierre es un fin '
+  testWidgets('como era antes (sin el relevo): cada cierre es un fin '
       'de flujo y una recarga entera', (t) async {
-    LiveReconnect.options = '';
+    LiveRelay.forced = false;
     final d = SeCorta(t);
     await d.abre();
     await ve(d, 20);

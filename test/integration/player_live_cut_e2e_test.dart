@@ -14,13 +14,13 @@ void main() {
     final minima = await ve(d, 20);
     debugPrint('CORTES con=${d.peticiones} minima=${minima.inMilliseconds}'
         ' pos=${d.posicion.inMilliseconds}'
-        ' internas=${lineas('reconexion_interna').length}'
+        ' empalmes=${lineas('relevo empalme').length}'
         ' fines=${lineas('fin_de_flujo').length}');
     expect(d.peticiones, greaterThanOrEqualTo(3));
     expect(d.maxALaVez, 1);
     expect(lineas('fin_de_flujo'), isEmpty);
     expect(lineas('reapertura'), isEmpty);
-    expect(lineas('reconexion_interna'), isNotEmpty);
+    expect(lineas('relevo empalme'), isNotEmpty);
     expect(minima, greaterThanOrEqualTo(const Duration(seconds: 5)));
     expect(d.posicion, greaterThan(const Duration(seconds: 20)));
     expect(d.error(), isFalse);
