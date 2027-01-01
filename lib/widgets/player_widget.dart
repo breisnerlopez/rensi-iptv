@@ -1733,7 +1733,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       onDialogueFailed: () {
         if (mounted) _showNotice(context.loc.cin_dialogue_failed);
       },
+      reopenLive: () => unawaited(_reopenWhenFree()),
     );
+    PlayerState.liveAudioOff.value = false;
     _tuning = _tuneForPerformance();
     unawaited(planeIsDefaultHere().then((v) => _softwareBroken = v));
     watchHistoryService = WatchHistoryService();
@@ -1756,6 +1758,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     audioTrackSubscription = EventBus()
         .on<AudioTrack>('audio_track_changed')
         .listen((AudioTrack data) async {
+          if (contentItem.contentType == ContentType.liveStream) {
+            return _chooseLiveAudio(data);
+          }
           _player.setAudioTrack(data);
           await UserPreferences.setAudioTrack(data.language ?? 'null');
         });
@@ -2807,6 +2812,45 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   static const _glitchLimit = 10;
 
+  /// Pista elegida a mano en este canal: (canal, id).
+  (String, String)? _liveAudio;
+
+  /// mpv solo guarda lo que recibe de la pista puesta. En un archivo vuelve atrás
+  /// a por la nueva; en un canal no puede, y se queda mudo todo lo que tenga
+  /// adelantado (de segundos a un minuto) y después con la imagen parada otro
+  /// tanto. Por eso «Sin audio» solo calla, y otra pista reabre el canal.
+  Future<void> _chooseLiveAudio(AudioTrack track) async {
+    if (track.id == 'no') return _silenceLive(true);
+    await _silenceLive(false);
+    await UserPreferences.setAudioTrack(track.language ?? 'null');
+    final now = await MpvProperties.read(_player, 'aid')
+        .timeout(const Duration(seconds: 1), onTimeout: () => '');
+    if (!mounted || _playerDisposed) return;
+    final auto = track.id == 'auto';
+    final same = auto ? _liveAudio == null : track.id == now;
+    _liveAudio = auto ? null : (PlayerLinks.recallKey(contentItem), track.id);
+    // Reabrir partiría la grabación en curso.
+    if (same || DvrService.instance.isRecording) {
+      return _player.setAudioTrack(track);
+    }
+    await _reopenWhenFree();
+  }
+
+  Future<void> _silenceLive(bool off) async {
+    if (PlayerState.liveAudioOff.value == off) return;
+    PlayerState.liveAudioOff.value = off;
+    await MpvProperties.write(_player, 'mute', off ? 'yes' : 'no');
+  }
+
+  /// La pista, antes de abrir un canal: cambiarla después lo deja mudo.
+  Future<void> _primeLiveAudio() async {
+    final language = await UserPreferences.getAudioTrack();
+    if (_liveAudio?.$1 != PlayerLinks.recallKey(contentItem)) _liveAudio = null;
+    await MpvProperties.write(_player, 'alang',
+        const {'auto', 'null', 'no'}.contains(language) ? '' : language);
+    await MpvProperties.write(_player, 'aid', _liveAudio?.$2 ?? 'auto');
+  }
+
   /// Como [_reopenCurrent], sin perderse si hay otra apertura en marcha.
   Future<void> _reopenWhenFree() async {
     final opens = _opens;
@@ -2957,6 +3001,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // _pendingWatchDuration, que se pone a null tras cada guardado de historial
       // → reabría en 0 y "reiniciaba desde el principio"). Live no lleva start.
       final isLive = contentItem.contentType == ContentType.liveStream;
+      if (isLive) await _primeLiveAudio();
+      if (_playerDisposed) return;
       var late = false;
       final Duration? start = startAt != null && !isLive
           ? startAt
@@ -3853,6 +3899,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final live = contentItem.contentType == ContentType.liveStream;
       _openingStart =
           live ? null : Duration(milliseconds: _resumeMsFor(watchHistory));
+      if (live) await _primeLiveAudio();
+      if (_playerDisposed) return;
       await _player.open(
         Playlist([
           // Un directo ni tiene posición ni pasa por el intermediario, aunque su
@@ -3969,6 +4017,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         orElse: AudioTrack.auto,
       );
 
+      if (contentItem.contentType == ContentType.liveStream) {
+        final chosen = event.audio
+            .where((t) => t.id == _liveAudio?.$2)
+            .firstOrNull;
+        if (chosen != null) possibleAudioTrack = chosen;
+      }
       await _player.setAudioTrack(possibleAudioTrack);
 
       // Subtítulos APAGADOS por defecto: solo se enciende una pista si el usuario
@@ -4513,9 +4567,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
               _focusTvRemote();
             }
             _planeRetried = null; // elegido de nuevo: otra oportunidad
-            _planeFailed
-                ? await _reopenCurrent()
-                : await _player.open(Playlist([Media(item.url)]), play: true);
+            await _silenceLive(false);
+            if (_planeFailed) {
+              await _reopenCurrent();
+            } else {
+              await _primeLiveAudio();
+              if (_playerDisposed || !identical(contentItem, item)) return;
+              await _player.open(Playlist([Media(item.url)]), play: true);
+            }
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no
             // arrastrar la posición del canal anterior.
             _resetLiveWatchdogBaseline();

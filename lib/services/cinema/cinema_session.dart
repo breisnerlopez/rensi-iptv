@@ -24,10 +24,12 @@ class CinemaSession {
     required String Function() titleKey,
     VoidCallback? onSurroundFailed,
     VoidCallback? onDialogueFailed,
+    VoidCallback? reopenLive,
   })  : _titleKey = titleKey,
         audio = CinemaAudio(player,
             onSurroundFailed: onSurroundFailed,
-            onDialogueFailed: onDialogueFailed),
+            onDialogueFailed: onDialogueFailed,
+            reopenLive: isLive ? reopenLive : null),
         _frameRate = FrameRateMatcher(player, isLive: isLive),
         _isLive = isLive {
     current = this;

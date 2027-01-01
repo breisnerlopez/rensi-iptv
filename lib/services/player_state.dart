@@ -37,6 +37,9 @@ abstract class PlayerState {
   static List<AudioTrack> audios = [];
   static AudioTrack selectedAudio = AudioTrack.auto();
 
+  /// «Sin audio» en un canal en directo: la pista sigue puesta, en silencio.
+  static final ValueNotifier<bool> liveAudioOff = ValueNotifier(false);
+
   static List<SubtitleTrack> subtitles = [];
   static SubtitleTrack selectedSubtitle = SubtitleTrack.auto();
 
