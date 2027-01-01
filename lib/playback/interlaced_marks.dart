@@ -25,7 +25,15 @@ enum InterlacedMarks {
   marca(1),
 
   /// Se quita el aviso (SEI de temporización): el decodificador decide solo.
-  quita(2);
+  quita(2),
+
+  /// En un canal de campos sueltos, los dos campos de cada fotograma llegan al
+  /// decodificador en un solo paquete, con la hora del primero. FFmpeg los da por
+  /// separado y el segundo sin hora, que MediaCodec recibe con hora 0.
+  junta(3),
+
+  /// Sin juntar: el campo sin hora lleva la del anterior más lo que dura un campo.
+  pts(4);
 
   const InterlacedMarks(this.mode);
   final int? mode;
@@ -79,6 +87,12 @@ class InterlacedReport {
     this.frames = 0,
     this.structureChanges = 0,
     this.withoutTiming = 0,
+    this.packetsIn = 0,
+    this.packetsOut = 0,
+    this.withoutPts = 0,
+    this.joined = 0,
+    this.orphans = 0,
+    this.ptsSet = 0,
   });
 
   /// `inicio` (a los 60 fotogramas), `cambio`, `resumen` (cada minuto) o `fin`.
@@ -104,11 +118,17 @@ class InterlacedReport {
   /// temporización en un flujo que dice llevarlo.
   final int fields, mbaff, frames, structureChanges, withoutTiming;
 
+  /// Paquetes que entran al filtro y que salen hacia el decodificador; cuántos
+  /// entran sin hora; fotogramas juntados, campos sin pareja tirados y horas puestas.
+  final int packetsIn, packetsOut, withoutPts, joined, orphans, ptsSet;
+
   static final _line = RegExp(r'campos (\w+) ent=(\d) img=(\d+) prog_sei=(\d+) '
       r'prog_cod=(\d+) cambios_sei=(\d+) cambios_cod=(\d+) tocados=(\d+) '
       r'errores=(\d+) modo=(\d)'
       r'(?: campos=(\d+) mbaff=(\d+) cuadros=(\d+) cambios_est=(\d+) '
-      r'sin_sei=(\d+))?');
+      r'sin_sei=(\d+))?'
+      r'(?: entran=(\d+) salen=(\d+) sin_pts=(\d+) unidos=(\d+) '
+      r'sueltos=(\d+) pts_puestos=(\d+))?');
 
   static InterlacedReport? parse(String text) {
     final m = _line.firstMatch(text);
@@ -131,6 +151,12 @@ class InterlacedReport {
       frames: int.parse(m[13] ?? '0'),
       structureChanges: int.parse(m[14] ?? '0'),
       withoutTiming: int.parse(m[15] ?? '0'),
+      packetsIn: int.parse(m[16] ?? '0'),
+      packetsOut: int.parse(m[17] ?? '0'),
+      withoutPts: int.parse(m[18] ?? '0'),
+      joined: int.parse(m[19] ?? '0'),
+      orphans: int.parse(m[20] ?? '0'),
+      ptsSet: int.parse(m[21] ?? '0'),
     );
   }
 
@@ -142,6 +168,9 @@ class InterlacedReport {
       changesCoded != before.changesCoded ||
       structureChanges != before.structureChanges ||
       withoutTiming != before.withoutTiming ||
+      orphans != before.orphans ||
+      // Los paquetes, solo con el resumen: cambian con cada fotograma.
+      (when != 'cambio' && packetsOut != before.packetsOut) ||
       errors != before.errors ||
       pictures < before.pictures;
 
@@ -157,6 +186,12 @@ class InterlacedReport {
           'mbaff': mbaff,
           'cuadros': frames,
           'sin_sei': withoutTiming,
+          'entran': packetsIn,
+          'salen': packetsOut,
+          'sin_pts': withoutPts,
+          'unidos': joined,
+          'sueltos': orphans,
+          'pts_puestos': ptsSet,
           'img': pictures,
           'arreglados': rewritten,
           'errores': errors,

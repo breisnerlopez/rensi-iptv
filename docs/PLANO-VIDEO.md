@@ -108,14 +108,17 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     | `mira` (de fábrica) | cuenta los cambios de marca y los apunta; no cambia un byte |
     | `marca` | los fotogramas anunciados como progresivos se anuncian como dos campos, si el flujo admite campos y o están codificados en campos o van más entrelazados que progresivos |
     | `quita` | quita el SEI de temporización en los flujos que admiten campos: el decodificador decide solo |
+    | `junta` | en un canal de campos sueltos (PAFF), los dos campos de cada fotograma van al decodificador en un solo paquete con la hora del primero (FFmpeg los da por separado y el segundo sin hora: MediaCodec lo recibe con hora 0) |
+    | `pts` | sin juntar, el campo sin hora lleva la del anterior más lo que dura un campo |
 
     Un canal progresivo de verdad (`frame_mbs_only_flag = 1`), HEVC o cualquier cosa que el filtro no entienda pasan
     byte a byte. En `RENSI_LIVE`, al momento de cada cambio: `entrelazado si marca_cambia n=4 prog=12 cod_cambia=0
     est_cambia=7 campos=… mbaff=… cuadros=… sin_sei=… img=… arreglados=… modo=…` (`n`, cambios de la marca anunciada;
     `cod_cambia`, cambios entre entrelazado y progresivo en la codificación; `est_cambia`, cambios entre campo suelto,
-    cuadro MBAFF y cuadro entero; `sin_sei`, imágenes sin SEI de temporización). Lo que va en la codificación no lo
+    cuadro MBAFF y cuadro entero; `sin_sei`, imágenes sin SEI de temporización; `entran`/`salen`, paquetes que
+    recibe el filtro y el decodificador; `sin_pts`, los que llegan sin hora; `unidos`, fotogramas juntados). Lo que va en la codificación no lo
     arregla ningún filtro.
-    En la app de pruebas se cambia sin reinstalar: `set-pref?k=qa_entrelazado&v=off|mira|marca|quita`, y vale desde
+    En la app de pruebas se cambia sin reinstalar: `set-pref?k=qa_entrelazado&v=off|mira|marca|quita|junta|pts`, y vale desde
     el canal siguiente. Con la libmpv de media_kit no hay filtro ni aviso, y la app va como antes.
     Ojo: el registro de FFmpeg (`av_log`) solo llega a la primera instancia de mpv del proceso (`common/av_log.c`,
     `log_mpv_instance`); por eso el filtro deja su informe en una opción y es mpv quien lo escribe (`vd`).

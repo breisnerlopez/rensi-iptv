@@ -1,9 +1,17 @@
 #!/bin/bash
-# prueba_campos.sh <muestras>   Prueba el filtro h264_rensi_campos sin un aparato.
+# prueba_campos.sh <muestras> [campos]   Prueba el filtro h264_rensi_campos sin un aparato.
 # Después de `compilar.sh host` y `muestra_entrelazado.py <muestras>`, con el mismo
 # MOTOR_DIR. Comprueba que el canal con la marca mezclada sale con la marca igual en
 # todos los fotogramas, que la imagen decodificada no cambia ni un píxel y que lo
 # que no es un canal entrelazado H.264 pasa byte a byte.
+# [campos]: carpeta con vídeos TS de campos sueltos (PAFF), que x264 no sabe hacer.
+# Valen los de conformidad de H.264 (https://fate-suite.ffmpeg.org/h264-conformance/:
+# CVPA1_TOSHIBA_B.264 y CAPAMA3_Sand_F.264, que mezcla campos y cuadros), pasados a TS:
+#   ffmpeg -fflags +genpts -r 25 -f h264 -i X.264 -c copy \
+#     -bsf:v "setts=ts=N/(50*TB):duration=1/(50*TB)" -f mpegts X.ts
+# Con ellos se prueba que «junta» da un paquete por fotograma con la misma imagen y
+# que «pts» no cambia ni un byte. (Así hechos, todos los campos traen hora: que
+# «pts» se la pone al que no la trae no queda probado aquí.)
 set -euo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd)
 MOTOR_DIR=${MOTOR_DIR:-$AQUI/../../build/motor}
@@ -57,5 +65,28 @@ l=$(mira 1080p-hevc.ts 1); espera hevc "$l" filtro no_montado
 l=$(mira 1080i-uniforme.ts 2); echo "1080i-uniforme.ts modo=2  $l"
 espera "uniforme quita" "$l" pixeles "$(campo pixeles "$uniforme")"
 espera "uniforme quita" "$l" cambios 0
+
+# MBAFF: no hay campos sueltos que juntar ni horas que poner.
+for modo in 3 4; do
+  l=$(mira 1080i-marca-mezclada.ts $modo); echo "mezclada modo=$modo  $l"
+  espera "mbaff modo=$modo" "$l" bytes "$(campo bytes "$mezclado")"
+  espera "mbaff modo=$modo" "$l" paquetes "$n"
+done
+
+if [ -n "${2:-}" ]; then
+  M=$2
+  for f in "$M"/*; do
+    f=$(basename "$f"); sin=$(mira "$f"); fot=$(campo fotogramas "$sin")
+    echo "$f sin filtro  $sin"
+    l=$(mira "$f" 3); echo "$f junta  $l"
+    espera "$f junta" "$l" pixeles "$(campo pixeles "$sin")"
+    espera "$f junta" "$l" fotogramas "$fot"
+    espera "$f junta" "$l" paquetes "$fot"
+    l=$(mira "$f" 4); echo "$f pts    $l"
+    espera "$f pts" "$l" pixeles "$(campo pixeles "$sin")"
+    espera "$f pts" "$l" bytes "$(campo bytes "$sin")"
+    espera "$f pts" "$l" sin_hora 0
+  done
+fi
 [ $mal = 0 ] && echo "h264_rensi_campos: bien"
 exit $mal

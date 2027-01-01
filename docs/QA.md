@@ -161,7 +161,7 @@ Las mismas órdenes como enlace: `rensi://qa/play?url=…&title=&live=1&ms=`,
 `audio-probe`, `texts`, `focusables`, `seed-db?movies=&series=&live=&url=`,
 `tv-rows?on=`, `locale?code=`, `voice-result?text=`, `keep`, `reset`. Los valores van codificados (`%3A%2F%2F`).
 
-Con el motor propio, `set-pref?k=qa_entrelazado&v=off|mira|marca|quita` elige qué se hace con la marca de
+Con el motor propio, `set-pref?k=qa_entrelazado&v=off|mira|marca|quita|junta|pts` elige qué se hace con la marca de
 entrelazado del canal siguiente (docs/PLANO-VIDEO.md, regla 20).
 
 ## Balizas

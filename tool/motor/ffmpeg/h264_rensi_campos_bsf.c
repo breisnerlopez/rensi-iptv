@@ -14,6 +14,12 @@
  * no se toca. modo=2 (quita): en un flujo que admite campos, quita el SEI de
  * temporización. Nunca falla: lo que no entiende pasa como llegó.
  *
+ * Además, en un flujo de campos sueltos (PAFF) FFmpeg da cada campo en su paquete y
+ * el segundo sin hora, que MediaCodec recibe con hora 0. modo=3 (junta): los dos
+ * campos de un fotograma salen en un solo paquete, con la hora del primero; un
+ * campo sin pareja se tira. modo=4 (pts): sin juntar, el campo sin hora lleva la
+ * del anterior más lo que dura un campo.
+ *
  * This file is part of FFmpeg.
  *
  * FFmpeg is free software; you can redistribute it and/or
@@ -42,7 +48,7 @@
 #include "h264.h"
 #include "sei.h"
 
-enum { MODO_MIRA, MODO_MARCA, MODO_QUITA };
+enum { MODO_MIRA, MODO_MARCA, MODO_QUITA, MODO_JUNTA, MODO_PTS };
 
 typedef struct CamposContext {
     const AVClass *class;
@@ -62,6 +68,12 @@ typedef struct CamposContext {
     // un flujo que dice llevarlo.
     int antes_est;
     int64_t campos, mbaff, cuadros, cambios_est, sin_sei;
+    // Paquetes que entran y salen, los que entran sin hora, fotogramas juntados,
+    // campos sin pareja tirados y horas puestas.
+    int64_t entran, salen, sin_pts, unidos, sueltos, pts_puestos;
+    AVPacket *medio;    // primer campo, a la espera del segundo
+    int medio_num, medio_abajo;
+    int64_t ultimo_pts, campo_dur;
     // Lo último contado, para quien monta el filtro (opciones de solo lectura).
     char *informe;
     int64_t informes;
@@ -80,10 +92,13 @@ static void campos_aviso(AVBSFContext *bsf, const char *por)
            "campos %s ent=%d img=%"PRId64" prog_sei=%"PRId64" prog_cod=%"PRId64
            " cambios_sei=%"PRId64" cambios_cod=%"PRId64" tocados=%"PRId64
            " errores=%"PRId64" modo=%d campos=%"PRId64" mbaff=%"PRId64
-           " cuadros=%"PRId64" cambios_est=%"PRId64" sin_sei=%"PRId64,
+           " cuadros=%"PRId64" cambios_est=%"PRId64" sin_sei=%"PRId64
+           " entran=%"PRId64" salen=%"PRId64" sin_pts=%"PRId64" unidos=%"PRId64
+           " sueltos=%"PRId64" pts_puestos=%"PRId64,
            por, c->ent_sei + c->ent_cod > 0, c->imagenes, c->prog_sei,
            c->prog_cod, c->cambios_sei, c->cambios_cod, c->tocados, c->errores,
-           c->modo, c->campos, c->mbaff, c->cuadros, c->cambios_est, c->sin_sei);
+           c->modo, c->campos, c->mbaff, c->cuadros, c->cambios_est, c->sin_sei,
+           c->entran, c->salen, c->sin_pts, c->unidos, c->sueltos, c->pts_puestos);
     c->informes++;
     if (c->informe)
         av_log(bsf, AV_LOG_VERBOSE, "%s\n", c->informe);
@@ -97,13 +112,16 @@ static int campos_filter(AVBSFContext *bsf, AVPacket *pkt)
     const H264RawSPS *sps = NULL;
     int err, i, j;
     int cod = -1, sei = -1, est = -1, hay_sei = 0, hay_imagen = 0, tocar = 0;
-    int cambia = 0;
+    int cambia = 0, num = -1, abajo = 0;
 
     err = ff_bsf_get_packet_ref(bsf, pkt);
     if (err == AVERROR_EOF && c->imagenes > c->avisado)
         campos_aviso(bsf, "fin");
     if (err < 0)
         return err;
+    c->entran++;
+    if (pkt->pts == AV_NOPTS_VALUE)
+        c->sin_pts++;
 
     err = ff_cbs_read_packet(c->cbc, au, pkt);
     if (err < 0) {
@@ -122,6 +140,14 @@ static int campos_filter(AVBSFContext *bsf, AVPacket *pkt)
             if (sps)
                 cod = !sps->frame_mbs_only_flag &&
                       (sh->field_pic_flag || sps->mb_adaptive_frame_field_flag);
+            num = sh->frame_num;
+            abajo = sh->bottom_field_flag;
+            if (sps && sps->vui_parameters_present_flag &&
+                sps->vui.timing_info_present_flag && sps->vui.time_scale &&
+                bsf->time_base_in.num > 0)
+                c->campo_dur = av_rescale_q(sps->vui.num_units_in_tick,
+                                            (AVRational){ 1, sps->vui.time_scale },
+                                            bsf->time_base_in);
             // 0: campo; 1: cuadro MBAFF; 2: cuadro entero.
             if (sps)
                 est = sh->field_pic_flag ? 0 :
@@ -239,6 +265,40 @@ static int campos_filter(AVBSFContext *bsf, AVPacket *pkt)
 
 fin:
     ff_cbs_fragment_reset(au);
+
+    if (c->modo == MODO_PTS) {
+        if (pkt->pts != AV_NOPTS_VALUE) {
+            c->ultimo_pts = pkt->pts;
+        } else if (est == 0 && c->ultimo_pts != AV_NOPTS_VALUE) {
+            // Nunca 0 ni la misma que otro paquete.
+            pkt->pts = c->ultimo_pts += FFMAX(c->campo_dur, 1);
+            c->pts_puestos++;
+        }
+    }
+    if (c->modo == MODO_JUNTA && c->medio && hay_imagen) {
+        int pareja = est == 0 && c->medio->data && c->medio_num == num &&
+                     c->medio_abajo != abajo;
+        if (pareja && av_grow_packet(c->medio, pkt->size) >= 0) {
+            memcpy(c->medio->data + c->medio->size - pkt->size, pkt->data,
+                   pkt->size);
+            c->medio->duration += pkt->duration;
+            av_packet_unref(pkt);
+            av_packet_move_ref(pkt, c->medio);
+            c->unidos++;
+        } else {
+            // Un campo que se quedó sin pareja (corte, empalme) no se decodifica.
+            if (c->medio->data)
+                c->sueltos++;
+            av_packet_unref(c->medio);
+            if (est == 0) {
+                av_packet_move_ref(c->medio, pkt);
+                c->medio_num   = num;
+                c->medio_abajo = abajo;
+                return AVERROR(EAGAIN);
+            }
+        }
+    }
+    c->salen++;
     return 0;
 }
 
@@ -246,6 +306,9 @@ static void campos_flush(AVBSFContext *bsf)
 {
     CamposContext *c = bsf->priv_data;
     c->antes_sei = c->antes_cod = c->antes_est = -1;
+    c->ultimo_pts = AV_NOPTS_VALUE;
+    if (c->medio)
+        av_packet_unref(c->medio);
 }
 
 static int campos_init(AVBSFContext *bsf)
@@ -254,6 +317,8 @@ static int campos_init(AVBSFContext *bsf)
     int err;
 
     c->antes_sei = c->antes_cod = c->antes_est = -1;
+    c->ultimo_pts = AV_NOPTS_VALUE;
+    c->medio = av_packet_alloc();
     err = ff_cbs_init(&c->cbc, AV_CODEC_ID_H264, bsf);
     if (err < 0)
         return err;
@@ -271,6 +336,7 @@ static int campos_init(AVBSFContext *bsf)
 static void campos_close(AVBSFContext *bsf)
 {
     CamposContext *c = bsf->priv_data;
+    av_packet_free(&c->medio);
     ff_cbs_fragment_free(&c->au);
     ff_cbs_close(&c->cbc);
 }
@@ -278,8 +344,9 @@ static void campos_close(AVBSFContext *bsf)
 #define OFFSET(x) offsetof(CamposContext, x)
 #define FLAGS (AV_OPT_FLAG_VIDEO_PARAM | AV_OPT_FLAG_BSF_PARAM)
 static const AVOption campos_options[] = {
-    { "modo", "0: solo mira; 1: marca uniforme; 2: quita el SEI de temporización",
-      OFFSET(modo), AV_OPT_TYPE_INT, { .i64 = MODO_MIRA }, 0, 2, FLAGS },
+    { "modo", "0: solo mira; 1: marca uniforme; 2: quita el SEI de temporización; "
+              "3: junta los dos campos; 4: pone hora al campo que no la trae",
+      OFFSET(modo), AV_OPT_TYPE_INT, { .i64 = MODO_MIRA }, 0, 4, FLAGS },
     { "informe", "lo último contado", OFFSET(informe), AV_OPT_TYPE_STRING,
       { .str = NULL }, 0, 0, FLAGS | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
     { "informes", "cuántos informes lleva", OFFSET(informes), AV_OPT_TYPE_INT64,

@@ -1,1 +1,1 @@
-6055bafebd434b969f9144254aba611d6b09afa8f2b1afe4c301c03d0a602423  rensi-armeabi-v7a.jar
+799dff32158e4ed71a127747d0dc800b06be726a8984fa4ef79916f07ca49ded  rensi-armeabi-v7a.jar

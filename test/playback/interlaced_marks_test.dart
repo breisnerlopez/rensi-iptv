@@ -7,6 +7,8 @@ void main() {
     expect(InterlacedMarks.mira.option, 'h264_rensi_campos=modo=0');
     expect(InterlacedMarks.marca.option, 'h264_rensi_campos=modo=1');
     expect(InterlacedMarks.quita.option, 'h264_rensi_campos=modo=2');
+    expect(InterlacedMarks.junta.option, 'h264_rensi_campos=modo=3');
+    expect(InterlacedMarks.pts.option, 'h264_rensi_campos=modo=4');
   });
 
   test('lo que no se entiende es lo de fábrica', () {
@@ -60,6 +62,12 @@ void main() {
       'mbaff': 0,
       'cuadros': 0,
       'sin_sei': 0,
+      'entran': 0,
+      'salen': 0,
+      'sin_pts': 0,
+      'unidos': 0,
+      'sueltos': 0,
+      'pts_puestos': 0,
       'img': 183,
       'arreglados': 6,
       'errores': 0,
@@ -89,6 +97,25 @@ void main() {
         'campos cambio ent=1 img=890 prog_sei=0 prog_cod=0 cambios_sei=0 '
         'cambios_cod=0 tocados=0 errores=0 modo=0 campos=1690 mbaff=47 cuadros=3 '
         'cambios_est=11 sin_sei=2')!;
+    expect(r.changed(before), isTrue);
+  });
+
+  test('paquetes hacia el decodificador, sin hora y juntados', () {
+    final r = InterlacedReport.parse(
+        'campos resumen ent=1 img=3600 prog_sei=0 prog_cod=0 cambios_sei=0 '
+        'cambios_cod=0 tocados=0 errores=0 modo=3 campos=3600 mbaff=0 cuadros=0 '
+        'cambios_est=0 sin_sei=0 entran=3600 salen=1800 sin_pts=1800 unidos=1800 '
+        'sueltos=0 pts_puestos=0')!;
+    expect(r.mode, InterlacedMarks.junta);
+    expect([r.packetsIn, r.packetsOut, r.withoutPts, r.joined],
+        [3600, 1800, 1800, 1800]);
+    expect(r.note.$2['salen'], 1800);
+    // El resumen se apunta aunque nada más cambie: da los paquetes por segundo.
+    final before = InterlacedReport.parse(
+        'campos resumen ent=1 img=1800 prog_sei=0 prog_cod=0 cambios_sei=0 '
+        'cambios_cod=0 tocados=0 errores=0 modo=3 campos=1800 mbaff=0 cuadros=0 '
+        'cambios_est=0 sin_sei=0 entran=1800 salen=900 sin_pts=900 unidos=900 '
+        'sueltos=0 pts_puestos=0')!;
     expect(r.changed(before), isTrue);
   });
 

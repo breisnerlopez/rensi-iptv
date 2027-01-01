@@ -90,10 +90,12 @@ void main() {
     await pumpEventQueue();
     expect(events(), [
       'entrelazado si marca_cambia n=4 prog=6 cod_cambia=0 est_cambia=0 '
-          'campos=0 mbaff=0 cuadros=0 sin_sei=0 img=183 arreglados=0 errores=0 '
+          'campos=0 mbaff=0 cuadros=0 sin_sei=0 entran=0 salen=0 sin_pts=0 '
+          'unidos=0 sueltos=0 pts_puestos=0 img=183 arreglados=0 errores=0 '
           'modo=mira en=cambio',
       'entrelazado si marca_cambia n=6 prog=9 cod_cambia=0 est_cambia=0 '
-          'campos=0 mbaff=0 cuadros=0 sin_sei=0 img=2500 arreglados=0 errores=0 '
+          'campos=0 mbaff=0 cuadros=0 sin_sei=0 entran=0 salen=0 sin_pts=0 '
+          'unidos=0 sueltos=0 pts_puestos=0 img=2500 arreglados=0 errores=0 '
           'modo=mira en=cambio',
     ]);
     // Un cuadro entre campos: la marca anunciada no cambia, la estructura sí.
@@ -104,8 +106,9 @@ void main() {
     await pumpEventQueue();
     expect(events(), [
       'entrelazado si marca_cambia n=6 prog=9 cod_cambia=0 est_cambia=1 '
-          'campos=5000 mbaff=3 cuadros=0 sin_sei=0 img=2600 arreglados=0 '
-          'errores=0 modo=mira en=cambio',
+          'campos=5000 mbaff=3 cuadros=0 sin_sei=0 entran=0 salen=0 sin_pts=0 '
+          'unidos=0 sueltos=0 pts_puestos=0 img=2600 arreglados=0 errores=0 '
+          'modo=mira en=cambio',
     ]);
     // Un canal que no para: 40 avisos y, después, uno cada 10 s.
     log.clear();

@@ -97,6 +97,24 @@ void main() {
     }
   }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
 
+  // `campos-sueltos.ts`: CVPA1_TOSHIBA_B de conformidad, en TS (prueba_campos.sh).
+  final paff = File('$_samples/campos-sueltos.ts').existsSync()
+      ? skip
+      : 'falta campos-sueltos.ts';
+
+  test('junta: de los campos sueltos sale un paquete por fotograma', () async {
+    final seen = await play('campos-sueltos.ts', InterlacedMarks.junta);
+    final last = seen.last;
+    expect(last.fields, greaterThan(0));
+    expect(last.joined, last.fields ~/ 2);
+    expect(last.orphans, 0);
+    expect(last.packetsOut, last.packetsIn - last.joined);
+    expect(last.errors, 0);
+    final plain = await play('campos-sueltos.ts', InterlacedMarks.mira);
+    expect(plain.last.packetsOut, plain.last.packetsIn);
+    expect(plain.last.joined, 0);
+  }, skip: paff, timeout: const Timeout(Duration(minutes: 2)));
+
   test('HEVC y apagado: sin filtro, se reproduce igual', () async {
     expect(await play('1080p-hevc.ts', InterlacedMarks.marca), isEmpty);
     expect(await play('1080i-marca-mezclada.ts', InterlacedMarks.off), isEmpty);
