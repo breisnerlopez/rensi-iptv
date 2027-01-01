@@ -65,12 +65,10 @@ RensiListRow(title: loc.mtv_title, subtitle: loc.mtv_entry_subtitle,
 Sus textos de error nombran «Ajustes › Conectar el móvil»: es el título de
 la fila de Ajustes y de la pantalla (`env_phone_title`).
 
-Buscar de la TV no tiene campo de texto real: cuando esa rama publique
-`lib/services/commands/areas/text_commands.dart`, la pantalla de búsqueda se
-apunta con `RemoteTextTargets.push(RemoteTextTarget(kind: RemoteTextKind.search, …))`
-en `initState`, `remove` en `dispose` y `notifyChanged()` al cambiar con el
-mando; el `from` de `write` alimenta «Escribiendo desde {device}…»
-(`AppHandoffNotices.instance.info`, texto `env_phone_typing`).
+Buscar de la TV no tiene campo de texto real: `search_screen.dart` se apunta
+en `RemoteTextTargets` (tipo `search`) al abrirse y se quita al cerrarse; lo
+escrito desde el móvil entra por `_setQuery` y enseña «Escribiendo desde
+{device}…» sin mover el foco.
 
 Con la cara web (página del navegador): «Conectar el móvil» ofrece el
 interruptor del navegador y el QR solo si la puerta ya sirve su página
@@ -78,19 +76,9 @@ interruptor del navegador y el QR solo si la puerta ya sirve su página
 `CastReceiverRuntime.beforeStart`). Sin ella no se ofrecen: llevarían a una
 página que no existe.
 
-Pegar desde el móvil o la web solo con OK en la TV: el diálogo ya existe
-(`lib/widgets/cast/paste_offer.dart`, prueba en
-`test/widgets/cast/paste_offer_test.dart`). Cuando `feat/companero-app`
-publique `RemoteTextOffer`, en el arranque:
-
-```dart
-RemoteTextTargets.confirmOffer = (o) => PasteOffers.ask(
-    PasteOffer(from: o.from, label: o.label, secret: o.secret,
-        length: o.length, preview: o.preview),
-    timeout: RemoteTextTargets.offerTimeout);
-RemoteTextTargets.offerWithdrawn.listen((_) => PasteOffers.withdraw());
-```
-
+Pegar desde el móvil o la web solo con OK en la TV
+(`lib/widgets/cast/paste_offer.dart`): `AppHandoffNotices.install()` lo cose
+a `RemoteTextTargets.confirmOffer` y retira la pregunta con `offerWithdrawn`.
 Una a la vez (la segunda es «no»), foco inicial en «Cancelar», Atrás = no, se
 retira sola al vencer y, si hay otro diálogo delante (PIN parental, un
 panel), espera a que se cierre en vez de ponerse encima.

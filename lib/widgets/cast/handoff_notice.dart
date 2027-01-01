@@ -14,10 +14,12 @@ import 'package:rensi_iptv/design/design.dart';
 import '../../l10n/localization_extension.dart';
 import '../../screens/devices/conectar_movil_model.dart' show isTvSession;
 import '../../services/app_navigator.dart';
+import '../../services/commands/areas/text_commands.dart';
 import '../../services/local_hub/hub_sessions.dart';
 import 'cast_receiver_runtime.dart';
 import 'handoff_host.dart';
 import 'handoff_sheet.dart';
+import 'paste_offer.dart';
 
 enum HandoffPendingKind { undo, keepHere }
 
@@ -46,6 +48,18 @@ class AppHandoffNotices implements HandoffNotices {
   static void install({CastReceiverRuntime? runtime}) {
     AppHandoffHost.notices = instance;
     final r = runtime ?? CastReceiverRuntime.instance;
+    // Pegar desde el móvil o la web: solo con OK aquí, con el mando.
+    RemoteTextTargets.confirmOffer = (o) => PasteOffers.ask(
+        PasteOffer(
+            from: o.from,
+            label: o.label,
+            secret: o.secret,
+            length: o.length,
+            preview: o.preview),
+        timeout: RemoteTextTargets.offerTimeout);
+    _withdrawnSub?.cancel();
+    _withdrawnSub =
+        RemoteTextTargets.offerWithdrawn.listen((_) => PasteOffers.withdraw());
     _noticesSub?.cancel();
     _noticesSub = r.sessions.notices.listen((n) {
       switch (n.kind) {
@@ -63,6 +77,7 @@ class AppHandoffNotices implements HandoffNotices {
   }
 
   static StreamSubscription<HubNotice>? _noticesSub;
+  static StreamSubscription<void>? _withdrawnSub;
 
   final OverlayState? Function() _overlay;
 
