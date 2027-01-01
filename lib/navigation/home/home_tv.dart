@@ -185,10 +185,27 @@ class _HomeTvState extends State<HomeTv> {
   late final CastHistoryStore _sent = widget.sent;
   void _onSent() => setState(_update);
 
+  /// Fila a la que llevar el foco cuando se quite lo que hay encima (un aviso,
+  /// un menú): mientras tanto el foco es suyo.
+  int? _focusOnReturn;
+  bool _routeCurrent = true;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    final back = current && !_routeCurrent;
+    _routeCurrent = current;
     _update();
+    final row = _focusOnReturn;
+    if (!back || row == null) return;
+    _focusOnReturn = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Si el foco ya ha vuelto a una tarjeta que sigue ahí, es la suya.
+      if (mounted && _routeCurrent && !_hasFocus && _rows.isNotEmpty) {
+        _focusRow(row.clamp(0, _rows.length - 1));
+      }
+    });
   }
 
   @override
@@ -244,7 +261,16 @@ class _HomeTvState extends State<HomeTv> {
       if (now < 0) {
         // Se fue la fila en la que estaba (último «Seguir viendo» retirado).
         final i = was.clamp(0, _rows.length - 1);
-        _hasFocus || _touched ? _focusRow(i) : _anchor(i, jump: true);
+        if (!_hasFocus && !_touched) {
+          _anchor(i, jump: true);
+        } else if (_routeCurrent) {
+          _focusRow(i);
+        } else {
+          // Con un aviso encima, pedir el foco se lo quitaría: sus botones
+          // dejarían de alcanzarse con la cruceta.
+          _focusOnReturn = i;
+          _anchor(i, jump: true);
+        }
       } else if (!_touched && _hasFocus) {
         // «Seguir viendo» llegó después que el catálogo, y nadie ha tocado el
         // mando: el foco inicial le corresponde.

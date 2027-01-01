@@ -69,7 +69,9 @@ class _FadeRoute<T> extends PopupRoute<T> {
   Widget buildPage(BuildContext context, Animation<double> animation,
           Animation<double> secondaryAnimation) =>
       Semantics(
-          scopesRoute: true, explicitChildNodes: true, child: builder(context));
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: _KeepFocus(route: this, child: builder(context)));
 
   @override
   Widget buildTransitions(BuildContext context, Animation<double> animation,
@@ -86,6 +88,68 @@ class _FadeRoute<T> extends PopupRoute<T> {
       child: faded,
     );
   }
+}
+
+/// Mientras el diálogo, el menú o el panel esté encima, el foco es suyo. Si la
+/// pantalla de debajo lo pide (se rehace al llegar datos y enfoca una tarjeta),
+/// se recupera en el acto: si no, el mando movería lo de debajo y los botones
+/// de aquí no se alcanzarían.
+class _KeepFocus extends StatefulWidget {
+  const _KeepFocus({required this.route, required this.child});
+  final ModalRoute<dynamic> route;
+  final Widget child;
+  @override
+  State<_KeepFocus> createState() => _KeepFocusState();
+}
+
+class _KeepFocusState extends State<_KeepFocus> {
+  bool _queued = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_check);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_check);
+    super.dispose();
+  }
+
+  /// El ámbito de foco de la ruta.
+  FocusScopeNode? _scope;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scope = FocusScope.of(context);
+  }
+
+  bool get _stolen {
+    final route = widget.route;
+    final scope = _scope;
+    return mounted &&
+        scope != null &&
+        route.isCurrent &&
+        route.isActive &&
+        scope.context != null &&
+        FocusManager.instance.primaryFocus != null &&
+        !scope.hasFocus;
+  }
+
+  void _check() {
+    if (_queued || !_stolen) return;
+    _queued = true;
+    // Aparte: el gestor del foco está avisando de este mismo cambio.
+    scheduleMicrotask(() {
+      _queued = false;
+      if (_stolen) _scope!.requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 Future<T?> _open<T>(

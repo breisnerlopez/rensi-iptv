@@ -466,18 +466,34 @@ class _RemoteRow extends StatefulWidget {
 }
 
 class _RemoteRowState extends State<_RemoteRow> {
+  /// Le toca el foco inicial de la lista y aún no lo ha pedido.
+  bool _wantsFocus = false;
+
+  bool get _isInitial {
+    final l = widget.list;
+    return l.widget.autofocus && widget.index == l._current && !l._hasFocus;
+  }
+
   @override
   void initState() {
     super.initState();
-    final l = widget.list;
-    if (l.widget.autofocus && widget.index == l._current && !l._hasFocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final node = l._nodeOf(widget.id);
-        // Como `autofocus`: solo si su ámbito aún no tenía a nadie.
-        if (node.enclosingScope?.focusedChild == null) node.requestFocus();
-      });
-    }
+    _wantsFocus = _isInitial;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Con un aviso o un menú encima el foco es suyo: pedirlo ahora se lo
+    // quitaría (sus botones dejarían de alcanzarse con la cruceta). Se pide
+    // cuando esta pantalla vuelve a estar arriba.
+    if (!_wantsFocus || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    _wantsFocus = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isInitial) return;
+      final node = widget.list._nodeOf(widget.id);
+      // Como `autofocus`: solo si su ámbito aún no tenía a nadie.
+      if (node.enclosingScope?.focusedChild == null) node.requestFocus();
+    });
   }
 
   @override
