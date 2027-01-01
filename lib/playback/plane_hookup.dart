@@ -71,7 +71,8 @@ Future<bool> planeIsDefaultHere() async =>
 /// Lleva [player] al plano si el ajuste, el aparato y el decodificador lo
 /// permiten. Si no, devuelve textura sin tocar el reproductor ni preguntar al
 /// lado nativo. Con [software], en MediaTek, decodifica el procesador: el hardware ya
-/// falló.
+/// falló. Con [interlaced] (un canal entrelazado, `InterlacedCopy`), también en
+/// MediaTek y solo si tocaba el decodificador directo, pinta mpv.
 Future<PlaneAttempt> openOnPlane(
   Player player, {
   required String decoderMode,
@@ -79,6 +80,7 @@ Future<PlaneAttempt> openOnPlane(
   required bool isLive,
   required Future<void> tuned,
   bool software = false,
+  bool interlaced = false,
 }) async {
   if (!ResponsiveHelper.isTelevisionDevice) return PlaneAttempt.texture;
   final mode = await loadVideoSurfaceMode();
@@ -127,12 +129,14 @@ Future<PlaneAttempt> openOnPlane(
   final fit = rensi.PlayerState.videoFitFromString(
       await UserPreferences.getVideoFit());
   rensi.PlayerState.videoFit.value = fit;
-  final engine = !mediaTek
+  final usual = !mediaTek
       ? PlaneEngine.direct
       : software || failed != null
           ? PlaneEngine.software
           : PlaneEngine.of(
               await _decoderFor(decoderMode, isLive ? '' : titleKey));
+  final byCopy = interlaced && mediaTek && usual == PlaneEngine.direct;
+  final engine = byCopy ? PlaneEngine.hardware : usual;
   // El título siguiente vuelve al hardware, salvo que el usuario eligiera esto.
   final lost = engine != PlaneEngine.software || decoderMode == 'software'
       ? null
@@ -146,7 +150,8 @@ Future<PlaneAttempt> openOnPlane(
       fit: fit,
       isLive: isLive,
       softwareWorks: !mediaTek,
-      engine: engine);
+      engine: engine,
+      forInterlaced: byCopy);
   try {
     late final MpvPlaneController plane;
     try {

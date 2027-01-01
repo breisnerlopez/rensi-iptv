@@ -6,5 +6,7 @@
   "dec_no_response": "Le serveur met trop de temps à répondre",
   "dec_hw_copy": "Matériel avec copie",
   "dec_switching": "Changement de décodeur vidéo…",
-  "dec_blocked": "Le lecteur ne répond plus. Réessayer redémarrera l'application."
+  "dec_blocked": "Le lecteur ne répond plus. Réessayer redémarrera l'application.",
+  "dec_interlaced": "Éviter les clignotements sur les chaînes entrelacées",
+  "dec_interlaced_help": "En direct, les chaînes entrelacées (1080i) sont affichées par un autre chemin pour que l'écran ne s'éteigne pas par moments. Uniquement avec le décodeur sur « Automatique »."
 }

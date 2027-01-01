@@ -13,5 +13,7 @@
   "dec_no_response": "The server is taking too long to respond",
   "dec_hw_copy": "Hardware with copy",
   "dec_switching": "Switching video decoder…",
-  "dec_blocked": "The player stopped responding. Trying again will restart the app."
+  "dec_blocked": "The player stopped responding. Trying again will restart the app.",
+  "dec_interlaced": "Avoid flicker on interlaced channels",
+  "dec_interlaced_help": "Live interlaced channels (1080i) are shown through a different path so the screen doesn't black out now and then. Only with the video decoder set to “Automatic”."
 }

@@ -473,6 +473,9 @@ String _howToDeclare(_Write w, String name, {required bool family}) {
 
 /// Archivos que escriben por su cuenta y por qué la copia no los lleva.
 const _files = {
+  'lib/playback/interlaced_copy.dart':
+      'sombreador de la app de pruebas, en la carpeta temporal: se vuelve a '
+      'escribir cada vez',
   'lib/services/backup_service.dart': 'instantáneas antes de restaurar',
   'lib/services/backup/backup_local_store.dart': 'las propias copias',
   'lib/services/backup/upgrade_guard.dart': 'estado anterior a actualizar',

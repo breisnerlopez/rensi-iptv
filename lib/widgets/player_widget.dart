@@ -38,6 +38,7 @@ import 'package:rensi_iptv/widgets/player/controls/subtitle_lift.dart';
 import 'package:rensi_iptv/services/cinema/cinema_session.dart';
 import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/subtitles/subtitle_choice.dart';
+import 'package:rensi_iptv/playback/interlaced_copy.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/open/open_failure.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
@@ -51,7 +52,7 @@ import 'package:rensi_iptv/playback/unreadable_subtitles.dart';
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart'
     show planeFallbackMessage;
 import 'package:rensi_iptv/playback/video_surface_strategy.dart'
-    show VideoSurfaceMode, loadVideoSurfaceMode;
+    show PlaneEngine, VideoSurfaceMode, loadVideoSurfaceMode;
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart' show TvPanelKind;
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
@@ -3641,6 +3642,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<bool> _mountOutput(String decoderMode, {bool software = false}) async {
     _softwareTrial?.cancel();
     _softwareTrial = null;
+    final channel = PlayerLinks.recallKey(contentItem);
     final onPlane = await openOnPlane(
       _player,
       decoderMode: decoderMode,
@@ -3648,7 +3650,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
       isLive: widget.contentItem.contentType == ContentType.liveStream,
       tuned: _tuning,
       software: software,
+      interlaced: !software &&
+          await InterlacedCopy.remembered(channel,
+              decoder: decoderMode,
+              isLive: contentItem.contentType == ContentType.liveStream),
     );
+    if (onPlane.controller?.forInterlaced ?? false) {
+      LiveEvents.instance.note('entrelazado', {
+        'modo': 'copia',
+        'motivo': _fieldsMoved == channel ? 'detectado' : 'recordado',
+      });
+    }
     // Si se cerró entre medias, `_player.dispose()` ya suelta el plano.
     if (!mounted || _playerDisposed || onPlane.closed) return true;
     _planeMissing = onPlane.failed;
@@ -3807,7 +3819,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Vuelve a elegir por dónde sale el vídeo, desde cero, y reabre en [start] (o
   /// donde iba). [software]: sin salir del plano, decodifica el procesador.
-  Future<void> _remountOutput([Duration? start, bool software = false]) async {
+  /// Sin [reopen], el flujo abierto sigue: solo cambia quién lo pinta (mpv
+  /// vuelve a crear el decodificador de vídeo, como al volver de INICIO), sin
+  /// otra conexión con el proveedor y sin cortar el sonido.
+  Future<void> _remountOutput(
+      [Duration? start, bool software = false, bool reopen = true]) async {
     final decoder = _decoder;
     final plane = _plane;
     _decoder = null;
@@ -3822,6 +3838,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     if (VideoDecoderSession.processStuck) return _onDecoderDead();
     setState(() {});
+    // Sin plano (cayó a textura) el vídeo no vuelve solo: ahí sí se reabre.
+    if (!reopen && _plane != null) return;
     await _reopenCurrent(startAt: start);
   }
 
@@ -3848,6 +3866,99 @@ class _PlayerWidgetState extends State<PlayerWidget>
     return _lastGoodPosition ??
         list.medias.elementAtOrNull(list.index)?.start ??
         Duration.zero;
+  }
+
+  /// Canal con el que ya se cambió de salida por ser (o dejar de ser)
+  /// entrelazado: una vez por canal elegido.
+  String? _fieldsMoved;
+  int _fieldsTurn = 0;
+
+  /// Canal cuya salida se acaba de cambiar SIN reabrir el flujo: si el plano
+  /// nuevo no da imagen, antes de nada se prueba lo mismo reabriendo.
+  String? _fieldsInPlace;
+
+  /// El relevo ha leído cómo es el vídeo del canal abierto ([TsFieldProbe]).
+  /// Entrelazado con el decodificador directo al plano hace parpadear el panel:
+  /// se recuerda el canal y se pasa, una vez, a que pinte mpv. Y al revés si se
+  /// abrió por copia y ya no lo es.
+  Future<void> _onFields(int owner, String url, bool interlaced,
+      Map<String, Object> data) async {
+    if (owner != _relayOwner || url != contentItem.url) return;
+    // Con la lista: dos listas pueden usar el mismo id para canales distintos.
+    final channel = PlayerLinks.recallKey(contentItem);
+    LiveEvents.instance.note('campos', {'entrelazado': interlaced ? 1 : 0, ...data});
+    final turn = ++_fieldsTurn;
+    bool stale() =>
+        !mounted ||
+        _playerDisposed ||
+        turn != _fieldsTurn ||
+        PlayerLinks.recallKey(contentItem) != channel;
+    // Una apertura en marcha acaba antes (12 s como mucho): remontar en medio
+    // la dejaría a medias, y lo que se sabe del canal no debe perderse.
+    if (!await _openingDone() || stale()) return;
+    // Solo donde se ha medido: en otra TV con el plano forzado no pinta mpv.
+    final allowed = await planeIsDefaultHere() &&
+        await InterlacedCopy.allowedNow(
+            decoder: await UserPreferences.getVideoDecoder(),
+            isLive: contentItem.contentType == ContentType.liveStream);
+    if (stale()) return;
+    final plane = _plane;
+    final first = data['primero'] == 1;
+    final move = interlacedMove(
+      allowed: allowed,
+      interlaced: interlaced,
+      onDirect: plane != null && plane.engine == PlaneEngine.direct,
+      onCopy: plane?.forInterlaced ?? false,
+      first: first,
+      moved: _fieldsMoved == channel,
+    );
+    // Solo se aprende donde sirve (el plano) y con lo que se acaba de abrir.
+    if (plane != null && allowed && (interlaced || first)) {
+      await InterlacedChannels.note(channel, interlaced: interlaced);
+      if (stale()) return;
+    }
+    if (move == InterlacedMove.none || hasError || _planeFailed) return;
+    // Cambió a mitad de emisión con el usuario en pausa o viendo lo de antes:
+    // remontar le haría perder el sitio. Ya está apuntado para la próxima vez.
+    if (!first &&
+        (!_player.state.playing ||
+            !(_shift?.state.value?.atLive ?? true))) {
+      LiveEvents.instance
+          .note('entrelazado', {'modo': 'pendiente', 'motivo': 'retroceso'});
+      return;
+    }
+    _fieldsMoved = channel;
+    if (move == InterlacedMove.toDirect) {
+      LiveEvents.instance
+          .note('entrelazado', {'modo': 'directo', 'motivo': 'progresivo'});
+    }
+    // El canal ya está abierto: no se vuelve a pedir al proveedor. Si así no
+    // llegara imagen, [_onPlaneFallback] lo reintenta una vez reabriendo.
+    _fieldsInPlace = channel;
+    await _remountOutput(_resumePoint, false, false);
+  }
+
+  /// Espera a que acabe la apertura en marcha. False si no acaba o se cerró.
+  Future<bool> _openingDone() async {
+    for (var i = 0; _reopenInProgress && i < 150; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (!mounted || _playerDisposed) return false;
+    }
+    return !_reopenInProgress;
+  }
+
+  /// Al elegir [item]: ¿va por un camino distinto del que está montado? El
+  /// recordado entrelazado, por copia; cualquier otro, de vuelta al directo.
+  Future<bool> _fieldsNeedRemount(ContentItem item) async {
+    final plane = _plane;
+    if (plane == null) return false;
+    final byCopy = await planeIsDefaultHere() &&
+        await InterlacedCopy.remembered(PlayerLinks.recallKey(item),
+            decoder: await UserPreferences.getVideoDecoder(),
+            isLive: item.contentType == ContentType.liveStream);
+    return byCopy
+        ? plane.engine == PlaneEngine.direct
+        : plane.forInterlaced;
   }
 
   String? _planeRetried; // título con el que ya se insistió
@@ -3935,6 +4046,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (plane == null || reason == null || !mounted || _playerDisposed) return;
     _keepSubtitle =
         (content: contentItem.id, track: _player.state.track.subtitle);
+    // Tras cambiar de salida sin reabrir (canal entrelazado) no hay imagen: el
+    // mismo camino, reabriendo el flujo, una vez. Solo si también falla sigue
+    // el respaldo de siempre (software, con aviso).
+    if (_fieldsInPlace != null &&
+        _fieldsInPlace == PlayerLinks.recallKey(contentItem) &&
+        reason != PlaneFallbackReason.surfaceUnavailable) {
+      _fieldsInPlace = null;
+      debugPrint('RENSI_DEC reintento salida=plano motivo=${reason.name}'
+          ' tras=cambio_sin_reabrir');
+      return _remountOutput(_resumePoint);
+    }
     if (_textureBlocks && !plane.software) return _retryPlane(plane, reason);
     if (_softwareBroken && reason != PlaneFallbackReason.surfaceUnavailable) {
       return _planeBySoftware(plane, reason);
@@ -4890,9 +5012,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
               _focusTvRemote();
             }
             _planeRetried = null; // elegido de nuevo: otra oportunidad
+            _fieldsMoved = null;
+            _fieldsInPlace = null;
+            _fieldsTurn++;
             await _silenceLive(false);
             if (_planeFailed) {
               await _reopenCurrent();
+            } else if (await _fieldsNeedRemount(item)) {
+              if (_playerDisposed || !identical(contentItem, item)) return;
+              if (_plane?.forInterlaced ?? false) {
+                LiveEvents.instance.note(
+                    'entrelazado', {'modo': 'directo', 'motivo': 'otro_canal'});
+              }
+              // Con una apertura aún en marcha la reapertura se descartaría y
+              // quedaría el canal anterior.
+              await _openingDone();
+              if (_playerDisposed || !identical(contentItem, item)) return;
+              await _remountOutput(Duration.zero);
             } else {
               await _primeLiveAudio();
               if (_playerDisposed || !identical(contentItem, item)) return;
@@ -5271,6 +5407,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
             return;
           }
           LiveEvents.instance.note('relevo $event', data);
+          // No es un flujo continuo: el relevo no puede decir cómo es. Si se
+          // abrió por copia porque se recordaba entrelazado, ya no vale.
+          if (event == 'directo' && (_plane?.forInterlaced ?? false)) {
+            unawaited(_onFields(_relayOwner, contentItem.url, false,
+                const {'primero': 1, 'codec': 'no_ts'}));
+          }
           // El relevo lleva rato sin nada que entregar: el aviso de siempre
           // («Se perdió la conexión. Reintentando…») hasta que vuelva a haber.
           final waiting = relayWaits(event, _relayWaiting);
@@ -5279,6 +5421,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             _bufferHudTick.value++;
           }
         };
+        LiveRelay.onFields = _onFields;
         await LiveRelay.ready();
         // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
         unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {

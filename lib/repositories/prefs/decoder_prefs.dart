@@ -14,6 +14,31 @@ final indexAheadEnabled = PrefKey<bool>(
   ),
 );
 
+/// En directo, con el decodificador en «Automático»: los canales H.264
+/// entrelazados van por copia (pinta mpv) para que el panel no parpadee
+/// (`InterlacedCopy`). Solo hace algo donde el vídeo va por el plano.
+final interlacedCopyEnabled = PrefKey<bool>(
+  'interlaced_copy',
+  defaultValue: true,
+  scope: PrefScope.backupPerModel,
+  setting: SettingDescriptor.toggle(
+    section: SettingSection.advanced,
+    title: (loc) => loc.dec_interlaced,
+    subtitle: (loc) => loc.dec_interlaced_help,
+    order: 31,
+    audience: SettingAudience.tvOnly,
+  ),
+);
+
+/// Ids de los canales vistos entrelazados (`InterlacedChannels`).
+const interlacedChannels = PrefKey<List<String>>(
+  'interlaced_channels',
+  defaultValue: [],
+  scope: PrefScope.device,
+  reason: 'qué canales entrega entrelazados el proveedor, visto en este '
+      'aparato: se vuelve a aprender solo al abrirlos',
+);
+
 /// Claves, secretos y tablas del flujo «decoder». El modo elegido
 /// (`video_decoder_mode`) está en `core_prefs`, por modelo.
 /// Cómo se añade uno: lib/repositories/prefs/README.md
@@ -21,6 +46,8 @@ final decoderPrefs = PrefsFragment(
   'decoder',
   keys: [
     indexAheadEnabled,
+    interlacedCopyEnabled,
+    interlacedChannels,
     const PrefKey<String>(
       'video_decoder_auto_memory',
       defaultValue: '',

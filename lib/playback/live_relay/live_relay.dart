@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/playback/live_relay/ts_fields.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_splicer.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
@@ -79,6 +80,11 @@ abstract final class LiveRelay {
   /// `relevo corte`, `relevo empalme …`, `relevo discontinuidad`, `relevo fin`.
   static void Function(String event, Map<String, Object> data)? onEvent;
 
+  /// El vídeo del canal que abrió [owner] es (o ha dejado de ser) H.264
+  /// entrelazado ([TsFieldProbe]). [url] es la dirección pedida a [urlFor].
+  static void Function(int owner, String url, bool interlaced,
+      Map<String, Object> data)? onFields;
+
   /// Arranca el servidor (una vez) y lee el interruptor.
   static Future<void> ready() async {
     // Los tests de pantalla llevan un reloj falso y un aislado no les contesta:
@@ -127,6 +133,14 @@ abstract final class LiveRelay {
           }
         case ('event', final String name, final Map<Object?, Object?> data):
           onEvent?.call(name, data.cast<String, Object>());
+        case (
+            'fields',
+            final int owner,
+            final String url,
+            final bool interlaced,
+            final Map<Object?, Object?> data
+          ):
+          onFields?.call(owner, url, interlaced, data.cast<String, Object>());
         case null: // el aislado se acabó
           _commands = null;
           _base = null;
@@ -160,6 +174,10 @@ abstract final class LiveRelay {
 
   /// Un número por reproductor, para que al cerrarse corte solo lo suyo.
   static int newOwner() => ++_owners;
+
+  /// El último número dado.
+  @visibleForTesting
+  static int get lastOwner => _owners;
 
   /// [owner]: el reproductor que lo va a abrir ([newOwner]).
   static String urlFor(String url, {int owner = 0}) {
@@ -316,6 +334,15 @@ class _Channel {
   bool _gone = false;
   int _sent = 0;
   late final _splicer = TsSplicer(onEvent: _note);
+  late final _fields = TsFieldProbe((interlaced, data) =>
+      main.send(('fields', owner, url, interlaced, data)));
+
+  /// Mira lo que llega del proveedor, tal cual. Nunca estorba a la entrega.
+  void _look(Uint8List chunk) {
+    try {
+      _fields.add(chunk);
+    } catch (_) {}
+  }
 
   void _note(String event, Map<String, Object> data) =>
       main.send(('event', event, data));
@@ -433,6 +460,7 @@ class _Channel {
     down.listen((_) {}, onDone: _leave, onError: (_) => _leave());
     _note('activo', const {});
     _beat();
+    _look(start);
     await _send(_splicer.add(start));
     if (!ended) await _pump(input, started: true);
     // Conexiones seguidas de las que no salió nada que entregar (una página,
@@ -694,8 +722,9 @@ class _Channel {
         }
         armed = true;
         final chunk = input.current;
-        await _send(_splicer
-            .add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk)));
+        final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+        _look(bytes);
+        await _send(_splicer.add(bytes));
         _learn();
       }
     } catch (_) {
