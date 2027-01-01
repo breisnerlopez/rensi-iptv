@@ -266,7 +266,21 @@ class AppCommands {
   static final _bare = RegExp(r'(^|[\s"(=,])//[^\s"<>/]+'
       r'|[a-z0-9\-]+(\.[a-z0-9\-]+)+(:\d{1,5})?/'
       r'|[a-z0-9.\-]*[a-z][a-z0-9.\-]*:\d{2,5}/');
-  static final _splitter = RegExp(r'[/:?&=@;,\s]+');
+  static final _splitter = RegExp(r'[/\\:?&=@;,\s]+');
+  static final _space = RegExp(r'\s+');
+  static final _keyValue = RegExp(r'[a-z0-9_.\-]+=[^\s&=]+');
+  static final _userAtHost = RegExp(r'[^\s@/]+@[a-z0-9.\-]+');
+  static final _file = RegExp(r'[/\\][^/\\]+\.[a-z0-9]{2,5}$');
+
+  /// [token] (sin espacios) tiene forma de dirección, ruta o consulta: un
+  /// host, tres trozos o más separados por barras, un archivo tras una barra,
+  /// `clave=valor` o `usuario@host`.
+  static bool _addressLike(String token) =>
+      _bare.hasMatch(token) ||
+      RegExp(r'[/\\]').allMatches(token).length >= 2 ||
+      _file.hasMatch(token) ||
+      _keyValue.hasMatch(token) ||
+      _userAtHost.hasMatch(token);
 
   /// [data] lleva algo que no debe salir. Mira cada texto de los VALORES
   /// (no las claves ni los números), sin distinguir mayúsculas y también
@@ -283,7 +297,7 @@ class AppCommands {
         if (s.trim().isNotEmpty) s.trim().toLowerCase()
     };
     var nodes = 0;
-    bool text(String raw) {
+    bool text(String raw, {bool key = false}) {
       final forms = <String>{raw.toLowerCase()};
       var current = raw;
       for (var i = 0; i < 3 && current.contains('%'); i++) {
@@ -306,17 +320,18 @@ class AppCommands {
           }
         }
         final whole = form.trim();
-        if (secrets.contains(whole) && !_protocolWords.contains(whole)) {
+        if (secrets.contains(whole) &&
+            !_protocolWords.contains(whole) &&
+            (!key || whole.length >= 6)) {
           return true;
         }
-        // Con forma de dirección o de ruta: cada trozo se compara entero.
-        if (_bare.hasMatch(form) ||
-            form.contains('/') ||
-            form.contains('=') ||
-            form.contains('@')) {
-          final parts = form.split(_splitter).toSet();
+        // Con forma de dirección o de ruta DE VERDAD (no un título con una
+        // barra suelta): cada trozo pegado se compara entero.
+        for (final token in form.split(_space)) {
+          if (!_addressLike(token)) continue;
+          final parts = token.split(_splitter).toSet();
           if (secrets.any((s) =>
-              parts.contains(s) || (s.length >= 6 && form.contains(s)))) {
+              parts.contains(s) || (s.length >= 6 && token.contains(s)))) {
             return true;
           }
         }
@@ -328,7 +343,10 @@ class AppCommands {
       if (++nodes > 5000) return true; // demasiado para mirarlo: no sale
       return switch (node) {
         final String s => text(s),
-        final Map m => m.values.any(walk),
+        // Las claves también, pero una clave corta que coincide con un usuario
+        // (`john: 1`) no es una fuga: solo secretos largos o con forma de ruta.
+        final Map m => m.values.any(walk) ||
+            m.keys.any((k) => k is String && text(k, key: true)),
         final Iterable l => l.any(walk),
         null || num() || bool() => false,
         _ => true, // lo que no es JSON no sale

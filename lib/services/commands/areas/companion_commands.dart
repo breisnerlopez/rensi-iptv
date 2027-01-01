@@ -34,6 +34,9 @@ abstract final class CompanionCode {
   /// El campo es de una clave: solo se escribe desde la app (canal cifrado).
   static const secret = 'secret';
 
+  /// «Atrás» en la primera pantalla: desde fuera no se sale de la app.
+  static const atRoot = 'at_root';
+
   /// «Atrás» saldría del vídeo: eso se decide delante de la TV o con «Detener».
   static const inPlayer = 'in_player';
 

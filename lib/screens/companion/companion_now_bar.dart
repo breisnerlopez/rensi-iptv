@@ -244,6 +244,13 @@ class _ControlsState extends State<_Controls> {
   Future<void> _move() async {
     final loc = context.loc;
     final host = widget.host;
+    // Si la TV sabe pasarlo ella (con su lista: vale para cualquiera), lo
+    // hace ella; si no, lo lleva el móvil.
+    setState(() => _busy = true);
+    final targets = await c.moveTargets();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (targets != null) return _moveVia(targets);
     final others = c.otherTvs;
     if (others.isEmpty) {
       return companionSay(context, loc.mtv_move_none, error: true);
@@ -278,6 +285,43 @@ class _ControlsState extends State<_Controls> {
     if (code == CompanionController.needsPin || !host.mounted) return;
     companionSay(host, companionMoveResult(loc, code, name),
         error: code != HandoffCode.opened && code != HandoffCode.parental);
+  }
+
+  Future<void> _moveVia(List<TvTarget> targets) async {
+    final loc = context.loc;
+    final host = widget.host;
+    if (targets.isEmpty) {
+      return companionSay(context, loc.mtv_move_none, error: true);
+    }
+    TvTarget? to = targets.length == 1 ? targets.single : null;
+    to ??= await showModalBottomSheet<TvTarget>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          CompanionSectionTitle(loc.mtv_move_title),
+          for (final (i, tv) in targets.indexed)
+            ListTile(
+              key: ValueKey('companion:move:$i'),
+              minTileHeight: kCompanionTap,
+              leading: const Icon(RensiIcons.cast),
+              title: Text(tv.name.isEmpty ? loc.mtv_unknown_tv : tv.name),
+              onTap: () => Navigator.pop(context, tv),
+            ),
+        ],
+      ),
+    );
+    if (to == null || !mounted) return;
+    final name = to.name.isEmpty ? loc.mtv_unknown_tv : to.name;
+    companionSay(context, loc.mtv_moving(name));
+    setState(() => _busy = true);
+    final code = await c.moveVia(to);
+    if (mounted) setState(() => _busy = false);
+    if (!host.mounted) return;
+    companionSay(host, companionMoveResult(loc, code, name),
+        error: code != CompanionLocal.moved && code != HandoffCode.parental);
   }
 
   @override

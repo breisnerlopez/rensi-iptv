@@ -48,7 +48,9 @@ class FakeField {
     this.secret = false,
     this.maxLength,
     this.canSubmit = true,
+    this.echo = true,
   });
+  bool echo;
   String value;
   String label;
   RemoteTextKind kind;
@@ -70,6 +72,7 @@ class FakeField {
         secret: secret,
         maxLength: maxLength,
         identity: this,
+        echo: echo,
       );
 }
 
@@ -80,6 +83,10 @@ class FakeNav implements NavHost {
 
   @override
   bool get backLeavesPlayer => playerInFront;
+
+  bool atRoot = false;
+  @override
+  bool get backLeavesApp => atRoot;
 
   @override
   bool press(String key) {
@@ -167,7 +174,8 @@ class FakeCatalog implements SearchHost, LibraryHost {
   }
 
   @override
-  Future<List<CatalogEntry>?> episodes(ShowKey show) async =>
+  Future<List<CatalogEntry>?> episodes(ShowKey show,
+          {String session = ''}) async =>
       show.source == source ? episodesOf[show.id] : null;
 
   final watched = <({HandoffRef ref, int posMs, String from})>[];
@@ -178,7 +186,8 @@ class FakeCatalog implements SearchHost, LibraryHost {
   Future<String> watch(HandoffRef ref,
       {required int posMs,
       required String Function(String url) urlKey,
-      String from = ''}) async {
+      String from = '',
+      String session = ''}) async {
     if (watchDelay > Duration.zero) await Future<void>.delayed(watchDelay);
     if (!hasSource) return CompanionCode.noSource;
     if (ref.source != source) return CompanionCode.noSource;

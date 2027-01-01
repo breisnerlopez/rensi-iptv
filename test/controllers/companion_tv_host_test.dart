@@ -3,10 +3,22 @@
 // contestaría la TV, sin red y sin proveedor.
 import 'dart:convert';
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/companion_tv_host.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
+import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
+import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
+import 'package:rensi_iptv/services/cast/cast_handoff.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/utils/app_themes.dart';
+import 'package:rensi_iptv/widgets/cast/cast_tv_overlays.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
@@ -204,6 +216,8 @@ void main() {
       expect(t.label, 'Buscar');
       expect(t.kind, RemoteTextKind.search);
       expect(t.secret, isFalse);
+      expect(t.echo, isFalse, reason: 'nadie lo declaró inofensivo');
+      expect(textStateOf(t, CommandRole.device).containsKey('value'), isFalse);
       t.write('dune', from: 'Pixel');
       await tester.pump();
       expect(c.text, 'dune');
@@ -228,9 +242,11 @@ void main() {
               decoration: const InputDecoration(labelText: 'Clave')));
       final t = focusedTextTarget()!;
       expect(t.secret, isTrue);
-      final wire = jsonEncode(textStateOf(t));
-      expect(wire.contains('sk-secreta'), isFalse);
-      expect(textStateOf(t)['secret'], isTrue);
+      for (final role in CommandRole.values) {
+        expect(jsonEncode(textStateOf(t, role)).contains('sk-secreta'), isFalse,
+            reason: role.name);
+      }
+      expect(textStateOf(t, CommandRole.device)['secret'], isTrue);
     });
 
     testWidgets('número, dirección y solo lectura', (tester) async {
@@ -272,11 +288,12 @@ void main() {
       expect(sent.last['ev'], 'text');
       expect((sent.last['d'] as Map)['label'], 'Nombre de la lista');
       // Y lo que se escribe en la TV con su mando, también.
-      final before = sent.length;
       await tester.enterText(find.byType(TextField), 'Casa');
       await tester.pump(const Duration(milliseconds: 300));
-      expect(sent.length, greaterThan(before));
-      expect((sent.last['d'] as Map)['value'], 'Casa');
+      // Avisa de que cambió, pero de un campo que ninguna pantalla apuntó no
+      // sale lo escrito: ni a un aparato emparejado.
+      expect((sent.last['d'] as Map)['echo'], isFalse);
+      expect(jsonEncode(sent).contains('Casa'), isFalse);
       // Apagan «Conectar el móvil»: ya no sale nada, aunque siga suscrito.
       on = false;
       final quiet = sent.length;
@@ -318,4 +335,380 @@ void main() {
           hasLength(1));
     });
   });
+
+  group('los formularios de lista de verdad: nada de la cuenta sale', () {
+    const secretUser = 'usuario-de-la-lista';
+    const secretPass = 'clave-de-la-lista';
+    const secretHost = 'servidor-de-la-lista.example';
+    final other = Playlist(
+      id: 'otra-lista',
+      name: 'Otra lista',
+      type: PlaylistType.xtream,
+      url: 'http://$secretHost:8080',
+      username: secretUser,
+      password: secretPass,
+      createdAt: DateTime(2026),
+    );
+    final m3u = Playlist(
+      id: 'lista-m3u',
+      name: 'Lista de archivo',
+      type: PlaylistType.m3u,
+      url: 'http://$secretHost/get.php?username=$secretUser&password=$secretPass',
+      createdAt: DateTime(2026),
+    );
+    const secrets = [secretUser, secretPass, secretHost];
+
+    setUp(() => setUpHarness(tv: false));
+    tearDown(() async {
+      stopPublishingTextChanges();
+      RemoteTextTargets.reset();
+      await tearDownHarness();
+    });
+
+    /// Enfoca uno a uno todos los campos de la pantalla y comprueba lo que
+    /// contestaría `text.state` a cada papel y lo que se avisa a los suscritos.
+    Future<int> sweep(WidgetTester tester, String state) async {
+      final commands = AppCommands();
+      defineCompanionTopics(commands.events, enabled: () => true);
+      final sent = <String>[];
+      for (final role in [CommandRole.device, CommandRole.web]) {
+        commands.events.subscribe(
+            Object(),
+            CommandContext(role: role),
+            (event, data) async => sent.add(jsonEncode({'ev': event, 'd': data})),
+            {'text'});
+      }
+      publishTextChanges(commands: commands);
+      var seen = 0;
+      final count = tester
+          .stateList<EditableTextState>(find.byType(EditableText))
+          .length;
+      for (var i = 0; i < count; i++) {
+        // De nuevo cada vez: al cambiar el foco la pantalla se repinta.
+        final fields = tester
+            .stateList<EditableTextState>(find.byType(EditableText))
+            .toList();
+        if (i >= fields.length) break;
+        final field = fields[i];
+        if (field.widget.readOnly) continue;
+        field.widget.focusNode.requestFocus();
+        await tester.pump(const Duration(milliseconds: 300));
+        final target = focusedTextTarget();
+        expect(target, isNotNull, reason: '$state: campo sin destino');
+        seen++;
+        final has = field.textEditingValue.text;
+        for (final role in CommandRole.values) {
+          final wire = textStateOf(target, role);
+          expect(wire.containsKey('value'), isFalse,
+              reason: '$state · ${role.name} · «${wire['label']}»');
+          final text = jsonEncode(wire);
+          for (final s in secrets) {
+            expect(text.contains(s), isFalse,
+                reason: '$state · ${role.name}: sale «$s»');
+          }
+          if (has.length > 3) {
+            expect(text.contains(has), isFalse,
+                reason: '$state · ${role.name}: sale lo escrito');
+          }
+        }
+        // Lo tecleado con el mando tampoco llega a los suscritos.
+        field.userUpdateTextEditingValue(
+            TextEditingValue(text: '$has-tecleado-en-la-tv'),
+            SelectionChangedCause.keyboard);
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(sent, isNotEmpty, reason: '$state: nadie fue avisado');
+      for (final line in sent) {
+        expect(line.contains('tecleado-en-la-tv'), isFalse, reason: state);
+        for (final s in secrets) {
+          expect(line.contains(s), isFalse, reason: '$state: aviso con «$s»');
+        }
+      }
+      stopPublishingTextChanges();
+      await tester.pump(const Duration(milliseconds: 300));
+      return seen;
+    }
+
+    testWidgets('editar una lista Xtream (otra que la activa), con la clave '
+        'tapada y a la vista', (tester) async {
+      await pumpScreen(tester, NewXtreamCodePlaylistScreen(editing: other),
+          size: phoneSize);
+      expect(find.text(secretUser), findsOneWidget,
+          reason: 'la pantalla sí lo tiene escrito');
+      expect(await sweep(tester, 'xtream'), greaterThanOrEqualTo(4));
+      // «Mostrar contraseña», alcanzable con teclas desde fuera.
+      await tester.ensureVisible(find.byTooltip('Mostrar contraseña'));
+      await tester.tap(find.byTooltip('Mostrar contraseña'));
+      await tester.pump();
+      expect(await sweep(tester, 'xtream, clave a la vista'),
+          greaterThanOrEqualTo(4));
+    });
+
+    testWidgets('editar una lista M3U por dirección', (tester) async {
+      await pumpScreen(tester, NewM3uPlaylistScreen(editing: m3u),
+          size: phoneSize);
+      expect(await sweep(tester, 'm3u'), greaterThanOrEqualTo(1));
+    });
+
+    testWidgets('alta de lista nueva: lo que se va tecleando no sale',
+        (tester) async {
+      await pumpScreen(tester, const NewXtreamCodePlaylistScreen(),
+          size: phoneSize);
+      expect(await sweep(tester, 'alta xtream'), greaterThanOrEqualTo(4));
+    });
+  });
+
+  group('preguntas que se contestan delante de la TV', () {
+    late AppCommands registry;
+    late NavigatorState nav;
+    const phone = CommandContext(
+        role: CommandRole.device, face: CommandFace.app, deviceName: 'Pixel');
+
+    setUp(() {
+      TvOnlyPrompts.reset();
+      registry = AppCommands()..registerAll(appCompanionCommands());
+      // En la app es el navegador raíz; aquí, el de la prueba.
+      TvOnlyPrompts.reset();
+      TvOnlyPrompts.checks.add(() => tvDialogOnTop(nav));
+    });
+    tearDown(() {
+      TvOnlyPrompts.reset();
+      RemoteTextTargets.reset();
+    });
+
+    Future<void> home(WidgetTester tester) async {
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('es'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        theme: AppThemes.themeFor(Brightness.dark),
+        home: Builder(builder: (context) {
+          nav = Navigator.of(context);
+          return const Scaffold(
+              body: TextField(autofocus: true, key: ValueKey('campo')));
+        }),
+      ));
+      await tester.pump();
+    }
+
+    /// Con [question] abierta: ni teclas ni texto desde fuera, y sigue abierta.
+    Future<void> refuses(WidgetTester tester, String question) async {
+      expect(tvDialogOnTop(nav), isTrue, reason: question);
+      for (final key in NavCommands.keys) {
+        final r = await registry.dispatch(phone, NavCommands.key, {'key': key});
+        expect(r.error, HandoffCode.busy, reason: '$question · $key');
+      }
+      expect(
+          (await registry.dispatch(phone, TextCommands.set, {'value': 'x'}))
+              .error,
+          anyOf(HandoffCode.busy, CompanionCode.noField),
+          reason: question);
+      expect((await registry.dispatch(phone, TextCommands.submit, {})).error,
+          anyOf(HandoffCode.busy, CompanionCode.noField),
+          reason: question);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tvDialogOnTop(nav), isTrue,
+          reason: '$question: la cerraron desde fuera');
+    }
+
+    testWidgets('«¿Recibir la configuración?»', (tester) async {
+      await home(tester);
+      bool? answer;
+      unawaited(askReceiveConfig(nav, 'Pixel').then((a) => answer = a));
+      await tester.pumpAndSettle();
+      await refuses(tester, 'configuración');
+      expect(answer, isNull, reason: 'nadie contestó por el de delante');
+      nav.pop(false);
+      await tester.pumpAndSettle();
+      expect(answer, isFalse);
+      expect(tvDialogOnTop(nav), isFalse);
+      // Sin pregunta, las teclas vuelven a entrar.
+      expect(
+          (await registry.dispatch(phone, NavCommands.key, {'key': 'up'})).error,
+          isNot(HandoffCode.busy));
+    });
+
+    testWidgets('el código para emparejar, a pantalla completa',
+        (tester) async {
+      await home(tester);
+      final pin = CastPinPresenter()
+        ..show(nav, '123456', compact: false, onClosed: () {});
+      await tester.pumpAndSettle();
+      await refuses(tester, 'código');
+      expect(pin.visible, isTrue);
+      nav.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('«¿Sigues ahí?»', (tester) async {
+      await home(tester);
+      bool? answer;
+      CastStillThereDialog().show(nav, (a) => answer = a);
+      await tester.pumpAndSettle();
+      await refuses(tester, 'sigues ahí');
+      expect(answer, isNull);
+      nav.pop(true);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('el PIN parental', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await tester.runAsync(() => ParentalService.instance.setPin('4321'));
+      addTearDown(() => tester.runAsync(ParentalService.instance.clearPin));
+      await home(tester);
+      bool? answer;
+      unawaited(showParentalPinDialog(nav.context, always: true)
+          .then((a) => answer = a));
+      // Con tiempos fijos: el teclado del PIN tiene animaciones propias.
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await refuses(tester, 'PIN parental');
+      expect(answer, isNull);
+      nav.pop(false);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('una confirmación cualquiera («¿Borrar…?»)', (tester) async {
+      await home(tester);
+      unawaited(showDialog<bool>(
+          context: nav.context,
+          builder: (_) => const AlertDialog(title: Text('¿Borrar la lista?'))));
+      await tester.pumpAndSettle();
+      await refuses(tester, 'confirmación');
+      nav.pop();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('una hoja o un menú no son una pregunta: se recorren',
+        (tester) async {
+      await home(tester);
+      unawaited(showModalBottomSheet<void>(
+          context: nav.context, builder: (_) => const Text('opciones')));
+      await tester.pumpAndSettle();
+      expect(tvDialogOnTop(nav), isFalse);
+      expect(
+          (await registry.dispatch(phone, NavCommands.key, {'key': 'down'}))
+              .error,
+          isNot(HandoffCode.busy));
+      nav.pop();
+      await tester.pumpAndSettle();
+    });
+  });
+
+  group('lo que se pide al proveedor desde fuera', () {
+    late List<String> asked;
+    late AppSearchHost search;
+    late _CountingHandoff handoff;
+
+    setUp(() async {
+      await setUpHarness();
+      AppState.currentPlaylist = await seedXtreamHome(harnessDb);
+      await SearchRepository.instance.warmUp();
+      asked = [];
+      handoff = _CountingHandoff();
+      search = AppSearchHost(
+          handoff: handoff,
+          provider: ProviderGate((key) async {
+            asked.add(key);
+            return false; // el proveedor no tiene nada (o no contesta)
+          }));
+    });
+    tearDown(tearDownHarness);
+
+    test('30 veces los episodios de una serie sin abrir: una consulta',
+        () async {
+      const show = ShowKey('series_1_series_0', '');
+      final real = ShowKey(
+          show.id,
+          (await search.search('breaking',
+                  type: CatalogEntry.show, offset: 0, limit: 1, urlKey: key))!
+              .items
+              .single
+              .source);
+      for (var i = 0; i < 30; i++) {
+        expect(await search.episodes(real, session: 'guest:'), isEmpty);
+      }
+      expect(asked, hasLength(1));
+      // Y diez a la vez de otra serie: una.
+      final other = ShowKey('series_1_series_1', real.source);
+      await Future.wait([
+        for (var i = 0; i < 10; i++) search.episodes(other, session: 'web:$i')
+      ]);
+      expect(asked, hasLength(2));
+    });
+
+    test('«Ver en la TV» con episodios inventados: tope, y no se abre nada',
+        () async {
+      final source = (await search.search('breaking',
+              type: CatalogEntry.show, offset: 0, limit: 1, urlKey: key))!
+          .items
+          .single
+          .source;
+      final codes = <String>{};
+      for (var i = 0; i < 30; i++) {
+        codes.add(await search.watch(
+          HandoffRef(
+              contentType: 'series',
+              id: 'episodio-inventado-$i',
+              seriesId: 'serie-inventada-$i',
+              source: source),
+          posMs: 0,
+          urlKey: key,
+          session: 'guest:',
+        ));
+      }
+      expect(codes, {CompanionCode.notFound});
+      expect(asked.length, lessThanOrEqualTo(2),
+          reason: 'tope por quien pregunta');
+      expect(handoff.opened, 0,
+          reason: 'lo que no existe no llega a abrirse (abrirlo preguntaría '
+              'otra vez al proveedor)');
+      // El mismo episodio inventado de una serie real: una consulta y ya.
+      for (var i = 0; i < 10; i++) {
+        await search.watch(
+          HandoffRef(
+              contentType: 'series',
+              id: 'no-existe',
+              seriesId: 'series_1_series_0',
+              source: source),
+          posMs: 0,
+          urlKey: key,
+          session: 'device:movil',
+        );
+      }
+      expect(asked.where((k) => k.endsWith('series_1_series_0')), hasLength(1));
+      expect(handoff.opened, 0);
+    });
+
+    test('una película que sí está se abre sin preguntar nada al proveedor',
+        () async {
+      final movie = (await search.search('matrix',
+              type: CatalogEntry.vod, offset: 0, limit: 1, urlKey: key))!
+          .items
+          .single;
+      expect(
+          await search.watch(movie.ref!, posMs: 0, urlKey: key, session: 'x'),
+          HandoffCode.opened);
+      expect(handoff.opened, 1);
+      expect(asked, isEmpty);
+    });
+  });
+}
+
+class _CountingHandoff implements HandoffHost {
+  int opened = 0;
+
+  @override
+  Future<String> open(HandoffRef ref,
+      {required int posMs,
+      required String Function(String url) urlKey,
+      String from = ''}) async {
+    opened++;
+    return HandoffCode.opened;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

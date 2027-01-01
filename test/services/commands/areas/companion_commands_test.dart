@@ -25,7 +25,10 @@ void main() {
     tv = FakeTv();
     registry = AppCommands()..registerAll(tv.commands);
   });
-  tearDown(RemoteTextTargets.reset);
+  tearDown(() {
+    RemoteTextTargets.reset();
+    TvOnlyPrompts.reset();
+  });
 
   Future<CommandResult> call(String name,
           [Map<String, dynamic> args = const {},
@@ -190,7 +193,7 @@ void main() {
 
     test('sustituye el texto entero y dice quién escribe', () async {
       final r = await call(TextCommands.set, {'value': 'dune'});
-      expect(r.data, {'value': 'dune'});
+      expect(r.data, {'len': 4}, reason: 'lo escrito no vuelve');
       await call(TextCommands.set, {'value': 'dun'});
       expect(tv.field!.value, 'dun');
       expect(tv.field!.writers, ['Pixel', 'Pixel']);
@@ -240,7 +243,7 @@ void main() {
       expect(state.data.containsKey('value'), isFalse);
       final set = await call(TextCommands.set, {'value': 'otra-clave'});
       expect(set.ok, isTrue);
-      expect(set.data, isEmpty);
+      expect(set.data, {'len': 10});
       expect(tv.field!.value, 'otra-clave');
     });
 
@@ -254,6 +257,211 @@ void main() {
       }
       expect(tv.field!.value, '');
       expect(tv.field!.submitted, 0);
+    });
+
+    group('a quién se le cuenta lo que hay escrito', () {
+      const roles = {
+        'device': _device,
+        'web': _web,
+        'guest': _guest,
+        'assistant': _assistant,
+      };
+
+      test('lo que se busca lo ven todos', () async {
+        tv.field = FakeField(value: 'dune', kind: RemoteTextKind.search);
+        for (final e in roles.entries) {
+          expect((await call(TextCommands.state, {}, e.value)).data['value'],
+              'dune',
+              reason: e.key);
+        }
+      });
+
+      test('un campo corriente, solo un aparato emparejado', () async {
+        tv.field = FakeField(
+            value: 'Casa', label: 'Nombre', kind: RemoteTextKind.text);
+        expect((await call(TextCommands.state)).data['value'], 'Casa');
+        for (final c in [_web, _guest, _assistant]) {
+          final data = (await call(TextCommands.state, {}, c)).data;
+          expect(data.containsKey('value'), isFalse);
+          expect(data['echo'], isFalse);
+          expect(jsonEncode(data).contains('Casa'), isFalse);
+        }
+      });
+
+      test('un campo sin eco (usuario, servidor o dirección de una lista): '
+          'nadie, ni al escribirlo', () async {
+        for (final kind in RemoteTextKind.values) {
+          tv.field = FakeField(
+              value: providerUser, label: 'Usuario', kind: kind, echo: false);
+          for (final e in roles.entries) {
+            final state = await call(TextCommands.state, {}, e.value);
+            expect(jsonEncode(state.toJson()).contains(providerUser), isFalse,
+                reason: '${kind.name} · ${e.key}');
+            expect(state.data['echo'], isFalse);
+            expect(state.data.containsKey('secret'), isFalse);
+          }
+        }
+        final set = await call(TextCommands.set, {'value': 'otro-usuario'});
+        expect(set.data, {'len': 12});
+        expect(tv.field!.value, 'otro-usuario');
+      });
+
+      test('escribir contesta igual sea lo que sea lo escrito', () async {
+        tv.field = FakeField(label: 'Nombre', kind: RemoteTextKind.text);
+        final a = await call(TextCommands.set, {'value': providerPass}, _web);
+        final b = await call(
+            TextCommands.set, {'value': 'x' * providerPass.length}, _web);
+        expect(jsonEncode(a.toJson()), jsonEncode(b.toJson()));
+      });
+    });
+
+    group('lo que la TV pregunta al que está delante', () {
+      test('mientras hay una pregunta nadie de fuera pulsa ni escribe',
+          () async {
+        final asking = TvOnlyPrompts.enter('prueba');
+        for (final key in NavCommands.keys) {
+          expect((await call(NavCommands.key, {'key': key})).error,
+              HandoffCode.busy,
+              reason: key);
+        }
+        expect((await call(TextCommands.set, {'value': 'x'})).error,
+            HandoffCode.busy);
+        expect((await call(TextCommands.submit)).error, HandoffCode.busy);
+        RemoteTextTargets.confirmOffer = (_) async => true;
+        expect((await call(TextCommands.offer, {'value': 'x'})).error,
+            HandoffCode.busy);
+        expect(tv.nav.pressed, isEmpty);
+        expect(tv.field!.value, '');
+        expect(tv.field!.submitted, 0);
+        // Leer sí se puede: no contesta nada.
+        expect((await call(TextCommands.state)).ok, isTrue);
+        TvOnlyPrompts.leave(asking);
+        expect((await call(NavCommands.key, {'key': 'ok'})).ok, isTrue);
+      });
+
+      test('una comprobación de la app vale igual, y si falla se niega',
+          () async {
+        var dialog = true;
+        TvOnlyPrompts.checks.add(() => dialog);
+        expect((await call(NavCommands.key, {'key': 'ok'})).error,
+            HandoffCode.busy);
+        dialog = false;
+        expect((await call(NavCommands.key, {'key': 'ok'})).ok, isTrue);
+        TvOnlyPrompts.checks.add(() => throw StateError('sin navegador'));
+        expect((await call(NavCommands.key, {'key': 'ok'})).error,
+            HandoffCode.busy);
+      });
+
+      test('la pregunta de «pegar» no se contesta con OK desde el móvil',
+          () async {
+        final answer = Completer<bool>();
+        RemoteTextTargets.confirmOffer = (_) => answer.future;
+        final offer = call(TextCommands.offer, {'value': 'clave'}, _web);
+        await Future<void>.delayed(Duration.zero);
+        expect(TvOnlyPrompts.active, isTrue);
+        expect((await call(NavCommands.key, {'key': 'ok'})).error,
+            HandoffCode.busy);
+        expect(tv.nav.pressed, isEmpty);
+        answer.complete(false);
+        expect((await offer).error, HandoffCode.rejected);
+        expect(TvOnlyPrompts.active, isFalse);
+      });
+
+      test('«Atrás» en la primera pantalla no saca de la app', () async {
+        tv.nav.atRoot = true;
+        expect((await call(NavCommands.key, {'key': 'back'})).error,
+            CompanionCode.atRoot);
+        expect(tv.nav.pressed, isEmpty);
+        expect((await call(NavCommands.key, {'key': 'up'})).ok, isTrue);
+      });
+    });
+
+    group('el paso al proveedor (ProviderGate)', () {
+      late int asked;
+      late DateTime clock;
+      late Completer<bool>? hold;
+      ProviderGate gate({int perMinute = 6, int perSession = 2}) =>
+          ProviderGate((key) {
+            asked++;
+            return hold?.future ?? Future.value(key != 'falla');
+          },
+              perMinute: perMinute,
+              perSessionPerMinute: perSession,
+              now: () => clock);
+      setUp(() {
+        asked = 0;
+        hold = null;
+        clock = DateTime(2026);
+      });
+
+      test('30 peticiones de la misma serie: una consulta', () async {
+        final g = gate();
+        for (var i = 0; i < 30; i++) {
+          expect(await g.ask('serie', session: 'visita'), isTrue);
+        }
+        expect(asked, 1);
+        expect(g.fetched, 1);
+      });
+
+      test('10 a la vez: una consulta, y todas esperan esa', () async {
+        hold = Completer<bool>();
+        final g = gate();
+        final all = [
+          for (var i = 0; i < 10; i++) g.ask('serie', session: 's$i')
+        ];
+        expect(asked, 1);
+        hold!.complete(true);
+        expect(await Future.wait(all), everyElement(isTrue));
+      });
+
+      test('«no hay» y el fallo también se recuerdan 10 minutos', () async {
+        final g = gate();
+        expect(await g.ask('falla', session: 'a'), isFalse);
+        expect(await g.ask('falla', session: 'b'), isFalse);
+        expect(asked, 1);
+        clock = clock.add(const Duration(minutes: 9, seconds: 59));
+        expect(await g.ask('falla', session: 'c'), isFalse);
+        expect(asked, 1);
+        clock = clock.add(const Duration(seconds: 2));
+        await g.ask('falla', session: 'c');
+        expect(asked, 2);
+      });
+
+      test('si la consulta revienta, cuenta como «no» y no se repite',
+          () async {
+        final g = ProviderGate((_) async {
+          asked++;
+          throw StateError('sin red');
+        }, now: () => clock);
+        expect(await g.ask('serie', session: 'a'), isFalse);
+        expect(await g.ask('serie', session: 'a'), isFalse);
+        expect(asked, 1);
+      });
+
+      test('tope por quien pregunta: ids inventados no pasan de 2 por minuto',
+          () async {
+        final g = gate();
+        final got = [
+          for (var i = 0; i < 20; i++)
+            await g.ask('inventada-$i', session: 'visita')
+        ];
+        expect(asked, 2);
+        expect(got.where((ok) => ok), hasLength(2));
+        // Otro sí puede, hasta el tope de todos.
+        expect(await g.ask('otra', session: 'movil'), isTrue);
+        clock = clock.add(const Duration(seconds: 61));
+        expect(await g.ask('inventada-19', session: 'visita'), isTrue);
+        expect(asked, 4);
+      });
+
+      test('tope entre todos: 6 por minuto aunque pregunten muchos',
+          () async {
+        final g = gate();
+        for (var i = 0; i < 40; i++) {
+          await g.ask('serie-$i', session: 'aparato-$i');
+        }
+        expect(asked, 6);
+      });
     });
 
     group('pegar con OK en la TV (text.offer)', () {

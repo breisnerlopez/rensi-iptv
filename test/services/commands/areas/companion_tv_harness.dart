@@ -109,7 +109,7 @@ class TvDevice {
 
   /// Como hace la app: avisa a los suscritos del campo con el foco.
   Future<void> publishText() => registry.events
-      .publish(HubTopic.text, (_) => textStateOf(app.field?.target));
+      .publish(HubTopic.text, (c) => textStateOf(app.field?.target, c.role));
 
   /// Y de lo que se ve (o de que ya no se ve nada).
   Future<void> publishPlayer() =>

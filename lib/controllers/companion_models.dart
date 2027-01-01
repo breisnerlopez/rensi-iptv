@@ -132,7 +132,12 @@ class TvTextField {
     this.value = '',
     this.maxLength,
     this.canSubmit = false,
+    this.echo = true,
   });
+
+  /// La TV cuenta lo que tiene el campo. false (una clave, el usuario o la
+  /// dirección de una lista): se escribe a ciegas, empezando de cero.
+  final bool echo;
   final String label;
   final RemoteTextKind kind;
   final bool secret;
@@ -149,6 +154,7 @@ class TvTextField {
       kind: RemoteTextKind.values.firstWhere((k) => k.name == kind,
           orElse: () => RemoteTextKind.text),
       secret: j['secret'] == true,
+      echo: j['secret'] != true && j['echo'] != false && j['value'] is String,
       value: wireString(j['value']),
       maxLength: wireIntOrNull(j['max']),
       canSubmit: j['submit'] == true,
@@ -158,6 +164,30 @@ class TvTextField {
   /// El mismo campo (no otro que tomó el foco).
   bool sameFieldAs(TvTextField? o) =>
       o != null && o.label == label && o.kind == kind && o.secret == secret;
+
+  TvTextField withValue(String value) => TvTextField(
+        label: label,
+        kind: kind,
+        secret: secret,
+        value: value,
+        maxLength: maxLength,
+        canSubmit: canSubmit,
+        echo: echo,
+      );
+}
+
+/// Una TV a la que la TV manejada puede pasar lo que se ve.
+class TvTarget {
+  const TvTarget(this.id, this.name);
+  final String id, name;
+
+  static List<TvTarget> listFromWire(Object? raw) => [
+        if (raw is List)
+          for (final e in raw)
+            if (e is Map &&
+                RegExp(r'^[0-9a-f]{16}$').hasMatch(wireString(e['id'])))
+              TvTarget(wireString(e['id']), safeLabel(wireString(e['name']), 40)),
+      ];
 }
 
 /// Lo que se ve en la TV.

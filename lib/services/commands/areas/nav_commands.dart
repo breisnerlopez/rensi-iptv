@@ -8,7 +8,9 @@
 // Dart puro (sin Flutter).
 import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
+import '../../cast/cast_handoff.dart' show HandoffCode;
 import 'companion_commands.dart' show CompanionCode;
+import 'text_commands.dart' show TvOnlyPrompts;
 
 /// Lo que hace la app con una tecla que llega de fuera.
 abstract class NavHost {
@@ -16,12 +18,17 @@ abstract class NavHost {
   /// suyo abierto que cerrar).
   bool get backLeavesPlayer;
 
+  /// «Atrás» saldría de la app (se está en su primera pantalla).
+  bool get backLeavesApp;
+
   /// Aplica [key] (una de [NavCommands.keys]). false si no pudo.
   bool press(String key);
 }
 
 abstract final class NavCommands {
-  /// `{key}` con una de [keys] → `{}` · error `in_player`, `bad`.
+  /// `{key}` con una de [keys] → `{}` · error `in_player` (Atrás con el vídeo
+  /// delante), `at_root` (Atrás en la primera pantalla: no se sale de la
+  /// app), `busy` (hay una pregunta que se contesta delante de la TV), `bad`.
   static const key = 'nav.key';
 
   static const names = [key];
@@ -42,8 +49,17 @@ List<AppCommand> navCommands(NavHost host) => [
           if (!NavCommands.keys.contains(key)) {
             return const CommandResult.error(CommandError.bad);
           }
-          if (key == NavCommands.back && host.backLeavesPlayer) {
-            return const CommandResult.error(CompanionCode.inPlayer);
+          // Lo que la TV pregunta al que está delante no lo contesta otro.
+          if (TvOnlyPrompts.active) {
+            return const CommandResult.error(HandoffCode.busy);
+          }
+          if (key == NavCommands.back) {
+            if (host.backLeavesPlayer) {
+              return const CommandResult.error(CompanionCode.inPlayer);
+            }
+            if (host.backLeavesApp) {
+              return const CommandResult.error(CompanionCode.atRoot);
+            }
           }
           return host.press(key)
               ? const CommandResult.ok()

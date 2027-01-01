@@ -30,6 +30,7 @@ class RemoteTextTarget {
     this.secret = false,
     this.maxLength,
     this.identity,
+    this.echo = true,
   });
 
   /// El texto que tiene ahora.
@@ -51,6 +52,12 @@ class RemoteTextTarget {
   /// canal cifrado.
   final bool secret;
   final int? maxLength;
+
+  /// El contenido del campo puede contarse a quien escribe. false = nunca
+  /// sale lo que tiene, a nadie (usuario, servidor o dirección de una lista):
+  /// se escribe a ciegas. El campo que ninguna pantalla apuntó va siempre sin
+  /// eco: lo que no se declaró inofensivo no se enseña.
+  final bool echo;
 
   /// Qué campo es, para saber si sigue siendo el mismo tras una espera (el
   /// estado del campo, su controlador). null = este mismo objeto.
@@ -87,6 +94,49 @@ class RemoteTextOffer {
   /// Lo enviado, para enseñarlo en la pregunta. Vacío si el campo es de una
   /// clave: una clave no se pinta ni para confirmarla.
   final String preview;
+}
+
+/// Preguntas que solo se contestan delante de la TV, con su mando («¿Recibir
+/// la configuración?», «¿Pegar lo enviado?», el PIN parental, un código).
+/// Mientras haya una, nadie de fuera pulsa teclas ni escribe: `busy`.
+///
+/// Dos maneras de declararla: [enter]/[leave] alrededor de la pregunta, o una
+/// comprobación en [checks] (la app añade «hay un diálogo encima»).
+abstract final class TvOnlyPrompts {
+  static final Map<Object, String> _open = {};
+
+  /// Comprobaciones de la app: true = hay una pregunta en pantalla.
+  static final List<bool Function()> checks = [];
+
+  /// Empieza una pregunta ([reason], para el registro). Devuelve el asa con
+  /// la que cerrarla.
+  static Object enter(String reason) {
+    final handle = Object();
+    _open[handle] = reason;
+    return handle;
+  }
+
+  static void leave(Object handle) => _open.remove(handle);
+
+  /// Hay una pregunta abierta ahora.
+  static bool get active {
+    if (_open.isNotEmpty) return true;
+    for (final check in checks.toList()) {
+      try {
+        if (check()) return true;
+      } catch (_) {
+        // Si no se puede saber, se supone que sí: mejor negar una tecla.
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Solo para pruebas.
+  static void reset() {
+    _open.clear();
+    checks.clear();
+  }
 }
 
 /// Los campos apuntados por las pantallas de la TV. Manda el último apuntado.
@@ -155,10 +205,12 @@ abstract final class RemoteTextTargets {
 }
 
 abstract final class TextCommands {
-  /// Qué campo hay: `{field, label?, kind?, secret?, value?, max?}`.
+  /// Qué campo hay: `{field, label?, kind?, secret?, echo?, value?, max?}`.
+  /// `value` solo si el campo tiene eco y quien pregunta puede verlo.
   static const state = 'text.state';
 
-  /// Sustituye el texto del campo: `{value}` → `{value}` (lo que quedó).
+  /// Sustituye el texto del campo: `{value}` → `{len}` (cuánto quedó, tras
+  /// recortar). Lo escrito no vuelve: la respuesta no dice nada de ello.
   static const set = 'text.set';
 
   /// «Intro» en el campo.
@@ -176,16 +228,27 @@ abstract final class TextCommands {
   static const names = [state, set, submit, offer];
 }
 
-/// Estado del campo como viaja. De una clave no sale el contenido.
-Map<String, dynamic> textStateOf(RemoteTextTarget? t) {
+/// A [role] se le puede contar lo que tiene [t]: nunca una clave ni un campo
+/// sin eco; a un aparato emparejado, lo demás; a la página, la visita y el
+/// asistente, solo lo que se está buscando.
+bool textEchoes(RemoteTextTarget t, CommandRole role) =>
+    !t.secret &&
+    t.echo &&
+    (CommandRoles.devices.contains(role) || t.kind == RemoteTextKind.search);
+
+/// Estado del campo como viaja para [role]. El contenido solo sale si
+/// [textEchoes].
+Map<String, dynamic> textStateOf(RemoteTextTarget? t, CommandRole role) {
   if (t == null) return const {'field': false};
   final max = t.maxLength;
+  final echoes = textEchoes(t, role);
   return {
     'field': true,
     if (_label(t.label).isNotEmpty) 'label': _label(t.label),
     'kind': t.kind.name,
     if (t.secret) 'secret': true,
-    if (!t.secret) 'value': _clip(t.read(), max),
+    if (!echoes && !t.secret) 'echo': false,
+    if (echoes) 'value': _clip(t.read(), max),
     if (max != null && max > 0) 'max': max,
     if (t.submit != null) 'submit': true,
   };
@@ -237,8 +300,13 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           if (value.trim().isEmpty) {
             return const CommandResult.error(CommandError.bad);
           }
-          if (offering) return const CommandResult.error(HandoffCode.busy);
+          if (offering || TvOnlyPrompts.active) {
+            return const CommandResult.error(HandoffCode.busy);
+          }
           offering = true;
+          // Mientras se pregunta, nadie de fuera pulsa OK por el que está
+          // delante de la TV.
+          final prompt = TvOnlyPrompts.enter('text.offer');
           try {
             bool? yes;
             try {
@@ -266,6 +334,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
             // Ni de un campo corriente vuelve lo pegado: no hace falta.
             return const CommandResult.ok({'code': TextCommands.accepted});
           } finally {
+            TvOnlyPrompts.leave(prompt);
             offering = false;
           }
         },
@@ -274,7 +343,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
         name: TextCommands.state,
         roles: CommandRoles.everyone,
         mutates: false,
-        run: (c, _) => CommandResult.ok(textStateOf(current())),
+        run: (c, _) => CommandResult.ok(textStateOf(current(), c.role)),
       ),
       AppCommand(
         name: TextCommands.set,
@@ -287,16 +356,18 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           if (t == null) {
             return const CommandResult.error(CompanionCode.noField);
           }
+          if (TvOnlyPrompts.active) {
+            return const CommandResult.error(HandoffCode.busy);
+          }
           if (t.secret && !_mayWriteSecret(c)) {
             return const CommandResult.error(CompanionCode.secret);
           }
           // Sin saltos ni caracteres de control: es un campo de una línea.
-          final value = _clip(
-              wireString(a['value'])
-                  .replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), ' '),
-              t.maxLength);
+          final value = _oneLine(wireString(a['value']), t.maxLength);
           t.write(value, from: c.deviceName);
-          return CommandResult.ok(t.secret ? const {} : {'value': t.read()});
+          // Lo escrito no vuelve, ni de un campo corriente: la respuesta es
+          // la misma se escriba lo que se escriba.
+          return CommandResult.ok({'len': value.length});
         },
       ),
       AppCommand(
@@ -307,6 +378,9 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           final submit = t?.submit;
           if (t == null || submit == null) {
             return const CommandResult.error(CompanionCode.noField);
+          }
+          if (TvOnlyPrompts.active) {
+            return const CommandResult.error(HandoffCode.busy);
           }
           if (t.secret && !_mayWriteSecret(c)) {
             return const CommandResult.error(CompanionCode.secret);

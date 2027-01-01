@@ -20,7 +20,8 @@ class CompanionRemoteTab extends StatelessWidget {
     final r = await controller.key(key);
     if (r.ok || !context.mounted) return;
     companionSay(
-        context, companionError(loc, r.error, forBack: key == NavCommands.back),
+        context, companionError(loc, r.error,
+            forBack: key == NavCommands.back, forKey: true),
         error: true);
   }
 

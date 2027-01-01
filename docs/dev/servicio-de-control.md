@@ -202,7 +202,8 @@ Ninguna depende de que cada orden se acuerde: están en el despacho y en la
 emisión de avisos.
 
 - **App cerrada con PIN** (`AppCommands.locked`): toda orden de fuera contesta
-  `locked` y no sale ningún aviso.
+  `locked` y no sale ningún aviso. Si la app se cerró estando en segundo
+  plano, puede tardar hasta 2 s en notarse (la comprobación se cachea).
 - **Canario** (`AppCommands.secrets` + `leaks`): no se envía (la orden
   contesta `failed`) una respuesta o un aviso en el que algún VALOR de texto
   (no las claves ni los números; sin distinguir mayúsculas; también
@@ -215,7 +216,8 @@ emisión de avisos.
 - **«Reproduce algo que no cuenta»**: si lo que se ve está oculto o no deja
   rastro, `player.now` contesta `{code: playing, st}` SIN `ref` ni posición.
   `push()` lo usa para saber que lo enviado ya se ve; `pull()` lo da como
-  `nothing` (no hay qué traerse); `playingNow()` lo devuelve tal cual.
+  `nothing` (no hay qué traerse); `playingNow()` lo devuelve tal cual. El
+  aviso `player` tampoco lleva entonces `dur` ni `rate`.
 - **Avisos con permiso e interruptor por TEMA**: `HubEvents.define(tema,
   regla)`; un tema sin declarar no lo escucha nadie. La regla se mira al
   suscribir Y en cada envío, con el pase releído (`CommandContext.refresh`):
