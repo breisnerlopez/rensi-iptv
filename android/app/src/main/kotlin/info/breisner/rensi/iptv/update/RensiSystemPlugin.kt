@@ -88,6 +88,7 @@ class RensiSystemPlugin :
             "freeBytes" -> background(result) {
                 android.os.StatFs(call.arguments as String).availableBytes
             }
+            "storage" -> background(result) { StorageVolumes.read(context) }
             "verifyApk" -> background(result) {
                 ApkVerifier.verify(context, call.arguments as String)
             }

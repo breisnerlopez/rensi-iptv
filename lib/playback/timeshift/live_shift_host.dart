@@ -75,13 +75,22 @@ class LiveShiftHost {
   /// la app, no en cada canal (el motivo queda en Ajustes).
   static bool _toldNoSpace = false;
 
+  /// Lo mismo con el almacén: que el USB se fue, falló o es lento se dice
+  /// una vez por sesión de la app.
+  static bool _toldStore = false;
+
   @visibleForTesting
-  static void debugResetNotices() => _toldNoSpace = false;
+  static void debugResetNotices() => _toldNoSpace = _toldStore = false;
 
   void _notice(LiveShiftNotice notice) {
     if (notice == LiveShiftNotice.noSpace) {
       if (_toldNoSpace) return;
       _toldNoSpace = true;
+    }
+    if (notice == LiveShiftNotice.storageLost ||
+        notice == LiveShiftNotice.storageSlow) {
+      if (_toldStore) return;
+      _toldStore = true;
     }
     onNotice?.call(notice);
   }

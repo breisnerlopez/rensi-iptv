@@ -5,7 +5,10 @@ import 'package:rensi_iptv/services/downloads/download_storage.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
-import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart' show gbLabel;
+import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+import 'package:rensi_iptv/playback/timeshift/live_store.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart'
+    show gbLabel, liveShiftMinutes, storeStatusLabel;
 import 'package:rensi_iptv/services/pip_service.dart';
 
 import '../registry/settings_category.dart';
@@ -48,8 +51,12 @@ Future<void> _chooseRecordingFolder(
       for (final (path, volume, free) in targets)
         (
           path,
-          '${volume == null ? loc.ret_loc_internal : loc.ret_loc_external(volume)}'
-              ' · ${loc.ret_free(_gb(free, loc.localeName))}',
+          // Sin carpeta elegida, las grabaciones van adonde el retroceso
+          // (ajuste «Dónde guardar…»).
+          volume == null
+              ? loc.ret_loc_follow
+              : '${loc.ret_loc_external(volume)}'
+                  ' · ${loc.ret_free(_gb(free, loc.localeName))}',
         ),
     ],
     current: targets.any((t) => t.$1 == current) ? current : '',
@@ -58,6 +65,35 @@ Future<void> _chooseRecordingFolder(
 }
 
 final playbackEntries = <SettingsEntry>[
+  // Dónde se guardan el retroceso y las grabaciones. La línea de debajo dice
+  // dónde se guarda DE VERDAD ahora y por qué (`LiveStore.status`).
+  prefEntry(
+    'store_place',
+    SettingDescriptor<String>.choice(
+      section: _playback,
+      title: (loc) => loc.alm_title,
+      subtitle: (loc) => switch (LiveStore.status.value) {
+        null => loc.alm_help,
+        final status => '${storeStatusLabel(loc, status)}\n${loc.alm_help}',
+      },
+      order: 41,
+      options: [
+        SettingOption('auto', (loc) => loc.alm_auto),
+        SettingOption('internal', (loc) => loc.alm_internal),
+        SettingOption('usb', (loc) => loc.alm_usb),
+      ],
+    ),
+    onChanged: (context, store, v) async {
+      await store.write('store_place', v);
+      // Vuelve a mirar qué hay montado (y mide el USB si no se había medido)
+      // para que la línea cuente lo que pasará en el siguiente canal.
+      await LiveShiftSession.refresh(
+        minutes: await liveShiftMinutes(),
+        pref: StorePref.parse('$v'),
+      );
+      store.refresh();
+    },
+  ),
   ActionEntry(
     id: 'recordings',
     // Sin un motor que sepa grabar no hay nada que enseñar.
@@ -79,7 +115,7 @@ final playbackEntries = <SettingsEntry>[
     title: (loc) => loc.ret_rec_location,
     help: (loc) => loc.ret_rec_location_help,
     value: (loc, s) =>
-        s.value('rec_location', '') == '' ? loc.ret_loc_internal : null,
+        s.value('rec_location', '') == '' ? loc.ret_loc_follow : null,
     subtitle: (loc, s) {
       final path = '${s.value('rec_location', '')}';
       return path == '' ? null : path;

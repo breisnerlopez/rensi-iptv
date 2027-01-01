@@ -138,6 +138,138 @@ interfaz nunca deja saltar a lo liberado.
   canal (`demuxer-cache-unlink-files=whendone`); la sesión borra su carpeta al cerrarse; al arrancar la app y al
   abrir un canal se barren las carpetas que no son de una sesión viva.
 
+## Almacén: dónde se guarda (USB o memoria de la app)
+
+Ajuste «Dónde guardar el retroceso y las grabaciones» (`store_place`, viaja en la copia tal cual; QUÉ unidad es se
+decide en cada aparato y no se guarda nunca). Código: `lib/playback/timeshift/live_store.dart` (`LiveStore`).
+
+| Valor | Qué hace |
+|---|---|
+| Automático (de fábrica) | El USB si hay uno montado, con sitio y que escriba rápido; si no, la memoria de la app |
+| Memoria interna | Siempre la memoria de la app |
+| Almacenamiento USB | Solo el USB. Sin él (o si no vale) NADA se escribe en la interna: el retroceso queda en memoria |
+
+La línea del ajuste dice dónde se guarda de verdad y por qué (`LiveStore.status`): «Guardando en: USB «…» (52,3 GB
+libres)», «Guardando en: memoria interna. No hay ningún USB conectado.», «…El USB escribe demasiado despacio.»…
+
+**Sin permisos.** Solo se usa la carpeta propia de la app en el volumen (`getExternalCacheDirs` para el retroceso,
+`getExternalFilesDirs` para grabaciones; lado nativo `StorageVolumes.kt`, método `storage` de `RensiSystemPlugin`). El
+USB no se formatea ni se toca fuera de esa carpeta, y la limpieza solo borra `…/cache/live_shift/*`.
+
+### Los tres casos
+
+1. **App en la memoria del aparato + USB extraíble** (lo normal, y lo recomendado). El retroceso va a
+   `/storage/<UUID>/Android/data/<paquete>/cache/live_shift/s<pid>_<n>`.
+2. **App movida a un USB adoptado.** Su «interna» YA es el USB: no hay nada que elegir y la línea dice «Guardando en:
+   almacenamiento USB (adoptado)». Ahí hay `PUNCH_HOLE` (ext4/f2fs) y todo va como en la interna; se le pasa además
+   la sonda de velocidad (no hay otra memoria a la que ir: si es lento, en memoria).
+3. **App en un adoptado + otro USB extraíble.** Como el caso 1: Automático prefiere el extraíble.
+
+La app NO declara `android:installLocation`: Android no la ofrece para mover a un volumen adoptado, a propósito.
+Riesgos de adoptar, por si alguien lo fuerza: el pendrive pasa a ser disco del sistema (cifrado, lento para todo el
+aparato), no se puede sacar (la app desaparece hasta volver a ponerlo y no recibe `BOOT_COMPLETED` hasta montarse: se
+perderían los recordatorios de la guía reprogramados al arrancar, `ScheduledNotificationBootReceiver`) y, si muere,
+se pierde lo que tuviera dentro.
+
+### Capacidades: se PRUEBAN, no se deducen del nombre
+
+Al elegir, en la carpeta de la app del volumen:
+
+| Prueba | Cómo | Para qué |
+|---|---|---|
+| Huecos | `fallocate(PUNCH_HOLE)` sobre 64 KB | con huecos: recorte de siempre; sin ellos: reinicio controlado |
+| Máximo por archivo | `fallocate(KEEP_SIZE)` de un bloque más allá de 4 GB en un archivo vacío: el núcleo contesta `EFBIG` sin tocar el disco si no llega. Si eso no está admitido y el nombre no ayuda, `ftruncate` a 4 GB + 4 KB y vuelta a cero | FAT32 → 4 GB − 1 |
+| Velocidad | 4 MiB con `fsync`, una vez por volumen y arranque (`LiveStore.measureWrite`) | menos de 2,5 MiB/s = lento |
+
+El nombre (`/proc/mounts`, el montaje de `/mnt/media_rw/<UUID>`: las apps ven el volumen detrás de FUSE) solo es una
+pista para cuando la prueba de los 4 GB no contesta. Si ni prueba ni nombre dicen nada y no hay huecos, se supone
+FAT32 (rotar antes de tiempo, nunca tarde). Y si un archivo deja de crecer con el volumen escribiendo, ese tamaño se
+aprende como máximo (`LiveStore.learnFileLimit`).
+
+Todo queda en una línea para leerla en la TV:
+`RENSI_LIVE almacen volumen=1A2B-3C4D fs=vfat max_archivo=4095MB huecos=no escritura_mb_s=6.3`, seguida de
+`RENSI_LIVE almacen sitio=usb pref=auto huecos=no libreMB=… topeMB=…` (con `motivo=` si no se guarda donde se pidió).
+
+### Recorte sin huecos: reinicio controlado
+
+El archivo de caché de mpv es uno, solo crece y mpv no puede cambiar de archivo sin reabrir el canal. En FAT32, NTFS
+(a través de la capa de Android) y exFAT no se le pueden devolver trozos, así que ocupa «todo lo visto en este
+canal» (~2,5 GB/h) hasta que se cambia de canal.
+
+- **Tope** = 25 % de lo libre del volumen elegido, dejando 256 MB (`LiveStore.usbReserveBytes`), nunca más de 16 GB
+  y, con máximo por archivo, nunca más de ese máximo menos 512 MB (**3,5 GB en FAT32**). Si no caben dos ventanas
+  (1,35 GB para 15 min), el USB no se usa.
+- Viendo el directo, al llegar al 90 % del tope se empieza un archivo nuevo: el canal se reabre (corte de ~1 s), mpv
+  borra el viejo y lo retrocedible empieza de cero. Aviso «Lo guardado para retroceder empieza de nuevo…».
+- Yendo por detrás o en pausa NO se tira lo que se está viendo: al tope se deja de recibir y se rota cuando la
+  imagen alcanza el final de lo guardado.
+- Cada 15 s se mira lo libre: si otra cosa llena el USB, baja el tope (rota antes) y, sin el mínimo, el canal
+  sigue en memoria.
+
+| | Con huecos (interna, adoptado) | NTFS / exFAT extraíble | FAT32 extraíble |
+|---|---|---|---|
+| Ocupa | ventana × caudal (~0,7 GB con 15 min) | lo visto en el canal, hasta el tope | igual, tope ≤ 3,5 GB |
+| Reinicio en el mismo canal HD (6 Mb/s) | nunca | cada ~5–6 h con 58 GB libres | cada ~1,4 h (45 min a 12 Mb/s) |
+| Retroceso garantizado | la ventana | la ventana, salvo el rato tras un reinicio | igual |
+| No se garantiza | — | conservar lo retrocedible a través del reinicio | igual |
+| Llenar el volumen | no | no (tope + margen + vigilancia) | no |
+
+### Si el USB se va con un canal abierto
+
+El canal SIGUE: la caché vuelve a memoria, el canal se reabre una vez, un solo aviso por sesión de la app
+(`LiveShiftNotice.storageLost`), el volumen queda en cuarentena (`LiveStore.markFailed`) hasta que se saque y se
+vuelva a poner (o 15 min) y el siguiente canal usa lo que toque (la interna en Automático). Se nota por cuatro vías:
+
+| Qué pasa | Cómo se nota | Registro |
+|---|---|---|
+| Android va a desmontarlo (expulsar, o arrancarlo) | `SIGINT`/`SIGTERM` (ver abajo) | `perdido=expulsion-SIGINT` |
+| La carpeta ya no está | se mira cada 3 s | `perdido=ausente` |
+| La escritura falla (EIO, lleno) | mpv se queda el paquete en memoria y sigue; el archivo deja de crecer 8 s de emisión | `perdido=escritura` |
+| El motor no contesta 8 s (parado escribiendo) | el vigilante no recibe respuesta | `perdido=atasco` |
+
+**La señal.** Al desmontar un volumen público, `vold` manda `SIGINT` a los procesos con archivos abiertos en él,
+espera unos segundos, repite con `SIGTERM` y, si siguen, `SIGKILL`. Una app corriente no atiende `SIGINT` y muere a
+la primera: por eso, mientras haya un canal guardando en un USB extraíble (y solo entonces), `LiveStore.watchEject`
+atiende las dos señales y la sesión suelta el archivo en el acto. **Sin verificar en una TV real** (es el
+comportamiento de AOSP; un fabricante puede cambiarlo): si esa TV mata sin avisar, sacar el USB con un canal abierto
+cierra la app. Lo seguro es expulsarlo desde los ajustes de la TV con el canal cerrado, y así lo dice la ayuda.
+
+**Lo que no se puede garantizar: cero tirones con un USB que se atasca.** mpv escribe su caché en el hilo que lee el
+canal, con su cerrojo cogido: si `write` se para porque el pendrive no da abasto, la imagen se para lo que dure esa
+escritura. No se puede interrumpir desde fuera. Lo que se hace: la sonda evita los USB lentos de entrada; y si el
+motor deja de contestar 8 s se deja ordenado que, en cuanto vuelva, siga sin ese volumen.
+
+### Restos
+
+El barrido (`LiveShiftSession.sweep`, al arrancar y al abrir cada canal) recorre `live_shift` de la memoria de la
+app y de cada USB montado: un USB que se enchufa más tarde con restos de otra sesión se limpia en el siguiente canal.
+
+### Para quien graba (`feat/grabar`)
+
+```dart
+final folder = await LiveStore.recordingsFolder(StorePref.parse(await storePlace.read()));
+// null → graba en la memoria de la app. Si no:
+folder.directory     // …/Android/data/<paquete>/files/recordings, creada y con escritura comprobada
+folder.maxFileBytes  // 4 GB − 1 en FAT32; null = sin máximo conocido → partir en trozos por debajo
+folder.volume        // id (UUID), label, fs
+LiveStore.markFailed(folder.volume!.id)   // si la escritura falla: nadie lo usa hasta que se vuelva a poner
+```
+
+`DvrService.target()` ya lo consulta cuando «Carpeta de grabaciones» (`rec_location`) está vacía («La misma que el
+retroceso»); una carpeta elegida a mano sigue mandando. Con «Almacenamiento USB» y sin unidad devuelve null: una
+grabación la pide el usuario, mejor en la interna que perderla.
+
+### Pruebas sin USB (solo app de pruebas)
+
+`qa_pref 'qa_store=s:presente,fat32'`: `presente` (un «USB» de mentira, carpeta `qa_usb` de la caché de la app),
+`ausente` (ninguno, ni los de verdad), `lento`, `sin_huecos`, `fat32` (sin huecos y 4 GB por archivo), `adoptado`.
+Cambiar a `ausente` con un canal abierto hace de «se sacó». `qa_pref qa_store_cap_mb=60` pone el tope del archivo
+en 60 MB para ver el reinicio en un par de minutos; `qa_free_mb` (arriba) finge el USB casi lleno.
+
+Tests: `test/playback/timeshift/live_store_test.dart` (elección, topes, recorte sin huecos, pérdidas) y
+`test/integration/live_shift_usb_real_test.dart` (libmpv de verdad: rotación, USB que desaparece, escritura que
+falla con `RLIMIT_FSIZE`, máximo por archivo aprendido).
+
 ## Grabar
 
 `DvrService.record`. Sin retroceso usa `stream-record` (lo que llega desde que se pulsa). Con retroceso usa

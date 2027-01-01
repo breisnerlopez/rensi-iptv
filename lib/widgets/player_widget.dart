@@ -5340,6 +5340,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       LiveShiftNotice.noSpace => loc.ret_no_space,
       LiveShiftNotice.pauseLimit => loc.ret_pause_limit,
       LiveShiftNotice.restarted => loc.ret_restarted,
+      LiveShiftNotice.rotated => loc.alm_rotated,
+      LiveShiftNotice.storageLost => loc.alm_lost,
+      LiveShiftNotice.storageSlow => loc.alm_slow,
     });
   }
 

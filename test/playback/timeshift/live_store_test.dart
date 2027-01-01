@@ -1,0 +1,736 @@
+// El almacén: en qué volumen se guarda el retroceso (USB o memoria de la
+// app), con qué tope, y cómo se acota el archivo donde no hay «huecos».
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+import 'package:rensi_iptv/playback/timeshift/live_store.dart';
+
+import 'live_shift_session_test.dart' show FakeEngine, gb, mb;
+
+/// Un motor cuyo archivo puede dejar de crecer (la escritura falla) o que
+/// deja de contestar (parado escribiendo).
+class UsbEngine extends FakeEngine {
+  bool writeFails = false;
+  bool hung = false;
+
+  @override
+  void advance(int seconds) {
+    final before = fileBytes;
+    super.advance(seconds);
+    if (writeFails) fileBytes = before;
+  }
+
+  @override
+  Future<String> option(String name) async {
+    if (hung) await Completer<void>().future;
+    return super.option(name);
+  }
+}
+
+void main() {
+  setUp(() => LiveBuffer.cacheOptions(seconds: 15));
+
+  late Directory internal;
+  late Directory usbDir;
+  late UsbEngine engine;
+  late DateTime now;
+  final notices = <LiveShiftNotice>[];
+  late Map<String, int?> free;
+
+  StoreVolume usb([String id = '1A2B-3C4D']) => StoreVolume(
+        id: id,
+        label: 'Pendrive',
+        cachePath: '${usbDir.path}/$id/cache',
+        filesPath: '${usbDir.path}/$id/files',
+      );
+
+  Future<int?> freeOf(String path) async {
+    for (final e in free.entries) {
+      if (path.contains(e.key)) return e.value;
+    }
+    return 20 * gb;
+  }
+
+  setUp(() {
+    internal = Directory.systemTemp.createTempSync('almacen_interna');
+    usbDir = Directory.systemTemp.createTempSync('almacen_usb');
+    engine = UsbEngine();
+    now = DateTime(2027, 1, 1, 21);
+    notices.clear();
+    free = {};
+    LiveStore.debugReset();
+    LiveShiftSession.directoryOverride = () async => internal;
+    LiveShiftSession.fileLimitFloor = gb;
+    liveShiftLimit.value = null;
+    // FAT32 mientras no se diga otra cosa: sin trozos y 4 GB por archivo.
+    LiveStore.limitProbeOverride = (_) async => true;
+    LiveStore.speedOverride = (_) async => 20.0 * mb;
+  });
+  tearDown(() {
+    LiveShiftSession.directoryOverride = null;
+    LiveShiftSession.fileLimitFloor = gb;
+    LiveStore.debugReset();
+    for (final d in [internal, usbDir]) {
+      if (d.existsSync()) d.deleteSync(recursive: true);
+    }
+  });
+
+  Future<LiveShiftSession?> open({
+    StorePref pref = StorePref.auto,
+    bool holes = false,
+    int minutes = 15,
+  }) =>
+      LiveShiftSession.open(
+        engine: engine,
+        minutes: minutes,
+        pref: pref,
+        freeSpace: freeOf,
+        // La memoria de la app devuelve trozos; el USB, según el caso.
+        canPunch: (root) async =>
+            root.path.startsWith(internal.path) ? true : holes,
+        onNotice: notices.add,
+      );
+
+  Future<void> live(LiveShiftSession s, int seconds) async {
+    for (var i = 0; i < seconds; i++) {
+      engine.advance(1);
+      now = now.add(const Duration(seconds: 1));
+      await s.tick();
+    }
+  }
+
+  LiveShiftSession onUsb({int budget = 100 * mb, bool holes = false}) {
+    final v = usb();
+    final dir = Directory('${v.shiftRoot.path}/s1')
+      ..createSync(recursive: true);
+    return LiveShiftSession(
+      engine: engine,
+      minutes: 15,
+      directory: dir,
+      budgetBytes: budget,
+      clock: () => now,
+      freeSpace: freeOf,
+      onNotice: notices.add,
+      volume: v,
+      holes: holes,
+      reserveBytes: LiveStore.usbReserveBytes,
+    );
+  }
+
+  group('tope', () {
+    test('con trozos: como siempre, ventana × caudal y un cuarto de lo libre',
+        () {
+      expect(liveShiftBudget(minutes: 15, freeBytes: 50 * gb),
+          15 * kLiveShiftMaxBytesPerMinute);
+      expect(liveShiftBudget(minutes: 15, freeBytes: 4 * gb), gb);
+    });
+
+    test('sin trozos y sin máximo por archivo (NTFS, exFAT): un cuarto de lo '
+        'libre, nunca más de 16 GB', () {
+      expect(
+          liveShiftBudget(minutes: 15, freeBytes: 58 * gb, holes: false,
+              reserveBytes: LiveStore.usbReserveBytes),
+          58 * gb ~/ 4);
+      expect(
+          liveShiftBudget(minutes: 15, freeBytes: 400 * gb, holes: false),
+          kLiveShiftNoHolesMaxBytes);
+    });
+
+    test('FAT32: reinicio a 3,5 GB o al 25 % de lo libre, lo menor', () {
+      const fat = kFat32MaxFileBytes;
+      expect(
+          liveShiftBudget(minutes: 15, freeBytes: 58 * gb, holes: false,
+              fileLimit: fat, reserveBytes: LiveStore.usbReserveBytes),
+          inInclusiveRange(3500 * mb, 3585 * mb));
+      expect(
+          liveShiftBudget(minutes: 15, freeBytes: 8 * gb, holes: false,
+              fileLimit: fat, reserveBytes: LiveStore.usbReserveBytes),
+          2 * gb);
+    });
+
+    test('sin trozos y sin sitio para dos ventanas: no merece la pena', () {
+      // 15 min de un canal corriente son 675 MB: hacen falta 1350 de tope.
+      expect(
+          liveShiftBudget(minutes: 15, freeBytes: 5 * gb, holes: false,
+              reserveBytes: LiveStore.usbReserveBytes),
+          isNull);
+      expect(
+          liveShiftBudget(minutes: 15, freeBytes: 6 * gb, holes: false,
+              reserveBytes: LiveStore.usbReserveBytes),
+          6 * gb ~/ 4);
+    });
+
+    test('el recortador sin trozos: rota antes viendo el directo', () {
+      final t = LiveShiftTrimmer(
+          window: const Duration(minutes: 15),
+          budgetBytes: 1000,
+          holes: false);
+      final at = DateTime(2027);
+      expect(t.mark(at, 800, behind: Duration.zero), isNull);
+      expect(t.rotationDue(atLive: true), isFalse);
+      expect(t.mark(at, 910, behind: Duration.zero), isNull,
+          reason: 'nunca pide liberar trozos');
+      expect(t.rotationDue(atLive: true), isTrue);
+      expect(t.rotationDue(atLive: false), isFalse,
+          reason: 'por detrás del directo se apura hasta el tope');
+      t.mark(at, 1000, behind: Duration.zero);
+      expect(t.rotationDue(atLive: false), isTrue);
+      // Con trozos nunca toca rotar por esto.
+      final h = LiveShiftTrimmer(
+          window: const Duration(minutes: 15), budgetBytes: 1000);
+      h.mark(at, 5000, behind: Duration.zero);
+      expect(h.rotationDue(atLive: true), isFalse);
+    });
+  });
+
+  group('qué hay montado', () {
+    test('el sistema de archivos de verdad está detrás de FUSE', () {
+      const mounts = '''
+/dev/fuse /storage/emulated fuse rw,lazytime 0 0
+/dev/block/vold/public:8,1 /mnt/media_rw/1A2B-3C4D vfat rw,dirsync 0 0
+/dev/fuse /mnt/user/0/1A2B-3C4D fuse rw,lazytime 0 0
+/dev/fuse /storage/1A2B-3C4D fuse rw,lazytime 0 0
+/dev/block/vold/public:8,17 /mnt/media_rw/AAAA-BBBB tntfs rw 0 0
+''';
+      expect(LiveStore.fsTypeOf('1A2B-3C4D', mounts), 'vfat');
+      expect(LiveStore.fsTypeOf('AAAA-BBBB', mounts), 'tntfs');
+      expect(LiveStore.fsTypeOf('FFFF-0000', mounts), isNull);
+    });
+
+    test('lo que cuenta el lado nativo', () {
+      final scan = LiveStore.parseScan({
+        'internalAdopted': false,
+        'volumes': [
+          {
+            'uuid': '1A2B-3C4D',
+            'label': 'Pendrive',
+            'cache': '/storage/1A2B-3C4D/Android/data/app/cache',
+            'files': '/storage/1A2B-3C4D/Android/data/app/files',
+            'removable': true,
+          },
+          {'uuid': '', 'cache': '/x'},
+          {'uuid': 'SIN-CARPETA'},
+        ],
+      }, mounts: '/dev/x /mnt/media_rw/1A2B-3C4D vfat rw 0 0');
+      expect(scan.usb, hasLength(1));
+      expect(scan.usb.single.label, 'Pendrive');
+      expect(scan.usb.single.fs, 'vfat');
+      expect(scan.usb.single.fatByName, isTrue);
+      expect(scan.usb.single.shiftRoot.path,
+          '/storage/1A2B-3C4D/Android/data/app/cache/live_shift');
+      expect(scan.internalAdopted, isFalse);
+      expect(
+          LiveStore.parseScan({'internalAdopted': true}).internalAdopted,
+          isTrue);
+    });
+
+    test('el máximo por archivo se PRUEBA; el nombre solo es una pista',
+        () async {
+      final dir = Directory('${usbDir.path}/x')..createSync();
+      Future<int?> limit(bool? probe, String? fs, {bool holes = false}) {
+        LiveStore.debugReset();
+        LiveStore.limitProbeOverride = (_) async => probe;
+        return LiveStore.probeFileLimit(
+            StoreVolume(id: 'V', cachePath: dir.path, fs: fs), dir,
+            holes: holes);
+      }
+
+      // La prueba manda, diga lo que diga el nombre.
+      expect(await limit(true, 'exfat'), kFat32MaxFileBytes);
+      expect(await limit(false, 'vfat'), isNull);
+      // Si la prueba no contesta: el nombre.
+      expect(await limit(null, 'vfat'), kFat32MaxFileBytes);
+      expect(await limit(null, 'tntfs'), isNull);
+      expect(await limit(null, 'exfat'), isNull);
+      // Y si tampoco: sin trozos se supone FAT32 (rotar antes, nunca tarde).
+      expect(await limit(null, null), kFat32MaxFileBytes);
+      expect(await limit(null, null, holes: true), isNull);
+    });
+
+    test('la pregunta de los 4 GB no deja nada y no rompe en este disco',
+        () async {
+      // El disco de pruebas (ext4, tmpfs…) no es FAT32.
+      final dir = Directory('${usbDir.path}/p')..createSync();
+      LiveStore.limitProbeOverride = null;
+      final limit = await LiveStore.probeFileLimit(
+          StoreVolume(id: 'P', cachePath: dir.path), dir,
+          holes: true);
+      expect(limit, isNull);
+      expect(dir.listSync(), isEmpty);
+    });
+  });
+
+  group('elegir volumen', () {
+    test('automático con un USB FAT32 de 58 GB: va al USB, tope 3,5 GB, '
+        'sobre lo libre DEL USB', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      free = {usbDir.path: 58 * gb, internal.path: 2 * gb};
+      final s = (await open())!;
+      expect(s.inMemory, isFalse);
+      expect(s.volume!.id, '1A2B-3C4D');
+      expect(s.holes, isFalse);
+      expect(s.directory!.path, startsWith(usb().shiftRoot.path));
+      expect(s.trimmer.budgetBytes, inInclusiveRange(3500 * mb, 3585 * mb));
+      expect(s.reserveBytes, LiveStore.usbReserveBytes);
+      expect(internal.listSync(), isEmpty, reason: 'nada en la interna');
+      final st = LiveStore.status.value!;
+      expect(st.kind, StoreKind.usb);
+      expect(st.label, 'Pendrive');
+      expect(st.freeBytes, 58 * gb);
+      expect(st.holes, isFalse);
+      expect(st.why, isNull);
+      expect(notices, isEmpty);
+      await s.dispose();
+    });
+
+    test('USB en NTFS de 58 GB (sin trozos, sin máximo por archivo): tope '
+        '25 % de lo libre', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.limitProbeOverride = (_) async => false;
+      free = {usbDir.path: 58 * gb};
+      final s = (await open())!;
+      expect(s.holes, isFalse);
+      expect(s.trimmer.budgetBytes, 58 * gb ~/ 4);
+      await s.dispose();
+    });
+
+    test('un USB que sí devuelve trozos: tope de ventana', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.limitProbeOverride = (_) async => false;
+      free = {usbDir.path: 58 * gb};
+      final s = (await open(holes: true))!;
+      expect(s.holes, isTrue);
+      expect(s.trimmer.budgetBytes, 15 * kLiveShiftMaxBytesPerMinute);
+      await s.dispose();
+    });
+
+    test('automático sin USB: la interna, y Ajustes dice por qué', () async {
+      final s = (await open())!;
+      expect(s.volume, isNull);
+      expect(s.directory!.path, startsWith(internal.path));
+      expect(LiveStore.status.value!.kind, StoreKind.internal);
+      expect(LiveStore.status.value!.why, StoreWhy.noUsb);
+      await s.dispose();
+    });
+
+    test('«Memoria interna»: aunque haya USB', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      final s = (await open(pref: StorePref.internal))!;
+      expect(s.volume, isNull);
+      expect(LiveStore.status.value!.why, isNull);
+      expect(usbDir.listSync(), isEmpty, reason: 'ni se toca el USB');
+      await s.dispose();
+    });
+
+    test('«Almacenamiento USB» sin USB: NADA en la interna, en memoria',
+        () async {
+      final s = (await open(pref: StorePref.usb))!;
+      expect(s.inMemory, isTrue);
+      expect(s.directory, isNull);
+      expect(internal.listSync(), isEmpty);
+      expect(LiveStore.status.value!.kind, StoreKind.memory);
+      expect(LiveStore.status.value!.why, StoreWhy.noUsb);
+      expect(notices, isEmpty);
+      await s.dispose();
+    });
+
+    test('USB con poco sitio: automático va a la interna', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      free = {usbDir.path: 3 * gb};
+      final s = (await open())!;
+      expect(s.volume, isNull);
+      expect(LiveStore.status.value!.why, StoreWhy.usbSmall);
+      await s.dispose();
+    });
+
+    test('USB lento: se mide UNA vez, se avisa y se usa la interna', () async {
+      var measured = 0;
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.speedOverride = (_) async {
+        measured++;
+        return 0.5 * mb;
+      };
+      free = {usbDir.path: 58 * gb};
+      final a = (await open())!;
+      expect(a.volume, isNull);
+      expect(a.directory!.path, startsWith(internal.path));
+      expect(notices, [LiveShiftNotice.storageSlow]);
+      expect(LiveStore.status.value!.kind, StoreKind.internal);
+      expect(LiveStore.status.value!.why, StoreWhy.usbSlow);
+      final b = (await open())!;
+      expect(measured, 1);
+      await a.dispose();
+      await b.dispose();
+      // Pidiendo solo USB, lento tampoco vale: en memoria, no en la interna.
+      final c = (await open(pref: StorePref.usb))!;
+      expect(c.inMemory, isTrue);
+      await c.dispose();
+      // Se saca y se pone otro (o el mismo): se vuelve a medir.
+      LiveStore.scanOverride = () async => const StoreScan();
+      await LiveStore.scan();
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.speedOverride = (_) async {
+        measured++;
+        return 20.0 * mb;
+      };
+      final d = (await open())!;
+      expect(measured, 2);
+      expect(d.volume, isNotNull);
+      await d.dispose();
+    });
+
+    test('la sonda de velocidad de verdad: escribe 4 MB, mide y no deja nada',
+        () async {
+      final dir = Directory('${usbDir.path}/sonda')..createSync();
+      final rate = await LiveStore.measureWrite(dir);
+      expect(rate, isNotNull);
+      expect(rate!, greaterThan(0));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(dir.listSync(), isEmpty);
+      // Una carpeta en la que no se puede escribir: no se sabe (no «lento»).
+      expect(
+          await LiveStore.measureWrite(Directory('${usbDir.path}/no/existe')),
+          isNull);
+    });
+
+    test('dos USB: el que más sitio tiene', () async {
+      LiveStore.scanOverride = () async =>
+          StoreScan(usb: [usb('AAAA-0001'), usb('BBBB-0002')]);
+      free = {'AAAA-0001': 10 * gb, 'BBBB-0002': 40 * gb};
+      final s = (await open())!;
+      expect(s.volume!.id, 'BBBB-0002');
+      await s.dispose();
+    });
+
+    test('un USB que falló no se usa hasta que se saca y se vuelve a poner',
+        () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      free = {usbDir.path: 58 * gb};
+      LiveStore.markFailed('1A2B-3C4D');
+      expect(LiveStore.status.value!.why, StoreWhy.usbFailed);
+      final a = (await open())!;
+      expect(a.volume, isNull);
+      expect(LiveStore.status.value!.why, StoreWhy.usbFailed);
+      await a.dispose();
+      // Se saca…
+      LiveStore.scanOverride = () async => const StoreScan();
+      final b = (await open())!;
+      expect(LiveStore.status.value!.why, StoreWhy.noUsb);
+      await b.dispose();
+      // …y se vuelve a enchufar: el siguiente canal ya va al USB.
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      final c = (await open())!;
+      expect(c.volume, isNotNull);
+      await c.dispose();
+    });
+
+    test('si sigue montado pero falla, se vuelve a probar pasado un rato',
+        () async {
+      var at = DateTime(2027, 1, 1, 21);
+      LiveStore.clock = () => at;
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      free = {usbDir.path: 58 * gb};
+      LiveStore.markFailed('1A2B-3C4D');
+      at = at.add(const Duration(minutes: 10));
+      final a = (await open())!;
+      expect(a.volume, isNull);
+      await a.dispose();
+      at = at.add(const Duration(minutes: 6));
+      final b = (await open())!;
+      expect(b.volume, isNotNull);
+      await b.dispose();
+    });
+
+    test('la app en un USB adoptado: «interna» ya es el USB, y si es lento, '
+        'en memoria', () async {
+      LiveStore.scanOverride =
+          () async => const StoreScan(internalAdopted: true);
+      final a = (await open())!;
+      expect(a.volume, isNull);
+      expect(a.inMemory, isFalse);
+      expect(LiveStore.status.value!.adopted, isTrue);
+      expect(LiveStore.status.value!.kind, StoreKind.internal);
+      await a.dispose();
+      LiveStore.debugReset();
+      LiveStore.scanOverride =
+          () async => const StoreScan(internalAdopted: true);
+      LiveStore.speedOverride = (_) async => 0.3 * mb;
+      final b = (await open())!;
+      expect(b.inMemory, isTrue);
+      expect(LiveStore.status.value!.why, StoreWhy.slow);
+      expect(notices, [LiveShiftNotice.storageSlow]);
+      await b.dispose();
+    });
+
+    test('restos de otra sesión: se barren en la interna Y en el USB, '
+        'también si se enchufa después; lo que no es de la app no se toca',
+        () async {
+      final v = usb();
+      Directory('${v.shiftRoot.path}/s999_0').createSync(recursive: true);
+      File('${v.shiftRoot.path}/s999_0/mpv-cache.dat')
+          .writeAsBytesSync(List.filled(1000, 1));
+      Directory('${internal.path}/s998_0').createSync(recursive: true);
+      // Cosas del dueño en el USB, fuera de la carpeta del retroceso.
+      final theirs = File('${usbDir.path}/1A2B-3C4D/pelicula.mkv')
+        ..writeAsStringSync('suya');
+      final recording = File('${v.filesPath}/recordings/Canal-1.ts')
+        ..createSync(recursive: true);
+      // Al arrancar aún no está enchufado: solo se limpia la interna.
+      await LiveShiftSession.startUp(minutes: 15, freeSpace: freeOf);
+      expect(internal.listSync(), isEmpty);
+      expect(v.shiftRoot.listSync(), hasLength(1));
+      // Se enchufa: el siguiente canal barre sus restos antes de medir.
+      LiveStore.scanOverride = () async => StoreScan(usb: [v]);
+      free = {usbDir.path: 58 * gb};
+      final s = (await open())!;
+      expect(v.shiftRoot.listSync().map((f) => f.path), [s.directory!.path]);
+      await s.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(v.shiftRoot.listSync(), isEmpty);
+      expect(theirs.existsSync(), isTrue);
+      expect(recording.existsSync(), isTrue);
+    });
+
+    test('carpeta de almacén para grabar: la del USB, con su máximo por '
+        'archivo', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      final folder = (await LiveStore.recordingsFolder(StorePref.auto))!;
+      expect(folder.directory.path, '${usb().filesPath}/recordings');
+      expect(folder.directory.existsSync(), isTrue);
+      expect(folder.directory.listSync(), isEmpty);
+      expect(folder.internal, isFalse);
+      expect(folder.maxFileBytes, kFat32MaxFileBytes);
+      expect(await LiveStore.recordingsFolder(StorePref.internal), isNull);
+      LiveStore.markFailed('1A2B-3C4D');
+      expect(await LiveStore.recordingsFolder(StorePref.auto), isNull);
+      LiveStore.debugReset();
+      expect(await LiveStore.recordingsFolder(StorePref.usb), isNull,
+          reason: 'sin USB: quien graba usa su carpeta');
+    });
+  });
+
+  group('recorte sin huecos (FAT32, NTFS, exFAT)', () {
+    test('viendo el directo: al acercarse al tope empieza un archivo nuevo; '
+        'nunca se pasa del tope ni se pide liberar trozos', () async {
+      final s = onUsb();
+      await s.applyOptions();
+      var most = 0;
+      for (var i = 0; i < 300; i++) {
+        await live(s, 1);
+        if (engine.fileBytes > most) most = engine.fileBytes;
+      }
+      // 1 MB/s con tope de 100 MB: rota a los 90 MB, unas tres veces.
+      expect(engine.reopened, 3);
+      expect(most, lessThanOrEqualTo(100 * mb));
+      expect(notices.toSet(), {LiveShiftNotice.rotated});
+      expect(s.exhausted, isFalse);
+      expect(engine.props['cache-on-disk'], 'yes');
+      // Tras rotar se puede retroceder lo que lleve el archivo nuevo.
+      final v = s.state.value!;
+      expect(v.inMemory, isFalse);
+      expect(v.available.inSeconds, inInclusiveRange(1, 95));
+      await s.dispose();
+    });
+
+    test('lo retrocedible llega a la ventana entera entre dos reinicios',
+        () async {
+      // 15 min a 1 MB/s son 900 MB: con 2 GB de tope caben de sobra.
+      final s = onUsb(budget: 2 * gb);
+      await s.applyOptions();
+      await live(s, 1000);
+      expect(engine.reopened, 0);
+      expect(s.state.value!.available, const Duration(minutes: 15));
+      await s.dispose();
+    });
+
+    test('yendo por detrás con el archivo lleno: no se tira lo que se ve; '
+        'se deja de recibir y se rota al alcanzar el final', () async {
+      final s = onUsb();
+      await s.applyOptions();
+      await live(s, 60);
+      await s.seekBehind(const Duration(seconds: 40));
+      // Sigue viendo 40 s por detrás: el archivo llega al tope.
+      await live(s, 45);
+      expect(engine.fileBytes, greaterThanOrEqualTo(100 * mb));
+      expect(engine.reopened, 0, reason: 'no se le echa al directo');
+      expect(engine.props['cache-secs'], '1', reason: 'deja de recibir');
+      expect(notices, isEmpty);
+      // Ya no llega nada nuevo; la imagen alcanza el final de lo guardado.
+      final end = engine.end;
+      for (var i = 0; i < 60 && engine.reopened == 0; i++) {
+        if (engine.pos < end - 1) engine.pos += 1;
+        now = now.add(const Duration(seconds: 1));
+        await s.tick();
+      }
+      expect(engine.reopened, 1);
+      expect(notices, [LiveShiftNotice.rotated]);
+      expect(s.exhausted, isFalse);
+      await s.dispose();
+    });
+
+    test('el archivo deja de crecer al llegar a un tamaño grande y el '
+        'volumen sigue escribiendo: es su máximo por archivo; se aprende y '
+        'se rota', () async {
+      LiveShiftSession.fileLimitFloor = 20 * mb;
+      final s = onUsb(budget: 10 * gb);
+      await s.applyOptions();
+      await live(s, 30);
+      engine.writeFails = true;
+      await live(s, 12);
+      expect(engine.reopened, 1);
+      expect(notices, [LiveShiftNotice.rotated]);
+      expect(s.exhausted, isFalse);
+      expect(LiveStore.fileLimit(s.volume), 30 * mb);
+      expect(LiveStore.failed(s.volume!.id), isFalse);
+      // Con el máximo aprendido, el siguiente archivo rota ANTES de llegar.
+      engine.writeFails = false;
+      now = now.add(const Duration(minutes: 1));
+      var most = 0;
+      for (var i = 0; i < 40; i++) {
+        await live(s, 1);
+        if (engine.fileBytes > most) most = engine.fileBytes;
+      }
+      expect(engine.reopened, 2);
+      expect(most, lessThan(30 * mb));
+      await s.dispose();
+    });
+  });
+
+  group('el volumen se va con un canal abierto', () {
+    Future<void> expectLost(LiveShiftSession s) async {
+      expect(s.exhausted, isTrue);
+      expect(s.inMemory, isTrue);
+      expect(notices, [LiveShiftNotice.storageLost]);
+      expect(engine.reopened, greaterThanOrEqualTo(1));
+      expect(engine.props['cache-on-disk'], 'no');
+      expect(LiveStore.failed('1A2B-3C4D'), isTrue);
+      expect(LiveStore.status.value!.kind, StoreKind.memory);
+      expect(LiveStore.status.value!.why, StoreWhy.usbFailed);
+      // El canal sigue: en memoria se puede retroceder lo último.
+      await live(s, 20);
+      expect(s.state.value?.inMemory, isTrue);
+      expect(liveShiftLimit.value, isNull,
+          reason: 'no es falta de sitio en el aparato');
+    }
+
+    test('la escritura falla (EIO): el archivo no crece y el canal sigue, en '
+        'memoria', () async {
+      final s = onUsb(budget: 10 * gb);
+      await s.applyOptions();
+      await live(s, 30);
+      engine.writeFails = true;
+      await live(s, 12);
+      await expectLost(s);
+      await s.dispose();
+    });
+
+    test('la carpeta desaparece (se sacó el USB)', () async {
+      final s = onUsb(budget: 10 * gb);
+      await s.applyOptions();
+      await live(s, 10);
+      Directory('${usbDir.path}/1A2B-3C4D').deleteSync(recursive: true);
+      await live(s, 4);
+      await expectLost(s);
+      await s.dispose();
+    });
+
+    test('Android avisa de que va a desmontar (SIGINT): se suelta el '
+        'archivo en el acto', () async {
+      final s = onUsb(budget: 10 * gb);
+      await s.applyOptions();
+      await live(s, 10);
+      LiveStore.debugEject();
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.reopened, 1);
+      await expectLost(s);
+      await s.dispose();
+      // Cerrada la sesión, ya no atiende.
+      LiveStore.debugEject();
+    });
+
+    test('el motor deja de contestar (parado escribiendo en el USB): se deja '
+        'dicho que siga sin él', () async {
+      final s = onUsb(budget: 10 * gb);
+      await s.applyOptions();
+      await live(s, 10);
+      engine.hung = true;
+      for (var i = 0; i < LiveShiftSession.stuckSeconds + 2; i++) {
+        now = now.add(const Duration(seconds: 1));
+        unawaited(s.tick());
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(s.exhausted, isTrue);
+      expect(notices, [LiveShiftNotice.storageLost]);
+      expect(engine.reopened, 1);
+      expect(engine.props['cache-on-disk'], 'no');
+      expect(LiveStore.failed('1A2B-3C4D'), isTrue);
+      await s.dispose();
+    });
+
+    LiveShiftSession onInternal() {
+      final dir = Directory('${internal.path}/s1')..createSync();
+      return LiveShiftSession(
+        engine: engine,
+        minutes: 15,
+        directory: dir,
+        budgetBytes: 10 * gb,
+        clock: () => now,
+        freeSpace: freeOf,
+        punch: (_, __, ___) async => true,
+        onNotice: notices.add,
+      );
+    }
+
+    test('en la memoria de la app no se toma un parón del motor por un '
+        'fallo del volumen', () async {
+      final s = onInternal();
+      await s.applyOptions();
+      await live(s, 10);
+      engine.hung = true;
+      for (var i = 0; i < 20; i++) {
+        unawaited(s.tick());
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(s.exhausted, isFalse);
+      expect(notices, isEmpty);
+      await s.dispose();
+    });
+
+    test('un USB adoptado que deja de escribir (EIO): el canal sigue en '
+        'memoria y la interna queda marcada', () async {
+      final s = onInternal();
+      await s.applyOptions();
+      await live(s, 30);
+      engine.writeFails = true;
+      await live(s, 12);
+      expect(s.exhausted, isTrue);
+      expect(notices, [LiveShiftNotice.storageLost]);
+      expect(LiveStore.failed(StoreVolume.internalId), isTrue);
+      expect(LiveStore.status.value!.why, StoreWhy.failed);
+      await s.dispose();
+      // El siguiente canal no lo reintenta: en memoria.
+      final next = (await open())!;
+      expect(next.inMemory, isTrue);
+      await next.dispose();
+    });
+
+    test('el USB se llena por otra cosa: sin el mínimo, el canal sigue en '
+        'memoria', () async {
+      free = {usbDir.path: 58 * gb};
+      final s = onUsb(budget: 10 * gb);
+      await s.applyOptions();
+      await live(s, 20);
+      // Quedan 100 MB libres: por debajo del margen del USB (256 MB).
+      free = {usbDir.path: 100 * mb};
+      await live(s, 20);
+      expect(s.exhausted, isTrue);
+      expect(engine.props['cache-on-disk'], 'no');
+      expect(notices, [LiveShiftNotice.noSpace]);
+      await s.dispose();
+    });
+  });
+}

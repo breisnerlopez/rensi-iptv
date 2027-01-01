@@ -11,6 +11,7 @@ import 'package:media_kit/src/player/native/core/native_library.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+import 'package:rensi_iptv/playback/timeshift/live_store.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
@@ -128,6 +129,7 @@ class DvrService {
 
   /// Dónde se graba: la carpeta elegida, o la de la app si no hay o no está.
   Future<(Directory, bool internal)> target() async {
+    if (await _storeFolder() case final usb?) return (usb.directory, false);
     final own = await _internalDir();
     final chosen = await recordingsLocation.read();
     if (chosen.isNotEmpty && chosen != own.path) {
@@ -143,9 +145,28 @@ class DvrService {
     return (own, true);
   }
 
+  /// Sin carpeta elegida a mano, las grabaciones van al volumen del ajuste
+  /// «Dónde guardar el retroceso y las grabaciones» ([LiveStore]): la
+  /// carpeta de la app en el USB, o null si toca la memoria de la app. En
+  /// `maxFileBytes` viene el tamaño máximo de archivo de ese volumen (4 GB en
+  /// FAT32), para partir una grabación larga.
+  Future<StoreFolder?> _storeFolder() async {
+    if (internalDirectory != null) return null; // en pruebas, la suya
+    try {
+      if ((await recordingsLocation.read()).isNotEmpty) return null;
+      return await LiveStore.recordingsFolder(
+          StorePref.parse(await storePlace.read()));
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Todas las grabaciones, la más reciente primero.
   Future<List<Recording>> list() async {
-    final dirs = <String>{(await _internalDir()).path};
+    final dirs = <String>{
+      (await _internalDir()).path,
+      if (await _storeFolder() case final usb?) usb.directory.path,
+    };
     final chosen = await recordingsLocation.read();
     if (chosen.isNotEmpty) dirs.add(chosen);
     final out = <Recording>[];

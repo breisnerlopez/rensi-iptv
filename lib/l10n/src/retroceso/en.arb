@@ -64,5 +64,46 @@
   "ret_rec_missing": "The file is gone: the drive may be unplugged.",
   "ret_limit_space": "This device is low on storage right now: you can only rewind the last minute. Free up space to keep more.",
   "ret_limit_storage": "This device's storage cannot keep more: you can only rewind the last minute.",
-  "ret_hint_first": "OK opens the list (Channels) and Last channel. BACK returns to live."
+  "ret_hint_first": "OK opens the list (Channels) and Last channel. BACK returns to live.",
+  "alm_title": "Where to keep live rewind and recordings",
+  "alm_auto": "Automatic",
+  "alm_internal": "Internal storage",
+  "alm_usb": "USB storage",
+  "alm_help": "Automatic uses a connected USB drive if it has room and is fast enough; otherwise, internal storage. “USB storage” never writes to internal storage: without a USB drive you can only rewind the last minute. Eject the drive from the TV settings before unplugging it.",
+  "alm_now_usb": "Saving to: USB “{name}” ({gb} GB free)",
+  "@alm_now_usb": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "gb": {
+        "type": "String"
+      }
+    }
+  },
+  "alm_now_internal": "Saving to: internal storage",
+  "alm_now_adopted": "Saving to: USB storage (adopted)",
+  "alm_now_memory": "Not saving to disk: only the last minute can be rewound",
+  "alm_now_because": "{now}. {why}",
+  "@alm_now_because": {
+    "placeholders": {
+      "now": {
+        "type": "String"
+      },
+      "why": {
+        "type": "String"
+      }
+    }
+  },
+  "alm_why_no_usb": "No USB drive is connected.",
+  "alm_why_usb_small": "The USB drive is low on free space.",
+  "alm_why_usb_slow": "The USB drive writes too slowly.",
+  "alm_why_usb_failed": "The USB drive failed or was removed.",
+  "alm_why_slow": "This storage writes too slowly.",
+  "alm_why_failed": "The storage failed while writing.",
+  "alm_usb_rotates": "On this USB drive, what is saved starts over every so often if you stay on the same channel.",
+  "alm_rotated": "What was saved for rewinding starts over: the file on the USB drive reached its limit.",
+  "alm_lost": "The USB drive is no longer available: the channel keeps playing and only the last minute can be rewound.",
+  "alm_slow": "The USB drive writes too slowly for live rewind: it will not be used.",
+  "ret_loc_follow": "Same as live rewind"
 }

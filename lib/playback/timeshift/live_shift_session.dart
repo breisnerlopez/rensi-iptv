@@ -11,10 +11,12 @@ import 'package:rensi_iptv/diagnostics/system_bridge.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
 import 'hole_punch.dart';
 import 'live_shift.dart';
+import 'live_store.dart';
 
 /// Lo que la sesión necesita del motor; las pruebas ponen uno de mentira.
 abstract class LiveShiftEngine {
@@ -63,6 +65,17 @@ enum LiveShiftNotice {
 
   /// Hubo que empezar de cero lo guardado.
   restarted,
+
+  /// En un almacenamiento que no devuelve trozos (USB en FAT32 o exFAT) el
+  /// archivo llegó a su tope: lo guardado empieza de nuevo.
+  rotated,
+
+  /// El volumen donde se guardaba se sacó o dejó de escribir: el canal sigue,
+  /// con lo poco que el motor tiene en memoria.
+  storageLost,
+
+  /// El volumen escribe demasiado despacio para un canal: no se usa.
+  storageSlow,
 }
 
 /// Espacio libre en [path], o null si no se sabe.
@@ -101,12 +114,20 @@ class LiveShiftSession {
     Future<int?> Function(String path)? freeSpace,
     Future<bool> Function(String path, int offset, int length)? punch,
     this.onNotice,
+    this.volume,
+    this.holes = true,
+    this.reserveBytes = kLiveShiftReserveBytes,
   })  : _punchOverride = punch,
         _now = clock ?? DateTime.now,
         _freeSpace = freeSpace ?? liveShiftFreeBytes,
-        _puncher = punch == null ? HolePuncher() : null,
+        _puncher = punch == null && holes ? HolePuncher() : null,
         trimmer = LiveShiftTrimmer(
-            window: Duration(minutes: minutes), budgetBytes: budgetBytes);
+            window: Duration(minutes: minutes),
+            budgetBytes: budgetBytes,
+            holes: holes) {
+    // En una unidad extraíble, Android avisa antes de desmontarla.
+    if (volume != null) LiveStore.watchEject(_ejected);
+  }
 
   /// Sin archivo: lo poco que el motor ya guarda en memoria de lo visto.
   LiveShiftSession.memory({
@@ -115,6 +136,9 @@ class LiveShiftSession {
     DateTime Function()? clock,
     this.onNotice,
   })  : directory = null,
+        volume = null,
+        holes = true,
+        reserveBytes = kLiveShiftReserveBytes,
         _punchOverride = null,
         _puncher = null,
         _now = clock ?? DateTime.now,
@@ -122,7 +146,7 @@ class LiveShiftSession {
         trimmer = LiveShiftTrimmer(
             window: Duration(minutes: minutes), budgetBytes: 0);
 
-  static const folder = 'live_shift';
+  static const folder = LiveStore.shiftFolder;
 
   /// En pruebas, otra carpeta.
   @visibleForTesting
@@ -144,18 +168,57 @@ class LiveShiftSession {
 
   /// Borra lo que quedara de sesiones que ya no existen (un cierre brusco no
   /// limpia). Las de reproductores abiertos ahora no se tocan.
+  ///
+  /// En TODOS los volúmenes montados: la memoria de la app y la carpeta de la
+  /// app en cada USB (también uno que se enchufó después con restos de otra
+  /// sesión).
   static Future<void> sweep() async {
+    List<Directory> roots;
     try {
-      final root = await _root();
-      if (!root.existsSync()) return;
-      for (final f in root.listSync()) {
-        if (_live.contains(f.path)) continue;
-        try {
-          f.deleteSync(recursive: true);
-        } catch (_) {}
-      }
-    } catch (_) {}
+      roots = await LiveStore.shiftRoots(await _root());
+    } catch (_) {
+      return;
+    }
+    // Sin llamadas que paren la pantalla: un USB puede tardar o atascarse.
+    Future<void> clean(Directory root) async {
+      try {
+        if (!await root.exists()) return;
+        await for (final f in root.list()) {
+          if (_live.contains(f.path)) continue;
+          try {
+            await f.delete(recursive: true);
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    for (final root in roots) {
+      await clean(root)
+          .timeout(const Duration(seconds: 5), onTimeout: () {});
+    }
   }
+
+  static Future<StorePref> _pref() async {
+    try {
+      return StorePref.parse(await storePlace.read());
+    } catch (_) {
+      return StorePref.auto;
+    }
+  }
+
+  static Future<StoreTarget> _resolve({
+    required int minutes,
+    StorePref? pref,
+    Future<int?> Function(String path)? freeSpace,
+    Future<bool> Function(Directory root)? canPunch,
+  }) async =>
+      LiveStore.resolve(
+        pref: pref ?? await _pref(),
+        minutes: minutes,
+        internalRoot: await _root(),
+        freeSpace: freeSpace ?? freeSpaceOverride ?? liveShiftFreeBytes,
+        canPunch: canPunch ?? _probePunch,
+      );
 
   /// Como arrancar la app de nuevo tras un cierre a la fuerza: nadie recuerda
   /// qué carpetas eran suyas.
@@ -191,19 +254,25 @@ class LiveShiftSession {
   static Future<void> startUp({
     required int minutes,
     Future<int?> Function(String path)? freeSpace,
+    StorePref? pref,
   }) async {
     await sweep();
     if (minutes <= 0) return;
     try {
-      final root = await _root();
-      root.createSync(recursive: true);
-      final free = await (freeSpace ??
-          freeSpaceOverride ??
-          liveShiftFreeBytes)(root.path);
-      liveShiftLimit.value =
-          liveShiftBudget(minutes: minutes, freeBytes: free) == null
-              ? LiveShiftLimit.noSpace
-              : null;
+      // Elige volumen (y mide el USB una vez): Ajustes ya sabe dónde se
+      // guardará y por qué.
+      final target = await _resolve(
+          minutes: minutes, pref: pref, freeSpace: freeSpace);
+      liveShiftLimit.value = target.limit;
+    } catch (_) {}
+  }
+
+  /// Desde Ajustes, al cambiar dónde guardar o cuánto: vuelve a mirar.
+  static Future<void> refresh({required int minutes, StorePref? pref}) async {
+    if (minutes <= 0) return;
+    try {
+      final target = await _resolve(minutes: minutes, pref: pref);
+      liveShiftLimit.value = target.limit;
     } catch (_) {}
   }
 
@@ -217,41 +286,42 @@ class LiveShiftSession {
     void Function(LiveShiftNotice notice)? onNotice,
     Future<int?> Function(String path)? freeSpace,
     Future<bool> Function(Directory root)? canPunch,
+    StorePref? pref,
   }) async {
     if (minutes <= 0) return null;
-    LiveShiftSession memory(LiveShiftLimit why) {
-      liveShiftLimit.value = why;
-      if (why == LiveShiftLimit.noSpace) {
-        onNotice?.call(LiveShiftNotice.noSpace);
-      }
-      return LiveShiftSession.memory(
-          engine: engine, minutes: minutes, onNotice: onNotice);
-    }
-
     try {
       await sweep();
-      final root = await _root();
-      root.createSync(recursive: true);
-      final free = await (freeSpace ??
-          freeSpaceOverride ??
-          liveShiftFreeBytes)(root.path);
-      final budget = liveShiftBudget(minutes: minutes, freeBytes: free);
-      if (budget == null) return memory(LiveShiftLimit.noSpace);
-      if (!await (canPunch ?? _probePunch)(root)) {
-        return memory(LiveShiftLimit.noPunch);
+      // En qué volumen: el USB o la memoria de la app, según el ajuste.
+      final target = await _resolve(
+          minutes: minutes,
+          pref: pref,
+          freeSpace: freeSpace,
+          canPunch: canPunch);
+      liveShiftLimit.value = target.limit;
+      if (target.why == StoreWhy.usbSlow || target.why == StoreWhy.slow) {
+        onNotice?.call(LiveShiftNotice.storageSlow);
+      }
+      if (target.kind == StoreKind.memory) {
+        if (target.limit == LiveShiftLimit.noSpace) {
+          onNotice?.call(LiveShiftNotice.noSpace);
+        }
+        return LiveShiftSession.memory(
+            engine: engine, minutes: minutes, onNotice: onNotice);
       }
       // Un archivo de caché por sesión: dos reproductores no se pisan.
-      final dir = Directory('${root.path}/s${pid}_${_serial++}');
-      dir.createSync(recursive: true);
+      final dir = Directory('${target.root!.path}/s${pid}_${_serial++}');
       _live.add(dir.path);
-      liveShiftLimit.value = null;
+      await dir.create(recursive: true).timeout(const Duration(seconds: 3));
       return LiveShiftSession(
         engine: engine,
         minutes: minutes,
         directory: dir,
-        budgetBytes: budget,
-        freeSpace: freeSpace,
+        budgetBytes: target.budget!,
+        freeSpace: freeSpace ?? freeSpaceOverride,
         onNotice: onNotice,
+        volume: target.volume,
+        holes: target.holes,
+        reserveBytes: target.reserve,
       );
     } catch (_) {
       return null;
@@ -269,6 +339,18 @@ class LiveShiftSession {
 
   /// Carpeta del archivo de caché; null = se guarda en memoria.
   final Directory? directory;
+
+  /// La unidad USB donde está [directory]; null = la memoria de la app.
+  final StoreVolume? volume;
+
+  /// El volumen devuelve trozos de un archivo. Si no (FAT32, exFAT), el
+  /// archivo crece hasta el tope y entonces se empieza uno nuevo.
+  final bool holes;
+
+  /// Lo libre que nunca se toca en ese volumen.
+  final int reserveBytes;
+
+  String get _volumeId => volume?.id ?? StoreVolume.internalId;
   final LiveShiftTrimmer trimmer;
   final DateTime Function() _now;
   final Future<int?> Function(String path) _freeSpace;
@@ -418,6 +500,8 @@ class LiveShiftSession {
     _cacheEnd = null;
     _rangeStart = null;
     _overFor = 0;
+    _grownAt = null;
+    _fileSeen = 0;
     state.value = null;
   }
 
@@ -439,7 +523,18 @@ class LiveShiftSession {
 
   /// Un paso del vigilante. Público para las pruebas.
   Future<void> tick() async {
-    if (_disposed || _busy) return;
+    if (_disposed) return;
+    if (_busy) {
+      // El motor lleva segundos sin contestar con la caché en un USB: lo más
+      // probable es que esté parado ESCRIBIENDO (mpv escribe su caché en el
+      // hilo que lee el canal). No se le puede interrumpir, pero sí dejar
+      // dicho que, en cuanto vuelva, siga sin ese volumen.
+      if (volume != null && !inMemory && ++_stuckTicks == stuckSeconds) {
+        unawaited(_lost('atasco'));
+      }
+      return;
+    }
+    _stuckTicks = 0;
     _busy = true;
     try {
       if (directory == null) {
@@ -459,14 +554,115 @@ class LiveShiftSession {
 
   /// Sin sitio: la caché vuelve a memoria, se reabre el canal y se borra el
   /// archivo. El orden importa: mpv decide dónde guarda AL ABRIR.
-  Future<void> _exhaust() async {
+  Future<void> _exhaust({bool lost = false}) async {
     _exhausted = true;
     _exhaustedTicks = 0;
     state.value = null;
-    liveShiftLimit.value = LiveShiftLimit.noSpace;
-    onNotice?.call(LiveShiftNotice.noSpace);
+    if (!lost) liveShiftLimit.value = LiveShiftLimit.noSpace;
+    onNotice?.call(
+        lost ? LiveShiftNotice.storageLost : LiveShiftNotice.noSpace);
     await _restoreOptions();
     if (_disposed) return;
+    engine.reopen();
+  }
+
+  bool _lostStorage = false;
+  int _stuckTicks = 0;
+
+  /// Segundos sin respuesta del motor para dar el USB por atascado.
+  static const stuckSeconds = 8;
+
+  /// El volumen se sacó, se va a desmontar o dejó de escribir: el canal sigue
+  /// viéndose, guardando en memoria, y ese volumen no se vuelve a usar hasta
+  /// que se ponga de nuevo. Lo primero es que el motor suelte su archivo.
+  Future<void> _lost(String cause) async {
+    if (_disposed || _exhausted) return;
+    _lostStorage = true;
+    LiveStore.markFailed(_volumeId);
+    storeLog({
+      'perdido': cause,
+      'sitio': volume == null ? 'interna' : 'usb',
+      'archivoMB': trimmer.fileLength ~/ (1024 * 1024),
+    });
+    await _exhaust(lost: true);
+  }
+
+  void _ejected(String cause) => unawaited(_lost('expulsion-$cause'));
+
+  /// Por debajo de esto, un archivo que deja de crecer no es un límite del
+  /// sistema de archivos (4 GB en FAT32): es que el volumen falla.
+  @visibleForTesting
+  static int fileLimitFloor = 1024 * 1024 * 1024;
+
+  /// Segundos de emisión recibidos sin que el archivo crezca para darlo por
+  /// parado.
+  static const stallSeconds = 8;
+
+  int _fileSeen = 0;
+  double? _grownAt;
+
+  Future<bool> _canWrite() async {
+    final probe = File('${directory!.path}/.viva');
+    try {
+      await probe
+          .writeAsBytes(List.filled(4096, 1), flush: true)
+          .timeout(const Duration(seconds: 2));
+      unawaited(probe.delete().then<void>((_) {}).catchError((_) {}));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// ¿Sigue ahí el volumen y sigue escribiendo? Verdadero si hubo que dejarlo
+  /// (o empezar archivo nuevo) y este paso ya no debe seguir.
+  Future<bool> _storageTrouble(CacheState cache, DateTime now) async {
+    if (_ticks % 3 == 0) {
+      var there = false;
+      try {
+        there = await directory!.exists().timeout(const Duration(seconds: 2));
+        if (there && await LiveStore.gone(_volumeId)) there = false;
+      } catch (_) {}
+      if (_disposed) return true;
+      if (!there) {
+        await _lost('ausente');
+        return true;
+      }
+    }
+    // mpv, si no puede escribir un paquete, se lo queda en memoria y sigue:
+    // la imagen no lo nota, pero el archivo deja de crecer.
+    final grown = _grownAt;
+    if (grown == null ||
+        cache.fileBytes != _fileSeen ||
+        cache.cacheEnd < grown) {
+      _fileSeen = cache.fileBytes;
+      _grownAt = cache.cacheEnd;
+      return false;
+    }
+    if (_fileSeen <= 0 || _readingStopped) return false;
+    if (cache.cacheEnd - grown < stallSeconds) return false;
+    _grownAt = cache.cacheEnd;
+    final writable = await _canWrite();
+    if (_disposed) return true;
+    if (writable && cache.fileBytes >= fileLimitFloor) {
+      // El volumen escribe, pero ESTE archivo no crece más: es el tamaño
+      // máximo de archivo de su sistema. Se recuerda y se empieza otro.
+      LiveStore.learnFileLimit(_volumeId, cache.fileBytes);
+      _rotate(now, 'limite-archivo');
+      return true;
+    }
+    await _lost('escritura');
+    return true;
+  }
+
+  void _rotate(DateTime now, String cause) {
+    _restartedAt = now;
+    storeLog({
+      'rotacion': cause,
+      'archivoMB': trimmer.fileLength ~/ (1024 * 1024),
+      'topeMB': trimmer.budgetBytes ~/ (1024 * 1024),
+    });
+    onNotice?.call(LiveShiftNotice.rotated);
     engine.reopen();
   }
 
@@ -496,13 +692,17 @@ class LiveShiftSession {
         if (_cleanSeen >= 2) _cleanOpen = true;
       } else {
         _cleanSeen = 0;
-        // La reapertura pudo descartarse (había otra en curso): se repite.
-        if (onDisk == true && _exhaustedTicks % 5 == 0) engine.reopen();
+        // La reapertura pudo descartarse (había otra en curso): se repite. Si
+        // el volumen se va, con prisa: Android da pocos segundos.
+        if (onDisk == true && _exhaustedTicks % (_lostStorage ? 2 : 5) == 0) {
+          engine.reopen();
+        }
       }
     }
     // Lo que quede en la carpeta ya no sirve. Borrar un archivo que mpv aún
-    // tuviera abierto no lo rompe: deja de ocupar cuando lo cierra.
-    if (_exhaustedTicks >= 3) {
+    // tuviera abierto no lo rompe: deja de ocupar cuando lo cierra. En un
+    // volumen que se ha ido no se toca nada (se barre al volver a ponerlo).
+    if (_exhaustedTicks >= 3 && !_lostStorage) {
       for (final f in _files()) {
         try {
           f.deleteSync();
@@ -587,7 +787,7 @@ class LiveShiftSession {
     final cache = CacheState.parse(await engine.option('demuxer-cache-state'));
     final pos = double.tryParse(await engine.option('time-pos'));
     final paused = await engine.option('pause') == 'yes';
-    if (_disposed || cache == null || pos == null) return;
+    if (_disposed || _exhausted || cache == null || pos == null) return;
     final now = _now();
     _ticks++;
 
@@ -626,11 +826,18 @@ class LiveShiftSession {
       liveAt: now,
     );
 
+    if (await _storageTrouble(cache, now)) return;
+
     // En pausa no se reanuda sola (puede estar la app en segundo plano): al
     // llenarse lo guardado se deja de recibir, y se avisa una vez.
+    // Sin trozos que devolver y con el archivo en su tope, tampoco se vuelve
+    // a recibir mientras se ve lo de antes: al alcanzar el final, se rota.
+    final holding = _rotates &&
+        behind >= liveShiftEdge &&
+        _fileFull;
     if (!paused) {
       _limitTold = false;
-      if (_readingStopped) {
+      if (_readingStopped && !holding) {
         _readingStopped = false;
         await engine.setOption('cache-secs', '$_readAhead');
       }
@@ -638,16 +845,31 @@ class LiveShiftSession {
       _limitTold = true;
       onNotice?.call(LiveShiftNotice.pauseLimit);
     }
-    await _watchSpace(now, paused);
+    await _watchSpace(now, paused, behind);
     if (_ticks % 20 == 0) await _tuneIndex(cache);
   }
 
-  Future<void> _watchSpace(DateTime now, bool paused) async {
+  /// El archivo se acota empezando uno nuevo, no devolviendo trozos: el
+  /// volumen no sabe (FAT32, exFAT) o el archivo tiene un tamaño máximo.
+  bool get _rotates => !holes || _fileCeiling != null;
+
+  /// Tamaño aparente que el archivo no debe pasar (4 GB en FAT32; lo
+  /// aprendido si un archivo dejó de crecer).
+  int? get _fileCeiling {
+    final limit = LiveStore.fileLimit(volume);
+    return limit == null ? null : liveShiftFileCeiling(limit);
+  }
+
+  bool get _fileFull =>
+      (!holes && trimmer.rotationDue(atLive: false)) ||
+      (_fileCeiling != null && trimmer.fileLength >= _fileCeiling!);
+
+  Future<void> _watchSpace(DateTime now, bool paused, Duration behind) async {
     if (_ticks % 15 == 0) {
       final free = await _freeSpace(directory!.path);
       if (_disposed) return;
-      if (free != null && free < kLiveShiftReserveBytes) {
-        final budget = trimmer.liveBytes - (kLiveShiftReserveBytes - free);
+      if (free != null && free < reserveBytes) {
+        final budget = trimmer.liveBytes - (reserveBytes - free);
         trimmer.budgetBytes = math.min(trimmer.budgetBytes, math.max(0, budget));
         if (trimmer.budgetBytes < kLiveShiftMinBudgetBytes) {
           // Ni acortando cabe: el canal sigue, sin retroceso.
@@ -655,6 +877,29 @@ class LiveShiftSession {
           return;
         }
       }
+    }
+    final recent = _restartedAt != null &&
+        now.difference(_restartedAt!) < const Duration(seconds: 30);
+    if (_rotates) {
+      final atLive = !paused && behind < liveShiftEdge;
+      final full = _fileFull;
+      final near = full || (!holes && trimmer.rotationDue(atLive: true));
+      if (atLive && near) {
+        // Viendo el directo solo se pierde lo retrocedible: archivo nuevo.
+        if (!recent) _rotate(now, holes ? 'limite-archivo' : 'tope');
+        return;
+      }
+      if (full && !_readingStopped) {
+        // Se está viendo (o en pausa) algo de antes: no se tira. Se deja de
+        // recibir hasta que se alcance el final de lo guardado.
+        _readingStopped = true;
+        await engine.setOption('cache-secs', '1');
+        if (paused && !_limitTold) {
+          _limitTold = true;
+          onNotice?.call(LiveShiftNotice.pauseLimit);
+        }
+      }
+      if (!holes) return;
     }
     if (!trimmer.overBudget) {
       _overFor = 0;
@@ -674,8 +919,6 @@ class LiveShiftSession {
     }
     // Sin poder liberar (o viendo algo demasiado antiguo): se empieza de nuevo
     // en el directo, con un archivo vacío.
-    final recent = _restartedAt != null &&
-        now.difference(_restartedAt!) < const Duration(seconds: 30);
     if ((!trimmer.canFree || _overFor > 20) && !recent) {
       _restartedAt = now;
       onNotice?.call(LiveShiftNotice.restarted);
@@ -734,11 +977,20 @@ class LiveShiftSession {
     _timer?.cancel();
     state.value = null;
     _puncher?.close();
+    LiveStore.unwatchEject(_ejected);
     // mpv borra su archivo al cerrar el canal; la carpeta, aquí. Si aún lo
     // tuviera abierto, deja de ocupar en cuanto lo suelte.
     if (directory case final dir?) {
       _live.remove(dir.path);
-      _deleteDir(dir);
+      // En un volumen que se ha ido no se toca nada: se barre al volver. En
+      // un USB, sin esperar: puede tardar.
+      if (_lostStorage) {
+      } else if (volume != null) {
+        unawaited(
+            dir.delete(recursive: true).then<void>((_) {}).catchError((_) {}));
+      } else {
+        _deleteDir(dir);
+      }
     }
   }
 }

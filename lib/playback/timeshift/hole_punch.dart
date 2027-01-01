@@ -97,3 +97,78 @@ bool _punch(String path, int offset, int length) {
     return false;
   }
 }
+
+typedef _ErrnoC = Pointer<Int32> Function();
+
+/// ¿Corta este sistema de archivos los archivos a 4 GB (FAT32)? Se pregunta
+/// sin escribir nada: se pide reservar un trozo MÁS ALLÁ de los 4 GB de un
+/// archivo vacío, sin cambiarle el tamaño. El núcleo contesta «archivo
+/// demasiado grande» antes de tocar el disco si el sistema de archivos no
+/// llega; en los demás reserva un bloque, que se va al borrar el archivo.
+///
+/// Verdadero = corta a 4 GB; falso = no; null = no se pudo saber (el
+/// almacenamiento no admite la pregunta: exFAT, NTFS y la capa FUSE de
+/// algunos Android).
+///
+/// [stretch]: si reservar no está admitido, se pregunta de otro modo:
+/// alargando el archivo vacío hasta pasar de 4 GB y volviéndolo a cero.
+/// FAT32 lo rechaza sin tocar el disco; NTFS y exFAT solo apuntan el tamaño
+/// (no rellenan), pero es más caro que lo anterior y solo se hace cuando ni
+/// el nombre del sistema de archivos da una pista.
+Future<bool?> probesFourGbLimit(String directory, {bool stretch = false}) async {
+  if (!Platform.isAndroid && !Platform.isLinux) return null;
+  try {
+    return await Isolate.run(() => _bigFile(directory, stretch))
+        .timeout(const Duration(seconds: 5));
+  } catch (_) {
+    return null;
+  }
+}
+
+typedef _TruncC = Int32 Function(Int32, Int64);
+typedef _TruncD = int Function(int, int);
+
+bool? _bigFile(String directory, bool stretch) {
+  final file = File('$directory/.limite');
+  try {
+    file.writeAsBytesSync(const []);
+    final libc = DynamicLibrary.process();
+    final open = libc.lookupFunction<_OpenC, _OpenD>('open64');
+    final close = libc.lookupFunction<_CloseC, _CloseD>('close');
+    final fallocate = libc.lookupFunction<_PunchC, _PunchD>('fallocate64');
+    Pointer<Int32> Function() errno;
+    try {
+      errno = libc.lookupFunction<_ErrnoC, _ErrnoC>('__errno');
+    } catch (_) {
+      errno = libc.lookupFunction<_ErrnoC, _ErrnoC>('__errno_location');
+    }
+    final name = file.path.toNativeUtf8();
+    const writeOnly = 1;
+    final fd = open(name, writeOnly);
+    calloc.free(name);
+    if (fd < 0) return null;
+    const keepSize = 1, tooBig = 27; // EFBIG
+    final result = fallocate(fd, keepSize, 4 * 1024 * 1024 * 1024, 4096);
+    final why = result == 0 ? 0 : errno().value;
+    bool? answer = result == 0 ? false : (why == tooBig ? true : null);
+    if (answer == null && stretch) {
+      final truncate = libc.lookupFunction<_TruncC, _TruncD>('ftruncate64');
+      final grown = truncate(fd, 4 * 1024 * 1024 * 1024 + 4096);
+      final whyNot = grown == 0 ? 0 : errno().value;
+      if (grown == 0) {
+        truncate(fd, 0);
+        answer = false;
+      } else if (whyNot == tooBig) {
+        answer = true;
+      }
+    }
+    close(fd);
+    return answer;
+  } catch (_) {
+    return null;
+  } finally {
+    try {
+      file.deleteSync();
+    } catch (_) {}
+  }
+}

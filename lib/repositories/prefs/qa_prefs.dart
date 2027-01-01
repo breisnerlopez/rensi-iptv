@@ -27,6 +27,30 @@ const qaFreeMb = PrefKey<int>(
   reason: 'solo la app de pruebas: espacio libre fingido',
 );
 
+/// Almacén FINGIDO para probar «Dónde guardar el retroceso y las grabaciones»
+/// sin un USB (`qa_pref 'qa_store=s:presente,fat32'`). Palabras, separadas
+/// por comas: `presente` (hay un «USB» de mentira, una carpeta de la app),
+/// `ausente` (no hay ninguno, ni los de verdad), `lento` (la sonda de
+/// velocidad lo da por lento), `sin_huecos` (no devuelve trozos, como
+/// exFAT), `fat32` (sin trozos y 4 GB por archivo), `adoptado` (la app vive
+/// en un USB adoptado). Vacío = lo de verdad. Solo lo lee la app de pruebas.
+const qaStore = PrefKey<String>(
+  'qa_store',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: almacén fingido',
+);
+
+/// Tope FINGIDO del archivo del retroceso, en MB, para ver el reinicio
+/// controlado en minutos y no en horas (`qa_pref qa_store_cap_mb=60`); 0 = el
+/// de verdad. Solo lo lee la app de pruebas.
+const qaStoreCapMb = PrefKey<int>(
+  'qa_store_cap_mb',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: tope fingido del archivo',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -35,6 +59,8 @@ const qaPrefs = PrefsFragment(
     qaLavf,
     qaEntrelazadoFiltro,
     qaFreeMb,
+    qaStore,
+    qaStoreCapMb,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',
