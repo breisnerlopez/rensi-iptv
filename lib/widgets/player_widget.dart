@@ -1973,9 +1973,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
     _liveBuffer?.dispose();
-    if (contentItem.contentType == ContentType.liveStream) {
-      LiveRelay.closeAll();
-    }
+    // Solo lo suyo: si otro reproductor ya abrió su canal, ese sigue.
+    LiveRelay.closeOwner(_relayOwner);
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2397,7 +2396,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // cierra la conexión.
     final start = mediaStart(at);
     if (contentItem.contentType == ContentType.liveStream) {
-      return Media(LiveRelay.urlFor(url), start: start);
+      return Media(LiveRelay.urlFor(url, owner: _relayOwner), start: start);
     }
     return Media(
         ResponsiveHelper.isTelevisionDevice && !direct
@@ -2965,6 +2964,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Justo antes de abrir un canal: el anterior deja ya de pedir al proveedor.
     LiveRelay.closeAll();
   }
+
+  late final int _relayOwner = LiveRelay.newOwner();
 
   /// Lo que hace la vuelta de la red, un vigilante o un reintento tardío.
   @visibleForTesting
@@ -4005,7 +4006,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // puesta después, mpv calla lo adelantado y puede quedarse colgado.
         await _primeLiveAudio();
         if (_playerDisposed) return;
-        await _player.open(Media(LiveRelay.urlFor(contentItem.url)));
+        await _player.open(Media(LiveRelay.urlFor(contentItem.url, owner: _relayOwner)));
       }
       _loadStage = 'ready';
     } else {
@@ -4719,7 +4720,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               await _primeLiveAudio();
               if (_playerDisposed || !identical(contentItem, item)) return;
               await _player.open(
-                  Playlist([Media(LiveRelay.urlFor(item.url))]),
+                  Playlist([Media(LiveRelay.urlFor(item.url, owner: _relayOwner))]),
                   play: true);
             }
             // Cambio de canal en vivo: reiniciar la línea base del watchdog para no

@@ -108,7 +108,13 @@ abstract final class LiveRelay {
 
   /// Dirección con la que abrir el canal [url]: la del relevo, o la misma si
   /// no le toca (apagado, no es HTTP, ya se vio que no es un flujo continuo…).
-  static String urlFor(String url) {
+  static int _owners = 0;
+
+  /// Un número por reproductor, para que al cerrarse corte solo lo suyo.
+  static int newOwner() => ++_owners;
+
+  /// [owner]: el reproductor que lo va a abrir ([newOwner]).
+  static String urlFor(String url, {int owner = 0}) {
     final commands = _commands, base = _base;
     if (!_enabled || commands == null || base == null) return url;
     if (_direct.contains(url)) return url;
@@ -121,7 +127,7 @@ abstract final class LiveRelay {
     }
     if (!_continuous(uri)) return url;
     final id = _ids[url] ??= _ids.length + 1;
-    commands.send(('open', id, url, agent));
+    commands.send(('open', id, url, agent, owner));
     final local = '$base/$id/c.ts';
     _locals[local] = url;
     return local;
@@ -131,6 +137,10 @@ abstract final class LiveRelay {
   /// conexión con el proveedor del canal que hubiera, sin esperar a que el
   /// reproductor suelte la suya. Así la siguiente nunca coincide con ella.
   static void closeAll() => _commands?.send('close');
+
+  /// El reproductor [owner] se cierra: se corta el canal que abrió ÉL. Si otro
+  /// reproductor ya abrió el suyo (este se cerró tarde), ese no se toca.
+  static void closeOwner(int owner) => _commands?.send(('close', owner));
 
   /// La dirección de verdad de una del relevo (o la misma).
   static String original(String uri) => _locals[uri] ?? uri;
@@ -163,13 +173,21 @@ abstract final class LiveRelay {
     final secret = [
       for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16)
     ].join();
-    final sessions = <int, (String, String)>{};
+    final sessions = <int, (String, String, int)>{};
     final direct = <String>{};
     final open = <int, _Channel>{};
     final commands = ReceivePort();
     commands.listen((message) {
-      if (message case ('open', final int id, final String url, final String a)) {
-        sessions[id] = (url, a);
+      if (message
+          case ('open', final int id, final String url, final String a, final int o)) {
+        sessions[id] = (url, a, o);
+      } else if (message case ('close', final int owner)) {
+        for (final channel in open.values.toList()) {
+          if (channel.owner == owner) {
+            channel._leave();
+            open.removeWhere((_, c) => identical(c, channel));
+          }
+        }
       } else if (message == 'close') {
         for (final channel in open.values.toList()) {
           channel._leave();
@@ -207,7 +225,7 @@ abstract final class LiveRelay {
         return;
       }
       final channel = open[id] =
-          _Channel(request, session.$1, session.$2, main, direct);
+          _Channel(request, session.$1, session.$2, main, direct, session.$3);
       unawaited(channel.run().catchError((_) {}).whenComplete(() {
         if (identical(open[id], channel)) open.remove(id);
       }));
@@ -217,7 +235,11 @@ abstract final class LiveRelay {
 
 /// Un canal abierto por el reproductor.
 class _Channel {
-  _Channel(this.request, this.url, this.agent, this.main, this.direct);
+  _Channel(this.request, this.url, this.agent, this.main, this.direct,
+      this.owner);
+
+  /// El reproductor que lo abrió.
+  final int owner;
 
   /// Direcciones que resultaron no ser un flujo continuo.
   final Set<String> direct;
@@ -253,12 +275,19 @@ class _Channel {
       ..connectionTimeout = _patience
       // Como el reproductor, que no comprueba el certificado.
       ..badCertificateCallback = (_, __, ___) => true;
+    final clock = Stopwatch()..start();
     try {
       final call = await client.getUrl(Uri.parse(url)).timeout(_patience);
       call.headers
         ..removeAll(HttpHeaders.acceptEncodingHeader)
         ..set(HttpHeaders.acceptHeader, '*/*');
       final response = await call.close().timeout(_patience);
+      // Dónde se va el tiempo de abrir, sin nombres ni direcciones.
+      _note('abre', {
+        'estado': response.statusCode,
+        'ms': clock.elapsedMilliseconds,
+        'conexiones': response.redirects.length + 1,
+      });
       if (response.statusCode != HttpStatus.ok) {
         final code = response.statusCode;
         client.close(force: true);
@@ -266,6 +295,10 @@ class _Channel {
       }
       return response;
     } catch (_) {
+      _note('abre', {
+        'estado': 'fallo',
+        'ms': clock.elapsedMilliseconds,
+      });
       client.close(force: true);
       return null;
     }
@@ -284,7 +317,7 @@ class _Channel {
     final type = first.headers.contentType?.mimeType.toLowerCase() ?? '';
     var ended = false;
     try {
-      while (head.length < TsSplicer.packet * 3) {
+      while (head.length < TsSplicer.packet * 4) {
         if (!await input.moveNext().timeout(_patience)) {
           ended = true;
           break;
@@ -341,9 +374,11 @@ class _Channel {
     while (at < start.length && at < TsSplicer.packet && start[at] != 0x47) {
       at++;
     }
-    final synced = at + TsSplicer.packet < start.length &&
+    // Tres paquetes seguidos: un 0x47 suelto sale en cualquier parte.
+    final synced = at + TsSplicer.packet * 2 < start.length &&
         start[at] == 0x47 &&
-        start[at + TsSplicer.packet] == 0x47;
+        start[at + TsSplicer.packet] == 0x47 &&
+        start[at + TsSplicer.packet * 2] == 0x47;
     return synced;
   }
 
