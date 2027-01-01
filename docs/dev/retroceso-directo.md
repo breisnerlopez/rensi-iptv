@@ -230,6 +230,93 @@ llega a crear su contexto gráfico.
 - Retroceso en el reproductor táctil (móvil): hoy solo tiene mando la interfaz de TV.
 - Medir en la TV real la escritura y la liberación de espacio (f2fs).
 
+## Cambios que harían falta en el relevo (propuesta, sin hacer)
+
+Hoy (`lib/playback/live_relay/live_relay.dart`) un canal del relevo (`_Channel`) vive lo que vive la conexión
+del reproductor: `_send` escribe al socket `_down` y copia a la grabación (`_record`); cuando el reproductor
+cierra o cambia de canal, `_leave()` corta al proveedor y cierra la grabación con `motivo: canal`. La grabación
+es un apéndice de la entrega. Las dos funciones que faltan piden darle la vuelta: que el canal pueda existir
+sin reproductor, y que guarde lo que ya entregó.
+
+### 1. Seguir grabando sin reproductor (salir al menú, apagar la pantalla, zapear)
+
+Cambio en el relevo:
+
+- `_Channel` deja de depender de `_down`: pasa a tener cero o un «oyente». `_send` escribe al oyente si lo hay
+  y siempre a la grabación. `_leave()` se parte en dos: `_detach()` (se fue el reproductor) y `_end()` (se
+  acaba el canal). Con una grabación en marcha, `_detach()` no corta al proveedor: la bomba (`_pump`), el
+  empalme (`TsSplicer`), el vigilante de silencio y los reintentos siguen igual, pero **sin latido** (no hay a
+  quién mandarlo) y con los reintentos sin tope de paciencia del reproductor (hoy `_retries = [0, 1, 2]` y se
+  rinde; grabando sola debe insistir con espera creciente hasta N minutos y, si no vuelve, cerrar con un motivo
+  nuevo `proveedor`).
+- Volver a engancharse: si el reproductor pide el mismo canal (`urlFor(url)`) mientras se graba solo, el relevo
+  **no abre otra conexión**: engancha el oyente al canal vivo (empieza a entregarle en el siguiente PAT/PMT +
+  imagen completa). Es lo que hace que «volver al canal que se graba» cueste cero conexiones.
+- API nueva hacia la app (todo por el puerto de órdenes que ya existe, `_ask`):
+  - `LiveRelay.startRecording(url, path, {reserveBytes, keepAlive: true})` — `keepAlive`: la grabación no
+    muere con el reproductor.
+  - `LiveRelay.recording` → `({String url, String path, int bytes, int ms})?` para que la app sepa al arrancar
+    una pantalla si hay una grabación sola en marcha (hoy el estado vive en `DvrService` y basta, pero el
+    relevo es quien sabe si sigue viva).
+  - Evento `grabación fin` con motivos nuevos: `proveedor` (no volvió) además de los de hoy; `canal` deja de
+    salir cuando `keepAlive`.
+  - `closeAll()`/`closeOwner()` no deben cerrar un canal con `keepAlive` (hoy los llama el reproductor al
+    cerrarse); `stop()` sí.
+- Zapear a OTRO canal mientras se graba: con lo anterior el relevo ya lo permite, pero son **dos conexiones
+  del proveedor a la vez**. El relevo no puede saber cuántas admite la cuenta: lo decide la app (Xtream da
+  `max_connections` y `active_cons` en `player_api.php`; en M3U no se sabe). La respuesta 403/«demasiadas
+  conexiones» al abrir el segundo canal tiene que llegar a la app distinguida de un fallo normal (hoy es un
+  `fin {motivo: estado}`), para poder decir «para ver otro canal hay que parar la grabación».
+
+Cambio en la app (mío): `DvrService` deja de atar la grabación a un `Player` (hoy `stop(player)` y el vigilante
+de espacio lo llevan); indicador REC fuera del reproductor (inicio, lista de canales) con «Parar»; al abrir
+otro canal grabando, preguntar según las conexiones de la cuenta; la duración máxima y el espacio ya se vigilan
+sin reproductor. Android: un servicio en primer plano con notificación mientras se graba, o el sistema mata el
+proceso con la app en segundo plano (en TV, al pulsar INICIO). Sin ese servicio esto no es fiable.
+
+Horas: relevo 10–14 h (partir `_leave`, oyente opcional, reenganche en imagen completa, reintentos largos,
+tests con proveedor que corta y con reenganche); app 12–16 h (DvrService sin reproductor, REC global, diálogo
+de conexiones, servicio en primer plano Android + permisos, 10 idiomas, tests de widget y e2e); verificación en
+TV real 3–4 h. **Total 25–34 h.**
+
+### 2. Guardar lo ya enviado («grabar desde hace N min»)
+
+Lo ya visto hoy solo lo tiene mpv en su caché del retroceso (formato propio; el libmpv de Android no puede
+volcarlo). Dos caminos:
+
+- **A. Anillo en el relevo** (recomendado). El relevo guarda en disco los últimos N minutos del TS que entrega,
+  en trozos de tamaño fijo (p. ej. 8 MiB) en `cache/live_relay_ring/<sesión>/NNNNNN.ts`, borrando los más
+  viejos; cada trozo empieza en PAT+PMT y apunta el desplazamiento de su primera imagen completa y el reloj
+  (PCR) de inicio. API:
+  - `LiveRelay.keepBack(Duration window, {required int maxBytes, required int reserveBytes})` — lo fija la app
+    al abrir el canal (0 = apagado, como hoy).
+  - `LiveRelay.kept(url)` → `Duration` guardada (para ofrecer «desde hace 5 / 10 / 15 min»).
+  - `startRecording(url, path, {backlog})` — el parámetro `backlog` que ya existe empieza a valer: el archivo
+    arranca con los trozos del anillo desde la imagen completa más cercana a `ahora − backlog` (copia en el
+    aislado, sin frenar la entrega) y sigue con lo nuevo sin costura (mismo flujo ya empalmado).
+  - Evento `anillo {motivo: espacio|lento}` si se apaga solo.
+  Coste: **escritura doble** mientras el retroceso de mpv también guarde a disco (~2,5 GB/h cada uno, medido
+  en la TV). Para no duplicar, el paso siguiente natural es que el retroceso lea del anillo (mpv abre el
+  relevo con `Range`/posición y el relevo sirve del disco): eso reemplaza `LiveShiftSession` en disco y es otro
+  proyecto (30+ h, toca el retroceso recién estabilizado). Intermedio razonable: anillo solo cuando el
+  retroceso está encendido, con el mismo presupuesto repartido (p. ej. retroceso 15 min + anillo 15 min dentro
+  del tope actual de espacio), y apagado en el modo «en memoria».
+- **B. libmpv con muxer** (`--enable-muxer=mpegts` en la compilación de `media_kit_libs_android_video`): el
+  motor `cache` (`dump-cache`) que ya funciona en escritorio valdría en Android sin tocar el relevo. Exige
+  mantener una compilación propia de libmpv para 4 ABIs (hoy viene del paquete): 8–12 h la primera vez más el
+  mantenimiento en cada subida de media_kit, y riesgo en el decodificador por hardware recién afinado. No
+  recomendado salvo que ya se vaya a compilar libmpv por otro motivo.
+
+Horas del camino A: relevo 12–16 h (anillo con poda, índice de imágenes completas, copia al grabar, espacio,
+limpieza de restos al arrancar, tests); app 6–8 h (presupuesto de espacio compartido con el retroceso,
+elegir «desde ahora / hace 5 / 10 / 15 min» en la ficha, 10 idiomas, tests); medir escritura y desgaste en TV
+real 3 h. **Total 21–27 h.**
+
+### Orden
+
+Las dos comparten la pieza «el canal no depende del reproductor / el relevo escribe a disco»: hechas juntas,
+unas 40–50 h en total en vez de 46–61. Primero (1): es lo que más se nota (hoy salir corta la grabación).
+
 ## Convivencia con el colchón y el relevo local
 
 - Las opciones de caché del directo las decide una sola función, `LiveBuffer.cacheOptions(seconds, rewind:)`. Con
