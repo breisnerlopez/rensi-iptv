@@ -129,4 +129,35 @@ void main() {
     b.reset();
     expect(b.allow(61), isTrue);
   });
+
+  test('toda negativa tiene su motivo', () {
+    String? por(
+            {bool here = true,
+            bool isLive = true,
+            String decoder = 'auto',
+            bool interlaced = false,
+            double? fps = 29.97,
+            int height = 1088,
+            double? container = 29.97003}) =>
+        liveRetimeWhyNot(
+            here: here,
+            isLive: isLive,
+            decoder: decoder,
+            interlaced: interlaced,
+            fps: fps,
+            height: height,
+            container: container);
+    expect(por(), isNull, reason: 'el caso de la TV: alto 1088, 29,97');
+    expect(por(height: 1080), isNull);
+    expect(por(isLive: false), 'no_directo');
+    expect(por(here: false), 'plano');
+    expect(por(decoder: 'hw_copy'), 'decodificador');
+    expect(por(interlaced: true), 'entrelazado');
+    expect(por(fps: null), 'sin_cadencia');
+    expect(por(height: 2160), 'alto');
+    expect(por(height: 0), 'alto');
+    expect(por(fps: 25, container: 25), 'cadencia');
+    expect(por(container: null), 'sin_fps_contenedor');
+    expect(por(container: 30), 'fps_contenedor');
+  });
 }

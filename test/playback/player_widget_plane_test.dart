@@ -2229,6 +2229,45 @@ void main() {
       await close(t);
     });
 
+    testPlane(
+        'como en la TV: la cabecera (alto=1088, 29,97) llega 1,4 s antes de '
+        'que el reproductor sepa la cadencia del contenedor; se espera y se '
+        'pone', (t) async {
+      final canal = canales().first;
+      lee.remove('container-fps');
+      lee['correct-pts'] = 'no';
+      await open(t, surface: '', facts: mtk, item: canal);
+      LiveRelay.onFields!(LiveRelay.lastOwner, canal.url, false,
+          const {'alto': 1088, 'mbaff': 0, 'fps': 29.97, 'primero': 1});
+      await settle(t, 1400);
+      expect(ordenes(), isEmpty, reason: 'aún no la sabe');
+      expect(registro(), isEmpty);
+      // `formato video=1920x1080 fps=29.97 … dec=mediacodec`: ya la sabe.
+      lee['container-fps'] = '29.970030';
+      await settle(t, 5000);
+      expect(ordenes(), [pone]);
+      expect(registro(), [
+        'cadencia remedio=retemporiza camino=plano fps=29.97',
+        'cadencia reancla=inicio resultado=ok',
+      ]);
+      await close(t);
+    });
+
+    testPlane('elegido pero la imagen no arranca: a los 10 s se dice, y al '
+        'arrancar se pone', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      engine.state = engine.state.copyWith(buffering: true);
+      await cabecera(t, canal, ms: 12000);
+      expect(ordenes(), isEmpty);
+      expect(registro(),
+          ['cadencia remedio=espera motivo=sin_marcha playing=1 buffering=1']);
+      engine.state = engine.state.copyWith(buffering: false);
+      await settle(t, 3000);
+      expect(ordenes(), [pone]);
+      await close(t);
+    });
+
     testPlane('se quita al zapear, y el canal siguiente va con lo de siempre',
         (t) async {
       final q = canales();
@@ -2247,6 +2286,7 @@ void main() {
       lee['container-fps'] = '25';
       await cabecera(t, q[1], fps: 25);
       expect(ordenes(), isEmpty);
+      expect(registro().last, startsWith('cadencia remedio=nada motivo=cadencia'));
       await close(t);
     });
 
@@ -2292,7 +2332,9 @@ void main() {
       lee['container-fps'] = '25';
       await cabecera(t, canal, fps: 25, first: false);
       expect(ordenes(), [quita]);
-      expect(registro().last, 'cadencia remedio=nada motivo=otra_cadencia');
+      expect(registro().last,
+          'cadencia remedio=nada motivo=cadencia fps=25.00 alto=1088 '
+          'contenedor=25.000 decodificador=auto');
       await close(t);
     });
 
@@ -2528,12 +2570,18 @@ void main() {
       final canal = canales().first;
       lee.remove('container-fps');
       await open(t, surface: '', facts: mtk, item: canal);
-      await cabecera(t, canal);
+      await cabecera(t, canal, ms: 40000);
+      expect(registro(), [
+        'cadencia remedio=nada motivo=sin_fps_contenedor fps=29.97 alto=1088 '
+            'contenedor=- decodificador=auto'
+      ]);
       lee['container-fps'] = '25';
       await cabecera(t, canal);
       expect(abiertos(), 1);
       expect(ordenes(), isEmpty);
-      expect(registro(), isEmpty);
+      expect(registro().last,
+          'cadencia remedio=nada motivo=fps_contenedor fps=29.97 alto=1088 '
+          'contenedor=25.000 decodificador=auto');
       await close(t);
     });
 
@@ -2546,6 +2594,10 @@ void main() {
       await cabecera(t, canal, fps: 50);
       expect(abiertos(), 1);
       expect(ordenes(), isEmpty);
+      expect(registro().map((l) => l.split(' ').take(4).join(' ')), [
+        'cadencia remedio=nada motivo=cadencia fps=25.00',
+        'cadencia remedio=nada motivo=cadencia fps=50.00',
+      ]);
       await close(t);
       lee['container-fps'] = '29.970030';
       await open(t, surface: '', facts: mtk, item: canal, extra: {
@@ -2554,6 +2606,20 @@ void main() {
       await cabecera(t, canal);
       expect(abiertos(), 1);
       expect(ordenes(), isEmpty);
+      expect(registro().last,
+          'cadencia remedio=nada motivo=decodificador fps=29.97 alto=1088 '
+          'contenedor=29.970 decodificador=hw_direct');
+      await close(t);
+    });
+
+    testPlane('4K: fuera, y se dice', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      LiveRelay.onFields!(LiveRelay.lastOwner, canal.url, false,
+          const {'alto': 2160, 'mbaff': 0, 'fps': 29.97, 'primero': 1});
+      await settle(t, 4000);
+      expect(ordenes(), isEmpty);
+      expect(registro().single, startsWith('cadencia remedio=nada motivo=alto'));
       await close(t);
     });
   });
