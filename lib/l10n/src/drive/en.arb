@@ -249,7 +249,6 @@
   },
   "drv_unknown_device": "Unknown device",
   "drv_unverified_note": "Google may warn that it has not verified the app. Tap “Advanced” and then “Go to Rensi IPTV”.",
-  "drv_preview": "Preview",
   "drv_sync": "Sync between devices",
   "drv_sync_help": "Favorites, My list, progress and settings, through your Drive. Sources and their logins are added on each device. Only what you delete on purpose is deleted on the others",
   "drv_sync_now": "Sync now",
@@ -323,5 +322,61 @@
         "type": "int"
       }
     }
-  }
+  },
+  "drv_devices_title": "My devices",
+  "drv_dev_intro": "Start a film on one TV and carry on watching on another. Turn it on on each device, with the same Google account",
+  "drv_dev_off_short": "Sync is off",
+  "drv_dev_last": "Last sync: {date}",
+  "@drv_dev_last": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_dev_never": "Not synced yet",
+  "drv_dev_failed": "Could not sync. {reason}",
+  "@drv_dev_failed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_dev_newer": "Another device runs a newer version of Rensi. Update this one to sync with it",
+  "drv_dev_this": "This device",
+  "drv_dev_others": "Other devices",
+  "drv_dev_none": "No other devices yet. Turn sync on on your other TV or on your phone",
+  "drv_dev_items": "Titles: {n}",
+  "@drv_dev_items": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_dev_state_newer": "Runs a newer version of Rensi",
+  "drv_dev_state_damaged": "Its file cannot be read. Sync from that device to repair it",
+  "drv_dev_rename": "Name of this device",
+  "drv_dev_rename_help": "This is how your other devices and the backup list will show it",
+  "drv_dev_rename_default": "Use “{model}”",
+  "@drv_dev_rename_default": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_dev_remove_title": "Remove “{name}”?",
+  "@drv_dev_remove_title": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "drv_dev_remove_body": "What that device saved is deleted from your Drive. What already reached the others stays. If it syncs again, it will come back",
+  "drv_dev_remove": "Remove",
+  "drv_dev_removed": "Device removed",
+  "drv_dev_unnamed": "Unnamed device"
 }

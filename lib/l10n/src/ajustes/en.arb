@@ -252,7 +252,6 @@
   "aju_start_last": "Where I left off",
   "aju_start_channel": "The last channel",
   "aju_double_tap": "Double-tap to skip",
-  "aju_drive_preview_help": "Features under test: they may fail or change things on your other devices. Make a backup first",
   "aju_drive_no_password": "Without a password, the backup shows the names of your lists and the titles in favorites and history, and leaves out your logins, accounts and PIN: you will need to enter them again after restoring.",
   "aju_drive_auto_off": "Automatic backup to Drive starts turned off. The one kept on this device, without logins, starts turned on.",
   "aju_drive_sync_locked": "To sync, first protect your backups with a password",

@@ -190,7 +190,6 @@
   "aju_start_last": "Kaldığım yer",
   "aju_start_channel": "Son kanal",
   "aju_double_tap": "Çift dokunarak atla",
-  "aju_drive_preview_help": "Deneme aşamasındaki özellikler: hata verebilir veya diğer cihazlarında değişiklik yapabilir. Önce yedek al",
   "aju_drive_no_password": "Parola olmadan yedekte listelerinin adları, favori ve geçmiş başlıkları görünür; giriş bilgileri, hesaplar ve PIN yer almaz: geri yükledikten sonra yeniden girmen gerekir.",
   "aju_drive_auto_off": "Drive’a otomatik yedekleme başta kapalıdır. Bu cihazdaki, giriş bilgileri içermeyen otomatik yedekleme ise başta açıktır.",
   "aju_drive_sync_locked": "Eşitlemek için önce yedeklerini bir parolayla koru",
