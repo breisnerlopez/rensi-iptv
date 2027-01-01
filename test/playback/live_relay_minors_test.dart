@@ -185,13 +185,15 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test('el aviso se enciende con `espera` y se apaga al volver la imagen, al '
-      'acabarse el flujo o al abrir otro canal', () {
+      'abrir otro canal', () {
     expect(relayWaits('espera', false), isTrue);
     expect(relayWaits('abre', true), isTrue, reason: 'un intento no es imagen');
     expect(relayWaits('corte', true), isTrue);
-    for (final e in ['empalme', 'discontinuidad', 'fin', 'activo', 'directo']) {
+    for (final e in ['empalme', 'discontinuidad', 'activo', 'directo']) {
       expect(relayWaits(e, true), isFalse, reason: e);
     }
+    expect(relayWaits('fin', true), isTrue, reason: 'sigue el reproductor');
+    expect(relayWaits('silencio', true), isTrue);
     expect(relayWaits('abre', false), isFalse);
   });
 

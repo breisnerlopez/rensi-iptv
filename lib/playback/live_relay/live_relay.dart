@@ -30,10 +30,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Corre en su propio aislado: nada de esto pasa por el hilo de la pantalla.
 /// ¿Hay que decir «Reintentando…»? Lo que era, tras el evento [event] del
 /// relevo: `espera` lo enciende (lleva rato sin nada que entregar) y lo apaga
-/// que vuelva a haber imagen, que el flujo se acabe o que se abra otro.
+/// que vuelva a haber imagen o que se abra otro. Que el flujo se acabe (`fin`)
+/// no: ahí sigue reintentando el reproductor, y el aviso no debe parpadear.
 bool relayWaits(String event, bool was) => switch (event) {
       'espera' => true,
-      'empalme' || 'discontinuidad' || 'fin' || 'activo' || 'directo' => false,
+      'empalme' || 'discontinuidad' || 'activo' || 'directo' => false,
       _ => was,
     };
 

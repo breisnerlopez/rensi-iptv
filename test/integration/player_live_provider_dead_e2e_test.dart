@@ -20,6 +20,9 @@ void main() {
     await d.hasta(() => d.aviso() || d.error(), 60);
     final alAviso = reloj.elapsed.inSeconds;
     expect(d.aviso(), isTrue, reason: '«Se perdió la conexión. Reintentando…»');
+    expect(lineas('relevo espera'), isNotEmpty);
+    expect(alAviso, lessThanOrEqualTo(16),
+        reason: 'a los 8 s sin datos, más lo que quede de colchón');
     expect(d.error(), isFalse, reason: 'callar no es un rechazo');
     await d.hasta(() => reloj.elapsed.inSeconds >= 60, 70);
     final enUnMinuto = d.peticiones - antes;
