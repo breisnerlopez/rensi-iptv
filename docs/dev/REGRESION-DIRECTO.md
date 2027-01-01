@@ -126,8 +126,10 @@ proveedor no salía con el canal ya viéndose— se arregló y `html` lo exige.)
 ### Tope de peticiones en caída (pendiente de decisión)
 
 El vigilante de silencio tiene su tope (6 cortes por minuto). Con el proveedor
-contestando una página o un error no hay tope común: el primer minuto se lleva
-unas 10–11 peticiones y después baja a 3–4. `caida` lo mide por causa y exige
+contestando una página o un error no hay tope común. Medido con `caida` sobre
+rc.9 (primer minuto / segundo minuto): página 10 / 6, 503 10 / 6, 404 8 / 6,
+proveedor mudo 6 / 4; máximo en un minuto cualquiera, 10; nunca dos
+conexiones a la vez. `caida` lo mide por causa y exige
 hoy `tope = 12`; cuando el dueño decida el número, se cambia esa constante en
 `directo_caida_test.dart` (y el 12 de `html`, `estados` y `paron`).
 

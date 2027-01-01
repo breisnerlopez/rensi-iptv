@@ -7,12 +7,12 @@ import '../support/escenario_directo.dart';
 // PENDIENTE DE DECISIÓN DEL DUEÑO: un tope común de peticiones por minuto en
 // caída, sea cual sea la causa. Hoy solo lo tiene el vigilante de silencio
 // (6/min); con el proveedor contestando una página o un error, el primer
-// minuto se lleva unas 10–11 (los 3 intentos del relevo y las reaperturas con
-// espera creciente) y después baja a 3–4. Este escenario lo MIDE, por causa:
+// minuto se lleva unas 10 (los 3 intentos del relevo y las reaperturas con
+// espera creciente) y el segundo unas 6. Este escenario lo MIDE, por causa:
 // cuando se decida el tope, basta poner el número en [tope].
 //
 // Necesita minutos de reloj (el «primer minuto» no se comprime): solo en modo
-// largo, con 15 min o más (una vuelta entera son unos 14).
+// largo, con 15 min o más (una vuelta entera son unos 10).
 //
 //   tool/regresion_directo.sh --largo 15 caida
 void main() {
