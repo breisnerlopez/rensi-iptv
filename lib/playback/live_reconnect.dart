@@ -26,18 +26,20 @@ abstract final class LiveReconnect {
   static String _options = standard;
   static String get options => _options;
 
-  static final _plainHosts = <String>{}, _plainUrls = <String>{};
+  static final _plainShapes = <String>{}, _plainUrls = <String>{};
 
-  /// Las opciones con las que abrir [url]. SOLO un flujo continuo: la ruta
-  /// acaba en `.ts`. Nunca una lista HLS: para FFmpeg, acabar de leer la lista
-  /// es un fin de archivo, y con `reconnect_at_eof` la vuelve a pedir sin parar
-  /// y no llega a abrir. Lo que no se sabe qué es (sin extensión, otra) se abre
-  /// como siempre. Y como una dirección `.ts` puede acabar siendo una lista
-  /// (redirección), [LiveReconnectGuard] vigila y [givenUp] lo recuerda.
+  /// Las opciones con las que abrir [url]. Se mira la ruta tal como se pide
+  /// (antes de cualquier redirección) y sin la consulta: un flujo continuo
+  /// acaba en `.ts` o va SIN extensión, que es como se pide por defecto un
+  /// canal de un panel Xtream (`/usuario/clave/123`). Con cualquier otra
+  /// extensión (`.m3u8`, `.mpd`…), nunca: para FFmpeg, acabar de leer una lista
+  /// HLS es un fin de archivo, y con `reconnect_at_eof` la vuelve a pedir sin
+  /// parar y no llega a abrir. Como una dirección sin extensión también puede
+  /// ser una lista, [LiveReconnectGuard] vigila y [givenUp] lo recuerda.
   static String optionsFor(String url) {
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.path.toLowerCase().endsWith('.ts')) return '';
-    if (_plainHosts.contains(uri.authority) ||
+    final shape = _shape(url);
+    if (shape == null) return '';
+    if (_plainShapes.contains(shape) ||
         _plainUrls.contains(url) ||
         _suspended.contains(url)) {
       return '';
@@ -45,12 +47,24 @@ abstract final class LiveReconnect {
     return _options;
   }
 
-  /// Reponer la conexión de [url] no trajo datos: hasta cerrar la app se abre
+  /// Servidor y forma de la dirección (`.ts` o sin extensión); `null` si no es
+  /// un flujo continuo.
+  static String? _shape(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasAuthority) return null;
+    final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    final dot = name.lastIndexOf('.');
+    final extension = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+    if (extension != '' && extension != 'ts') return null;
+    return '${uri.authority} $extension';
+  }
+
+  /// Reponer la conexión de [url] no trajo nada: hasta cerrar la app se abre
   /// como siempre. [neverPlayed]: ni llegó a verse (lo que pasa con una lista),
-  /// y entonces vale para todo su servidor.
+  /// y entonces vale para las direcciones de esa forma de su servidor.
   static void givenUp(String url, {required bool neverPlayed}) {
-    final host = Uri.tryParse(url)?.authority;
-    if (neverPlayed && host != null) _plainHosts.add(host);
+    final shape = _shape(url);
+    if (neverPlayed && shape != null) _plainShapes.add(shape);
     _plainUrls.add(url);
   }
 
@@ -64,7 +78,7 @@ abstract final class LiveReconnect {
 
   @visibleForTesting
   static void forgetSession() {
-    _plainHosts.clear();
+    _plainShapes.clear();
     _plainUrls.clear();
     _suspended.clear();
   }
@@ -94,12 +108,32 @@ class LiveReconnectGuard {
 
   Timer? _timer;
   String? _mark;
-  int _still = 0, _quiet = 0;
+  int _still = 0, _quiet = 0, _burst = 0;
+
+  String? _burstMark;
+
+  /// Reposiciones seguidas, sin que la imagen se mueva, que ya son un bucle.
+  static const burst = 8;
 
   /// FFmpeg acaba de reponer la conexión.
   void reconnected() {
     _quiet = 0;
-    if (_closed || _timer != null) return;
+    if (_closed) return;
+    // Una lista HLS pedida en bucle: varias por segundo y la imagen sin
+    // moverse. No hace falta esperar al tope.
+    final now = marker();
+    if (now != null) {
+      if (now != _burstMark) {
+        _burstMark = now;
+        _burst = 0;
+      }
+      if (++_burst >= burst) {
+        cancel();
+        _burst = 0;
+        return onStuck();
+      }
+    }
+    if (_timer != null) return;
     _mark = null;
     _still = 0;
     _timer = Timer.periodic(every, (_) => _tick());
