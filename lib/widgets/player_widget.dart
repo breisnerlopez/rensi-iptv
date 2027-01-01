@@ -2533,6 +2533,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _player.state.playlist.medias.elementAtOrNull(_currentItemIndex)?.uri;
     // El intermediario ya sabe qué contestó: no hace falta otra petición.
     if (uri != null && QuickOpen.original(uri) != uri) {
+      // Su aviso llega desde otro isolate, quizá después que el de mpv.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       return OpenFailure.of(QuickOpen.lastStatus);
     }
     // Con el nombre de mpv: hay proveedores que contestan según quién pregunta.
