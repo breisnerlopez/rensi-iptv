@@ -142,6 +142,25 @@ void main() {
     expect(PlayerState.currentContent!.id, episodios()[2].id);
   });
 
+  testReproductor(
+      'la duración del episodio anterior no cuenta para el siguiente',
+      (b) async {
+    final e = episodios();
+    await b.reproduce(e[0], cola: e);
+    // El segundo no dice cuánto dura y acaba de verdad a los 20 min.
+    b.motor.duracion = Duration.zero;
+    b.motor.terminaYSigue(1);
+    await b.avanza(_s * 2);
+    expect(PlayerState.currentContent!.id, e[1].id);
+    b.motor.emitePosicion(const Duration(minutes: 20));
+    await b.avanza(_s);
+    b.motor.ordenes.clear();
+    b.motor.avanzaSolo(2);
+    await b.avanza(_s * 2);
+    expect(b.motor.ordenes, isEmpty);
+    expect(PlayerState.currentContent!.id, e[2].id);
+  });
+
   testReproductor('un formato que no se entiende no se reintenta', (b) async {
     await peliculaReproduciendo(b);
     b.motor.ordenes.clear();

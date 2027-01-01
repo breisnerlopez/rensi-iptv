@@ -130,7 +130,12 @@ void main() {
       if (c) terminado = serie.pedidos.length;
     });
     addTearDown(fin.cancel);
-    await until(tester, () => terminado > 0, seconds: 90);
+    var tope = Duration.zero; // hasta dónde se llegó a ver antes de quedarse
+    await until(tester, () {
+      if (position > tope) tope = position;
+      return terminado > 0;
+    }, seconds: 90);
+    expect(tope, greaterThan(corte));
     expect(terminado, greaterThan(0));
     await until(tester, () => PlayerState.currentIndex != 0, seconds: 3);
     expect(PlayerState.currentIndex, 0);
@@ -138,9 +143,14 @@ void main() {
         serie.pedidos.skip(hasta).where((p) => p == '/e1.mp4'), isNotEmpty);
     serie.corta = false;
     // Pasados los 10 s seguidos que Trakt pide para dar algo por empezado.
-    final vuelve = position + const Duration(seconds: 13);
+    await until(tester,
+        () => port.player.state.playing && position > Duration.zero);
+    final reanuda = position;
+    expect(reanuda, greaterThanOrEqualTo(tope - const Duration(seconds: 3)),
+        reason: 'reanuda en el punto del corte, no desde el principio');
+    final vuelve = reanuda + const Duration(seconds: 13);
     await until(tester, () => port.player.state.playing && position >= vuelve);
-    debugPrint('SERIE corte en $corte, sigue en $position, ${serie.pedidos}');
+    debugPrint('SERIE visto hasta $tope, reanuda en $reanuda, ${serie.pedidos}');
     expect(PlayerState.currentContent?.id, 'e1');
     expect(position, greaterThanOrEqualTo(vuelve));
     expect(position.inSeconds, lessThan(34), reason: 'sigue donde se cortó');
