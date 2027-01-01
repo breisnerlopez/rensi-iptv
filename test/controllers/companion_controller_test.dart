@@ -198,6 +198,28 @@ void main() {
       expect(c.phase, CompanionPhase.ready);
     });
 
+    test('a este móvil solo le dejaron enviar: lo dice; al permitirlo, entra',
+        () async {
+      await known(salon);
+      salon.allowed = {'send', 'bring'};
+      await c.start();
+      expect(c.problem, CompanionProblem.denied);
+      expect(c.tvName, 'Salón');
+      salon.allowed = {'send', 'bring', 'control'};
+      await c.retry();
+      expect(c.phase, CompanionPhase.ready);
+    });
+
+    test('le quitan el permiso con el móvil conectado', () async {
+      await known(salon);
+      await c.start();
+      salon.allowed = {'send'};
+      expect((await c.key('ok')).error, CommandError.forbidden);
+      await until(() => c.phase == CompanionPhase.problem);
+      expect(c.problem, CompanionProblem.denied);
+      expect(salon.app.nav.pressed, isEmpty);
+    });
+
     test('la apagan con el móvil conectado: la siguiente orden lo descubre',
         () async {
       await known(salon);

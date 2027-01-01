@@ -59,6 +59,9 @@ enum CompanionProblem {
 
   /// La TV tiene la función apagada en Ajustes.
   off,
+
+  /// El dueño no dejó a este móvil manejar la TV (solo enviar o traer).
+  denied,
 }
 
 /// Códigos que solo pone el móvil (los demás vienen de la TV).
@@ -379,6 +382,9 @@ class CompanionController extends ChangeNotifier {
       case CommandError.off:
         await _drop();
         return _set(CompanionPhase.problem, CompanionProblem.off);
+      case CommandError.forbidden:
+        await _drop();
+        return _set(CompanionPhase.problem, CompanionProblem.denied);
       case CompanionLocal.unreachable || CompanionLocal.timeout:
         await _drop();
         return _set(CompanionPhase.problem, CompanionProblem.unreachable);
@@ -563,11 +569,16 @@ class CompanionController extends ChangeNotifier {
 
   /// Lo que una respuesta cualquiera enseña del estado de la TV.
   TvReply _seen(TvReply reply) {
-    if (reply.error == CommandError.off && _phase == CompanionPhase.ready) {
-      // Apagaron la función en la TV con el móvil conectado.
-      unawaited(_drop().then((_) {
-        _set(CompanionPhase.problem, CompanionProblem.off);
-      }));
+    if (_phase == CompanionPhase.ready) {
+      // Apagaron la función, o le quitaron el permiso, con el móvil conectado.
+      final problem = switch (reply.error) {
+        CommandError.off => CompanionProblem.off,
+        CommandError.forbidden => CompanionProblem.denied,
+        _ => null,
+      };
+      if (problem != null) {
+        unawaited(_drop().then((_) => _set(CompanionPhase.problem, problem)));
+      }
     }
     return reply;
   }

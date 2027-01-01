@@ -45,6 +45,9 @@ class FakeTvBox {
   /// Sabe de órdenes, pero no de las del compañero.
   bool noCompanion = false;
 
+  /// Lo que el dueño deja hacer a los pases (null = todo).
+  Set<String>? allowed;
+
   /// Contesta, pero tarda.
   Duration delay = Duration.zero;
   final calls = <(String, Map<String, dynamic>)>[];
@@ -223,6 +226,7 @@ class FakeHub extends HubClient {
               deviceId: identity.deviceId,
               deviceName: identity.name,
               urlKey: (url) => 'k',
+              allowed: tv.allowed,
               connection: this,
               send: (event, data) async {
                 if (!_events.isClosed) _events.add({'ev': event, 'd': data});

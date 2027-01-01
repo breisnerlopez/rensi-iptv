@@ -132,6 +132,19 @@ void main() {
       expect(find.textContaining('Ajustes › Conectar el móvil'), findsOneWidget);
     });
 
+    testWidgets('a este móvil no le dejan manejar', (tester) async {
+      await rig.known(rig.salon);
+      rig.salon.allowed = {'send', 'bring'};
+      await rig.open(tester);
+      expect(find.text('Este móvil no tiene permiso'), findsOneWidget);
+      expect(find.textContaining('Salón no deja que este móvil la maneje.'),
+          findsOneWidget);
+      rig.salon.allowed = null;
+      await tester.tap(find.text('Reintentar'));
+      await settle(tester);
+      expect(rig.c.phase, CompanionPhase.ready);
+    });
+
     testWidgets('la segunda noche entra directo y dice con qué TV habla',
         (tester) async {
       await ready(tester);

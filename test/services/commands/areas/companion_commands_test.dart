@@ -89,6 +89,30 @@ void main() {
       expect(tv.nav.pressed, isEmpty);
     });
 
+    test('un pase al que solo se dejó enviar o traer no maneja nada',
+        () async {
+      for (final c in registry.all) {
+        expect(c.permission, companionPermission, reason: c.name);
+      }
+      const limited = CommandContext(
+          role: CommandRole.device,
+          face: CommandFace.app,
+          deviceName: 'Pixel',
+          allowed: {'send', 'bring'});
+      for (final name in CompanionCommands.names) {
+        expect((await call(name, const {}, limited)).error,
+            CommandError.forbidden,
+            reason: name);
+      }
+      const full = CommandContext(
+          role: CommandRole.device,
+          face: CommandFace.app,
+          allowed: {'control'});
+      expect((await call(TextCommands.state, const {}, full)).ok, isTrue);
+      expect((await call(NavCommands.key, {'key': 'ok'}, full)).ok, isTrue);
+      expect(tv.nav.pressed, ['ok']);
+    });
+
     test('la página y el asistente pueden con todo lo que no es de visita',
         () {
       expect(registry.namesFor(CommandRole.web).toSet(),

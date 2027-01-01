@@ -30,6 +30,7 @@ String companionError(AppLocalizations loc, String? code,
       CompanionCode.noField => loc.mtv_err_no_field,
       CommandError.rate => loc.mtv_err_rate,
       CommandError.off => loc.mtv_err_off,
+      CommandError.forbidden => loc.mtv_err_denied,
       CommandError.unknown ||
       HandoffCode.version ||
       HandoffCode.unsupported =>

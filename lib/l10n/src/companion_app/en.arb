@@ -72,6 +72,15 @@
       }
     }
   },
+  "mtv_denied_title": "This phone isn't allowed",
+  "mtv_denied": "{device} doesn't let this phone control it. On the TV, go to Settings › Connect your phone and allow it to control the TV.",
+  "@mtv_denied": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
   "mtv_pin_title": "Enter the code from the TV",
   "mtv_pin_help": "{device} is now showing a 6-digit code on its screen.",
   "@mtv_pin_help": {
@@ -238,6 +247,7 @@
   "mtv_err_no_field": "There is no longer a text field open on the TV.",
   "mtv_err_rate": "Too fast. Wait a second.",
   "mtv_err_off": "“Connect your phone” is turned off on the TV.",
+  "mtv_err_denied": "This phone isn't allowed to control the TV.",
   "mtv_err_outdated": "The TV needs to update Rensi for this.",
   "mtv_err_failed": "The TV couldn't do it. Try again.",
   "mtv_key_up": "Up",

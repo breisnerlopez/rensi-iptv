@@ -78,6 +78,9 @@ void main() {
     rig = await open(before: (r) => r.salon.app.switchOn = false);
     expect(rig.c.phase, CompanionPhase.problem, reason: 'apagado en la TV');
     check('apagado en la TV');
+    rig = await open(before: (r) => r.salon.allowed = {'send'});
+    expect(rig.c.problem, CompanionProblem.denied);
+    check('sin permiso');
     rig = await open(before: (r) => r.salon.tokens.clear());
     expect(rig.c.phase, CompanionPhase.pin, reason: 'TV olvidó el móvil');
     check('TV olvidó el móvil');

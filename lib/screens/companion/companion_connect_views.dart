@@ -304,6 +304,17 @@ class CompanionProblemView extends StatelessWidget {
           secondary: several ? loc.mtv_other_tv : null,
           onSecondary: several ? c.search : null,
         ),
+      CompanionProblem.denied => CompanionState(
+          key: const ValueKey('companion:problem:denied'),
+          icon: RensiIcons.lock,
+          isError: true,
+          title: loc.mtv_denied_title,
+          message: loc.mtv_denied(name),
+          action: loc.mtv_retry,
+          onAction: c.retry,
+          secondary: several ? loc.mtv_other_tv : null,
+          onSecondary: several ? c.search : null,
+        ),
       CompanionProblem.off => CompanionState(
           key: const ValueKey('companion:problem:off'),
           icon: RensiIcons.settings,

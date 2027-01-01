@@ -82,6 +82,10 @@ String safeLabel(String? text, [int max = 300]) {
   return s.length > max ? s.substring(0, max) : s;
 }
 
+/// El permiso del pase que piden todas las órdenes del compañero
+/// (`HubPermission.control`).
+const companionPermission = 'control';
+
 /// Envuelve [commands] para que contesten `locked` con la app cerrada con PIN
 /// ([locked]) y `off` con el interruptor apagado ([enabled]).
 List<AppCommand> guarded(
@@ -96,6 +100,9 @@ List<AppCommand> guarded(
           roles: c.roles,
           mutates: c.mutates,
           args: c.args,
+          // Todo lo del compañero es «manejar»: un pase al que el dueño solo
+          // dejó enviar o traer no escribe, ni busca, ni mueve nada.
+          permission: c.permission ?? companionPermission,
           enabled: enabled,
           run: (context, args) {
             if (locked?.call() ?? false) {
