@@ -1,0 +1,720 @@
+// Las órdenes del compañero, una a una, contra una TV de mentira: quién puede
+// usarlas, qué contestan y qué NO sale nunca.
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/services/cast/cast_handoff.dart';
+import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/companion_commands.dart';
+
+import 'companion_fakes.dart';
+
+const _device = CommandContext(
+    role: CommandRole.device, face: CommandFace.app, deviceName: 'Pixel');
+const _web = CommandContext(role: CommandRole.web, face: CommandFace.web);
+const _guest = CommandContext(role: CommandRole.guest, face: CommandFace.web);
+const _assistant =
+    CommandContext(role: CommandRole.assistant, face: CommandFace.mcp);
+
+void main() {
+  late FakeTv tv;
+  late AppCommands registry;
+
+  setUp(() {
+    tv = FakeTv();
+    registry = AppCommands()..registerAll(tv.commands);
+  });
+
+  Future<CommandResult> call(String name,
+          [Map<String, dynamic> args = const {},
+          CommandContext context = _device]) =>
+      registry.dispatch(context, name, args);
+
+  group('registro', () {
+    test('están todas, con nombre único, y ninguna sin dueño', () {
+      expect(registry.all.map((c) => c.name).toSet(),
+          CompanionCommands.names.toSet());
+      expect(CompanionCommands.names.toSet().length,
+          CompanionCommands.names.length);
+      for (final c in registry.all) {
+        expect(c.roles, isNotEmpty, reason: c.name);
+        // El aparato emparejado (la app del móvil) puede con todas.
+        expect(c.roles, contains(CommandRole.device), reason: c.name);
+      }
+    });
+
+    test('no pisan las del relevo', () {
+      expect(CompanionCommands.names,
+          isNot(anyOf(contains('item.open'), contains('player.now'),
+              contains('player.release'))));
+    });
+
+    test('una visita escribe, busca y pausa; no ve historial ni mueve la app',
+        () {
+      final guest = registry.namesFor(CommandRole.guest);
+      expect(
+          guest,
+          containsAll([
+            TextCommands.state, TextCommands.set, TextCommands.submit, //
+            SearchCommands.query, SearchCommands.episodes,
+            PlaybackCommands.state, PlaybackCommands.toggle,
+            PlaybackCommands.seek, PlaybackCommands.next,
+          ]));
+      for (final forbidden in [
+        NavCommands.key,
+        SearchCommands.detail,
+        LibraryCommands.continueWatching,
+        LibraryCommands.later,
+        LibraryCommands.save,
+        LibraryCommands.saved,
+        PlaybackCommands.tracks,
+        PlaybackCommands.audio,
+        PlaybackCommands.subtitle,
+        PlaybackCommands.speed,
+      ]) {
+        expect(guest, isNot(contains(forbidden)), reason: forbidden);
+      }
+    });
+
+    test('a una visita se le contesta forbidden, no se ejecuta', () async {
+      final r = await call(LibraryCommands.continueWatching, {}, _guest);
+      expect(r.error, CommandError.forbidden);
+      expect((await call(NavCommands.key, {'key': 'ok'}, _guest)).error,
+          CommandError.forbidden);
+      expect(tv.nav.pressed, isEmpty);
+    });
+
+    test('la página y el asistente pueden con todo lo que no es de visita',
+        () {
+      expect(registry.namesFor(CommandRole.web).toSet(),
+          CompanionCommands.names.toSet());
+      expect(registry.namesFor(CommandRole.assistant).toSet(),
+          CompanionCommands.names.toSet());
+    });
+  });
+
+  group('interruptor y bloqueo', () {
+    test('apagado en Ajustes: off, y no se anuncian', () async {
+      tv.switchOn = false;
+      for (final name in CompanionCommands.names) {
+        expect((await call(name)).error, CommandError.off, reason: name);
+      }
+      expect(registry.namesFor(CommandRole.device), isEmpty);
+    });
+
+    test('con la app cerrada con PIN todas contestan locked y nada cambia',
+        () async {
+      tv.locked = true;
+      tv.player.on = true;
+      final args = <String, Map<String, dynamic>>{
+        TextCommands.set: {'value': 'x'},
+        NavCommands.key: {'key': 'ok'},
+        SearchCommands.query: {'q': 'dune', 'type': 'vod'},
+        SearchCommands.episodes: {
+          'show': {'sid': '77', 'src': source}
+        },
+        SearchCommands.detail: {'ref': movieRef().toJson()},
+        LibraryCommands.save: {'ref': movieRef().toJson(), 'on': true},
+        LibraryCommands.saved: {'ref': movieRef().toJson()},
+        PlaybackCommands.seek: {'pos': 1},
+        PlaybackCommands.audio: {'id': '2'},
+        PlaybackCommands.subtitle: {'id': '3'},
+        PlaybackCommands.speed: {'x': 150},
+      };
+      for (final name in CompanionCommands.names) {
+        final r = await call(name, args[name] ?? const {});
+        expect(r.error, CommandError.locked, reason: name);
+      }
+      expect(tv.field!.value, '');
+      expect(tv.nav.pressed, isEmpty);
+      expect(tv.catalog.queries, isEmpty);
+      expect(tv.catalog.saved, isEmpty);
+      expect(tv.player.log, isEmpty);
+      expect(tv.player.audio, '1');
+    });
+  });
+
+  group('texto', () {
+    test('sin campo con foco', () async {
+      tv.field = null;
+      expect((await call(TextCommands.state)).data, {'field': false});
+      expect((await call(TextCommands.set, {'value': 'a'})).error,
+          CompanionCode.noField);
+      expect((await call(TextCommands.submit)).error, CompanionCode.noField);
+    });
+
+    test('cuenta el campo y lo que tiene', () async {
+      tv.field = FakeField(value: 'du', maxLength: 40);
+      expect((await call(TextCommands.state)).data, {
+        'field': true,
+        'label': 'Buscar',
+        'kind': 'search',
+        'value': 'du',
+        'max': 40,
+        'submit': true,
+      });
+    });
+
+    test('sustituye el texto entero y dice quién escribe', () async {
+      final r = await call(TextCommands.set, {'value': 'dune'});
+      expect(r.data, {'value': 'dune'});
+      await call(TextCommands.set, {'value': 'dun'});
+      expect(tv.field!.value, 'dun');
+      expect(tv.field!.writers, ['Pixel', 'Pixel']);
+    });
+
+    test('repetir la misma orden no descuadra lo escrito', () async {
+      for (var i = 0; i < 3; i++) {
+        await call(TextCommands.set, {'value': 'dune'});
+      }
+      expect(tv.field!.value, 'dune');
+    });
+
+    test('quita saltos y caracteres de control, y respeta el máximo',
+        () async {
+      tv.field = FakeField(maxLength: 6);
+      await call(TextCommands.set, {'value': 'a\nb\tc\u0000defgh'});
+      expect(tv.field!.value, 'a b c ');
+    });
+
+    test('no parte un emoji por la mitad', () async {
+      tv.field = FakeField(maxLength: 2);
+      await call(TextCommands.set, {'value': 'a😀'});
+      expect(tv.field!.value, 'a');
+    });
+
+    test('argumento que no es texto, o demasiado largo: bad', () async {
+      expect((await call(TextCommands.set, {'value': 7})).error,
+          CommandError.bad);
+      expect((await call(TextCommands.set, {})).error, CommandError.bad);
+      expect((await call(TextCommands.set, {'value': 'x' * 5000})).error,
+          CommandError.bad);
+      expect(tv.field!.value, '');
+    });
+
+    test('intro', () async {
+      expect((await call(TextCommands.submit)).ok, isTrue);
+      expect(tv.field!.submitted, 1);
+      tv.field = FakeField(canSubmit: false);
+      expect((await call(TextCommands.submit)).error, CompanionCode.noField);
+    });
+
+    test('una clave: no se devuelve nunca, ni al escribirla', () async {
+      tv.field = FakeField(
+          value: providerPass, label: 'Clave', secret: true, kind: RemoteTextKind.text);
+      final state = await call(TextCommands.state);
+      expect(state.data['secret'], isTrue);
+      expect(state.data.containsKey('value'), isFalse);
+      final set = await call(TextCommands.set, {'value': 'otra-clave'});
+      expect(set.ok, isTrue);
+      expect(set.data, isEmpty);
+      expect(tv.field!.value, 'otra-clave');
+    });
+
+    test('una clave solo se escribe por el canal cifrado', () async {
+      tv.field = FakeField(secret: true);
+      for (final c in [_web, _guest, _assistant]) {
+        expect((await call(TextCommands.set, {'value': 'x'}, c)).error,
+            CompanionCode.secret);
+        expect((await call(TextCommands.submit, {}, c)).error,
+            CompanionCode.secret);
+      }
+      expect(tv.field!.value, '');
+      expect(tv.field!.submitted, 0);
+    });
+
+    test('un rótulo que parece una dirección no viaja', () async {
+      tv.field = FakeField(label: '$providerUrl/get.php?username=$providerUser');
+      expect((await call(TextCommands.state)).data.containsKey('label'),
+          isFalse);
+    });
+
+    test('RemoteTextTargets: manda el último apuntado y avisa', () async {
+      RemoteTextTargets.reset();
+      addTearDown(RemoteTextTargets.reset);
+      final changes = <void>[];
+      final sub = RemoteTextTargets.changes.listen(changes.add);
+      expect(RemoteTextTargets.current, isNull);
+      final focused = FakeField(label: 'Foco');
+      RemoteTextTargets.fallback = () => focused.target;
+      expect(RemoteTextTargets.current!.label, 'Foco');
+      final a = RemoteTextTargets.push(FakeField(label: 'A').target);
+      final b = RemoteTextTargets.push(FakeField(label: 'B').target);
+      expect(RemoteTextTargets.current!.label, 'B');
+      RemoteTextTargets.remove(b);
+      expect(RemoteTextTargets.current!.label, 'A');
+      RemoteTextTargets.remove(b); // ya no está: sin efecto
+      RemoteTextTargets.remove(a);
+      expect(RemoteTextTargets.current!.label, 'Foco');
+      await Future<void>.delayed(Duration.zero);
+      expect(changes.length, 4);
+      await sub.cancel();
+    });
+  });
+
+  group('teclas', () {
+    test('cruceta, OK, Atrás y Menú', () async {
+      for (final k in NavCommands.keys) {
+        expect((await call(NavCommands.key, {'key': k})).ok, isTrue, reason: k);
+      }
+      expect(tv.nav.pressed.toSet(), NavCommands.keys);
+    });
+
+    test('una tecla que no existe: bad', () async {
+      expect((await call(NavCommands.key, {'key': 'power'})).error,
+          CommandError.bad);
+      expect((await call(NavCommands.key, {})).error, CommandError.bad);
+      expect(tv.nav.pressed, isEmpty);
+    });
+
+    test('Atrás no saca del vídeo: in_player y no se pulsa', () async {
+      tv.nav.playerInFront = true;
+      expect((await call(NavCommands.key, {'key': 'back'})).error,
+          CompanionCode.inPlayer);
+      expect(tv.nav.pressed, isEmpty);
+      // Lo demás sí: la cruceta mueve los controles del reproductor.
+      expect((await call(NavCommands.key, {'key': 'ok'})).ok, isTrue);
+    });
+
+    test('si la app no pudo aplicarla, lo dice', () async {
+      tv.nav.works = false;
+      expect((await call(NavCommands.key, {'key': 'up'})).error,
+          CommandError.failed);
+    });
+  });
+
+  group('buscar', () {
+    test('resultados con referencia para «Ver en la TV»', () async {
+      final r = await call(SearchCommands.query, {'q': 'dune', 'type': 'vod'});
+      final items = (r.data['items'] as List).cast<Map<String, dynamic>>();
+      expect(items.map((i) => i['title']), ['Dune', 'Dune: Parte Dos']);
+      expect(HandoffRef.fromJson(items.first['ref'] as Map<String, dynamic>)!.id,
+          '4711');
+      expect(items.first['kind'], 'vod');
+    });
+
+    test('la carátula solo viaja si es de un catálogo público', () async {
+      final r = await call(SearchCommands.query, {'q': 'dune', 'type': 'vod'});
+      final items = (r.data['items'] as List).cast<Map<String, dynamic>>();
+      expect(items[0].containsKey('img'), isFalse);
+      expect(items[1]['img'], publicImage);
+    });
+
+    test('sin resultados no es un error', () async {
+      final r = await call(SearchCommands.query, {'q': 'zzz', 'type': 'vod'});
+      expect(r.ok, isTrue);
+      expect(r.data['items'], isEmpty);
+    });
+
+    test('texto vacío: nada, sin molestar al catálogo', () async {
+      final r = await call(SearchCommands.query, {'q': '   ', 'type': 'vod'});
+      expect(r.data['items'], isEmpty);
+      expect(tv.catalog.queries, isEmpty);
+    });
+
+    test('página y límite acotados', () async {
+      await call(SearchCommands.query,
+          {'q': 'a', 'type': 'vod', 'limit': 9999, 'offset': -5});
+      expect(tv.catalog.queries.single, ('a', 'vod', 0, SearchCommands.maxLimit));
+      final r = await call(
+          SearchCommands.query, {'q': '*', 'type': 'vod', 'limit': 1});
+      expect(r.data['more'], isTrue);
+    });
+
+    test('tipo desconocido o texto enorme: bad', () async {
+      expect((await call(SearchCommands.query, {'q': 'a', 'type': 'x'})).error,
+          CommandError.bad);
+      expect(
+          (await call(SearchCommands.query, {'q': 'a' * 200, 'type': 'vod'}))
+              .error,
+          CommandError.bad);
+    });
+
+    test('la TV sin lista: no_source', () async {
+      tv.catalog.hasSource = false;
+      expect(
+          (await call(SearchCommands.query, {'q': 'a', 'type': 'vod'})).error,
+          CompanionCode.noSource);
+    });
+
+    test('una serie lleva su clave, y con ella se piden los episodios',
+        () async {
+      final r = await call(
+          SearchCommands.query, {'q': 'sever', 'type': 'show'});
+      final show = (r.data['items'] as List).single as Map<String, dynamic>;
+      expect(show['kind'], 'show');
+      expect(show['show'], {'sid': '77', 'src': source});
+      final eps = await call(SearchCommands.episodes, {'show': show['show']});
+      final items = (eps.data['items'] as List).cast<Map<String, dynamic>>();
+      expect(items.length, 3);
+      expect(items.first['st'], 'Severance');
+      expect((items.first['ref'] as Map)['e'], 1);
+    });
+
+    test('episodios de una serie que no está, o clave mal formada', () async {
+      expect(
+          (await call(SearchCommands.episodes, {
+            'show': {'sid': '1', 'src': source}
+          }))
+              .error,
+          CompanionCode.notFound);
+      expect(
+          (await call(SearchCommands.episodes, {
+            'show': {'sid': '../x', 'src': source}
+          }))
+              .error,
+          CommandError.bad);
+      expect((await call(SearchCommands.episodes, {})).error, CommandError.bad);
+    });
+
+    test('abrir ficha', () async {
+      expect(
+          (await call(SearchCommands.detail, {'ref': movieRef().toJson()}))
+              .data,
+          {'code': 'opened'});
+      expect(
+          (await call(SearchCommands.detail, {
+            'show': {'sid': '77', 'src': source}
+          }))
+              .ok,
+          isTrue);
+      expect(tv.catalog.detailsOpened, ['ref:4711', 'show:77']);
+    });
+
+    test('abrir ficha: no está, pide PIN, hay vídeo, sin nada que nombrar',
+        () async {
+      expect(
+          (await call(SearchCommands.detail, {'ref': movieRef('0').toJson()}))
+              .error,
+          CompanionCode.notFound);
+      for (final code in [CompanionCode.parental, CompanionCode.inPlayer]) {
+        tv.catalog.detailCode = code;
+        expect(
+            (await call(SearchCommands.detail, {'ref': movieRef().toJson()}))
+                .error,
+            code);
+      }
+      expect((await call(SearchCommands.detail, {})).error, CommandError.bad);
+      expect(
+          (await call(SearchCommands.detail, {
+            'ref': {'ct': 'vod', 'id': 'x', 'src': 'no-es-huella'}
+          }))
+              .error,
+          CommandError.bad);
+    });
+  });
+
+  group('biblioteca', () {
+    test('seguir viendo lleva posición y duración', () async {
+      final r = await call(LibraryCommands.continueWatching);
+      final items = (r.data['items'] as List).cast<Map<String, dynamic>>();
+      expect(items.first['pos'], 600000);
+      expect(items.first['dur'], 9000000);
+      expect(items[1]['kind'], 'episode');
+      final one = await call(LibraryCommands.continueWatching, {'limit': 1});
+      expect(one.data['items'], hasLength(1));
+    });
+
+    test('ver después: guardar, listar y quitar', () async {
+      expect((await call(LibraryCommands.later)).data['items'], isEmpty);
+      expect(
+          (await call(LibraryCommands.save,
+                  {'ref': movieRef('9').toJson(), 'on': true}))
+              .data,
+          {'saved': true});
+      await call(LibraryCommands.save, {
+        'show': {'sid': '77', 'src': source},
+        'on': true
+      });
+      final later = await call(LibraryCommands.later);
+      final items = (later.data['items'] as List).cast<Map<String, dynamic>>();
+      expect(items.map((i) => i['kind']), ['vod', 'show']);
+      expect(items.every((i) => i['saved'] == true), isTrue);
+      expect(
+          (await call(LibraryCommands.saved, {'ref': movieRef('9').toJson()}))
+              .data,
+          {'saved': true});
+      expect(
+          (await call(LibraryCommands.save,
+                  {'ref': movieRef('9').toJson(), 'on': false}))
+              .data,
+          {'saved': false});
+      expect(
+          (await call(LibraryCommands.saved, {'ref': movieRef('9').toJson()}))
+              .data,
+          {'saved': false});
+    });
+
+    test('guardar lo que no está, o sin decir si poner o quitar', () async {
+      expect(
+          (await call(LibraryCommands.save,
+                  {'ref': movieRef('0').toJson(), 'on': true}))
+              .error,
+          CompanionCode.notFound);
+      expect(
+          (await call(LibraryCommands.save, {'ref': movieRef().toJson()}))
+              .error,
+          CommandError.bad);
+      expect((await call(LibraryCommands.save, {'on': true})).error,
+          CommandError.bad);
+      expect(
+          (await call(LibraryCommands.saved, {'ref': movieRef('0').toJson()}))
+              .error,
+          CompanionCode.notFound);
+    });
+
+    test('la TV sin lista: no_source', () async {
+      tv.catalog.hasSource = false;
+      expect((await call(LibraryCommands.continueWatching)).error,
+          CompanionCode.noSource);
+      expect(
+          (await call(LibraryCommands.later)).error, CompanionCode.noSource);
+    });
+  });
+
+  group('reproductor', () {
+    test('sin nada reproduciéndose todas contestan nothing', () async {
+      final args = <String, Map<String, dynamic>>{
+        PlaybackCommands.seek: {'pos': 1},
+        PlaybackCommands.audio: {'id': '2'},
+        PlaybackCommands.subtitle: {'id': ''},
+        PlaybackCommands.speed: {'x': 100},
+      };
+      for (final name in PlaybackCommands.names) {
+        expect((await call(name, args[name] ?? const {})).error,
+            CompanionCode.nothing,
+            reason: name);
+      }
+      expect(tv.player.log, isEmpty);
+    });
+
+    test('estado', () async {
+      tv.player.on = true;
+      final r = await call(PlaybackCommands.state);
+      expect(r.data['code'], 'playing');
+      expect(r.data['pos'], 60000);
+      expect(r.data['dur'], 3000000);
+      expect(r.data['title'], 'Episodio 1');
+      expect(r.data['st'], 'Severance');
+      expect(r.data['s'], 1);
+      expect(r.data['e'], 1);
+      expect(r.data['next'], isTrue);
+      expect(r.data['saved'], isFalse);
+      expect(HandoffRef.fromJson(r.data['ref'] as Map<String, dynamic>),
+          isNotNull);
+    });
+
+    test('lo que no deja rastro se puede pausar, no se cuenta qué es',
+        () async {
+      tv.player
+        ..on = true
+        ..private = true;
+      final r = await call(PlaybackCommands.state);
+      expect(r.ok, isTrue);
+      for (final k in ['title', 'st', 'ref', 'saved', 's', 'e']) {
+        expect(r.data.containsKey(k), isFalse, reason: k);
+      }
+      expect((await call(PlaybackCommands.toggle)).ok, isTrue);
+    });
+
+    test('pausa y reanuda; con play explícito no alterna dos veces',
+        () async {
+      tv.player.on = true;
+      await call(PlaybackCommands.toggle);
+      expect(tv.player.playing, isFalse);
+      await call(PlaybackCommands.toggle, {'play': false});
+      expect(tv.player.playing, isFalse);
+      await call(PlaybackCommands.toggle, {'play': true});
+      expect(tv.player.playing, isTrue);
+      expect((await call(PlaybackCommands.state)).data['code'], 'playing');
+    });
+
+    test('salto absoluto y relativo, sin bajar de cero', () async {
+      tv.player.on = true;
+      expect((await call(PlaybackCommands.seek, {'pos': 120000})).data,
+          {'pos': 120000});
+      expect((await call(PlaybackCommands.seek, {'by': -10000})).data,
+          {'pos': 110000});
+      expect((await call(PlaybackCommands.seek, {'by': -999999999})).data,
+          {'pos': 0});
+      expect(tv.player.posMs, 0);
+    });
+
+    test('salto sin destino, o con dos: bad', () async {
+      tv.player.on = true;
+      expect((await call(PlaybackCommands.seek)).error, CommandError.bad);
+      expect((await call(PlaybackCommands.seek, {'pos': 1, 'by': 1})).error,
+          CommandError.bad);
+      expect((await call(PlaybackCommands.seek, {'pos': 'x'})).error,
+          CommandError.bad);
+    });
+
+    test('en directo no se salta ni se cambia la velocidad', () async {
+      tv.player
+        ..on = true
+        ..live = true;
+      expect((await call(PlaybackCommands.seek, {'by': 10000})).error,
+          CompanionCode.live);
+      expect((await call(PlaybackCommands.speed, {'x': 150})).error,
+          CompanionCode.live);
+      final s = await call(PlaybackCommands.state);
+      expect(s.data['live'], isTrue);
+      expect(s.data.containsKey('dur'), isFalse);
+    });
+
+    test('siguiente episodio, y el último lo dice', () async {
+      tv.player.on = true;
+      expect((await call(PlaybackCommands.next)).ok, isTrue);
+      expect((await call(PlaybackCommands.next)).ok, isTrue);
+      expect((await call(PlaybackCommands.next)).error, CompanionCode.last);
+      expect(tv.player.index, 2);
+      expect((await call(PlaybackCommands.state)).data.containsKey('next'),
+          isFalse);
+    });
+
+    test('pistas como datos, sin frases', () async {
+      tv.player.on = true;
+      final r = await call(PlaybackCommands.tracks);
+      final audio = (r.data['audio'] as List).cast<Map<String, dynamic>>();
+      expect(audio[0],
+          {'id': '1', 'lang': 'spa', 'ch': 6, 'codec': 'eac3', 'sel': true});
+      expect(audio[1], {
+        'id': '2',
+        'lang': 'eng',
+        'title': 'Original',
+        'ch': 2,
+        'codec': 'aac'
+      });
+      expect((r.data['subs'] as List).single,
+          {'id': '3', 'lang': 'spa', 'title': 'Forzados', 'codec': 'subrip'});
+    });
+
+    test('elegir audio y subtítulos; vacío los apaga', () async {
+      tv.player.on = true;
+      expect((await call(PlaybackCommands.audio, {'id': '2'})).ok, isTrue);
+      expect(tv.player.audio, '2');
+      expect((await call(PlaybackCommands.audio, {'id': '9'})).error,
+          CompanionCode.notFound);
+      expect((await call(PlaybackCommands.subtitle, {'id': '3'})).ok, isTrue);
+      expect(tv.player.subtitle, '3');
+      expect((await call(PlaybackCommands.subtitle, {'id': ''})).ok, isTrue);
+      expect(tv.player.subtitle, '');
+      expect((await call(PlaybackCommands.subtitle, {'id': '9'})).error,
+          CompanionCode.notFound);
+    });
+
+    test('velocidad: solo las de la lista', () async {
+      tv.player.on = true;
+      for (final x in PlaybackCommands.speeds) {
+        expect((await call(PlaybackCommands.speed, {'x': x})).ok, isTrue);
+        expect(tv.player.rate, x / 100);
+      }
+      expect((await call(PlaybackCommands.speed, {'x': 1600})).error,
+          CommandError.bad);
+      expect((await call(PlaybackCommands.speed, {'x': 0})).error,
+          CommandError.bad);
+    });
+  });
+
+  group('canario: nada del proveedor sale por ninguna orden', () {
+    /// Todo lo que se puede pedir, con argumentos que llegan a cada rama.
+    Future<List<(String, CommandResult)>> everything(
+        CommandContext context) async {
+      final show = {'sid': '77', 'src': source};
+      final out = <(String, CommandResult)>[];
+      Future<void> run(String name,
+          [Map<String, dynamic> args = const {}]) async {
+        out.add((name, await registry.dispatch(context, name, args)));
+      }
+
+      tv.field = FakeField(
+          value: '$providerUrl/get.php?username=$providerUser'
+              '&password=$providerPass',
+          label: 'Dirección de la lista',
+          kind: RemoteTextKind.url,
+          secret: true);
+      await run(TextCommands.state);
+      await run(TextCommands.set, {'value': 'otra'});
+      await run(TextCommands.submit);
+      tv.field = FakeField(value: parentalPin, label: 'PIN', secret: true);
+      await run(TextCommands.state);
+      for (final k in NavCommands.keys) {
+        await run(NavCommands.key, {'key': k});
+      }
+      for (final type in SearchCommands.types) {
+        await run(SearchCommands.query, {'q': '*', 'type': type, 'limit': 40});
+      }
+      await run(SearchCommands.episodes, {'show': show});
+      await run(SearchCommands.detail, {'ref': movieRef().toJson()});
+      await run(SearchCommands.detail, {'show': show});
+      for (final m in tv.catalog.movies) {
+        await run(LibraryCommands.save, {'ref': m.ref!.toJson(), 'on': true});
+        await run(LibraryCommands.saved, {'ref': m.ref!.toJson()});
+      }
+      await run(LibraryCommands.save, {'show': show, 'on': true});
+      await run(LibraryCommands.continueWatching, {'limit': 60});
+      await run(LibraryCommands.later, {'limit': 60});
+      tv.player.on = true;
+      await run(PlaybackCommands.state);
+      await run(PlaybackCommands.toggle);
+      await run(PlaybackCommands.seek, {'by': 10000});
+      await run(PlaybackCommands.next);
+      await run(PlaybackCommands.tracks);
+      await run(PlaybackCommands.audio, {'id': '2'});
+      await run(PlaybackCommands.subtitle, {'id': '3'});
+      await run(PlaybackCommands.speed, {'x': 125});
+      // Y los errores: tampoco cuentan nada.
+      tv.player.on = false;
+      await run(PlaybackCommands.state);
+      tv.catalog.hasSource = false;
+      await run(SearchCommands.query, {'q': '*', 'type': 'vod'});
+      await run(LibraryCommands.later);
+      return out;
+    }
+
+    for (final context in [_device, _web, _guest, _assistant]) {
+      test('como ${context.role.name}', () async {
+        final results = await everything(context);
+        final asked = results.map((r) => r.$1).toSet();
+        expect(asked, CompanionCommands.names.toSet(),
+            reason: 'el canario debe pedir TODAS las órdenes');
+        for (final (name, result) in results) {
+          final wire = jsonEncode(result.toJson());
+          for (final s in secrets) {
+            expect(wire.contains(s), isFalse,
+                reason: '«$name» devuelve «$s»: $wire');
+          }
+          expect(wire.contains('://') && !wire.contains('https://image.tmdb.org/'),
+              isFalse,
+              reason: '«$name» devuelve una dirección: $wire');
+        }
+      });
+    }
+
+    test('safeArtwork solo deja pasar catálogos públicos por https', () {
+      expect(safeArtwork(publicImage), publicImage);
+      for (final bad in [
+        providerImage,
+        'http://image.tmdb.org/t/p/w342/a.jpg',
+        'https://user:pass@image.tmdb.org/a.jpg',
+        'https://image.tmdb.org.evil.example/a.jpg',
+        'https://image.tmdb.org/a.jpg?u=$providerUser',
+        'https://image.tmdb.org/a.jpg#$providerPass',
+        'https://proveedor.example/image.tmdb.org/a.jpg',
+        'file:///data/a.jpg',
+        '',
+        null,
+      ]) {
+        expect(safeArtwork(bad), '', reason: '$bad');
+      }
+    });
+
+    test('safeLabel nunca deja pasar una dirección', () {
+      expect(safeLabel('  Dune  '), 'Dune');
+      expect(safeLabel('$providerUrl/x'), '');
+      expect(safeLabel('ver en www.proveedor.example'), '');
+      expect(safeLabel('a' * 400).length, 300);
+      expect(safeLabel(null), '');
+    });
+  });
+}
