@@ -53,7 +53,7 @@ void main() {
   });
 
   test('el tamaño usa el separador decimal del idioma', () {
-    final options = liveShiftLevel.setting!.options!;
+    final options = liveShiftLevel.setting!.options;
     String label(String code) =>
         options[1].label(lookupAppLocalizations(Locale(code)));
     expect(label('es'), contains(RegExp(r'\d,\d GB')));
