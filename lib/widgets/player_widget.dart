@@ -5667,6 +5667,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final more = await qaLavf.read();
       _qaLavf = more.isEmpty ? '' : ',$more';
       liveCadenceQa = liveCadenceParse(await qaCadenceRemedy.read());
+      debugPrint('RENSI_QA_CADENCIA remedio=${liveCadenceRemedy.label} '
+          'camino=${liveCadencePath.label}');
     }
     if (_player.platform is NativePlayer) {
       final isLive =
