@@ -176,6 +176,7 @@ class LiveShiftSession {
     'demuxer-max-bytes',
     'demuxer-max-back-bytes',
     'cache-secs',
+    'demuxer-seekable-cache',
   ];
 
   Timer? _timer;
@@ -202,7 +203,8 @@ class LiveShiftSession {
     final end = _cacheEnd;
     final s = state.value;
     if (end == null || s == null) return null;
-    return math.max(_rangeStart ?? end, end - s.available.inMilliseconds / 1000);
+    final oldest = end - (_baseLag ?? 0) - s.available.inMilliseconds / 1000;
+    return math.max(_rangeStart ?? end, oldest);
   }
 
   /// Antes de abrir el canal (y en cada reapertura): la caché, a disco.
@@ -228,6 +230,8 @@ class LiveShiftSession {
         engine.write('demuxer-max-back-bytes', '${4 * 1024 * 1024}'),
         // En pausa se sigue recibiendo hasta llenar la ventana.
         engine.write('cache-secs', '${secs + 600}'),
+        // Un directo no deja saltar en origen: se salta dentro de lo guardado.
+        engine.write('demuxer-seekable-cache', 'yes'),
       ]);
     } catch (_) {}
     _resetTracking();
@@ -305,8 +309,7 @@ class LiveShiftSession {
     if (paused) _following = false;
     if (_following && !settling) {
       // El retraso normal del directo: lo que el motor lleva por delante.
-      final base = _baseLag;
-      _baseLag = base == null ? lag : math.min(lag, base + 0.25);
+      _baseLag = lag;
     }
     final base = _baseLag ?? lag;
     var behindSecs = _following ? 0.0 : math.max(0.0, lag - base);
