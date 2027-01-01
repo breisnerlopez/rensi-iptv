@@ -304,7 +304,11 @@ void main() {
         draft: HandoffDraft(movie()),
         discover: () async => [
           CastDevice(
-              name: 'Terraza', host: '127.0.0.1', port: port, tvId: 'tv-x')
+              name: 'Terraza',
+              host: '127.0.0.1',
+              port: port,
+              secure: false,
+              tvId: 'tv-x')
         ],
         newClient: salon.client,
         host: salon.host,

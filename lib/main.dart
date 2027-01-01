@@ -31,6 +31,7 @@ import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'widgets/cast/cast_flow.dart';
 import 'widgets/cast/cast_mini_controller.dart';
+import 'widgets/cast/handoff_notice.dart';
 import 'widgets/cast/tv_receiver_host.dart';
 import 'widgets/player/player_app_links.dart';
 import 'l10n/app_localizations.dart';
@@ -79,6 +80,8 @@ Future<void> main() async {
   unawaited(AssistantSearchService.instance.start());
   // Botón «Enviar a la TV» de la barra superior y del raíl de tableta.
   if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
+  // Avisos de «Enviar a…» / «Traer aquí» que no toman el foco.
+  AppHandoffNotices.install();
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.
   unawaited(OpenWithService.instance.start());
   SearchRepository.warmUpWhenIdle();

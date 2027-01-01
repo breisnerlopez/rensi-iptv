@@ -93,13 +93,21 @@ abstract final class HandoffTargets {
   }
 }
 
-/// Olvida el aparato [deviceId]: deja de poder enviarle sin código. Lo llama
-/// también «Mis aparatos» al olvidar uno. No lanza.
-Future<void> forgetDeviceTrust(String deviceId) async {
+/// Olvida el aparato [deviceId] en los dos sentidos: este deja de poder
+/// enviarle sin código, y él deja de poder enviar o traer nada aquí (se le
+/// corta en el acto). Lo llama también «Mis aparatos» al olvidar uno. No lanza.
+Future<void> forgetDeviceTrust(String deviceId,
+    {CastReceiverRuntime? runtime}) async {
   if (deviceId.isEmpty) return;
   try {
     await const CastTrustStore().forget(deviceId);
   } catch (_) {/* sin almacén seguro no había nada que olvidar */}
+  try {
+    final r = runtime ?? CastReceiverRuntime.instance;
+    for (final s in r.sessions.all.where((s) => s.deviceId == deviceId)) {
+      await r.forget(s);
+    }
+  } catch (_) {/* sin receptor en marcha no había pase que retirar */}
   await HandoffTargets.refresh();
 }
 
@@ -148,9 +156,24 @@ bool handoffOnNow() {
   return on;
 }
 
-/// Hay «Enviar a…» para [item] en este aparato.
+/// Hay «Enviar a…» para [item] en este aparato. También cuando su lista se
+/// cargó de un archivo: ahí el botón explica por qué no se puede, en vez de
+/// faltar sin más.
 bool canHandoff(ContentItem item) =>
-    handoffOnNow() && handoffDraftOf(item) != null;
+    handoffOnNow() && handoffBlockerOf(item) != HandoffBlocker.localOnly;
+
+/// Dice por qué no se puede enviar ni traer con una lista cargada de archivo.
+Future<void> _explainListWithoutSource(BuildContext context) {
+  final loc = context.loc;
+  return showRensiDialog<bool>(
+    context,
+    title: loc.env_send_title,
+    message: loc.env_blocked_list,
+    actions: [
+      RensiDialogAction(label: loc.env_close, value: true, autofocus: true)
+    ],
+  );
+}
 
 /// El nombre de un aparato dentro de una frase: aislado, para que en árabe un
 /// nombre en letras latinas no desordene el resto.
@@ -175,6 +198,9 @@ Future<void> sendFromDetail(
   String? seriesId,
   int? episode,
 }) async {
+  if (handoffBlockerOf(item) == HandoffBlocker.listWithoutSource) {
+    return _explainListWithoutSource(context);
+  }
   final draft = handoffDraftOf(item,
       seriesTitle: seriesTitle, seriesId: seriesId, episode: episode);
   if (draft == null) return;
@@ -188,6 +214,11 @@ Future<void> sendFromDetail(
 Future<void> sendFromPlayer(BuildContext anchor) async {
   final route = ModalRoute.of(anchor);
   final navigator = Navigator.of(anchor, rootNavigator: true);
+  final playing = PlayerState.currentContent;
+  if (playing != null &&
+      handoffBlockerOf(playing) == HandoffBlocker.listWithoutSource) {
+    return _explainListWithoutSource(navigator.context);
+  }
   final draft = await handoffDraftOfPlaying();
   if (draft == null || !navigator.mounted) return;
   final live = draft.ref.contentType == 'live';

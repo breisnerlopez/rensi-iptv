@@ -314,7 +314,7 @@ class HandoffController extends ChangeNotifier {
     if (!playing || turn != _turn) {
       // Abrió y no reproduce (o se canceló aquí): que cierre lo suyo, para no
       // dejar dos flujos, y aquí se sigue.
-      await client.release();
+      await _releaseThere(client);
       resume();
       return HandoffLocal.noPlayback;
     }
@@ -323,6 +323,16 @@ class HandoffController extends ChangeNotifier {
       _stoppedHere = true;
     }
     return HandoffCode.opened;
+  }
+
+  /// Pide al otro que cierre lo suyo. Si contesta que vaya más despacio, se
+  /// insiste un par de veces: dejarlo abierto son dos flujos.
+  Future<void> _releaseThere(HandoffClient client) async {
+    for (var i = 0; i < 3; i++) {
+      final reply = await client.release();
+      if (reply.code != 'rate' && reply.code != HandoffCode.busy) return;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
   }
 
   /// Pregunta al destino hasta que diga que [ref] ya reproduce.
@@ -400,7 +410,7 @@ class HandoffController extends ChangeNotifier {
       await host.release(); // lo de aquí no arrancó: se cierra y allí sigue
       return HandoffLocal.noPlayback;
     }
-    await client.release(); // ahora sí suelta el otro
+    await _releaseThere(client); // ahora sí suelta el otro
     return HandoffCode.opened;
   }
 
@@ -408,7 +418,7 @@ class HandoffController extends ChangeNotifier {
       String Function(String url) urlKey) async {
     try {
       if (await _playsHere(ref, urlKey, pinFor, evenDisposed: true)) {
-        await client.release();
+        await _releaseThere(client);
       }
     } catch (_) {/* el otro sigue como estaba */}
     await client.close();

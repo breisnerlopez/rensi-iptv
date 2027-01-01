@@ -222,7 +222,12 @@ class PairDevice {
   Future<void> start() => server.startServer();
 
   CastDevice get asDevice =>
-      CastDevice(name: name, host: '127.0.0.1', port: server.port, tvId: id);
+      CastDevice(
+          name: name,
+          host: '127.0.0.1',
+          port: server.port,
+          secure: false,
+          tvId: id);
 
   HandoffClient client() => HandoffClient(
         newChannel: CastSenderChannel.new,
@@ -243,7 +248,7 @@ class PairDevice {
     String preferId = '',
     String preferName = '',
     Future<bool> Function()? playingHere,
-    Duration confirmFor = const Duration(milliseconds: 1500),
+    Duration confirmFor = const Duration(milliseconds: 1800),
   }) =>
       HandoffController(
         mode: draft == null ? HandoffMode.bring : HandoffMode.send,
@@ -257,7 +262,8 @@ class PairDevice {
         ownId: id,
         preferId: preferId,
         preferName: preferName,
-        confirmEvery: const Duration(milliseconds: 20),
+        // Por debajo del freno del otro aparato (20 órdenes por segundo).
+        confirmEvery: const Duration(milliseconds: 70),
         confirmFor: confirmFor,
         pinFor: const Duration(seconds: 2),
       );
@@ -265,8 +271,11 @@ class PairDevice {
   /// Ya conectado con [other] (como tras escribir su código una vez).
   Future<void> pairWith(PairDevice other) async {
     final c = client();
-    await c.connect(other.asDevice);
-    await c.pair(other.pin);
+    final link = await c.connect(other.asDevice);
+    if (link != HandoffLink.needsPin) throw StateError('sin canal: $link');
+    if (await c.pair(other.pin) != HandoffLink.ready) {
+      throw StateError('no se pudo conectar con ${other.name}');
+    }
     await c.close();
   }
 

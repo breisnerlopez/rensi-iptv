@@ -262,5 +262,167 @@
         "type": "String"
       }
     }
-  }
+  },
+  "env_received": "Received from {device}: {title}",
+  "@env_received": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "env_undo_how": "To undo, press and hold OK.",
+  "env_stay_here_how": "To keep it here, choose “{action}” in the menu.",
+  "@env_stay_here_how": {
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "env_undo_row": "Undo: remove what came from {device}",
+  "@env_undo_row": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_stay_here_row": "Keep it here: bring it back from {device}",
+  "@env_stay_here_row": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_blocked_list": "This playlist was loaded from a file, so another device cannot recognise it. Add it by its address to send and bring.",
+  "env_phone_title": "Connect your phone",
+  "env_phone_intro": "Control this TV from your phone: type, search and pause without the remote. The phone plays nothing and uses none of your connections.",
+  "env_phone_switch_help": "Phones you connect can control this TV, only on your home Wi-Fi.",
+  "env_phone_off": "It is turned off. Turn it on to connect a phone.",
+  "env_phone_step1": "1. Open Rensi on your phone, on this same Wi-Fi.",
+  "env_phone_step2": "2. Tap “Control the TV” and choose {tv}.",
+  "@env_phone_step2": {
+    "placeholders": {
+      "tv": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_step3": "3. Enter this code there:",
+  "env_phone_scan": "Or scan this code with your phone’s camera.",
+  "env_phone_qr_label": "QR code to connect your phone to {tv}",
+  "@env_phone_qr_label": {
+    "placeholders": {
+      "tv": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_code_spoken": "Code: {digits}",
+  "@env_phone_code_spoken": {
+    "placeholders": {
+      "digits": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_code_note": "The code changes every time a phone connects.",
+  "env_phone_no_wifi": "This TV is not on your home Wi-Fi. Connect it and try again.",
+  "env_phone_need_receive": "To connect your phone, “{setting}” must be turned on.",
+  "@env_phone_need_receive": {
+    "placeholders": {
+      "setting": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_turn_on": "Turn it on",
+  "env_phone_list": "Connected phones",
+  "env_phone_none": "No phone connected yet",
+  "env_phone_none_help": "Once you connect one with the code, it will show up here and you can forget it at any time.",
+  "env_phone_restored": "Connect your devices again",
+  "env_phone_restored_help": "Restoring a backup does not bring back connected phones and TVs: connect them again with the code.",
+  "env_phone_forget": "Forget this phone",
+  "env_device_forget": "Forget this device",
+  "env_phone_forget_title": "Forget {device}?",
+  "@env_phone_forget_title": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_forget_body": "It will stop being able to control this TV right away. To come back, it will have to connect again with the code.",
+  "env_phone_forgotten": "{device} can no longer send or bring anything here",
+  "@env_phone_forgotten": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_forget_all": "Disconnect all",
+  "env_phone_forget_all_title": "Disconnect all?",
+  "env_phone_forget_all_body": "No phone or TV will be able to control this TV until it connects again with the code.",
+  "env_phone_all_forgotten": "All disconnected",
+  "env_cancel": "Cancel",
+  "env_phone_unnamed": "Unnamed phone",
+  "env_phone_seen_now": "Last used: just now",
+  "env_phone_seen_min": "Last used: {n} min ago",
+  "@env_phone_seen_min": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "env_phone_seen_h": "Last used: {n} h ago",
+  "@env_phone_seen_h": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "env_phone_seen_on": "Last used: {date}",
+  "@env_phone_seen_on": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_kind_web": "Browser",
+  "env_phone_kind_guest": "Guest: expires at {time}",
+  "@env_phone_kind_guest": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_tvs": "Other TVs connected to this one",
+  "env_phone_connected": "Phone connected: {device}",
+  "@env_phone_connected": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_typing": "Typing from {device}…",
+  "@env_phone_typing": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_phone_status_ready": "Waiting for your phone…",
+  "env_phone_status_starting": "Getting the code ready…"
 }

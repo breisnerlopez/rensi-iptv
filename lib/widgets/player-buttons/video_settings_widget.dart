@@ -16,6 +16,7 @@ import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 import 'cinema_touch_section.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_notice.dart';
 import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 
 class VideoSettingsWidget extends StatefulWidget {
@@ -331,6 +332,7 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                   _buildExternalPlayerRow(context),
                   const SizedBox(height: 16),
                 ],
+                _buildHandoffPending(context),
                 if (PlayerState.currentContent != null &&
                     canHandoff(PlayerState.currentContent!)) ...[
                   _buildHandoffRow(context),
@@ -566,6 +568,35 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
           ),
         ),
       ),
+    );
+  }
+
+  /// «Deshacer» de lo recién recibido de otro aparato, mientras siga
+  /// disponible: el aviso no toma el foco, así que su acción se repite aquí.
+  Widget _buildHandoffPending(BuildContext context) {
+    final notices = AppHandoffNotices.instance;
+    return ValueListenableBuilder<HandoffPending?>(
+      valueListenable: notices.pending,
+      builder: (context, pending, _) {
+        if (pending == null) return const SizedBox.shrink();
+        final device = handoffName(pending.device);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: KeyedSubtree(
+            key: const ValueKey('f:reproductor:enviar-deshacer'),
+            child: _TrackItem(
+              title: pending.kind == HandoffPendingKind.undo
+                  ? context.loc.env_undo_row(device)
+                  : context.loc.env_stay_here_row(device),
+              isSelected: false,
+              onTap: () {
+                widget.onClose();
+                notices.run(pending);
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 

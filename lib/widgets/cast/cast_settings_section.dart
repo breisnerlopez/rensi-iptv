@@ -12,6 +12,7 @@ import '../../utils/responsive_helper.dart';
 import '../tv/tv_field_traversal.dart';
 import 'cast_flow.dart';
 import 'cast_receiver_runtime.dart';
+import '../../screens/devices/conectar_movil_screen.dart';
 import 'handoff_sheet.dart';
 
 class CastSettingsSection extends StatelessWidget {
@@ -96,20 +97,14 @@ class _TvCastSettings extends StatelessWidget {
               _OpenAloneTile(runtime.background),
             ],
             const _HandoffRows(),
-            _Trusted(
-              title: loc.cst_trusted_phones,
-              note: loc.cst_trusted_note,
-              onForgetAll: runtime.forgetAll,
-              entries: [
-                for (final p in phones)
-                  (
-                    p.name.isEmpty
-                        ? MaterialLocalizations.of(context)
-                            .formatMediumDate(p.pairedAt)
-                        : p.name,
-                    () => runtime.forget(p)
-                  ),
-              ],
+            // Los teléfonos (y el código para conectar otro) tienen su
+            // pantalla: aquí solo se dice cuántos hay.
+            RensiListRow(
+              key: const ValueKey('cast_connect_phone'),
+              title: loc.env_phone_title,
+              value: phones.isEmpty ? loc.cst_none_trusted : '${phones.length}',
+              chevron: true,
+              onPressed: () => openConectarMovil(context),
             ),
           ],
         );
