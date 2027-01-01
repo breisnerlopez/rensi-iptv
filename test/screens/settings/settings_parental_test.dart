@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart' show RensiSwitchMark;
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/screens/settings/settings_entry_list.dart';
 import 'package:rensi_iptv/screens/playlist_screen.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
@@ -114,6 +115,47 @@ void main() {
     expect(find.text('Activado'), findsOneWidget);
     expect(await service.hasPin(), isTrue);
     await tester.pump(const Duration(seconds: 10)); // el aviso de guardado
+  });
+
+  testWidgets('entrar a medio montar y crear el PIN: salen todas las filas',
+      (tester) async {
+    await pumpTv(tester, const SettingsScreen());
+    Set<String> rows() => {
+          for (final e in find
+              .descendant(
+                  of: find.byType(SettingsEntryList),
+                  matching: find.byType(KeyedSubtree))
+              .evaluate())
+            if ('${e.widget.key}'.contains('f:ajustes:')) '${e.widget.key}',
+        };
+    for (var i = 0; i < 20 && focusedLabel() != 'Apariencia'; i++) {
+      await down(tester);
+    }
+    while (focusedLabel() != 'Control parental') {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle(tester);
+    expect(focusedLabel(), 'PIN');
+    final before = rows();
+    await ok(tester);
+    for (var i = 0; i < 2; i++) {
+      await typePin(tester, '1234');
+    }
+    for (var i = 0; i < 80 && find.text('Activado').evaluate().isEmpty; i++) {
+      await letDataIn(tester);
+    }
+    final after = rows();
+    expect(after.length, greaterThanOrEqualTo(before.length));
+    await downTo(tester, 'Cambiar listas o copias');
+    await tester.pump(const Duration(seconds: 10)); // el aviso de guardado
+
+    // Las mismas que al volver a entrar con todo ya quieto.
+    await left(tester);
+    await up(tester);
+    await down(tester);
+    expect(after, rows());
   });
 
   testWidgets('sin PIN, lo que depende de él se salta', (tester) async {

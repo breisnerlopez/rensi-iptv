@@ -602,8 +602,8 @@ void main() {
     });
   }
 
-  // Medido con la libmpv de la app: antes de saltar `avsync` ronda 0.00001; después
-  // decae y se queda en «-0.000000», con la imagen avanzando.
+  // Medido con la libmpv de la app: tras un salto, los latidos pueden caer siempre en
+  // un fotograma con `avsync` en «-0.000000», con la imagen avanzando.
   testPlane('vídeo sano con `avsync` en 0 tras un salto: no se reabre nunca',
       (t) async {
     await openPlaying(t);
@@ -617,7 +617,7 @@ void main() {
     expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
     expect(find.byType(PlaneVideoView), findsOneWidget);
     expect(samples, greaterThan(0));
-    // El cero no se va: una escena quieta (créditos, un rótulo) tampoco cuenta.
+    // Y sigue leyéndose 0: una escena quieta (créditos, un rótulo) tampoco cuenta.
     for (var i = 0; i < 5; i++) {
       frozen = true;
       await play(t, 26);

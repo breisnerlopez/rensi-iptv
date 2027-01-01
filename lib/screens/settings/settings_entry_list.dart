@@ -20,6 +20,7 @@ class SettingsEntryList extends StatelessWidget {
     this.slot,
     this.onFocused,
     this.showGroups = true,
+    this.gradual,
   });
 
   final List<SettingsEntry> entries;
@@ -29,6 +30,9 @@ class SettingsEntryList extends StatelessWidget {
   final Widget Function(SettingsEntry entry, Widget child)? slot;
   final ValueChanged<SettingsEntry>? onFocused;
   final bool showGroups;
+
+  /// Montar las filas por tandas; quien pasa la clave puede pedir las que falten.
+  final GlobalKey<GradualColumnState>? gradual;
 
   @override
   Widget build(BuildContext context) =>
@@ -93,9 +97,64 @@ class SettingsEntryList extends StatelessWidget {
       }
       children.add(slot?.call(e, row) ?? row);
     }
+    if (gradual != null) return GradualColumn(key: gradual, children: children);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     );
   }
+}
+
+/// Columna que monta sus filas en varios cuadros. Una sección larga de Ajustes no
+/// cabe en uno en una TV lenta. Cada tanda solo cuesta lo suyo: las filas ya puestas
+/// son las mismas y no se rehacen.
+class GradualColumn extends StatefulWidget {
+  const GradualColumn({super.key, required this.children});
+
+  final List<Widget> children;
+
+  static const first = 4, more = 2;
+
+  @override
+  State<GradualColumn> createState() => GradualColumnState();
+}
+
+class GradualColumnState extends State<GradualColumn> {
+  int _shown = GradualColumn.first;
+
+  bool get growing => _shown < widget.children.length;
+
+  /// Monta ya las que falten.
+  void finish() {
+    if (growing) setState(() => _shown = widget.children.length);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _next();
+  }
+
+  @override
+  void didUpdateWidget(GradualColumn old) {
+    super.didUpdateWidget(old);
+    // Con todas puestas ya no quedan tandas: las que aparezcan después entran ya.
+    if (_shown >= old.children.length) _shown = widget.children.length;
+  }
+
+  void _next() {
+    if (!growing) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !growing) return;
+      setState(() => _shown += GradualColumn.more);
+      _next();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: widget.children.take(_shown).toList(),
+      );
 }

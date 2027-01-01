@@ -232,6 +232,7 @@ Future<T?> showRensiDialog<T>(
                             key: ValueKey('f:dialogo:$i'),
                             label: a.label,
                             style: a.style,
+                            maxLines: 2,
                             autofocus: i == first,
                             onPressed: () => Navigator.of(context).pop(a.value),
                           ),

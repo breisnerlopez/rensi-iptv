@@ -128,6 +128,8 @@ object QaBridge : Application.ActivityLifecycleCallbacks {
                         call.argument<Number>("ms")?.toLong() ?: 0,
                         result::success,
                     )
+                    "loseGlyphs" -> result.success(QaGlyphLoss.lose(call.arguments as? Int ?: 0))
+                    "lostGlyphs" -> result.success(QaGlyphLoss.report())
                     "info" -> result.success(
                         mapOf(
                             "pkg" to app.packageName,
@@ -180,6 +182,7 @@ class QaCommandReceiver : BroadcastReceiver() {
 class QaInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         (context?.applicationContext as? Application)?.let(QaBridge::install)
+        context?.let(QaGlyphLoss::install)
         return true
     }
 
