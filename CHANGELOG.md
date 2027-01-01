@@ -6,7 +6,7 @@
 * **Trakt, «Solo descargar»:** si al vincular elegiste «Solo descargar», la 2.24.1 apagaba por error «Enviar a Trakt lo que veo». Ya no ocurre, y si te pasó Rensi pregunta una vez si quieres volver a encenderlo. Lo visto mientras estuvo apagado no se envía
 * **Trakt, «Registrar lo que veo» apagado:** quien lo tenía apagado podía quedar con el envío encendido al restaurar una copia o al vincular Trakt. Corregido
 * **Al saltar dentro de una película,** la imagen ya no se congela un instante ni se reabre
-* **TV en vivo, cortes de conexión:** si el servidor deja de contestar, Rensi avisa «Se perdió la conexión. Reintentando…» y el canal vuelve solo. Solo se detiene si el proveedor rechaza el acceso; un canal que no existe acaba en error con «Intentar de nuevo»
+* **TV en vivo, cortes de conexión:** si el servidor deja de contestar, Rensi avisa «Se perdió la conexión. Reintentando…» y el canal vuelve solo. Solo se detiene si el proveedor rechaza el acceso; un canal que no existe acaba en error con «Intentar de nuevo» <!-- CONFIRMAR: el último commit de fix/directo-avisos (401 y canal inexistente) sin fusionar -->
 * **TV en vivo, canales mudos:** si la imagen llega sin audio, lo dice: «Sin sonido en esta emisión»
 * **Películas y series:** ante un error temporal, Rensi reintenta sola y conserva el punto <!-- CONFIRMAR: fix/vod-reintentos no está en origin ni fusionada -->
 * **Inicio:** las filas aparecen según llegan, y con la actualización manual ya no dice que la lista está vacía
