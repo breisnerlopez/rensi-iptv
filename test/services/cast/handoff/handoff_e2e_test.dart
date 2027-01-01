@@ -725,9 +725,11 @@ void main() {
       await client.connect(salon.asDevice);
       await client.pair('111111');
       salon.host.stuck = true;
+      // Por debajo del freno del receptor (20 órdenes por segundo): a 20 ms
+      // la petición de soltar podía caer en el freno (`rate`) y no llegar.
       final r = await client.push(_movie(),
-          confirmWithin: const Duration(milliseconds: 200),
-          every: const Duration(milliseconds: 20));
+          confirmWithin: const Duration(milliseconds: 400),
+          every: const Duration(milliseconds: 70));
       expect(r.code, HandoffCode.timeout);
       expect(salon.host.released, 1);
       await client.close();

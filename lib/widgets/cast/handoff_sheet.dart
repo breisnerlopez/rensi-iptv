@@ -356,6 +356,14 @@ HandoffController _appController(
       preferName: preferName,
     );
 
+/// Quién escucha cómo acabó un «Pasar a la otra TV» (tema `notice`): los
+/// mismos que pueden pedirlo — miembros (la página y la app; la visita no)
+/// con permiso de manejar — y solo con los dos interruptores encendidos.
+bool handoffNoticeAllows(CommandContext c, {required bool on}) =>
+    on &&
+    CommandRoles.members.contains(c.role) &&
+    c.can(HubPermission.control);
+
 bool _sendAreaAdded = false;
 CastReceiverRuntime? _sendRuntime;
 
@@ -374,8 +382,8 @@ void registerHandoffSendArea() {
   CastReceiverRuntime.beforeStart.add((runtime) {
     _sendRuntime = runtime;
     // Cómo acabó un `parental`: solo a quien puede manejar.
-    AppCommands.instance.events.define(HubTopic.notice,
-        (c) => on() && c.can(HubPermission.control));
+    AppCommands.instance.events
+        .define(HubTopic.notice, (c) => handoffNoticeAllows(c, on: on()));
   });
   HandoffIdentity? identity;
   final host = HandoffRemoteSend(

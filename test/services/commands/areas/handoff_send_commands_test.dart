@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/handoff_send_commands.dart';
+import 'package:rensi_iptv/services/local_hub/hub_events.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart' show handoffNoticeAllows;
 
 class _Host implements HandoffSendHost {
   List<HandoffSendTarget> list = [
@@ -171,6 +173,55 @@ void main() {
       expect((await call(name, {'id': id}, _guest)).ok, isFalse, reason: name);
     }
     expect(host.sent, isEmpty);
+  });
+
+  group('aviso de cómo acabó (tema notice)', () {
+    test('lo recibe la página (papel web miembro) y la app; la visita no',
+        () {
+      expect(handoffNoticeAllows(_web, on: true), isTrue);
+      expect(handoffNoticeAllows(_device, on: true), isTrue);
+      expect(handoffNoticeAllows(_guest, on: true), isFalse);
+    });
+
+    test('sin permiso de manejar o con un interruptor apagado, nadie', () {
+      expect(handoffNoticeAllows(_sendOnly, on: true), isFalse);
+      expect(handoffNoticeAllows(_web, on: false), isFalse);
+    });
+
+    test('por el cable de avisos: la página suscrita lo recibe tal cual, la '
+        'visita no puede suscribirse', () async {
+      final events = registry.events
+        ..define(HubTopic.notice, (c) => handoffNoticeAllows(c, on: on));
+      final got = <Map<String, dynamic>>[];
+      expect(
+          events.subscribe(Object(), _web, (topic, data) async => got.add(data),
+              [HubTopic.notice]),
+          isTrue);
+      expect(
+          events.subscribe(Object(), _guest, (topic, data) async => got.add(data),
+              [HubTopic.notice]),
+          isFalse);
+      await events.publish(
+          HubTopic.notice,
+          (_) => {
+                'kind': HandoffSendCode.noticeKind,
+                'code': HandoffSendCode.moved,
+                'name': 'Dormitorio',
+              });
+      expect(got, [
+        {'kind': 'handoff', 'code': 'moved', 'name': 'Dormitorio'}
+      ]);
+      // Apagado el interruptor, el siguiente aviso ya no sale.
+      on = false;
+      await events.publish(
+          HubTopic.notice,
+          (_) => {
+                'kind': HandoffSendCode.noticeKind,
+                'code': HandoffSendCode.parentalTimeout,
+                'name': 'Dormitorio',
+              });
+      expect(got, hasLength(1));
+    });
   });
 
   test('el id es opaco: ni el identificador del aparato ni nada reversible a '
