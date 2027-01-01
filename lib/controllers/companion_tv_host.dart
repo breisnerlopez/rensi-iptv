@@ -27,18 +27,62 @@ import '../services/cast/cast_privacy.dart';
 import '../services/commands/app_commands.dart';
 import '../services/commands/areas/companion_commands.dart';
 import '../services/event_bus.dart';
+import '../services/local_hub/hub_events.dart';
 import '../services/parental_categories.dart';
 import '../services/player_state.dart';
 import '../services/watch_history_service.dart';
 import '../utils/navigate_by_content_type.dart';
+import '../widgets/cast/cast_receiver_runtime.dart';
 import '../widgets/cast/cast_remote_input.dart';
 import '../widgets/cast/handoff_host.dart';
 import '../widgets/player-buttons/video_next_episode_widget.dart'
     show hasNextEpisode;
 
+bool _areaAdded = false;
+StreamSubscription<void>? _textChanges;
+Timer? _textDebounce;
+
+/// Apunta las órdenes del compañero en el receptor de la TV. Se llama UNA vez
+/// al arrancar la app, antes de `CastReceiverRuntime.instance.ensureStarted()`;
+/// el receptor las instala en cada arranque suyo.
+///
+/// También empieza a avisar a los móviles suscritos de qué campo de texto
+/// tiene el foco (tema `text`).
+void registerCompanionArea() {
+  if (_areaAdded) return;
+  _areaAdded = true;
+  CastReceiverRuntime.areas.add(CommandArea(
+    CompanionCommands.names,
+    () => appCompanionCommands(
+        enabled: () => CastReceiverRuntime.instance.companionOn),
+  ));
+  publishTextChanges();
+}
+
+/// Avisa del campo enfocado cada vez que cambia (otro campo, o lo escrito con
+/// el mando). De una clave solo sale que lo es, nunca su contenido.
+void publishTextChanges({AppCommands? commands}) {
+  RemoteTextTargets.fallback ??= focusedTextTarget;
+  void publish() {
+    _textDebounce?.cancel();
+    _textDebounce = Timer(const Duration(milliseconds: 120), () {
+      if (AppLock.locked.value) return;
+      final events = (commands ?? AppCommands.instance).events;
+      if (!events.hasSubscribers(HubTopic.text)) return;
+      unawaited(events.publish(
+          HubTopic.text, (_) => textStateOf(RemoteTextTargets.current)));
+    });
+  }
+
+  unawaited(_textChanges?.cancel());
+  _textChanges = RemoteTextTargets.changes.listen((_) => publish());
+  // El foco que pasa a (o sale de) un campo de texto corriente.
+  FocusManager.instance.removeListener(RemoteTextTargets.notifyChanged);
+  FocusManager.instance.addListener(RemoteTextTargets.notifyChanged);
+}
+
 /// Las órdenes del compañero con la app de verdad debajo. [enabled] es el
-/// interruptor de Ajustes. Quien arranca el servicio las registra con
-/// `AppCommands.instance..unregister(CompanionCommands.names)..registerAll(…)`.
+/// interruptor de Ajustes.
 List<AppCommand> appCompanionCommands({bool Function()? enabled}) {
   RemoteTextTargets.fallback ??= focusedTextTarget;
   return companionCommands(
@@ -229,10 +273,13 @@ class AppSearchHost implements SearchHost {
   AppSearchHost({
     HandoffCatalog catalog = const HandoffCatalog(),
     NavigatorState? Function()? navigator,
+    HandoffHost? handoff,
   })  : _c = _Catalog(catalog),
+        _handoff = handoff,
         _navigator = navigator ?? (() => appNavigatorKey.currentState);
 
   final _Catalog _c;
+  final HandoffHost? _handoff;
   final NavigatorState? Function() _navigator;
 
   @override
@@ -299,6 +346,19 @@ class AppSearchHost implements SearchHost {
           entry,
     ];
   }
+
+  @override
+  Future<String> watch(
+    HandoffRef ref, {
+    required int posMs,
+    required String Function(String url) urlKey,
+    String from = '',
+  }) =>
+      // El mismo camino que «Enviar a…» entre TV: resuelve con la lista de
+      // aquí, respeta el control parental y el bloqueo, cierra lo que hubiera
+      // (una sola conexión) y avisa en pantalla de quién lo manda.
+      (_handoff ?? AppHandoffHost.instance)
+          .open(ref, posMs: posMs, urlKey: urlKey, from: from);
 
   @override
   Future<String> showDetail(
@@ -504,6 +564,10 @@ class AppPlaybackHost implements PlaybackHost {
       saved: saved,
     );
   }
+
+  @override
+  Future<void> stop({String to = ''}) =>
+      (_handoff ?? AppHandoffHost.instance).release(to: to);
 
   @override
   void toggle({bool? play}) {

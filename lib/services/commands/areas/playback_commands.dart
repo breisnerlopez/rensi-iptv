@@ -1,6 +1,5 @@
 // Manejar lo que se ve en la TV: estado, pausa, salto, siguiente episodio,
-// audio, subtítulos y velocidad. Dejar de ver es `player.release`
-// (handoff_commands.dart).
+// audio, subtítulos, velocidad y dejar de ver.
 //
 // Las pistas viajan como datos (código de idioma, título propio, canales,
 // códec): el nombre legible lo compone cada cara en su idioma.
@@ -116,6 +115,10 @@ abstract class PlaybackHost {
   void toggle({bool? play});
   void seekTo(int ms);
 
+  /// Cierra lo que se ve y suelta su conexión con el proveedor. [to] es quien
+  /// lo pide, para decirlo en pantalla.
+  Future<void> stop({String to = ''});
+
   /// Pasa al siguiente episodio. false = no hay.
   bool next();
   PlaybackTracks get tracks;
@@ -154,8 +157,12 @@ abstract final class PlaybackCommands {
   /// `{x}` en centésimas (100 = normal) → `{}` · error `live`, `bad`.
   static const speed = 'player.speed';
 
+  /// Deja de ver: cierra el reproductor de la TV → `{}`. Lo mismo que
+  /// `player.release`, con el interruptor de «Conectar el móvil».
+  static const stop = 'player.stop';
+
   static const names = [
-    state, toggle, seek, next, tracks, audio, subtitle, speed //
+    state, toggle, seek, next, stop, tracks, audio, subtitle, speed //
   ];
 
   /// Velocidades admitidas, en centésimas.
@@ -219,6 +226,16 @@ List<AppCommand> playbackCommands(PlaybackHost host) {
         return host.next()
             ? const CommandResult.ok()
             : const CommandResult.error(CompanionCode.last);
+      },
+    ),
+    AppCommand(
+      name: PlaybackCommands.stop,
+      // Cerrar lo que ve otro no es cosa de una visita.
+      roles: CommandRoles.members,
+      run: (c, _) async {
+        if (!host.active) return nothing;
+        await host.stop(to: c.deviceName);
+        return const CommandResult.ok();
       },
     ),
     AppCommand(

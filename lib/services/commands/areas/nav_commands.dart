@@ -32,9 +32,9 @@ abstract final class NavCommands {
 }
 
 List<AppCommand> navCommands(NavHost host) => [
+      // Recorrer la app es ver historial y ajustes: no para una visita.
       AppCommand(
         name: NavCommands.key,
-        // Recorrer la app es ver historial y ajustes: no para una visita.
         roles: CommandRoles.members,
         args: const {'key': CommandArg(ArgType.string, required: true, max: 8)},
         run: (c, a) {

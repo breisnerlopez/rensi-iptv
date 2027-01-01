@@ -169,6 +169,28 @@ class FakeCatalog implements SearchHost, LibraryHost {
   Future<List<CatalogEntry>?> episodes(ShowKey show) async =>
       show.source == source ? episodesOf[show.id] : null;
 
+  final watched = <({HandoffRef ref, int posMs, String from})>[];
+  String watchCode = SearchCommands.opened;
+  Duration watchDelay = Duration.zero;
+
+  @override
+  Future<String> watch(HandoffRef ref,
+      {required int posMs,
+      required String Function(String url) urlKey,
+      String from = ''}) async {
+    if (watchDelay > Duration.zero) await Future<void>.delayed(watchDelay);
+    if (!hasSource) return CompanionCode.noSource;
+    if (ref.source != source) return CompanionCode.noSource;
+    if (!_known(CatalogKey.ref(ref))) return CompanionCode.notFound;
+    if (watchCode == SearchCommands.opened) {
+      watched.add((ref: ref, posMs: posMs, from: from));
+      onWatch?.call(ref, posMs);
+    }
+    return watchCode;
+  }
+
+  void Function(HandoffRef ref, int posMs)? onWatch;
+
   @override
   Future<String> showDetail(CatalogKey key, String Function(String url) urlKey,
       {String from = ''}) async {
@@ -253,6 +275,9 @@ class FakePlayer implements PlaybackHost {
   String subtitle = '';
   final log = <String>[];
 
+  /// Lo que se mandó a ver; null = el episodio [index] de la serie.
+  HandoffRef? nowRef;
+
   @override
   bool get active => on;
 
@@ -263,7 +288,9 @@ class FakePlayer implements PlaybackHost {
   Future<PlaybackSnapshot?> snapshot(
       String Function(String url) urlKey) async {
     if (!on) return null;
-    final ref = private ? null : episodeRef('e${index + 1}', 1, index + 1);
+    final ref = private
+        ? null
+        : (nowRef ?? episodeRef('e${index + 1}', 1, index + 1));
     return PlaybackSnapshot(
       playing: playing,
       posMs: live ? 0 : posMs,
@@ -278,6 +305,16 @@ class FakePlayer implements PlaybackHost {
       ref: ref,
       saved: ref == null ? null : false,
     );
+  }
+
+  int stopped = 0;
+  String stoppedBy = '';
+
+  @override
+  Future<void> stop({String to = ''}) async {
+    on = false;
+    stopped++;
+    stoppedBy = to;
   }
 
   @override
@@ -356,6 +393,17 @@ class FakeTv {
   final player = FakePlayer();
   bool switchOn = true;
   bool locked = false;
+
+  FakeTv() {
+    // Lo que se manda a ver, se ve.
+    catalog.onWatch = (ref, posMs) {
+      player
+        ..on = true
+        ..playing = true
+        ..nowRef = ref
+        ..posMs = posMs;
+    };
+  }
 
   late final commands = companionCommands(
     CompanionHosts(

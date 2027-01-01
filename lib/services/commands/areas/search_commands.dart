@@ -6,6 +6,7 @@
 // proveedor. Lo que el control parental oculta no sale.
 //
 // Dart puro (sin Flutter).
+import '../../cast/cast_handoff.dart';
 import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
 import 'companion_commands.dart';
@@ -33,6 +34,16 @@ abstract class SearchHost {
   /// lista activa de la TV.
   Future<List<CatalogEntry>?> episodes(ShowKey show);
 
+  /// «Ver en la TV»: abre [ref] aquí, sustituyendo lo que hubiera. Devuelve
+  /// `opened` o por qué no (`parental`, `not_found`, `no_source`,
+  /// `other_source`, `rejected`).
+  Future<String> watch(
+    HandoffRef ref, {
+    required int posMs,
+    required String Function(String url) urlKey,
+    String from = '',
+  });
+
   /// Abre en la TV la ficha de [key]. Devuelve `opened` o un código de
   /// [CompanionCode] (`not_found`, `parental`, `in_player`, `no_source`).
   Future<String> showDetail(
@@ -51,14 +62,47 @@ abstract final class SearchCommands {
   /// `in_player`, `no_source`.
   static const detail = 'item.detail';
 
-  static const names = [query, episodes, detail];
+  /// «Ver en la TV»: `{ref, pos?}` → `{code: opened}` · error `parental`,
+  /// `no_source`, `other_source`, `not_found`, `rejected`, `busy`. Hace lo
+  /// mismo que `item.open`, con el interruptor de «Conectar el móvil».
+  static const watch = 'item.watch';
+
+  static const names = [query, episodes, detail, watch];
 
   static const types = {CatalogEntry.vod, CatalogEntry.show, CatalogEntry.live};
   static const maxLimit = 40;
   static const opened = 'opened';
 }
 
-List<AppCommand> searchCommands(SearchHost host) => [
+List<AppCommand> searchCommands(SearchHost host) {
+  // De una en una: dos a la vez dejarían dos reproductores (dos conexiones).
+  var opening = false;
+  return [
+      AppCommand(
+        name: SearchCommands.watch,
+        roles: CommandRoles.everyone,
+        args: const {
+          'ref': CommandArg(ArgType.map, required: true, max: 16),
+          'pos': CommandArg(ArgType.integer),
+        },
+        run: (c, a) async {
+          final ref = HandoffRef.fromJson(wireMap(a['ref']));
+          if (ref == null) return const CommandResult.error(CommandError.bad);
+          if (opening) return const CommandResult.error(HandoffCode.busy);
+          opening = true;
+          try {
+            final code = await host.watch(ref,
+                posMs: wireInt(a['pos']).clamp(0, 1 << 40),
+                urlKey: urlKeyOf(c),
+                from: c.deviceName);
+            return code == SearchCommands.opened
+                ? const CommandResult.ok({'code': SearchCommands.opened})
+                : CommandResult.error(code);
+          } finally {
+            opening = false;
+          }
+        },
+      ),
       AppCommand(
         name: SearchCommands.query,
         roles: CommandRoles.everyone,
@@ -107,9 +151,9 @@ List<AppCommand> searchCommands(SearchHost host) => [
           return CommandResult.ok({'items': entriesToWire(items)});
         },
       ),
+      // Mueve la pantalla de la TV: no para una visita.
       AppCommand(
         name: SearchCommands.detail,
-        // Mueve la pantalla de la TV: no para una visita.
         roles: CommandRoles.members,
         args: CatalogKey.args,
         run: (c, a) async {
@@ -123,3 +167,4 @@ List<AppCommand> searchCommands(SearchHost host) => [
         },
       ),
     ];
+}

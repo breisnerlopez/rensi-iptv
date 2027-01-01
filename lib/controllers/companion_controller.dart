@@ -12,6 +12,7 @@
 //
 // Dart puro salvo ChangeNotifier.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -19,7 +20,6 @@ import '../services/cast/cast_handoff.dart';
 import '../services/cast/cast_sender_channel.dart' show CastDevice;
 import '../services/commands/app_commands.dart' show CommandError;
 import '../services/commands/areas/companion_commands.dart';
-import '../services/commands/areas/handoff_commands.dart';
 import '../services/local_hub/hub_client.dart';
 import 'companion_models.dart';
 
@@ -388,6 +388,28 @@ class CompanionController extends ChangeNotifier {
     _listen(client);
     _set(CompanionPhase.ready);
     unawaited(_poll());
+    unawaited(_subscribe(client));
+  }
+
+  bool _subscribed = false;
+
+  /// Pide a la TV que avise de lo que cambia; si no sabe, se sigue
+  /// preguntando cada [pollEvery].
+  Future<void> _subscribe(HubClient client) async {
+    final r = await _call(
+        client,
+        'events.subscribe',
+        const {
+          'topics': ['player', 'text']
+        },
+        fastReply);
+    if (!identical(client, _client) || _disposed) return;
+    _subscribed = r.ok;
+    if (r.ok) {
+      _poller?.cancel();
+      _poller = null;
+      _syncPolling();
+    }
   }
 
   /// El código que enseña la TV.
@@ -433,11 +455,21 @@ class CompanionController extends ChangeNotifier {
       final d = Map<String, dynamic>.from(data);
       switch (e['ev']) {
         case 'player':
-          _takePlayer(d['code'] == CompanionCode.nothing ? null : d);
-          _notify();
+          // El aviso dice que algo cambió y lo esencial; lo demás (si hay
+          // siguiente, si está guardado) se pregunta.
+          final p = _player;
+          if (d.isEmpty || d['code'] == CompanionCode.nothing) {
+            if (_takePlayer(null)) _notify();
+          } else if (p != null && _held == null) {
+            _player = p.copyWith(
+              playing: d['playing'] is bool ? d['playing'] as bool : null,
+              posMs: d['pos'] is num ? (d['pos'] as num).toInt() : null,
+            );
+            _notify();
+          }
+          unawaited(_poll());
         case 'text':
-          _takeText(d, fromTv: true);
-          _notify();
+          if (!_typingNow && _takeText(d, fromTv: true)) _notify();
       }
     });
   }
@@ -457,6 +489,7 @@ class CompanionController extends ChangeNotifier {
     _textKnown = false;
     _player = null;
     _playerKnown = false;
+    _subscribed = false;
     await events?.cancel();
     await client?.close();
   }
@@ -597,82 +630,113 @@ class CompanionController extends ChangeNotifier {
       _poller?.cancel();
       _poller = null;
     } else {
-      _poller ??= Timer.periodic(pollEvery, (_) => unawaited(_poll()));
+      // Con avisos de la TV basta con comprobar de vez en cuando que sigue ahí.
+      _poller ??= Timer.periodic(_subscribed ? pollEvery * 3 : pollEvery,
+          (_) => unawaited(_poll()));
     }
   }
 
-  bool _polling = false;
-  DateTime _lastTyped = DateTime.fromMillisecondsSinceEpoch(0);
+  /// El sondeo en curso, si lo hay.
+  Future<void>? _polling;
+
+  /// Corre mientras se está escribiendo (y un poco después).
+  Timer? _typedRecently;
 
   bool get _typingNow =>
-      _pendingText != null ||
-      _sendingText ||
-      DateTime.now().difference(_lastTyped) < const Duration(seconds: 2);
+      _pendingText != null || _sendingText || _typedRecently != null;
 
-  Future<void> _poll() async {
-    if (_polling || _phase != CompanionPhase.ready) return;
-    _polling = true;
-    try {
+  /// Pregunta a la TV qué se ve y qué campo tiene. Uno a la vez: si ya hay
+  /// uno en marcha, es ese.
+  Future<void> _poll() {
+    if (_phase != CompanionPhase.ready) return Future.value();
+    return _polling ??= _doPoll().whenComplete(() => _polling = null);
+  }
+
+  Future<void> _doPoll() async {
+    {
+      var changed = false;
       final state = await send(PlaybackCommands.state, const {}, true);
       if (_phase != CompanionPhase.ready) return;
       if (state.ok) {
-        _takePlayer(state.data);
+        changed = _takePlayer(state.data);
       } else if (state.error == CompanionCode.nothing) {
-        _takePlayer(null);
+        changed = _takePlayer(null);
       }
       // Mientras se escribe manda el móvil: no se pisa con lo que diga la TV.
       if (!_typingNow) {
         final text = await send(TextCommands.state, const {}, true);
-        if (text.ok && !_typingNow) _takeText(text.data, fromTv: true);
+        if (text.ok && !_typingNow) {
+          changed = _takeText(text.data, fromTv: true) || changed;
+        }
       }
-      _notify();
-    } finally {
-      _polling = false;
+      // Solo si algo cambió: una pantalla quieta no se repinta cada segundo.
+      if (changed) _notify();
     }
   }
 
   /// Pregunta ya (tras una orden que cambia lo que se ve).
-  Future<void> refresh() => _poll();
+  Future<void> refresh() async {
+    // El que estuviera en marcha pudo preguntar antes del cambio.
+    await _polling;
+    await _poll();
+  }
 
-  DateTime _playerHeld = DateTime.fromMillisecondsSinceEpoch(0);
+  /// Corre justo después de pulsar: lo que diga la TV puede ser de antes.
+  Timer? _held;
 
-  void _takePlayer(Map<String, dynamic>? wire) {
+  String _playerSeen = '';
+
+  /// Apunta lo que se ve. true si cambió algo que se pinta.
+  bool _takePlayer(Map<String, dynamic>? wire) {
+    final first = !_playerKnown;
     _playerKnown = true;
     if (wire == null) {
+      final had = _player != null;
       _player = null;
-      return;
+      _playerSeen = '';
+      return had || first;
     }
     final next = TvPlayer.fromWire(wire);
     // Justo después de pulsar, lo que diga la TV puede ser de antes.
-    final held = DateTime.now().isBefore(_playerHeld);
+    final held = _held != null;
     final old = _player;
     _player = held && old != null
         ? next.copyWith(playing: old.playing, posMs: old.posMs, rate: old.rate)
         : next;
+    final seen = held ? _playerSeen : jsonEncode(wire);
+    final changed = seen != _playerSeen || old == null;
+    _playerSeen = seen;
+    return changed || first;
   }
 
-  void _hold() =>
-      _playerHeld = DateTime.now().add(const Duration(milliseconds: 1200));
+  void _hold() {
+    _held?.cancel();
+    _held = Timer(const Duration(milliseconds: 1200), () => _held = null);
+  }
 
-  void _takeText(Map<String, dynamic> wire, {required bool fromTv}) {
+  /// Apunta el campo de la TV. true si cambió.
+  bool _takeText(Map<String, dynamic> wire, {required bool fromTv}) {
     final next = TvTextField.fromWire(wire);
     final old = _text;
+    final first = !_textKnown;
     _textKnown = true;
     _text = next;
-    if (fromTv &&
-        (next == null) != (old == null) ||
+    final changed = (next == null) != (old == null) ||
         next != null &&
-            (!next.sameFieldAs(old) || next.value != old?.value)) {
-      _textRevision++;
-    }
+            (!next.sameFieldAs(old) ||
+                next.value != old?.value ||
+                next.canSubmit != old?.canSubmit ||
+                next.maxLength != old?.maxLength);
+    if (fromTv && changed) _textRevision++;
+    return changed || first;
   }
 
   // ── Escribir ──────────────────────────────────────────────────────────────
 
   String? _pendingText;
   bool _sendingText = false;
+  /// Corre entre un envío y el siguiente ([typingGap], o más si la TV frenó).
   Timer? _typing;
-  DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
   String? _typeError;
 
   /// Por qué no llegó lo último escrito (`no_field`, `secret`, `locked`…), o
@@ -686,21 +750,25 @@ class CompanionController extends ChangeNotifier {
   /// último: lo intermedio se puede saltar.
   void type(String value) {
     _pendingText = value;
-    _lastTyped = DateTime.now();
+    _typedRecently?.cancel();
+    _typedRecently =
+        Timer(const Duration(seconds: 2), () => _typedRecently = null);
     _pumpText();
   }
 
   void _pumpText() {
     if (_sendingText || _pendingText == null || _disposed) return;
-    final wait = typingGap - DateTime.now().difference(_lastSent);
-    if (wait > Duration.zero) {
-      _typing ??= Timer(wait, () {
-        _typing = null;
-        _pumpText();
-      });
-      return;
-    }
+    // Dentro de la pausa entre envíos: saldrá al acabar.
+    if (_typing != null) return;
     unawaited(_sendText());
+  }
+
+  void _gap(Duration wait) {
+    _typing?.cancel();
+    _typing = Timer(wait, () {
+      _typing = null;
+      _pumpText();
+    });
   }
 
   Future<void> _sendText() async {
@@ -708,7 +776,7 @@ class CompanionController extends ChangeNotifier {
     if (value == null) return;
     _pendingText = null;
     _sendingText = true;
-    _lastSent = DateTime.now();
+    _gap(typingGap);
     final reply = await send(TextCommands.set, {'value': value}, true);
     _sendingText = false;
     if (_disposed) return;
@@ -729,7 +797,7 @@ class CompanionController extends ChangeNotifier {
     } else if (reply.error == CommandError.rate) {
       // El freno de la TV: se espera y se manda lo último.
       _pendingText ??= value;
-      _lastSent = DateTime.now().add(const Duration(milliseconds: 1500));
+      _gap(const Duration(milliseconds: 1500));
     } else if (reply.error == CompanionLocal.unreachable ||
         reply.error == CompanionLocal.timeout) {
       // Se conserva para cuando vuelva la conexión.
@@ -757,7 +825,8 @@ class CompanionController extends ChangeNotifier {
     _typing = null;
     for (var i = 0; i < 40 && (_sendingText || _pendingText != null); i++) {
       if (!_sendingText) {
-        _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
+        _typing?.cancel();
+        _typing = null;
         await _sendText();
       } else {
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -811,7 +880,7 @@ class CompanionController extends ChangeNotifier {
 
   /// Deja de ver en la TV (suelta su conexión con el proveedor).
   Future<TvReply> stop() async {
-    final r = await send(HandoffCommands.release);
+    final r = await send(PlaybackCommands.stop);
     if (r.ok) {
       _player = null;
       _notify();
@@ -845,7 +914,7 @@ class CompanionController extends ChangeNotifier {
   Future<TvReply> watch(TvEntry entry, {bool resume = true}) async {
     final ref = entry.ref;
     if (ref == null) return const TvReply.error(CommandError.bad);
-    final r = await send(HandoffCommands.open, {
+    final r = await send(SearchCommands.watch, {
       'ref': ref.toJson(),
       if (resume && entry.posMs > 0) 'pos': entry.posMs,
     });
@@ -977,7 +1046,7 @@ class CompanionController extends ChangeNotifier {
   }
 
   Future<String> _finishMove(_Move move, int turn) async {
-    final opened = TvReply.fromResult(await move.to.call(HandoffCommands.open, {
+    final opened = TvReply.fromResult(await move.to.call(SearchCommands.watch, {
       'ref': move.ref.toJson(),
       if (move.posMs > 0) 'pos': move.posMs,
     }).timeout(slowReply,
@@ -1001,7 +1070,7 @@ class CompanionController extends ChangeNotifier {
     if (opened.ok) {
       try {
         await move.from
-            .call(HandoffCommands.release)
+            .call(PlaybackCommands.stop)
             .timeout(fastReply, onTimeout: () => const {});
       } catch (_) {/* si no contesta, ya la sustituyó la otra */}
     }
@@ -1022,6 +1091,8 @@ class CompanionController extends ChangeNotifier {
     _turn++;
     _poller?.cancel();
     _typing?.cancel();
+    _typedRecently?.cancel();
+    _held?.cancel();
     unawaited(_events?.cancel());
     unawaited(_client?.close());
     unawaited(_move?.from.close());

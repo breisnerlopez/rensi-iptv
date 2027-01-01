@@ -7,6 +7,9 @@ import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/companion_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
+import 'package:rensi_iptv/services/local_hub/hub_events.dart';
 import 'package:rensi_iptv/services/local_hub/hub_client.dart';
 
 import 'companion_fakes.dart';
@@ -37,6 +40,7 @@ class TvDevice {
   }) {
     registry
       ..registerAll(app.commands)
+      ..registerAll(eventCommands(registry.events))
       ..registerAll(extra);
     _maxPerSecond = maxCallsPerSecond;
     _maxPerMinute = maxCallsPerMinute;
@@ -81,7 +85,10 @@ class TvDevice {
                   face: CommandFace.app,
                   deviceId: e.peer.hello?.deviceId ?? '',
                   deviceName: e.peer.name,
-                  urlKey: e.urlKey),
+                  urlKey: e.urlKey,
+                  connection: e.peer.socket,
+                  send: (event, data) async =>
+                      server?.sendEvent(e.peer.socket, event, data)),
               e.name,
               e.args))
           .toJson());
@@ -96,6 +103,17 @@ class TvDevice {
       await server?.sendEvent(ws, event, data);
     }
   }
+
+  /// Como hace la app: avisa a los suscritos del campo con el foco.
+  Future<void> publishText() => registry.events
+      .publish(HubTopic.text, (_) => textStateOf(app.field?.target));
+
+  /// Y de lo que se ve (o de que ya no se ve nada).
+  Future<void> publishPlayer() =>
+      registry.events.publish(HubTopic.player, (c) async {
+        final s = await app.player.snapshot((_) => '');
+        return s == null ? const {} : {...s.toWire(), 'playing': s.playing};
+      });
 
   /// «Olvidar este móvil» en la TV.
   void forgetAll() {

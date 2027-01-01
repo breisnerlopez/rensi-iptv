@@ -6,7 +6,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/cast/cast_handoff.dart';
-import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/app_commands.dart'
+    show CommandError;
 import 'package:rensi_iptv/services/commands/areas/companion_commands.dart';
 import 'package:rensi_iptv/services/local_hub/hub_client.dart';
 
@@ -100,21 +101,19 @@ void main() {
 
   test('buscar y «Ver en la TV» con la referencia que devuelve la TV',
       () async {
-    tv.registry.register(AppCommand(
-      name: 'item.open',
-      roles: CommandRoles.everyone,
-      run: (c, a) => HandoffRef.fromJson(
-                  (a['ref'] as Map).cast<String, dynamic>()) ==
-              null
-          ? const CommandResult.error(CommandError.bad)
-          : const CommandResult.ok({'code': 'opened'}),
-    ));
     final c = await paired();
     final found =
         await c.call(SearchCommands.query, {'q': 'dune', 'type': 'vod'});
     final first = ((found['r'] as Map)['items'] as List).first as Map;
-    final opened = await c.call('item.open', {'ref': first['ref']});
+    final opened =
+        await c.call(SearchCommands.watch, {'ref': first['ref'], 'pos': 5000});
     expect(opened['ok'], isTrue);
+    expect(tv.app.catalog.watched.single.ref.id, '4711');
+    expect(tv.app.catalog.watched.single.from, 'Pixel de prueba');
+    final now = await c.call(PlaybackCommands.state);
+    expect((now['r'] as Map)['title'], 'Dune');
+    expect((await c.call(PlaybackCommands.stop))['ok'], isTrue);
+    expect(tv.app.player.stoppedBy, 'Pixel de prueba');
   });
 
   test('reproducción: estado, pausa, salto y siguiente', () async {
@@ -145,6 +144,7 @@ void main() {
       SearchCommands.query: {'q': '*', 'type': 'vod', 'limit': 40},
       SearchCommands.episodes: {'show': show},
       SearchCommands.detail: {'show': show},
+      SearchCommands.watch: {'ref': movieRef('10', '').toJson()},
       LibraryCommands.continueWatching: {},
       LibraryCommands.later: {},
       LibraryCommands.save: {'ref': movieRef().toJson(), 'on': true},
@@ -157,9 +157,12 @@ void main() {
       PlaybackCommands.audio: {'id': '2'},
       PlaybackCommands.subtitle: {'id': '3'},
       PlaybackCommands.speed: {'x': 125},
+      PlaybackCommands.stop: {},
     };
     expect(calls.keys.toSet(), CompanionCommands.names.toSet());
     for (final e in calls.entries) {
+      // Sin prisa: la TV frena a quien pide más de 20 órdenes por segundo.
+      await Future<void>.delayed(const Duration(milliseconds: 60));
       final r = await c.call(e.key, e.value);
       expect(r['ok'], isTrue, reason: '${e.key}: $r');
       final wire = jsonEncode(r);
@@ -185,7 +188,8 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     final r = await c.call(PlaybackCommands.state);
     expect(r['ok'], isFalse);
-    expect(r['e'], HandoffCode.unreachable);
+    // Según pille el corte: canal ya cerrado, o la orden sin respuesta.
+    expect(r['e'], anyOf(HandoffCode.unreachable, HandoffCode.timeout));
     final again = tv.client(trust);
     open.add(again);
     expect(await again.connect(tv.asDevice), HubLink.needsPin,

@@ -57,6 +57,7 @@ void main() {
           containsAll([
             TextCommands.state, TextCommands.set, TextCommands.submit, //
             SearchCommands.query, SearchCommands.episodes,
+            SearchCommands.watch,
             PlaybackCommands.state, PlaybackCommands.toggle,
             PlaybackCommands.seek, PlaybackCommands.next,
           ]));
@@ -67,6 +68,7 @@ void main() {
         LibraryCommands.later,
         LibraryCommands.save,
         LibraryCommands.saved,
+        PlaybackCommands.stop,
         PlaybackCommands.tracks,
         PlaybackCommands.audio,
         PlaybackCommands.subtitle,
@@ -114,6 +116,7 @@ void main() {
           'show': {'sid': '77', 'src': source}
         },
         SearchCommands.detail: {'ref': movieRef().toJson()},
+        SearchCommands.watch: {'ref': movieRef().toJson()},
         LibraryCommands.save: {'ref': movieRef().toJson(), 'on': true},
         LibraryCommands.saved: {'ref': movieRef().toJson()},
         PlaybackCommands.seek: {'pos': 1},
@@ -131,6 +134,8 @@ void main() {
       expect(tv.catalog.saved, isEmpty);
       expect(tv.player.log, isEmpty);
       expect(tv.player.audio, '1');
+      expect(tv.catalog.watched, isEmpty);
+      expect(tv.player.stopped, 0);
     });
   });
 
@@ -367,6 +372,59 @@ void main() {
       expect((await call(SearchCommands.episodes, {})).error, CommandError.bad);
     });
 
+    test('«Ver en la TV»: abre por referencia, en su posición, y dice quién',
+        () async {
+      final r = await call(
+          SearchCommands.watch, {'ref': movieRef().toJson(), 'pos': 90000});
+      expect(r.data, {'code': 'opened'});
+      final got = tv.catalog.watched.single;
+      expect(got.ref.id, '4711');
+      expect(got.posMs, 90000);
+      expect(got.from, 'Pixel');
+      expect((await call(PlaybackCommands.state)).data['title'], 'Dune');
+    });
+
+    test('«Ver en la TV»: protegido, no está, otra lista, mal formado',
+        () async {
+      tv.catalog.watchCode = CompanionCode.parental;
+      expect(
+          (await call(SearchCommands.watch, {'ref': movieRef().toJson()}))
+              .error,
+          CompanionCode.parental);
+      tv.catalog.watchCode = SearchCommands.opened;
+      expect(
+          (await call(SearchCommands.watch, {'ref': movieRef('0').toJson()}))
+              .error,
+          CompanionCode.notFound);
+      final other = HandoffRef(
+          contentType: 'vod', id: '4711', source: '0' * 32);
+      expect((await call(SearchCommands.watch, {'ref': other.toJson()})).error,
+          CompanionCode.noSource);
+      expect((await call(SearchCommands.watch, {})).error, CommandError.bad);
+      expect(
+          (await call(SearchCommands.watch, {
+            'ref': {'ct': 'vod', 'id': 'a b', 'src': source}
+          }))
+              .error,
+          CommandError.bad);
+      expect(tv.catalog.watched, isEmpty);
+    });
+
+    test('dos «Ver en la TV» a la vez: el segundo contesta busy', () async {
+      tv.catalog.watchDelay = const Duration(milliseconds: 80);
+      final first = call(SearchCommands.watch, {'ref': movieRef().toJson()});
+      final second =
+          call(SearchCommands.watch, {'ref': movieRef('9').toJson()}, _web);
+      expect((await second).error, HandoffCode.busy);
+      expect((await first).ok, isTrue);
+      expect(tv.catalog.watched.single.ref.id, '4711');
+      // Y después vuelve a poderse.
+      expect(
+          (await call(SearchCommands.watch, {'ref': movieRef('9').toJson()}))
+              .ok,
+          isTrue);
+    });
+
     test('abrir ficha', () async {
       expect(
           (await call(SearchCommands.detail, {'ref': movieRef().toJson()}))
@@ -572,6 +630,15 @@ void main() {
           isFalse);
     });
 
+    test('detener cierra lo que se ve y dice quién lo pidió', () async {
+      tv.player.on = true;
+      expect((await call(PlaybackCommands.stop)).ok, isTrue);
+      expect(tv.player.stopped, 1);
+      expect(tv.player.stoppedBy, 'Pixel');
+      expect((await call(PlaybackCommands.state)).error, CompanionCode.nothing);
+      expect((await call(PlaybackCommands.stop)).error, CompanionCode.nothing);
+    });
+
     test('pistas como datos, sin frases', () async {
       tv.player.on = true;
       final r = await call(PlaybackCommands.tracks);
@@ -648,13 +715,19 @@ void main() {
       await run(SearchCommands.detail, {'ref': movieRef().toJson()});
       await run(SearchCommands.detail, {'show': show});
       for (final m in tv.catalog.movies) {
+        await run(SearchCommands.watch, {'ref': m.ref!.toJson()});
+        await run(PlaybackCommands.state);
+      }
+      for (final m in tv.catalog.movies) {
         await run(LibraryCommands.save, {'ref': m.ref!.toJson(), 'on': true});
         await run(LibraryCommands.saved, {'ref': m.ref!.toJson()});
       }
       await run(LibraryCommands.save, {'show': show, 'on': true});
       await run(LibraryCommands.continueWatching, {'limit': 60});
       await run(LibraryCommands.later, {'limit': 60});
-      tv.player.on = true;
+      tv.player
+        ..on = true
+        ..nowRef = null;
       await run(PlaybackCommands.state);
       await run(PlaybackCommands.toggle);
       await run(PlaybackCommands.seek, {'by': 10000});
@@ -663,6 +736,7 @@ void main() {
       await run(PlaybackCommands.audio, {'id': '2'});
       await run(PlaybackCommands.subtitle, {'id': '3'});
       await run(PlaybackCommands.speed, {'x': 125});
+      await run(PlaybackCommands.stop);
       // Y los errores: tampoco cuentan nada.
       tv.player.on = false;
       await run(PlaybackCommands.state);
