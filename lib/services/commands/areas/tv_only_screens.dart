@@ -13,7 +13,8 @@
 // Las pantallas se apuntan con los widgets de
 // `lib/screens/companion/companion_marks.dart`.
 abstract final class TvOnlyScreens {
-  static final Map<Object, ({String reason, bool allowsText})> _open = {};
+  static final Map<Object, ({String reason, bool allowsText, bool action})>
+      _open = {};
 
   /// Las ventanas emergentes que SÍ se recorren desde fuera (las apunta
   /// `remoteNavigable`): paneles que ni conceden ni destruyen nada. Todo lo
@@ -24,9 +25,14 @@ abstract final class TvOnlyScreens {
   /// el registro). [allowsText]: es un formulario; se puede escribir desde
   /// fuera en el campo que enfocó quien está delante, pero no enviarlo.
   /// Devuelve el asa con la que soltarla.
-  static Object enter(String reason, {bool allowsText = false}) {
+  ///
+  /// [action]: no es una pantalla sino UNA fila o botón (descargar, refrescar
+  /// la guía): con el foco encima, desde fuera no se pulsa, pero sí se pasa
+  /// de largo con la cruceta.
+  static Object enter(String reason,
+      {bool allowsText = false, bool action = false}) {
     final handle = Object();
-    _open[handle] = (reason: reason, allowsText: allowsText);
+    _open[handle] = (reason: reason, allowsText: allowsText, action: action);
     return handle;
   }
 
@@ -35,8 +41,12 @@ abstract final class TvOnlyScreens {
   /// Hay puesta una pantalla solo de la TV.
   static bool get active => _open.isNotEmpty;
 
-  /// Una tecla de fuera no pasa. [back]: es «atrás», lo único que se deja.
-  static bool blocksKey({required bool back}) => active && !back;
+  /// Una tecla de fuera no pasa. [back]: es «atrás», que siempre se deja.
+  /// [move]: es la cruceta, que se deja si lo cerrado es solo una fila.
+  static bool blocksKey({required bool back, bool move = false}) {
+    if (back || _open.isEmpty) return false;
+    return !move || _open.values.any((e) => !e.action);
+  }
 
   /// No se puede escribir desde fuera.
   static bool get blocksText => _open.values.any((e) => !e.allowsText);

@@ -1,3 +1,5 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
+import 'package:rensi_iptv/screens/settings/tv/tv_settings_screen.dart' show remoteSettings;
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -84,14 +86,21 @@ class SettingsCategoryPage extends StatelessWidget {
           listenable: store,
           builder: (context, _) {
             final m = RensiMetrics.of(context);
-            return SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, m.marginV),
-                child: SettingsEntryList(
-                  entries: SettingsRegistry.visible(store, category,
-                      tv: m.isTv),
-                  store: store,
+            // La misma regla que en la TV (lista blanca de apartados): hoy
+            // solo una TV recibe órdenes, pero la marca no depende de eso.
+            return TvOnlyScreen(
+              reason: 'ajustes:${category.name}',
+              enabled: !remoteSettings.contains(category),
+              child: SafeArea(
+                top: false,
+                child: SingleChildScrollView(
+                  padding:
+                      EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, m.marginV),
+                  child: SettingsEntryList(
+                    entries: SettingsRegistry.visible(store, category,
+                        tv: m.isTv),
+                    store: store,
+                  ),
                 ),
               ),
             );

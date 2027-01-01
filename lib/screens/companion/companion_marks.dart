@@ -38,7 +38,20 @@ class TvOnlyScreen extends StatefulWidget {
     this.allowsText = false,
     this.whileFocused = false,
     this.enabled = true,
+    this.action = false,
   });
+
+  /// UNA fila o botón que desde fuera no se pulsa (descargar, abrir en otra
+  /// app, refrescar la guía): con el foco encima, OK contesta `busy`; la
+  /// cruceta y «atrás» pasan, para seguir de largo.
+  const TvOnlyScreen.action({
+    super.key,
+    required this.reason,
+    required this.child,
+    this.enabled = true,
+  })  : allowsText = false,
+        whileFocused = true,
+        action = true;
 
   /// Para el registro y las pruebas (`conectar-movil`, `parental`…).
   final String reason;
@@ -55,6 +68,9 @@ class TvOnlyScreen extends StatefulWidget {
   /// false = no marca nada (misma forma de árbol: para un panel cuyo
   /// contenido cambia entre apartados que sí y que no).
   final bool enabled;
+
+  /// Ver [TvOnlyScreen.action].
+  final bool action;
 
   @override
   State<TvOnlyScreen> createState() => _TvOnlyScreenState();
@@ -78,7 +94,7 @@ class _TvOnlyScreenState extends State<TvOnlyScreen> {
     if (on == (_handle != null)) return;
     if (on) {
       _handle = TvOnlyScreens.enter(widget.reason,
-          allowsText: widget.allowsText);
+          allowsText: widget.allowsText, action: widget.action);
     } else {
       TvOnlyScreens.leave(_handle!);
       _handle = null;

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -171,8 +172,12 @@ class _UpdateScreenState extends State<UpdateScreen> {
     };
   }
 
+  // Actúa sin preguntar (botones directos): solo con el mando de la TV.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => TvOnlyScreen(
+      reason: 'actualizacion', child: Builder(builder: _screen));
+
+  Widget _screen(BuildContext context) {
     final m = RensiMetrics.of(context);
     return RensiScreen(
       appBar: m.isTv ? null : AppBar(title: Text(context.loc.dia_update_title)),
