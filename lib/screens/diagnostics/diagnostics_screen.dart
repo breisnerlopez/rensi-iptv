@@ -86,6 +86,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
     DiagSection.device: RensiIcons.live,
     DiagSection.video: RensiIcons.quality,
     DiagSection.network: RensiIcons.speed,
+    DiagSection.provider: RensiIcons.source,
     DiagSection.lists: RensiIcons.source,
     DiagSection.storage: RensiIcons.download,
     DiagSection.exits: RensiIcons.warning,

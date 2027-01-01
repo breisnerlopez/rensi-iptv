@@ -1,0 +1,16 @@
+{
+  "res_not_serving": "Sağlayıcı şu anda bu içeriği sunmuyor (yanıt {code}, {kind}).",
+  "res_kind_web": "web sayfası",
+  "res_kind_json": "JSON verisi",
+  "res_kind_text": "metin",
+  "res_kind_empty": "boş",
+  "res_kind_binary": "video olmayan veri",
+  "res_refused": "Sağlayıcı bağlantıyı reddediyor (hesabın süresi dolmuş ya da çok fazla bağlantı olabilir mi?).",
+  "res_missing": "Bu içerik sağlayıcıda yok.",
+  "res_server_fails": "Sağlayıcının sunucusu hata veriyor (yanıt {code}).",
+  "res_says": "Sağlayıcının yanıtı: “{text}”",
+  "res_save_title": "Sağlayıcı yanıtının metnini kaydet",
+  "res_save_hint": "Bir içerik açılmadığında, sağlayıcının yanıtının ilk satırlarını kullanıcı adı, parola ve sunucu olmadan kaydeder ve gösterir.",
+  "res_section": "Sağlayıcı yanıtları",
+  "res_none": "Bu oturumda olağan dışı yanıt yok"
+}

@@ -2,8 +2,8 @@
 // conecta su dueño una vez al arrancar la app; mientras esté a null, la opción
 // correspondiente no aparece.
 import 'dart:async';
-import 'dart:io';
 
+import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 
 import 'player_controls_delegate.dart';
@@ -24,39 +24,16 @@ abstract final class PlayerLinks {
       httpStatus = _httpStatus;
 
   /// Corta la pregunta en marcha, si la hay: ya no hace falta la respuesta.
-  static void stopAsking() => _stop?.call();
-  static void Function()? _stop;
+  static void stopAsking() => ProviderProbe.stop();
 
+  /// ¿Es de un canal la pregunta que se va a hacer? (para el registro)
+  static bool askingLive = false;
+
+  /// La pregunta es la petición de diagnóstico: una, corta y cerrada. De paso
+  /// deja apuntado (enmascarado) lo que contestan si no es vídeo.
   static Future<int?> _httpStatus(
-      String url, String userAgent, Duration within) async {
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.isScheme('http') && !uri.isScheme('https')) {
-      return null;
-    }
-    final client = HttpClient()..userAgent = userAgent;
-    final stopped = Completer<int?>();
-    void stop() {
-      if (!stopped.isCompleted) stopped.complete(null);
-      client.close(force: true);
-    }
-
-    _stop = stop;
-    try {
-      return await Future.any([
-        client.getUrl(uri).then((r) {
-          // Aún no ha salido nada hacia el servidor.
-          if (stopped.isCompleted) r.abort();
-          return r.close();
-        }).then((r) => r.statusCode),
-        stopped.future,
-      ]).timeout(within);
-    } catch (_) {
-      return null;
-    } finally {
-      stop();
-      if (_stop == stop) _stop = null;
-    }
-  }
+          String url, String userAgent, Duration within) =>
+      ProviderProbe.ask(url, userAgent, within, live: askingLive);
 
   /// Identidad en la cola: dos listas pueden usar el mismo id para canales
   /// distintos, y la búsqueda las mezcla.

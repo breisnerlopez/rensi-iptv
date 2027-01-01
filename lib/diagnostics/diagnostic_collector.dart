@@ -1,6 +1,7 @@
 import 'package:rensi_iptv/diagnostics/diagnostic_report.dart';
 import 'package:rensi_iptv/diagnostics/list_stats.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
+import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/diagnostics/network_check.dart';
 import 'package:rensi_iptv/diagnostics/playback_recorder.dart';
 import 'package:rensi_iptv/diagnostics/storage_report.dart';
@@ -45,6 +46,7 @@ class DiagnosticCollector {
       nativeLog: await _safe(_bridge.nativeLog, ''),
       network: network,
       liveLog: LiveEvents.instance.export(),
+      responses: ProviderResponses.instance.recent,
     );
   }
 
