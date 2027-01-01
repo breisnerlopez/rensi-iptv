@@ -102,7 +102,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     // Also check on first mount: a cold start into a stale last-playlist should
     // freshen too, not only an app resume.
     WidgetsBinding.instance
-        .addPostFrameCallback((_) => _maybeBackgroundRefresh());
+        .addPostFrameCallback((_) => _firstRefresh());
     // Android TV: publish the home-screen rows for this playlist and open the
     // card that launched the app, if any (no-op elsewhere).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -121,6 +121,25 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_maybeBackgroundRefresh());
+    }
+  }
+
+  /// Sin nada guardado, «actualizar solo a mano» o estar sin wifi no son motivo
+  /// para dar la lista por vacía: se pide una vez, como al añadirla.
+  Future<void> _firstRefresh() async {
+    final controller = _controller;
+    await controller.storedRead;
+    if (!mounted) return;
+    try {
+      if (controller.isStoredEmpty &&
+          !PlayerState.isPlayerActive &&
+          !CatalogSync.instance.isRunning(widget.playlist.id)) {
+        await controller.refreshInBackground();
+      } else {
+        await _maybeBackgroundRefresh();
+      }
+    } finally {
+      controller.settleEmpty();
     }
   }
 
@@ -302,7 +321,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
           onSearch: _openSearch,
           onSeeAll: _navigateToCategoryDetail,
           onSeeAllContinue: _navigateToContinueAll,
-          loading: controller.isPending,
+          loading: controller.isPending || controller.isFilling,
           failed: controller.hasFailed,
           onRetry: controller.refreshInBackground,
           continueWatching:

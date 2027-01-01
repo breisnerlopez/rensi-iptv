@@ -113,6 +113,8 @@ flutter:
   generate: true
   assets:
     - assets/logo_foreground.png
+    # Logotipo oficial, sin modificar: TMDB exige enseñarlo en «Acerca de».
+    - assets/tmdb.png
     # Textos de licencia de lo que viaja fuera de los paquetes Dart
     # (lib/legal/rensi_licenses.dart).
     - assets/licencias/

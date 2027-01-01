@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -66,7 +67,7 @@ class SearchOwnedCard extends StatelessWidget {
     ].join(' · ');
     return SearchResultMark(
       child: RensiPosterCard(
-        title: keys.title,
+        title: catalogTitle(item.name, keys.title),
         imageUrl: item.imagePath,
         rating: _ratingOf(context, item),
         badge: badge.isEmpty ? null : badge,
@@ -276,11 +277,12 @@ class SearchDataLine extends StatelessWidget {
     };
     final keys = channel ? null : deriveKeys(CatalogRaw(name: title));
     final repeated =
-        _fitsInLabel(context, keys?.title ?? title, wide: channel);
+        _fitsInLabel(context,
+        keys == null ? title : catalogTitle(title, keys.title), wide: channel);
     final rest = <String>{
       if (repeated && keys != null) ...[
         if (keys.year != null) '${keys.year}',
-        ?keys.quality,
+        ?qualityLabel(title, keys.quality),
         ?keys.lang,
       ],
       for (final s in facts)
@@ -325,7 +327,7 @@ class SearchDataLine extends StatelessWidget {
     return [
       RegExp(r'^(19|20)\d{2}').stringMatch(release),
       if (minutes > 0) context.loc.bus_minutes(minutes),
-      m.content.vodStream?.genre ?? series?.genre,
+      cleanGenre(m.content.vodStream?.genre ?? series?.genre),
       m.playlist.name,
     ];
   }

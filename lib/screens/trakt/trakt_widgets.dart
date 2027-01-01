@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
@@ -50,6 +51,32 @@ Future<void> askTraktHeld(BuildContext context, TraktService service) async {
   if (send != null) await service.answerHeld(send: send);
 }
 
+/// «El envío a Trakt está apagado». ATRÁS deja la pregunta para luego.
+Future<void> askTraktSendOff(BuildContext context, TraktService service) async {
+  final loc = context.loc;
+  final on = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(loc.trk_send_off_q),
+      content: Text(loc.trk_send_off_body),
+      actions: [
+        TraktButton(
+          key: const ValueKey('f:trakt:envio_sigue_apagado'),
+          label: loc.trk_send_off_keep,
+          autofocus: true,
+          onPressed: () => Navigator.pop(context, false),
+        ),
+        TraktButton(
+          key: const ValueKey('f:trakt:envio_encender'),
+          label: loc.trk_send_off_on,
+          onPressed: () => Navigator.pop(context, true),
+        ),
+      ],
+    ),
+  );
+  if (on != null) await service.answerSendOff(turnOn: on);
+}
+
 /// QR oscuro sobre crema con el margen de cuatro módulos que piden los
 /// lectores: sobre el fondo oscuro de la app no se leería.
 class TraktQr extends StatelessWidget {
@@ -83,7 +110,8 @@ class TraktQr extends StatelessWidget {
   }
 }
 
-/// Botón con el anillo de foco de la TV.
+/// El botón de Rensi en las pantallas de Trakt: enfocado, placa crema, como en
+/// las de Drive.
 class TraktButton extends StatelessWidget {
   const TraktButton({
     super.key,
@@ -101,34 +129,16 @@ class TraktButton extends StatelessWidget {
   final FocusNode? focusNode;
 
   @override
-  Widget build(BuildContext context) {
-    final shape =
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
-    const size = Size(48, 48);
-    final text = Text(label, textAlign: TextAlign.center);
-    return FocusHighlight(
-      borderRadius: BorderRadius.circular(12),
-      child: primary
-          ? FilledButton(
-              autofocus: autofocus,
-              focusNode: focusNode,
-              onPressed: onPressed,
-              style: FilledButton.styleFrom(minimumSize: size, shape: shape),
-              child: text,
-            )
-          : OutlinedButton(
-              autofocus: autofocus,
-              focusNode: focusNode,
-              onPressed: onPressed,
-              style: OutlinedButton.styleFrom(
-                minimumSize: size,
-                shape: shape,
-                foregroundColor: Theme.of(context).colorScheme.onSurface,
-              ),
-              child: text,
-            ),
-    );
-  }
+  Widget build(BuildContext context) => RensiTextScale(
+        child: RensiButton(
+          label: label,
+          style: primary ? RensiButtonStyle.primary : RensiButtonStyle.secondary,
+          autofocus: autofocus,
+          focusNode: focusNode,
+          onPressed: onPressed,
+          maxLines: 2,
+        ),
+      );
 }
 
 /// Fila enfocable de las listas de Trakt.
@@ -156,10 +166,9 @@ class TraktRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: FocusHighlight(
-        borderRadius: BorderRadius.circular(12),
         child: Material(
           color: r.surface2,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: RensiRadius.controlAll,
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             autofocus: autofocus,

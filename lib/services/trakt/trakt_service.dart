@@ -273,8 +273,14 @@ class TraktService extends ChangeNotifier
     auth.config = await TraktConfig.load();
     _settings = await TraktSettings.load();
     await store.load();
+    final adopted = store.sending == null;
+    var paused = false;
+    if (store.connectedAt != null || await auth.tokens() != null) {
+      paused = await _settleSend() && !adopted;
+    }
     await _adoptOldState();
     await _noteSending();
+    await _checkSendOff(adopted: adopted, paused: paused);
     await _loadMatches();
     _resumeBlock();
     try {
@@ -286,18 +292,27 @@ class TraktService extends ChangeNotifier
     await _refreshStatus();
   }
 
-  /// Estado de una versión sin «Enviar a Trakt lo que veo».
+  /// Con una cuenta vinculada, «Enviar a Trakt lo que veo» queda siempre
+  /// guardado: así una copia lo lleva y no se confunde con una versión que no lo
+  /// tenía. Hasta la 2.24.0 solo existía «Registrar lo que veo», y quien lo apagó
+  /// creyó elegir que no se enviara nada: se le hace verdad. «Solo descargar» no
+  /// era eso: dejaba fuera lo que ya había al vincular, y lo nuevo se enviaba.
   ///
-  /// - Quien eligió «Solo descargar» o apagó «Registrar lo que veo» creyó elegir
-  ///   que no se enviara nada: se le hace verdad.
-  /// - Lo que esperaba en la cola se aparta hasta que el usuario conteste.
+  /// Cierto si lo ha apagado.
+  Future<bool> _settleSend() async {
+    if (await UserPreferences.hasTraktSend()) return false;
+    // Con la 2.24.1 ya contestó qué enviar: apagó solo los avisos.
+    final chosen = store.sending == true &&
+        store.decision != TraktUploadDecision.pending;
+    await UserPreferences.setTraktSend(_settings.scrobble || chosen);
+    _settings = await TraktSettings.load();
+    return !_settings.send;
+  }
+
+  /// Estado de una versión sin «Enviar a Trakt lo que veo»: lo que esperaba en
+  /// la cola se aparta hasta que el usuario conteste.
   Future<void> _adoptOldState() async {
     if (store.sending != null || store.connectedAt == null) return;
-    if (store.decision == TraktUploadDecision.downloadOnly ||
-        !_settings.scrobble) {
-      await UserPreferences.setTraktSend(false);
-      _settings = await TraktSettings.load();
-    }
     store.sending = _settings.sends;
     if (store.outbox.isEmpty) return store.save();
     // Con el envío ya apagado no hay nada que preguntar: no se envía.
@@ -305,6 +320,43 @@ class TraktService extends ChangeNotifier
     store.outbox.clear();
     await _startAfresh();
     await store.save();
+  }
+
+  /// Una vez, tras actualizar: ¿pudo apagar el envío la 2.24.1 y no el usuario?
+  /// Con [adopted] ([_adoptOldState] acaba de hacerlo) esa versión no pasó por
+  /// aquí. No se enciende solo: quien eligió «Solo recibir» queda igual.
+  /// [paused]: enviaba con la 2.24.1 y el registro apagado, sin haberlo decidido;
+  /// lo ha apagado [_settleSend].
+  Future<void> _checkSendOff({
+    required bool adopted,
+    required bool paused,
+  }) async {
+    if (paused) {
+      store.askSendOff = true;
+      return store.save();
+    }
+    if (store.askSendOff != null) return;
+    store.askSendOff = !adopted &&
+        store.connectedAt != null &&
+        store.decision == TraktUploadDecision.downloadOnly &&
+        !_settings.send &&
+        _settings.scrobble;
+    await store.save();
+  }
+
+  /// ¿Se enseña «El envío a Trakt está apagado»?
+  bool get asksSendOff =>
+      isConnected &&
+      _settings.enabled &&
+      !_settings.send &&
+      store.askSendOff == true;
+
+  /// Respuesta a esa pregunta; no se repite. Al encender, solo sale lo nuevo.
+  Future<void> answerSendOff({required bool turnOn}) async {
+    store.askSendOff = false;
+    await store.save();
+    if (turnOn) return updateSettings(() => UserPreferences.setTraktSend(true));
+    _notify();
   }
 
   /// A partir de ahora solo se envía lo nuevo.
@@ -342,6 +394,8 @@ class TraktService extends ChangeNotifier
       plan = TraktUploadPlan.empty;
     }
     store.sending = sends;
+    // Ya lo ha cambiado el usuario: no hay nada que preguntarle.
+    if (store.askSendOff == true) store.askSendOff = false;
     await store.save();
   }
 
@@ -510,6 +564,8 @@ class TraktService extends ChangeNotifier
   /// La pantalla de conexión ya guardó los tokens en [auth].
   Future<void> onConnected() async {
     await _run; // una sincronización a medias escribiría sobre la nueva cuenta
+    await _settleSend();
+    await _noteSending();
     _unblock();
     store.needsReconnect = false;
     store.unverifiedAccount = true;
@@ -1164,6 +1220,9 @@ class TraktService extends ChangeNotifier
       // Una copia no vuelve a encender el envío que aquí se apagó.
       await UserPreferences.setTraktSend(false);
       _settings = await TraktSettings.load();
+    }
+    if (store.connectedAt != null || await auth.tokens() != null) {
+      await _settleSend();
     }
     await _noteSending();
     await _loadMatches();

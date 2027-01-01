@@ -24,6 +24,7 @@ class RensiButton extends StatelessWidget {
     this.selected = false,
     this.onLongPress,
     this.reveal = const RensiReveal.minimal(),
+    this.maxLines = 1,
   });
 
   const RensiButton.primary({
@@ -39,6 +40,7 @@ class RensiButton extends StatelessWidget {
     this.compact = false,
     this.onLongPress,
     this.reveal = const RensiReveal.minimal(),
+    this.maxLines = 1,
   })  : style = RensiButtonStyle.primary,
         selected = false;
 
@@ -56,6 +58,7 @@ class RensiButton extends StatelessWidget {
     this.compact = false,
     this.onLongPress,
     this.reveal = const RensiReveal.minimal(),
+    this.maxLines = 1,
   })  : style = RensiButtonStyle.text,
         selected = false;
 
@@ -72,6 +75,7 @@ class RensiButton extends StatelessWidget {
     this.compact = false,
     this.onLongPress,
     this.reveal = const RensiReveal.minimal(),
+    this.maxLines = 1,
   })  : style = RensiButtonStyle.destructive,
         selected = false;
 
@@ -97,6 +101,9 @@ class RensiButton extends StatelessWidget {
   /// Activado («En mi lista»): texto e icono en acento.
   final bool selected;
   final RensiReveal reveal;
+
+  /// En un diálogo o una columna estrecha, el texto largo pasa a otra línea.
+  final int maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +156,8 @@ class RensiButton extends StatelessWidget {
                 Flexible(
                   child: ExcludeSemantics(
                     child: Text(label,
-                        maxLines: 1,
+                        maxLines: maxLines,
+                        textAlign: maxLines > 1 ? TextAlign.center : null,
                         overflow: TextOverflow.ellipsis,
                         style: text.copyWith(color: color)),
                   ),

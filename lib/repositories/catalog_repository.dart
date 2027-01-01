@@ -192,7 +192,7 @@ class CatalogEntry {
     this.genre,
     this.quality,
     this.lang,
-  }) : title = cleanProviderTitle(title);
+  }) : title = catalogTitle(rawName, title);
 
   final Playlist playlist;
   final String id;
@@ -220,7 +220,7 @@ class CatalogEntry {
 
   /// «4K HDR LAT»: lo que distingue esta copia de otras de la misma obra.
   late final String? version = () {
-    final marks = <String>{if (quality != null) quality!};
+    final marks = <String>{?qualityLabel(rawName, quality)};
     for (final m in _extras.allMatches(rawName)) {
       for (final (i, label) in _extraLabels.indexed) {
         if (m[i + 1] != null) marks.add(label);

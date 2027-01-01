@@ -473,6 +473,7 @@ class DetailServices {
     return SeriesDetail(
       id: item.id,
       name: parsed.title,
+      query: searchTitle(rawName),
       plot: cleanText(info?.plot) ?? cleanText(s?.plot),
       cast: cleanText(info?.cast) ?? cleanText(s?.cast),
       director: cleanText(info?.director) ?? cleanText(s?.director),
@@ -541,6 +542,7 @@ class DetailServices {
     return SeriesDetail(
       id: item.id,
       name: parsed.title,
+      query: searchTitle(item.name),
       releaseDate: parsed.year?.toString(),
       poster: firstUrl([item.imagePath, for (final e in episodes) e.cover]),
       seasons: buildSeasons([

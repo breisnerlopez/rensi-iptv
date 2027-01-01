@@ -450,7 +450,19 @@ class BackupRestorer {
         _ids.settingName(e.key): _ids.settingValue(e.value),
       ...?backup.ownModelSettings,
     };
-    if (_keepLocal) values.removeWhere((name, _) => prefs.containsKey(name));
+    // Hasta la 2.24.0 no había «Enviar a Trakt lo que veo»: quien apagó
+    // «Registrar lo que veo» no quería enviar. Si lo trae, manda lo que diga.
+    if (values['trakt_sync_scrobble'] == false) {
+      values.putIfAbsent('trakt_send', () => false);
+    }
+    if (_keepLocal) {
+      values.removeWhere((name, _) => prefs.containsKey(name));
+      // Lo mismo con el registro apagado aquí: la copia no enciende el envío.
+      if (prefs.get('trakt_sync_scrobble') == false &&
+          values.containsKey('trakt_send')) {
+        values['trakt_send'] = false;
+      }
+    }
 
     final drop = <String>[];
     if (_replace && backup.complete) {

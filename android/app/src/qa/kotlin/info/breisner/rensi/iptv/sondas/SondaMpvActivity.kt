@@ -149,6 +149,8 @@ class SondaMpvActivity : Activity(), VideoPlaneView.Oyente, Reproductor {
     }
 
     override fun superficieLista(surface: Surface) = union.superficie(surface)
+    override fun superficieCambia(ancho: Int, alto: Int) = union.mide(ancho, alto)
+
     override fun superficieMuere() {
         union.superficiePerdida()
     }

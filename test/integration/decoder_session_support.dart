@@ -99,6 +99,9 @@ const hisense = <String, Object>{
   'platform': 'merak',
 };
 
+/// Una TV donde sí se ve lo que mpv pinta en la textura: ahí hay respaldo.
+const amlogic = <String, Object>{'isTelevision': true, 'hardware': 'amlogic'};
+
 ContentItem clipItem(String id,
         [String? url, ContentType type = ContentType.vod]) =>
     ContentItem(id, id, '', type)..url = url ?? clip;

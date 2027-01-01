@@ -116,7 +116,6 @@ class _TmdbOnboardingScreenState extends State<TmdbOnboardingScreen> {
                     ),
                     const SizedBox(height: 20),
                     FocusHighlight(
-                      borderRadius: BorderRadius.circular(20),
                       child: FilledButton.icon(
                         autofocus: tv && !remote,
                         onPressed:
@@ -132,7 +131,6 @@ class _TmdbOnboardingScreenState extends State<TmdbOnboardingScreen> {
                     ),
                     const SizedBox(height: 10),
                     FocusHighlight(
-                      borderRadius: BorderRadius.circular(20),
                       child: TextButton(
                         onPressed: _saving ? null : () => _finish(save: false),
                         child: Text(

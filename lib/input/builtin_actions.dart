@@ -9,6 +9,8 @@ import 'package:rensi_iptv/input/remote_toast.dart';
 import 'package:rensi_iptv/input/rensi_action.dart';
 import 'package:rensi_iptv/input/route_guard.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/playback/unreadable_subtitles.dart';
+import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
@@ -145,8 +147,16 @@ final Map<RensiAction, BuiltinAction> builtinActions = {
       _say((c) => c.loc.map_toast_no_subtitles);
       return;
     }
-    final next = tracks.firstWhere((t) => t.id == _lastSubtitle,
-        orElse: () => tracks.first);
+    if (hasOnlyUnreadableSubtitles(tracks)) {
+      _say((c) => c.loc.son_subs_only_unsupported);
+      return;
+    }
+    final readable = [
+      for (final t in tracks)
+        if (EngineFeatures.current.canShowSubtitle(t.codec)) t,
+    ];
+    final next = readable.firstWhere((t) => t.id == _lastSubtitle,
+        orElse: () => readable.first);
     EventBus().emit('subtitle_track_changed', next);
     _say((c) =>
         c.loc.map_toast_subtitles(next.title ?? next.language ?? next.id));
