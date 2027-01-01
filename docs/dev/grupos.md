@@ -22,8 +22,8 @@ registro y las reglas de fusión (`lib/services/sync/merge_rules.dart`); no comp
 | Seguir donde lo dejó otro | Opción por aparato, apagada: «Adoptar los avances del grupo». Pensada para una casa con varias TV y varias cuentas: el avance más reciente de cualquier miembro pasa a mi «Continuar viendo». |
 | Lista común | Una lista de películas y series (fichas de TMDb) que cualquiera añade o quita. «Recomendar al grupo» desde una ficha = añadirla, con el apodo de quien la puso. |
 | Salir | Borra mi documento del servicio y lo local. Lo que los demás ya adoptaron se queda en sus aparatos. |
-| Expulsar | Solo el creador. Borra el documento del miembro, lo veta y anula las invitaciones vivas. |
-| Borrar grupo | Solo el creador. Borra todo en el servicio. El creador no puede «salir» sin borrar (MVP sin traspaso). |
+| Expulsar | Solo quien lleva el grupo. Anula primero la invitación viva, cambia la clave, quita todos los aparatos de esa persona y los veta. Si se corta a medias, se termina solo en la siguiente sincronización. |
+| Borrar grupo | Solo quien lleva el grupo. Saca a todos y borra todo en el servicio. Quien lo lleva no «sale»: lo traspasa o lo borra. |
 
 Pendiente de la síntesis de producto (se planifica entero, no se recorta): «ver juntos» en tiempo real,
 recomendar a una persona concreta, un aparato en varios grupos, traspaso de creador, rotación de clave al
@@ -98,16 +98,31 @@ títulos ni avances:
 
 - Al crear el grupo el aparato genera una clave de 256 bits. Los documentos van comprimidos y cifrados con
   AES-256-GCM (`package:cryptography`, ya en la app), con el id del grupo y del miembro como datos asociados.
-- El código de invitación (8 caracteres, 40 bits) pasa por PBKDF2-HMAC-SHA256 con 300 000 vueltas y el
-  nombre del servicio como sal (`BackupKdf`, nativo en Android). Salen 64 bytes: la primera mitad es el
-  **identificador de la invitación** en el servicio; la segunda **envuelve la clave del grupo**.
-- El servicio guarda `invitación → grupo + clave envuelta`. Ni el código ni la clave pasan por él. Quien
-  quisiera leer un grupo teniendo la base de datos tendría que probar 2⁴⁰ códigos a 300 000 vueltas cada
-  uno (años de GPU por grupo), y solo mientras la invitación exista: caduca a las 48 h y el creador la borra.
-- El QR lleva el mismo código (`rensi-grupo:K7QM2XRD`), no la clave.
+- El código de invitación (8 caracteres, 40 bits) pasa por PBKDF2-HMAC-SHA256 con 300 000 vueltas
+  (`BackupKdf`, nativo en Android) y una sal fija. De ahí salen el **identificador de la invitación** en el
+  servicio y la clave que **envuelve la del grupo**.
+- El servicio guarda `invitación → grupo + clave envuelta`. Ni el código ni la clave pasan por él.
+- El QR y el enlace llevan el mismo código (`rensi-grupo:K7QM2XRD`, `…#K7QM-2XRD`), no la clave.
 
-Límite conocido: un expulsado conserva la clave, pero ya no puede bajar nada (lo impiden las reglas del
-servicio). Rotar la clave al expulsar queda para después.
+Lo que esto protege y lo que no, sin adornos:
+
+- **Frente a cualquiera de fuera** (incluido otro usuario de la app): no puede listar invitaciones; solo
+  pedir una por su identificador, así que adivinar un código es probar en línea, uno a uno, a 300 000
+  vueltas y una lectura de cuota cada intento, contra invitaciones que caducan (48 h la general, 10 min la
+  de aparato, de un solo uso). No es viable.
+- **Frente a quien tenga la base de datos** (Google, o quien entrara en la cuenta del dueño): 40 bits con sal
+  fija son un trabajo de GPU al alcance de alguien decidido (del orden de semanas de una GPU moderna), y al
+  ser la sal fija un mismo barrido sirve para **todas** las invitaciones vivas a la vez. La sal no puede ser
+  distinta en cada invitación sin más, porque el identificador con el que se busca sale del propio código.
+  Lo que lo acota es el tiempo: solo sirve mientras la invitación exista (por eso la general dura 48 h, se
+  anula al quitar a alguien y conviene activar su caducidad en el servicio, ver «Qué falta»), y la clave
+  cambia al quitar a alguien.
+- **Mejora posible, que es una decisión de producto:** un código largo (128 bits) para el enlace y el QR, y
+  el corto de 8 caracteres solo para teclear en la TV, con vida de minutos. Cierra el segundo caso para
+  quien invite por enlace. No está hecho: cambia lo que se enseña y se teclea en las pantallas.
+- Lo que sube un miembro no se da por bueno: se descomprime con tope (4 MB), se descartan fechas que aún no
+  han llegado, registros de más y contenidos desmesurados. Un miembro malintencionado puede llenar la lista
+  común de títulos (es miembro), no dejarla inservible ni tumbar la app de los demás.
 
 ## 3. Interfaz `GroupBackend`
 
@@ -208,7 +223,26 @@ bool isHidden(String key);  Set<String> get hidden;
 - `follow(miId, key)` sirve para seguir en este aparato donde lo dejé en otro mío.
 - `expel(memberId)` quita todos sus aparatos y cambia la clave.
 
-Pendiente, también aditivo: «Ver a la vez». Para probar pantallas sin red:
+«Ver a la vez» (aditivo):
+
+```dart
+// La cita: viaja con la lista, no cuesta lecturas de más.
+List<GroupDate> get dates;       // .key .title .year .at .by — las que vienen, la más cercana primero
+Future<void> proposeDate({required String key, required String title, required DateTime at, int? year});
+Future<void> cancelDate(String key);
+// La cuenta atrás es local: date.at.difference(DateTime.now()). `at` ya viene corregida con la hora del
+// servicio, así que termina a la vez en todos aunque un reloj vaya mal.
+
+// Por dónde va cada uno mientras ve algo: lib/services/groups/group_watch.dart
+final watch = GroupWatch(service);
+await watch.report(key: …, position: …, playing: …);  // llamar a menudo; solo escribe si cambia algo
+await watch.stop();                                    // al salir del reproductor
+final who = await watch.watchers(key: …);              // a petición: UNA consulta
+who.first.positionAt(DateTime.now());                  // «Ponerme donde va Ana», sin volver a preguntar
+```
+
+`GroupWatch` no toca el reproductor: quien lo integre le pasa lo que el reproductor ya sabe y hace el salto.
+Respeta «Pausar lo que comparto» y «No compartir este título». Ver apartado «Ver a la vez». Para probar pantallas sin red:
 `MemoryGroupBackend` y el arnés `test/services/groups/group_harness.dart`.
 
 ## 4. Opciones de alojamiento
@@ -271,12 +305,13 @@ se pegan en una consola. El dueño ya tiene cuenta y proyecto de Google por Driv
 ```
 owners/{uid}                       g: el grupo que lleva esta identidad (uno a la vez)
 invites/{inviteId}                 g · k: clave envuelta · exp · by: uid · p: persona (solo la de aparato)
-groups/{groupId}                   owner · meta: nombre cifrado · n: aparatos · pn: personas · gen: nº de altas y bajas · out: último aparato que salió · created
+groups/{groupId}                   owner · meta: nombre cifrado · n: aparatos · pn: personas · gen: nº de altas y bajas · out: último aparato que salió · since: desde cuándo lo lleva quien lo lleva · created
 groups/{groupId}/persons/{p}       n: aparatos de esa persona · h: candado de su sitio · i: veces abierto
 groups/{groupId}/members/{uid}     cabecera: blob cifrado · at: hora del servidor · inv: invitación usada · p: persona · v
 groups/{groupId}/members/{uid}.p   avances: blob cifrado · at · v
 groups/{groupId}/members/{uid}.l   lista: blob cifrado · at · v
 groups/{groupId}/members/{uid}.k   reparto de la clave nueva (solo vale el de quien lleva el grupo) · at · v
+groups/{groupId}/watch/{uid}       «ver a la vez»: estado cifrado (≤ 2 kB) · at · v
 groups/{groupId}/banned/{uid}      at
 ```
 
@@ -305,9 +340,15 @@ no dejan listar `groups`, `invites` ni `persons`).
 
 - Es **un aparato** (`owner`). Solo él crea la invitación general, quita a otros y cambia la clave.
 - **Traspaso:** lo pasa a otro aparato miembro que no lleve ya otro grupo.
-- **Sin dueño:** quien lo lleva reescribe su cabecera cada 7 días. Si su cabecera no existe o lleva 45 días
-  sin escribirse, cualquier miembro puede recogerlo (lo hace solo, al comprobar quién está). El que vuelve
-  después es un miembro más.
+- **Sin dueño:** quien lo lleva reescribe su cabecera cada 7 días. Si su cabecera no existe, o lleva 45 días
+  sin escribirse **y** hace al menos 45 días que el grupo es suyo (`since`, que el servicio apunta en cada
+  traspaso o recogida), cualquier miembro puede recogerlo (lo hace solo, al comprobar quién está). Lo
+  segundo evita que, recién traspasado, alguien se lo quede antes de que quien lo recibe llegue a
+  enterarse. El que vuelve después es un miembro más.
+- **Borrarlo** exige que solo quede un aparato: el cliente saca antes a los demás. Así un grupo borrado no
+  deja dentro aparatos que luego no se contarían, y su identificador vuelve a valer solo para uno nuevo.
+- **El nombre** va cifrado con la clave del grupo: al cambiar la clave, quien lo lleva lo vuelve a cifrar
+  para que quien entre después pueda leerlo.
 - Un grupo del que ya no queda nadie no lo borra nadie: ver «Qué falta».
 
 ### Clave nueva al quitar a alguien
@@ -317,6 +358,25 @@ Quien lleva el grupo genera otra clave y la publica en su `{uid}.k`, cifrada par
 siguiente consulta, guarda las anteriores para leer lo que otros aún no han vuelto a subir, y vuelve a subir
 lo suyo con la nueva. El quitado no recibe nada: aunque las reglas fallaran, lo nuevo no se abre con su clave.
 Quien entra después con una invitación anterior al cambio la recibe en cuanto quien lleva el grupo lo ve.
+
+### «Ver a la vez»
+
+Versión ligera, sin pausa común: una **cita** con hora y la posibilidad de **ponerse donde va otro**.
+
+- **La cita** es un registro más de la lista (`dates`, por clave de contenido, con la hora de inicio en la
+  del servicio). Llega con la consulta de siempre. La cuenta atrás se calcula en cada aparato contra la hora
+  del servicio: no hay nada que leer mientras corre.
+- **Por dónde va cada uno** va en un canal aparte, `groups/{g}/watch/{uid}`, tras la interfaz
+  `GroupWatchChannel` (tres operaciones; un servicio con tiempo real solo tendría que darlas). No entra en
+  la consulta periódica: quien no está viendo nada a la vez no gasta nada.
+- Cada aparato escribe su estado (`clave`, `posición`, `hora del servicio`, `reproduciendo`) **solo cuando
+  cambia algo**: empezar, pausar, reanudar, o un salto de más de 5 s sobre lo esperado. Mientras se reproduce
+  sin más, los demás calculan `posición + tiempo transcurrido`. El servicio no admite más de una escritura
+  cada 5 s.
+- **«Ponerme donde va Ana»** es una consulta a petición (1 + un documento por quien esté viendo). Una sesión
+  de dos horas con cinco recolocaciones: menos de 20 lecturas (medido en `group_watch_test.dart`).
+- Un estado «reproduciendo» de hace más de 6 h se ignora; al salir del reproductor o del grupo se borra.
+- Es la única parte del grupo que habla con el servicio durante la reproducción, y solo en esos momentos.
 
 ### Reglas de seguridad
 
@@ -328,16 +388,19 @@ El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
 3. `invites`: leer **una** por su id, nunca listar. La general, solo quien lleva el grupo y 7 días como
    mucho. La de aparato, cualquier miembro, con **su** persona y 10 min como mucho; la borra quien entra con
    ella. Una invitación de quien ya no es miembro no vale.
-4. `groups/{g}`: después de crearlo solo cambian los contadores (en la misma escritura en que un aparato
-   entra o sale, diciendo cuál sale) o quién lo lleva (traspaso, o recogida si no da señal).
+4. `groups/{g}`: después de crearlo solo cambian los contadores (en la misma escritura en que **un** aparato
+   entra o sale, diciendo cuál sale), quién lo lleva (traspaso, o recogida si no da señal; se apunta
+   cuándo) o el nombre cifrado (quien lo lleva). Se borra solo cuando queda un aparato.
 5. `persons/{p}`: nace con su primer aparato; suma con invitación de aparato o abriendo el candado; resta
    cuando sale uno de sus aparatos; desaparece con el último. Máximo 4.
 6. `members/{uid}`: leer si soy miembro. **Crear** solo el mío, por una de las tres vías de arriba y sin
    veto. **Actualizar** solo el mío, sin cambiar de persona. **Borrar**: el mío, otro de mi misma persona, o
    cualquiera si llevo el grupo.
 7. Cada documento: `blob` ≤ 200 kB (4 kB la cabecera), `at` = hora del servidor y **una escritura por
-   minuto** como mucho.
-8. `banned`: solo quien lleva el grupo.
+   minuto** como mucho. Borrar lo propio para volver a crearlo espera lo mismo (salvo al salir).
+8. `watch/{uid}`: leer si soy miembro; escribir solo el mío, como mucho cada 5 s, y retirarlo con la misma
+   espera; se borra al salir.
+9. `banned`: solo quien lleva el grupo; cada cual puede leer **su** veto, para saber por qué no entra.
 
 Las reglas no pueden limitar por IP ni por ritmo. Google limita por su cuenta las identidades nuevas a 100
 por hora y por IP.
@@ -424,9 +487,20 @@ que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada pa
 
 - Compilar con los dos valores (`--dart-define=GRUPOS_PROJECT_ID`, `GRUPOS_API_KEY`).
 - Prueba en dos aparatos reales con proveedores distintos.
-- **Grupos abandonados del todo:** si todos desinstalan sin salir, sus documentos se quedan (unos 20 kB por
-  grupo; caben decenas de miles en el gigabyte gratuito). Borrarlos exige una política de caducidad (TTL) de
-  Firestore o una limpieza con la sesión de administración; no se puede hacer desde la app.
+- **Invitaciones caducadas:** se acumulan si nadie las retira. Política de caducidad (TTL) de Firestore en el
+  grupo de colecciones `invites`, campo `exp` (ya es su fecha de caducidad). No toca código ni reglas. La
+  activa el dueño (guía, §9).
+- **Grupos abandonados del todo:** si todos desinstalan sin salir, sus documentos se quedan (unos 20–50 kB por
+  grupo; caben más de 20 000 en el gigabyte gratuito). No se pueden borrar desde la app, y el TTL no sirve
+  para esto: exige una fecha de caducidad en cada documento, no borra en cascada, y los documentos de un
+  grupo vivo pasan meses sin reescribirse (renovarlos costaría escrituras de todos los aparatos, y un fallo
+  borraría datos en uso). Se limpian a mano con la sesión de administración, cada 3–6 meses, con este
+  criterio: **la cabecera de quien lleva el grupo (`groups/{g}/members/{owner}`, campo `at`) no existe o
+  tiene más de 180 días.** Es inequívoco: quien lo lleva da señal cada 7 días y cualquier otro miembro
+  activo recoge el grupo a los 46; 180 días sin señal es que ningún aparato sincroniza desde hace más de
+  cuatro meses. Se borra `groups/{g}` con sus subcolecciones (`members`, `persons`, `watch`, `banned`) y
+  `owners/{owner}`. Quien vuelva después ve «el grupo ya no existe» y conserva su historial local.
+  No activar el borrado automático de cuentas anónimas de Authentication: borraría identidades en uso.
 - Texto de privacidad (`docs/PRIVACIDAD.md`) cuando se encienda de verdad.
 
 ## Cómo se prueba
@@ -436,10 +510,14 @@ que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada pa
 | Lógica del grupo (fusión, seguir, lista, presupuesto, cuota, privacidad) con 2–5 aparatos | `test/services/groups/group_service_test.dart`, sobre `MemoryGroupBackend` | siempre |
 | El contrato del servicio, idéntico para tres implementaciones: memoria, cliente REST contra Firestore simulado, y lo mismo por red en 127.0.0.1 | `group_backend_contract.dart`, `group_backend_test.dart` | siempre |
 | Cuándo se sincroniza sola la app | `group_scheduler_test.dart` | siempre |
+| Un miembro con un cliente modificado, cortes de red a medias, reloj del aparato | `group_hostile_test.dart` | siempre |
 | **Las reglas de verdad** con el cliente de verdad | `group_real_rules_test.dart` | solo a mano |
 
-`tool/fake_grupos/fake_firestore.dart` repite las reglas a mano: sirve para probar el cliente, no las reglas.
-Cada cambio en `grupos.rules` se pasa por el emulador oficial antes de publicarlo:
+`tool/fake_grupos/fake_firestore.dart` repite las reglas a mano. Para que no se aparte de las publicadas, el
+guion de reglas (`group_rules_scenario.dart`: un grupo de principio a fin, lo que intentaría un cliente
+modificado, los topes y la caducidad) es **uno solo** y corre en dos sitios: siempre, contra el simulador
+(`group_backend_test.dart`), y a mano contra el emulador oficial y el proyecto real. Si uno de los dos deja
+de decir lo mismo, falla. Cada cambio en `grupos.rules` se pasa por el emulador oficial antes de publicarlo:
 
 ```sh
 # Una vez, en una carpeta fuera del repositorio (no pide cuenta; necesita Node y Java 25):
@@ -456,7 +534,8 @@ GRUPOS_EMULADOR=1 flutter test test/services/groups/group_real_rules_test.dart
 Un proyecto `demo-*` no existe en Google: el emulador no sale de este equipo.
 
 Contra el proyecto real, la misma prueba con `GRUPOS_REAL=1 GRUPOS_PROJECT_ID=… GRUPOS_API_KEY=…`: un grupo de
-principio a fin con cuatro identidades, unas 60 lecturas y 40 escrituras, y borra todo lo que crea
-(documentos e identidades). De tarde en tarde y nunca en la suite.
+principio a fin y el guion del cliente modificado, con unas nueve identidades, y borra todo lo que crea
+(documentos e identidades; falla si queda algo). Lo que gasta lo dice al terminar. De tarde en tarde y
+nunca en la suite.
 
 Para la app de pruebas: `dart tool/fake_grupos/serve.dart` y `qa_base_grupos` apuntando a él.

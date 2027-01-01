@@ -26,18 +26,22 @@ const _secrets = {
   'parental.pin': 'PIN',
 };
 
-/// Lo demás, por idioma: contraseñas de las listas, ajustes y cada tabla.
+/// Secretos que el aviso nombra con una palabra de cada idioma (la última de
+/// [_words]): quién soy en mi grupo.
+const _named = {'groups.person'};
+
+/// Lo demás, por idioma: contraseñas de las listas, ajustes, cada tabla y el grupo.
 const _words = {
-  'es': ['listas', 'contraseña', 'ajustes', 'favoritos', 'historial', 'recordatorios'],
-  'en': ['playlists', 'passwords', 'settings', 'favorites', 'history', 'reminders'],
-  'fr': ['listes', 'mots de passe', 'réglages', 'favoris', 'historique', 'rappels'],
-  'de': ['Listen', 'Passwort', 'Einstellungen', 'Favoriten', 'Verlauf', 'Erinnerungen'],
-  'pt': ['listas', 'senha', 'definições', 'favoritos', 'histórico', 'lembretes'],
-  'ru': ['лейлисты', 'паролями', 'настройки', 'избранное', 'истори', 'напоминания'],
-  'tr': ['isteler', 'parola', 'ayarlar', 'favori', 'geçmiş', 'hatırlatıcı'],
-  'hi': ['सूचियाँ', 'पासवर्ड', 'सेटिंग्स', 'पसंदीदा', 'इतिहास', 'रिमाइंडर'],
-  'ar': ['قوائم', 'كلمات المرور', 'إعدادات', 'مفضلت', 'سجل', 'تذكيرات'],
-  'zh': ['播放列表', '密码', '设置', '收藏', '历史记录', '提醒'],
+  'es': ['listas', 'contraseña', 'ajustes', 'favoritos', 'historial', 'recordatorios', 'grupo'],
+  'en': ['playlists', 'passwords', 'settings', 'favorites', 'history', 'reminders', 'group'],
+  'fr': ['listes', 'mots de passe', 'réglages', 'favoris', 'historique', 'rappels', 'groupe'],
+  'de': ['Listen', 'Passwort', 'Einstellungen', 'Favoriten', 'Verlauf', 'Erinnerungen', 'Gruppe'],
+  'pt': ['listas', 'senha', 'definições', 'favoritos', 'histórico', 'lembretes', 'grupo'],
+  'ru': ['лейлисты', 'паролями', 'настройки', 'избранное', 'истори', 'напоминания', 'групп'],
+  'tr': ['isteler', 'parola', 'ayarlar', 'favori', 'geçmiş', 'hatırlatıcı', 'grup'],
+  'hi': ['सूचियाँ', 'पासवर्ड', 'सेटिंग्स', 'पसंदीदा', 'इतिहास', 'रिमाइंडर', 'समूह'],
+  'ar': ['قوائم', 'كلمات المرور', 'إعدادات', 'مفضلت', 'سجل', 'تذكيرات', 'المجموعة'],
+  'zh': ['播放列表', '密码', '设置', '收藏', '历史记录', '提醒', '群组'],
 };
 
 /// Tabla que viaja → su sitio en [_words].
@@ -55,7 +59,8 @@ void main() {
     expect({
       for (final s in PrefsRegistry.secrets)
         if (s.scope.travels) s.name,
-    }, _secrets.keys.toSet(), reason: 'un secreto nuevo se dice en los avisos');
+    }, {..._secrets.keys, ..._named},
+        reason: 'un secreto nuevo se dice en los avisos');
     expect({
       for (final t in PrefsRegistry.tables)
         if (t.scope == PrefScope.backup) t.name,

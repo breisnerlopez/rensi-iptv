@@ -10,6 +10,7 @@ import 'package:rensi_iptv/services/groups/firestore_group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_endpoints.dart';
 import 'package:rensi_iptv/services/groups/group_person.dart';
+import 'package:rensi_iptv/services/groups/group_watch.dart';
 
 import '../../../tool/fake_grupos/fake_firestore.dart';
 import '../../../tool/fake_grupos/memory_group_backend.dart';
@@ -53,7 +54,10 @@ class MemoryWorld extends GroupWorld {
   int get writes => server.writes;
   @override
   bool get isEmpty =>
-      server.groups.isEmpty && server.docs.isEmpty && server.owners.isEmpty;
+      server.groups.isEmpty &&
+      server.docs.isEmpty &&
+      server.owners.isEmpty &&
+      server.watch.isEmpty;
 }
 
 class MemoryIdentity extends GroupIdentityStore {
@@ -591,6 +595,44 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       expect((await ana.group('g1')).ownerId, await ana.signIn());
     });
 
+    test('recién traspasado no se puede recoger, aunque la cabecera de quien '
+        'lo recibe sea vieja: tiene 45 días para dar señal', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
+      // Un grupo con meses: las cabeceras de Beto y Caro son de entonces.
+      for (var week = 0; week < 9; week++) {
+        world.advance(const Duration(days: 7));
+        await ana.put('g1', GroupPart.head, bytes('ana sigue'));
+      }
+      await ana.transfer('g1', await beto.signIn());
+      // Antes de que Beto llegue a enterarse, nadie se lo queda.
+      await expectLater(caro.claim('g1'), failsWith(GroupError.notOwner));
+      await expectLater(ana.claim('g1'), failsWith(GroupError.notOwner));
+      world.advance(const Duration(days: 44));
+      await expectLater(caro.claim('g1'), failsWith(GroupError.notOwner));
+      // Si en 45 días no aparece, sí.
+      world.advance(const Duration(days: 2));
+      await caro.claim('g1');
+      expect((await ana.group('g1')).ownerId, await caro.signIn());
+      // Y a quien lo recoge tampoco se lo quitan al momento.
+      await expectLater(ana.claim('g1'), failsWith(GroupError.notOwner));
+    });
+
+    test('el nombre del grupo lo vuelve a cifrar solo quien lo lleva',
+        () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await expectLater(
+          beto.setMeta('g1', bytes('otro')), failsWith(GroupError.notOwner));
+      final gen = (await ana.group('g1')).gen;
+      await ana.setMeta('g1', bytes('con la clave nueva'));
+      final info = await beto.group('g1');
+      expect(utf8.decode(info.meta), 'con la clave nueva');
+      expect(info.gen, gen + 1);
+      await expectLater(ana.setMeta('no-existe', bytes('x')), failsSomehow);
+    });
+
     test('grupo sin dueño: mientras quien lo lleva da señal, nadie lo recoge; '
         'tras 45 días callado, un miembro sí', () async {
       await casa();
@@ -625,6 +667,56 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await beto.claim('g1');
       expect((await beto.group('g1')).ownerId, await beto.signIn());
       await beto.deleteGroup('g1');
+      expect(world.isEmpty, isTrue);
+    });
+
+    test('«ver a la vez»: cada aparato dice su estado, lo leen los miembros '
+        'y nadie más', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      final a = ana as GroupWatchChannel, b = beto as GroupWatchChannel;
+      expect(await b.readWatch('g1'), isEmpty);
+      await a.putWatch('g1', bytes('ana ve algo'));
+      final got = (await b.readWatch('g1')).single;
+      expect(got.memberId, await ana.signIn());
+      expect(utf8.decode(got.blob), 'ana ve algo');
+      // No entra en la consulta normal del grupo.
+      expect((await beto.read('g1')).map((d) => utf8.decode(d.blob)),
+          isNot(contains('ana ve algo')));
+      final c = caro as GroupWatchChannel;
+      await expectLater(c.readWatch('g1'), failsWith(GroupError.expelled));
+      await expectLater(c.putWatch('g1', bytes('x')), failsSomehow);
+      await expectLater(a.putWatch('g1', Uint8List(2049)),
+          failsWith(GroupError.tooLarge));
+      // No más de una vez cada pocos segundos.
+      world.advance(const Duration(seconds: 2));
+      await expectLater(a.putWatch('g1', bytes('otra vez')), failsSomehow);
+      world.advance(a.minWatchGap);
+      await a.putWatch('g1', bytes('ahora sí'));
+      expect(utf8.decode((await b.readWatch('g1')).single.blob), 'ahora sí');
+      // Retirarlo respeta el mismo ritmo: borrar y volver a crear no es una
+      // forma de escribir sin espera.
+      await expectLater(a.clearWatch('g1'), failsWith(GroupError.server));
+      world.advance(a.minWatchGap);
+      await a.clearWatch('g1');
+      await a.clearWatch('g1');
+      expect(await b.readWatch('g1'), isEmpty);
+    });
+
+    test('«ver a la vez»: al salir o al quitar un aparato no queda su estado, '
+        'y al borrar el grupo, nada', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
+      for (final d in [ana, beto, caro]) {
+        await (d as GroupWatchChannel).putWatch('g1', bytes('x'));
+      }
+      await beto.remove('g1', await beto.signIn());
+      await ana.remove('g1', await caro.signIn(), ban: true);
+      final left = await (ana as GroupWatchChannel).readWatch('g1');
+      expect(left.single.memberId, await ana.signIn());
+      await ana.deleteInvite('inv1');
+      await ana.deleteGroup('g1');
       expect(world.isEmpty, isTrue);
     });
 
@@ -750,9 +842,10 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await expectLater(
           caro.put('g1', GroupPart.progress, bytes('x')),
           failsWith(GroupError.expelled));
+      // Y al intentar volver se le dice por qué no entra.
       await expectLater(
           caro.enter('g1', 'inv1', bytes('caro')),
-          failsWith(GroupError.expelled));
+          failsWith(GroupError.banned));
       // Beto sigue.
       expect(await beto.read('g1'), hasLength(2));
     });

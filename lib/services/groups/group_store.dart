@@ -180,6 +180,7 @@ class GroupPeer {
     this.progress = const {},
     this.list = const {},
     this.marks = const {},
+    this.dates = const {},
   });
 
   /// El aparato.
@@ -212,6 +213,9 @@ class GroupPeer {
   /// Lo que dice de cada título de la lista: «la vi» o «me apunto».
   final SyncRecords marks;
 
+  /// Las citas para ver algo a la vez, como las conoce.
+  final SyncRecords dates;
+
   GroupPeer copyWith({
     String? name,
     String? device,
@@ -225,6 +229,7 @@ class GroupPeer {
     SyncRecords? progress,
     SyncRecords? list,
     SyncRecords? marks,
+    SyncRecords? dates,
   }) =>
       GroupPeer(
         id: id,
@@ -240,6 +245,7 @@ class GroupPeer {
         progress: progress ?? this.progress,
         list: list ?? this.list,
         marks: marks ?? this.marks,
+        dates: dates ?? this.dates,
       );
 
   Map<String, dynamic> toJson() => {
@@ -256,6 +262,7 @@ class GroupPeer {
         'progress': encodeRecords(progress),
         'list': encodeRecords(list),
         'marks': encodeRecords(marks),
+        'dates': encodeRecords(dates),
       };
 
   static GroupPeer? tryParse(Object? j) {
@@ -275,6 +282,7 @@ class GroupPeer {
       progress: decodeRecords(j['progress']),
       list: decodeRecords(j['list']),
       marks: decodeRecords(j['marks']),
+      dates: decodeRecords(j['dates']),
     );
   }
 }
@@ -334,6 +342,7 @@ class GroupMemory {
     this.progress = const SyncMemory(),
     this.list = const {},
     this.marks = const {},
+    this.dates = const {},
     this.peers = const {},
     this.follows = const {},
     this.ownerId = '',
@@ -347,6 +356,7 @@ class GroupMemory {
     this.usage = const GroupUsage(),
     this.quotaUntil = 0,
     this.hidden = const {},
+    this.expelling = const {},
     this.keysDoc = const {},
     this.claimAt = 0,
     this.device = '',
@@ -362,6 +372,9 @@ class GroupMemory {
 
   /// Mis marcas sobre la lista.
   final SyncRecords marks;
+
+  /// Las citas para ver algo a la vez, ya fusionadas: son de todos.
+  final SyncRecords dates;
   final Map<String, GroupPeer> peers;
 
   /// Lo que seguí de otros, por clave de contenido.
@@ -399,6 +412,10 @@ class GroupMemory {
   /// Títulos que he pedido no compartir, por clave de contenido.
   final Set<String> hidden;
 
+  /// Personas que estoy quitando y aún pueden tener algún aparato dentro: no
+  /// reciben la clave nueva y se termina de quitarlas en cuanto haya red.
+  final Set<String> expelling;
+
   /// Si llevo el grupo y se cambió la clave: el reparto que publico (a cada
   /// aparato, la clave vigente cifrada para él).
   final Map<String, dynamic> keysDoc;
@@ -414,6 +431,7 @@ class GroupMemory {
     SyncMemory? progress,
     SyncRecords? list,
     SyncRecords? marks,
+    SyncRecords? dates,
     Map<String, GroupPeer>? peers,
     Map<String, GroupFollow>? follows,
     String? ownerId,
@@ -427,6 +445,7 @@ class GroupMemory {
     GroupUsage? usage,
     int? quotaUntil,
     Set<String>? hidden,
+    Set<String>? expelling,
     Map<String, dynamic>? keysDoc,
     int? claimAt,
     String? device,
@@ -435,6 +454,7 @@ class GroupMemory {
         progress: progress ?? this.progress,
         list: list ?? this.list,
         marks: marks ?? this.marks,
+        dates: dates ?? this.dates,
         peers: peers ?? this.peers,
         follows: follows ?? this.follows,
         ownerId: ownerId ?? this.ownerId,
@@ -448,6 +468,7 @@ class GroupMemory {
         usage: usage ?? this.usage,
         quotaUntil: quotaUntil ?? this.quotaUntil,
         hidden: hidden ?? this.hidden,
+        expelling: expelling ?? this.expelling,
         keysDoc: keysDoc ?? this.keysDoc,
         claimAt: claimAt ?? this.claimAt,
         device: device ?? this.device,
@@ -462,6 +483,7 @@ class GroupMemory {
         },
         'list': encodeRecords(list),
         'marks': encodeRecords(marks),
+        'dates': encodeRecords(dates),
         'peers': [for (final p in peers.values) p.toJson()],
         'follows': [for (final f in follows.values) f.toJson()],
         'owner': ownerId,
@@ -475,6 +497,7 @@ class GroupMemory {
         'usage': usage.toJson(),
         'quota': quotaUntil,
         'hidden': hidden.toList()..sort(),
+        if (expelling.isNotEmpty) 'expelling': expelling.toList()..sort(),
         'keysDoc': keysDoc,
         'claimAt': claimAt,
         'device': device,
@@ -491,6 +514,7 @@ class GroupMemory {
       ),
       list: decodeRecords(j['list']),
       marks: decodeRecords(j['marks']),
+      dates: decodeRecords(j['dates']),
       peers: {
         for (final raw in j['peers'] as List)
           if (GroupPeer.tryParse(raw) case final peer?) peer.id: peer,
@@ -513,6 +537,11 @@ class GroupMemory {
       hidden: {
         if (j['hidden'] is List)
           for (final k in j['hidden'] as List)
+            if (k is String) k,
+      },
+      expelling: {
+        if (j['expelling'] is List)
+          for (final k in j['expelling'] as List)
             if (k is String) k,
       },
       keysDoc: j['keysDoc'] is Map

@@ -26,10 +26,24 @@ abstract final class GroupCode {
       ? code
       : '${code.substring(0, 4)}-${code.substring(4)}';
 
-  /// Lo que se escribió o se leyó de un QR, a código; null si no lo es.
+  /// El enlace que se comparte: el código va tras la almohadilla, que el
+  /// navegador no manda a ningún servidor. Null si la app se compiló sin
+  /// página de invitación: entonces se comparte el código a secas.
+  static String? link(String code, {String base = linkBase}) {
+    final b = base.trim();
+    return b.isEmpty ? null : '${b.split('#').first}#${format(code)}';
+  }
+
+  /// Dónde está publicada la página de invitación (`--dart-define`).
+  static const linkBase = String.fromEnvironment('GRUPOS_LINK_BASE');
+
+  /// Lo que se escribió, se pegó (el código o el enlace entero) o se leyó de
+  /// un QR, a código; null si no lo es.
   static String? parse(String input) {
     var s = input.trim();
     if (s.toLowerCase().startsWith(qrPrefix)) s = s.substring(qrPrefix.length);
+    // De un enlace, lo que va tras la almohadilla.
+    if (s.contains('#')) s = s.substring(s.lastIndexOf('#') + 1);
     final b = StringBuffer();
     for (final ch in s.toUpperCase().split('')) {
       if (ch == '-' || ch == ' ') continue;
@@ -119,10 +133,35 @@ class GroupCrypto {
     final plain = await _decrypt(sealed, groupKey, context);
     if (plain == null) return null;
     try {
-      return jsonDecode(utf8.decode(gzip.decode(plain)));
+      final raw = inflate(plain);
+      return raw == null ? null : jsonDecode(utf8.decode(raw));
     } catch (_) {
       return null;
     }
+  }
+
+  /// Lo más que puede ocupar un documento ya descomprimido. Los de verdad no
+  /// llegan ni a la décima parte.
+  static const maxPlain = 4 * 1024 * 1024;
+
+  /// Descomprime sin fiarse: unos pocos kB bien elegidos se inflan hasta
+  /// cientos de MB, y cualquier miembro puede subirlos. Se corta en cuanto
+  /// pasa de [max]; null si pasa o si no es gzip.
+  static Uint8List? inflate(List<int> packed, {int max = maxPlain}) {
+    final out = _Capped(max);
+    try {
+      final input = gzip.decoder.startChunkedConversion(out);
+      // A trozos: así lo ya inflado se cuenta antes de seguir.
+      const step = 4096;
+      for (var i = 0; i < packed.length; i += step) {
+        input.add(packed.sublist(
+            i, i + step > packed.length ? packed.length : i + step));
+      }
+      input.close();
+    } catch (_) {
+      return null;
+    }
+    return out.bytes.takeBytes();
   }
 
   Future<Uint8List> _encrypt(
@@ -208,4 +247,22 @@ class GroupCrypto {
       return null;
     }
   }
+}
+
+/// Junta lo que se va inflando y se planta al pasar del tope.
+class _Capped implements Sink<List<int>> {
+  _Capped(this.max);
+  final int max;
+  final bytes = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    if (bytes.length + chunk.length > max) {
+      throw const FormatException('demasiado grande');
+    }
+    bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
 }

@@ -126,6 +126,31 @@ class GroupListItem {
       '${isShow ? 'tv' : 'movie'}|$tmdb';
 }
 
+/// Una cita para ver algo a la vez.
+class GroupDate {
+  const GroupDate({
+    required this.key,
+    required this.title,
+    required this.at,
+    this.year,
+    this.by = '',
+  });
+
+  /// Qué se va a ver: la identidad común del contenido (la de
+  /// [GroupActivity.key]).
+  final String key;
+  final String title;
+  final int? year;
+
+  /// Cuándo se empieza, en la hora de ESTE aparato, ya corregida con la del
+  /// servicio: la cuenta atrás hasta [at] termina a la vez en todos, aunque
+  /// algún reloj vaya mal.
+  final DateTime at;
+
+  /// Apodo de quien la propuso.
+  final String by;
+}
+
 /// Lo que se acaba de crear para invitar.
 class GroupInviteCode {
   const GroupInviteCode(this.code, this.expires);
@@ -183,6 +208,7 @@ class GroupService extends ChangeNotifier {
         progress: GroupProgress(
           getIt<AppDatabase>(),
           TraktService.instance.library,
+          links: TraktService.instance.store,
           preferred: () => AppState.currentPlaylist?.id,
         ),
         deviceName: groupDeviceName,
@@ -253,10 +279,20 @@ class GroupService extends ChangeNotifier {
   /// (hora de este aparato). Null si no.
   DateTime? get quotaUntil {
     final until = _memory.quotaUntil;
-    return until > _clock().millisecondsSinceEpoch
+    final here = _clock().millisecondsSinceEpoch;
+    // La cuota se renueva cada día: una espera más larga es de un reloj que
+    // iba adelantado y ya no.
+    return until > here && until - here <= _quotaWait.inMilliseconds
         ? DateTime.fromMillisecondsSinceEpoch(until)
         : null;
   }
+
+  static const _quotaWait = Duration(hours: 26);
+
+  /// Ha pasado [every] desde [last] (ms de este aparato). Si el reloj fue
+  /// hacia atrás, también: esperar a que «alcance» podría ser no volver nunca.
+  static bool _due(int here, int last, int every) =>
+      here < last || here - last >= every;
 
   /// Hay cambios de aquí que aún no han subido.
   bool get hasPending => _pending;
@@ -722,8 +758,8 @@ class GroupService extends ChangeNotifier {
     }
     final key = Uint8List.sublistView(payload, 0, 32);
     final info = await _ask((b) => b.group(invite.groupId));
-    final meta = await crypto.open(
-        info.meta, key, _context(invite.groupId, 'meta'));
+    final name =
+        await _nameIn(info.meta, invite.groupId, [Uint8List.fromList(key)]);
 
     // Quién soy: con el código de otro aparato mío, la persona que viene en
     // él (y se queda como la de este aparato).
@@ -757,21 +793,15 @@ class GroupService extends ChangeNotifier {
       person: person.id,
       seed: person.seed,
       box: crypto.randomBytes(32),
-      name: meta is Map && meta['name'] is String ? meta['name'] as String : '',
+      name: name ?? '',
       nick: _short(nick, maxNick),
       share: share,
     );
     final plain = await _head(m);
     final head = await _seal(m, GroupPart.head, plain);
-    try {
-      await _ask((b) => b.join(invite, head, seat));
-    } on GroupException catch (e) {
-      // La invitación vale y el servicio no me deja: me quitaron antes.
-      if (e.error == GroupError.expelled) {
-        throw const GroupException(GroupError.banned);
-      }
-      rethrow;
-    }
+    // Si no me deja, el servicio dice por qué: vetado, lleno, o una
+    // invitación que dejó de valer entretanto.
+    await _ask((b) => b.join(invite, head, seat));
     _memory = _fresh(m, info.ownerId, plain);
     ended = null;
     await store.write(_memory);
@@ -829,21 +859,67 @@ class GroupService extends ChangeNotifier {
       throw const GroupException(GroupError.notOwner);
     }
     await _running?.catchError((_) => false);
-    final devices = [
-      for (final d in _devices(memberId)) d.id,
-      // Alguien de quien aún no se leyó la cabecera.
-      if (_memory.peers[memberId] case final p? when !p.hasHead) p.id,
-    ];
-    for (final id in devices) {
-      await _ask((b) => b.remove(m.groupId, id, ban: true));
-      _memory =
-          _memory.copyWith(peers: {..._memory.peers}..remove(id));
-      await store.write(_memory);
+    // Antes, quién está de verdad: un aparato suyo que aún no se hubiera
+    // visto se quedaría dentro, y más tarde recibiría la clave nueva.
+    if (!await sync(full: true)) {
+      throw GroupException(_error ?? GroupError.offline);
     }
-    // La clave nueva, antes que nada que pueda fallar por la red.
+    // Lo primero, que no haya por dónde volver: la invitación viva se anula
+    // antes de quitarle, no después.
+    await revokeInvite();
+    // Queda apuntado: si la red falla a medias, ni recibe la clave nueva ni
+    // se queda dentro; se termina en la siguiente sincronización.
+    _memory =
+        _memory.copyWith(expelling: {..._memory.expelling, memberId});
+    await store.write(_memory);
     await _rekey();
     _changed();
-    await revokeInvite();
+    await _finishExpelling();
+  }
+
+  /// Quita del todo a quienes están apuntados en [GroupMemory.expelling]:
+  /// todos sus aparatos, también los que entraran mientras tanto.
+  Future<void> _finishExpelling() async {
+    final m = _membership;
+    if (m == null || !m.isOwner || _memory.expelling.isEmpty) return;
+    for (final person in _memory.expelling.toList()) {
+      var done = false;
+      for (var round = 0; round < 3 && !done; round++) {
+        final devices = [
+          for (final p in _memory.peers.values)
+            if (p.personId == person) p.id,
+          // Alguien de quien aún no se leyó la cabecera.
+          if (_memory.peers[person] case final p? when !p.hasHead) p.id,
+        ];
+        for (final id in devices) {
+          await _ask((b) => b.remove(m.groupId, id, ban: true));
+          _memory = _memory.copyWith(peers: {..._memory.peers}..remove(id));
+          await store.write(_memory);
+        }
+        // ¿Seguro que no queda ninguno? Pudo meter otro aparato suyo con un
+        // código propio justo antes.
+        if (await _ask((b) => b.seat(m.groupId, person)) == null) {
+          done = true;
+          break;
+        }
+        final all = await _ask((b) => b.read(m.groupId));
+        _memory = _memory.copyWith(peers: {
+          ..._memory.peers,
+          for (final d in all)
+            if (d.part == GroupPart.head &&
+                d.memberId != m.memberId &&
+                !_memory.peers.containsKey(d.memberId))
+              d.memberId: GroupPeer(
+                  id: d.memberId, hasHead: true, person: d.person),
+        });
+      }
+      // Si aún quedara alguno, sigue apuntado: se repite en la siguiente.
+      if (!done) continue;
+      _memory = _memory.copyWith(
+          expelling: {..._memory.expelling}..remove(person));
+      await store.write(_memory);
+    }
+    notifyListeners();
   }
 
   /// Quita un aparato que ya no se usa: otro de los míos (el que quedó tras
@@ -924,7 +1000,10 @@ class GroupService extends ChangeNotifier {
     final doc = <String, dynamic>{
       'v': format,
       'e': next.epoch,
-      'w': await _wraps(next, _memory.peers.values.where((p) => p.hasHead)),
+      'w': await _wraps(
+          next,
+          _memory.peers.values.where(
+              (p) => p.hasHead && !_memory.expelling.contains(p.personId))),
     };
     // Primero el reparto, luego la clave: si se corta en medio, al volver se
     // reparte la que quedó guardada.
@@ -944,7 +1023,7 @@ class GroupService extends ChangeNotifier {
         : const <String, String>{};
     final present = {
       for (final p in _memory.peers.values)
-        if (p.hasHead) p.id: p,
+        if (p.hasHead && !_memory.expelling.contains(p.personId)) p.id: p,
     };
     final missing = [
       for (final p in present.values)
@@ -1060,6 +1139,120 @@ class GroupService extends ChangeNotifier {
     _memory = _memory.copyWith(follows: {..._memory.follows}..remove(key));
     await store.write(_memory);
     notifyListeners();
+  }
+
+  // ── «Ver a la vez»: la cita ───────────────────────────────────────────────
+
+  /// Una cita deja de enseñarse cuando ya habría terminado.
+  static const dateLinger = Duration(hours: 6);
+  static const maxDates = 20;
+
+  /// Las citas que vienen, la más cercana primero. Son de todo el grupo y
+  /// llegan con la lista, sin lecturas de más. La cuenta atrás es local:
+  /// `date.at.difference(DateTime.now())`.
+  List<GroupDate> get dates {
+    final from = _now - dateLinger.inMilliseconds;
+    return [
+      for (final e in _memory.dates.entries)
+        if (e.value.isAlive && _startOf(e.value) >= from)
+          GroupDate(
+            key: e.key,
+            title: '${e.value.data!['n'] ?? ''}',
+            year: e.value.data!['y'] is int ? e.value.data!['y'] as int : null,
+            at: _local(_startOf(e.value)),
+            by: '${e.value.data!['by'] ?? ''}',
+          ),
+    ]..sort((a, b) => a.at.compareTo(b.at));
+  }
+
+  static int _startOf(SyncRecord r) =>
+      r.data?['t'] is int ? r.data!['t'] as int : 0;
+
+  /// Propone ver [key] a la vez a las [at] (hora de este aparato). Proponer
+  /// otra hora para el mismo título sustituye la anterior.
+  Future<void> proposeDate({
+    required String key,
+    required String title,
+    required DateTime at,
+    int? year,
+  }) async {
+    final m = _membership;
+    if (m == null || !GroupContent.isValid(key)) return;
+    final old = _memory.dates[key];
+    final now = _now;
+    await _setDates({
+      ..._memory.dates,
+      key: SyncRecord(
+        at: max(now, (old?.at ?? 0) + 1),
+        data: {
+          'n': _short(title, 120),
+          if (year != null) 'y': year,
+          't': at.millisecondsSinceEpoch + _memory.skewMs,
+          'by': m.nick,
+        },
+        del: old?.del ?? 0,
+        rev: old == null ? 0 : max(now, old.del + 1),
+      ),
+    });
+  }
+
+  Future<void> cancelDate(String key) async {
+    final old = _memory.dates[key];
+    if (old == null || !old.isAlive) return;
+    await _setDates({
+      ..._memory.dates,
+      key: old.copyWith(del: max(_now, old.stamp + 1)),
+    });
+  }
+
+  Future<void> _setDates(SyncRecords next) async {
+    _memory = _memory.copyWith(dates: next);
+    await store.write(_memory);
+    _changed();
+  }
+
+  // ── Lo que necesita el canal de «Ver a la vez» (`GroupWatch`) ─────────────
+
+  /// La hora del servicio (ms), que es la que comparten todos los aparatos.
+  int get sharedNow => _now;
+
+  /// Una hora del servicio, en la de este aparato.
+  DateTime localOf(int shared) => _local(shared);
+
+  /// Una petición al servicio con las mismas garantías que las demás: se
+  /// cuenta, y con la cuota agotada no sale.
+  Future<T> request<T>(Future<T> Function(GroupBackend b) work) => _ask(work);
+
+  /// Cifra algo mío para el grupo, atado a este aparato y a su [purpose].
+  Future<Uint8List> sealAs(String purpose, Map<String, dynamic> doc) {
+    final m = _membership;
+    if (m == null) throw const GroupException(GroupError.expelled);
+    return crypto.seal(doc, m.key, '${m.groupId}|${m.memberId}|$purpose');
+  }
+
+  /// Abre algo que cifró el aparato [deviceId]; null si no se puede.
+  Future<Object?> openAs(
+      String deviceId, String purpose, Uint8List blob) async {
+    final m = _membership;
+    if (m == null) return null;
+    for (final key in m.keys.reversed) {
+      final j =
+          await crypto.open(blob, key, '${m.groupId}|$deviceId|$purpose');
+      if (j != null) return j;
+    }
+    return null;
+  }
+
+  /// De quién es un aparato; null si no es de nadie que se conozca.
+  GroupMember? memberOfDevice(String deviceId) {
+    final person = deviceId == _membership?.memberId
+        ? _membership?.person
+        : _memory.peers[deviceId]?.personId;
+    if (person == null) return null;
+    for (final m in members) {
+      if (m.id == person) return m;
+    }
+    return null;
   }
 
   // ── No compartir este título ──────────────────────────────────────────────
@@ -1258,10 +1451,24 @@ class GroupService extends ChangeNotifier {
     if (v is int && v > format) return bad(GroupPeerState.newer);
     if (v != format) return bad(GroupPeerState.damaged);
 
-    SyncRecords valid(Object? raw, bool Function(String) ok) => {
+    // Nada de lo que trae otro se acepta sin acotar: ni fechas que aún no
+    // han llegado (harían el registro imborrable, o desplazarían a los
+    // demás), ni más registros de los que un aparato honrado sube, ni
+    // contenidos enormes. La hora de referencia es la que puso el servicio
+    // al documento, no la de nadie.
+    final latest =
+        (doc.written > 0 ? doc.written : _now) + _futureSlack.inMilliseconds;
+    bool sane(SyncRecord r) =>
+        r.at <= latest &&
+        r.del <= latest &&
+        r.rev <= latest &&
+        (r.data == null || jsonEncode(r.data).length <= _maxRecord);
+    SyncRecords valid(Object? raw, bool Function(String) ok, int limit) =>
+        _newest({
           for (final e in decodeRecords(raw).entries)
-            if (ok(e.key)) e.key: e.value,
-        };
+            if (e.key.length <= 200 && ok(e.key) && sane(e.value))
+              e.key: e.value,
+        }, limit);
     switch (doc.part) {
       case GroupPart.head:
         final member = j['member'];
@@ -1280,18 +1487,48 @@ class GroupService extends ChangeNotifier {
         );
       case GroupPart.progress:
         return base.copyWith(
-            progress: valid(j['records'], GroupContent.isValid));
+            progress: valid(j['records'], GroupContent.isValid, maxProgress));
       case GroupPart.list:
         return base.copyWith(
-          list: valid(j['records'], _isListKey),
-          marks: valid(j['marks'], _isListKey),
+          list: valid(j['records'], _isListKey, maxList),
+          marks: valid(j['marks'], _isListKey, maxList),
+          dates: {
+            for (final e
+                in valid(j['dates'], GroupContent.isValid, maxDates).entries)
+              if (!e.value.isAlive || e.value.data?['t'] is int)
+                e.key: e.value,
+          },
         );
       case GroupPart.keys:
         return base;
     }
   }
 
-  static bool _isListKey(String k) => RegExp(r'^(movie|tv)\|\d+$').hasMatch(k);
+  static bool _isListKey(String k) =>
+      RegExp(r'^(movie|tv)\|\d{1,12}$').hasMatch(k);
+
+  /// Lo que puede adelantarse una fecha ajena a la del servicio (relojes
+  /// mal puestos al ver algo) sin dejar de creerla.
+  static const _futureSlack = Duration(days: 1);
+
+  /// Lo más que ocupa el contenido de un registro ajeno.
+  static const _maxRecord = 2000;
+
+  /// Lo que se recuerda de la lista y de las citas, por mucho que llegue.
+  static const _maxKept = 4;
+
+  /// El nombre del grupo, con la primera de [keys] que lo abra; null si
+  /// ninguna.
+  Future<String?> _nameIn(
+      Uint8List meta, String groupId, List<Uint8List> keys) async {
+    for (final key in keys.reversed) {
+      final j = await crypto.open(meta, key, _context(groupId, 'meta'));
+      if (j is Map && j['name'] is String) {
+        return _short(j['name'] as String, maxName);
+      }
+    }
+    return null;
+  }
 
   Future<void> _sync(
       GroupMembership joined, bool full, bool auto, bool push) async {
@@ -1310,6 +1547,7 @@ class GroupService extends ChangeNotifier {
     var whole = _memory.since == 0;
     var ownerId = _memory.ownerId, gen = _memory.gen, checkedAt = _memory.checkedAt;
     var checked = false;
+    Uint8List? meta;
     Future<void> check() async {
       final info = await _ask((b) => b.group(m.groupId));
       whole = whole || info.gen != gen;
@@ -1323,10 +1561,13 @@ class GroupService extends ChangeNotifier {
         m = m.copyWith(isOwner: ownerId == m.memberId);
         await _save(m);
       }
+      meta = info.meta;
     }
 
     if (!skipRead &&
-        (full || whole || here - checkedAt >= checkEvery.inMilliseconds)) {
+        (full ||
+            whole ||
+            _due(here, checkedAt, checkEvery.inMilliseconds))) {
       await check();
     }
 
@@ -1378,8 +1619,14 @@ class GroupService extends ChangeNotifier {
       for (final d in docs)
         if (d.part == GroupPart.head) d.memberId,
     };
+    // Lo recién escrito no da por leído lo anterior: otra escritura de esos
+    // mismos segundos puede no haber asomado aún. Se vuelve a pedir la
+    // próxima vez (una lectura de más, alguna vez) en lugar de saltársela.
+    final settled = now - _settle.inMilliseconds;
+    var open = true;
     for (final d in docs) {
-      since = max(since, d.at);
+      open = open && d.written <= settled;
+      if (open) since = max(since, d.at);
       if (d.memberId == m.memberId || d.part == GroupPart.keys) continue;
       if (whole && !present.contains(d.memberId)) continue;
       peers[d.memberId] = await _read(m, d, peers[d.memberId]);
@@ -1387,7 +1634,17 @@ class GroupService extends ChangeNotifier {
 
     // ¿Sin dueño? Si quien lo lleva ya no está o lleva demasiado sin dar
     // señal, lo recojo yo; si otro se adelanta, no pasa nada.
-    if (checked && !m.isOwner && here - _memory.claimAt >= _claimEvery) {
+    // El nombre del grupo: quien lleva el grupo lo vuelve a cifrar al
+    // cambiar la clave, y aquí se vuelve a leer con la que tenga.
+    if (meta != null && (!m.isOwner || m.name.isEmpty)) {
+      final name = await _nameIn(meta!, m.groupId, m.keys);
+      if (name != null && name.isNotEmpty && name != m.name) {
+        m = m.copyWith(name: name);
+        await _save(m);
+      }
+    }
+
+    if (checked && !m.isOwner && _due(here, _memory.claimAt, _claimEvery)) {
       final owner = peers[ownerId];
       final silent = owner == null
           ? whole
@@ -1432,8 +1689,21 @@ class GroupService extends ChangeNotifier {
 
     // La lista es de todos: siempre se fusiona.
     final lists = [for (final p in peers.values) p.list];
-    final list = withoutOldTombstones(
-        mergeRecords([_memory.list, ...lists]), lists, now);
+    final list = _newest(
+        withoutOldTombstones(
+            mergeRecords([_memory.list, ...lists]), lists, now),
+        maxList * _maxKept);
+
+    // Las citas también son de todos. Las que ya pasaron se olvidan.
+    final theirs = [for (final p in peers.values) p.dates];
+    final merged = withoutOldTombstones(
+        mergeRecords([_memory.dates, ...theirs]), theirs, now);
+    final dates = _newest({
+      for (final e in merged.entries)
+        if (!e.value.isAlive ||
+            _startOf(e.value) >= now - dateLinger.inMilliseconds)
+          e.key: e.value,
+    }, maxDates * _maxKept);
 
     // Se guarda antes de subir: si la subida falla, lo leído no se repite.
     final head = await _head(m);
@@ -1441,6 +1711,7 @@ class GroupService extends ChangeNotifier {
       device: '${(head['member'] as Map)['device']}',
       progress: after,
       list: list,
+      dates: dates,
       peers: peers,
       ownerId: ownerId,
       gen: gen,
@@ -1471,6 +1742,7 @@ class GroupService extends ChangeNotifier {
             if (e.value.isAlive && (list[e.key]?.isAlive ?? false))
               e.key: e.value,
         }),
+        if (dates.isNotEmpty) 'dates': encodeRecords(_newest(dates, maxDates)),
       },
     };
     final gap = _backend.minWriteGap.inMilliseconds;
@@ -1483,7 +1755,7 @@ class GroupService extends ChangeNotifier {
       if (hash == known || (known == null && _isEmpty(part, doc))) continue;
       final u = usage;
       final last = _memory.uploadedAt[part.name] ?? 0;
-      if (here - last < gap ||
+      if (!_due(here, last, gap) ||
           (auto ? !budget.allowsAutoWrite(u) : !budget.allowsWrite(u))) {
         pending = true;
         continue;
@@ -1499,10 +1771,37 @@ class GroupService extends ChangeNotifier {
         uploadedAt: {..._memory.uploadedAt, part.name: here},
       );
     }
+    // Si llevo el grupo y cambió la clave: el nombre, cifrado con la nueva,
+    // para que quien entre después pueda leerlo.
+    final named = '${_hash({'n': m.name})}|${m.epoch}';
+    if (m.isOwner &&
+        m.epoch > 0 &&
+        m.name.isNotEmpty &&
+        _memory.uploaded['meta'] != named) {
+      if (auto ? !budget.allowsAutoWrite(usage) : !budget.allowsWrite(usage)) {
+        pending = true;
+      } else {
+        final sealed = await crypto.seal(
+            {'name': m.name}, m.key, _context(m.groupId, 'meta'));
+        await _ask((b) => b.setMeta(m.groupId, sealed));
+        _memory = _memory.copyWith(
+          uploaded: {..._memory.uploaded, 'meta': named},
+          // Ese cambio es mío: no hace falta releer a todos por él.
+          gen: _memory.gen + 1,
+        );
+      }
+    }
     _pending = pending;
     _memory = _memory.copyWith(lastAt: here);
     await store.write(_memory);
+    // Una expulsión que se quedó a medias.
+    if (m.isOwner && _memory.expelling.isNotEmpty) {
+      await _finishExpelling();
+    }
   }
+
+  /// Cuánto tarda en darse por asentado lo escrito en el servicio.
+  static const _settle = Duration(seconds: 10);
 
   /// No se insiste: si no tocaba o se adelantó otro, mañana se mira otra vez.
   static const _claimEvery = 24 * 3600 * 1000;
@@ -1513,6 +1812,7 @@ class GroupService extends ChangeNotifier {
 
   static bool _isEmpty(GroupPart part, Map<String, dynamic> doc) =>
       (part == GroupPart.progress || part == GroupPart.list) &&
+      ((doc['dates'] as Map?)?.isEmpty ?? true) &&
       (doc['records'] as Map).isEmpty &&
       ((doc['marks'] as Map?)?.isEmpty ?? true);
 
