@@ -12,5 +12,7 @@
   "res_save_title": "Sağlayıcı yanıtının metnini kaydet",
   "res_save_hint": "Bir içerik açılmadığında, sağlayıcının yanıtının ilk satırlarını kullanıcı adı, parola ve sunucu olmadan kaydeder ve gösterir.",
   "res_section": "Sağlayıcı yanıtları",
-  "res_none": "Bu oturumda olağan dışı yanıt yok"
+  "res_none": "Bu oturumda olağan dışı yanıt yok",
+  "res_empty_live": "Sağlayıcı içeriksiz yanıt verdi (kanal şu anda kullanılamıyor).",
+  "res_empty": "Sağlayıcı içeriksiz yanıt verdi (şu anda kullanılamıyor)."
 }

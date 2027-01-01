@@ -100,7 +100,7 @@ void main() {
   const ritmo60 = {
     'demuxer-readahead-secs': '65.000000',
     'cache-pause': 'yes',
-    'cache-pause-wait': '1.500000',
+    'cache-pause-wait': '2.000000',
     'cache-pause-initial': 'no',
   };
   const como15 = {

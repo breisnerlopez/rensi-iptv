@@ -12,5 +12,7 @@
   "res_save_title": "Text der Anbieterantwort speichern",
   "res_save_hint": "Wenn sich ein Inhalt nicht öffnen lässt, werden die ersten Zeilen der Antwort des Anbieters gespeichert und angezeigt – ohne Benutzer, Passwort oder Server.",
   "res_section": "Antworten des Anbieters",
-  "res_none": "Keine ungewöhnlichen Antworten in dieser Sitzung"
+  "res_none": "Keine ungewöhnlichen Antworten in dieser Sitzung",
+  "res_empty_live": "Der Anbieter hat ohne Inhalt geantwortet (Sender gerade nicht verfügbar).",
+  "res_empty": "Der Anbieter hat ohne Inhalt geantwortet (gerade nicht verfügbar)."
 }

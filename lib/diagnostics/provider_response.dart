@@ -821,7 +821,12 @@ class ProviderResponses extends ChangeNotifier {
       final again = last._with(at: response.at, times: last.times + 1);
       _recent[_recent.length - 1] = again;
       _byContent[url] = again;
-      LiveEvents.instance.note('respuesta', {...again.line, 'veces': again.times});
+      // Una línea por cada intento llenaría el registro: la primera, y luego
+      // a la 2.ª, 4.ª, 8.ª… con su cuenta.
+      if (again.times & (again.times - 1) == 0) {
+        LiveEvents.instance
+            .note('respuesta', {...again.line, 'veces': again.times});
+      }
       notifyListeners();
       return again;
     }
