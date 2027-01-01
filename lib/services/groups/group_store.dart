@@ -356,6 +356,7 @@ class GroupMemory {
     this.usage = const GroupUsage(),
     this.quotaUntil = 0,
     this.hidden = const {},
+    this.expelling = const {},
     this.keysDoc = const {},
     this.claimAt = 0,
     this.device = '',
@@ -411,6 +412,10 @@ class GroupMemory {
   /// Títulos que he pedido no compartir, por clave de contenido.
   final Set<String> hidden;
 
+  /// Personas que estoy quitando y aún pueden tener algún aparato dentro: no
+  /// reciben la clave nueva y se termina de quitarlas en cuanto haya red.
+  final Set<String> expelling;
+
   /// Si llevo el grupo y se cambió la clave: el reparto que publico (a cada
   /// aparato, la clave vigente cifrada para él).
   final Map<String, dynamic> keysDoc;
@@ -440,6 +445,7 @@ class GroupMemory {
     GroupUsage? usage,
     int? quotaUntil,
     Set<String>? hidden,
+    Set<String>? expelling,
     Map<String, dynamic>? keysDoc,
     int? claimAt,
     String? device,
@@ -462,6 +468,7 @@ class GroupMemory {
         usage: usage ?? this.usage,
         quotaUntil: quotaUntil ?? this.quotaUntil,
         hidden: hidden ?? this.hidden,
+        expelling: expelling ?? this.expelling,
         keysDoc: keysDoc ?? this.keysDoc,
         claimAt: claimAt ?? this.claimAt,
         device: device ?? this.device,
@@ -490,6 +497,7 @@ class GroupMemory {
         'usage': usage.toJson(),
         'quota': quotaUntil,
         'hidden': hidden.toList()..sort(),
+        if (expelling.isNotEmpty) 'expelling': expelling.toList()..sort(),
         'keysDoc': keysDoc,
         'claimAt': claimAt,
         'device': device,
@@ -529,6 +537,11 @@ class GroupMemory {
       hidden: {
         if (j['hidden'] is List)
           for (final k in j['hidden'] as List)
+            if (k is String) k,
+      },
+      expelling: {
+        if (j['expelling'] is List)
+          for (final k in j['expelling'] as List)
             if (k is String) k,
       },
       keysDoc: j['keysDoc'] is Map

@@ -62,8 +62,9 @@ rules_version = '2';
 //
 // Límites: 8 personas y 16 aparatos por grupo, 4 aparatos por persona, un
 // grupo creado por identidad, 200 kB por documento, una escritura por minuto
-// en cada documento (cada 5 segundos en «Ver a la vez»), invitaciones de 7 días como mucho (10 minutos las que
-// sirven para añadir un aparato propio).
+// en cada documento (cada 5 segundos en «Ver a la vez») —borrarlo para
+// volver a crearlo espera lo mismo—, invitaciones de 7 días como mucho (10
+// minutos las que sirven para añadir un aparato propio).
 service cloud.firestore {
   match /databases/{db}/documents {
 
@@ -211,7 +212,8 @@ service cloud.firestore {
         && request.resource.data.meta.size() <= 2048
         && request.resource.data.created == request.time
         && getAfter(ownerDoc(me())).data.g == g
-        && existsAfter(memberDoc(g, me()));
+        // Entro con él: si aún tuviera aquí una cabecera, no es un grupo nuevo.
+        && entering(g);
       allow update: if signedIn()
         && request.resource.data.gen == resource.data.gen + 1
         && (
@@ -236,8 +238,11 @@ service cloud.firestore {
                 && !existsAfter(memberDoc(g, request.resource.data.out)))
             ))
           // Cambia de manos: solo cambia el dueño, que tiene que ser miembro y
-          // quedar apuntado como dueño de este grupo y de ningún otro.
-          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'gen'])
+          // quedar apuntado como dueño de este grupo y de ningún otro. Se
+          // apunta cuándo (`since`): quien lo recibe tiene 45 días para dar
+          // señal antes de que nadie pueda recogerlo.
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'gen', 'since'])
+            && request.resource.data.since == request.time
             && exists(memberDoc(g, request.resource.data.owner))
             && getAfter(ownerDoc(request.resource.data.owner)).data.g == g
             && (
@@ -245,14 +250,26 @@ service cloud.firestore {
               (resource.data.owner == me() && request.resource.data.owner != me()
                 && !existsAfter(ownerDoc(me())))
               // O lo recoge un miembro porque se quedó sin dueño: su cabecera
-              // ya no está, o lleva 45 días sin dar señal.
+              // ya no está, o lleva 45 días sin dar señal y hace al menos
+              // otros tantos que el grupo es suyo.
               || (request.resource.data.owner == me()
                 && (!exists(memberDoc(g, resource.data.owner))
-                  || get(memberDoc(g, resource.data.owner)).data.at
-                      < request.time - duration.value(45, 'd')))
+                  || (get(memberDoc(g, resource.data.owner)).data.at
+                        < request.time - duration.value(45, 'd')
+                    && (!('since' in resource.data)
+                      || resource.data.since
+                          < request.time - duration.value(45, 'd')))))
             ))
+          // Quien lo lleva vuelve a cifrar el nombre (tras cambiar la clave).
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meta', 'gen'])
+            && resource.data.owner == me()
+            && request.resource.data.meta is bytes
+            && request.resource.data.meta.size() <= 2048)
         );
-      allow delete: if signedIn() && resource.data.owner == me();
+      // Solo cuando ya no queda nadie más: un grupo borrado no deja dentro
+      // aparatos que luego no se contarían.
+      allow delete: if signedIn() && resource.data.owner == me()
+        && resource.data.n == 1;
 
       // Cada persona del grupo y cuántos aparatos tiene. `h` es el candado de
       // su sitio: quien restaura una copia lo abre una vez (`proof`) y deja
@@ -292,11 +309,13 @@ service cloud.firestore {
               && leavingNow(g)
               && get(memberDoc(g, getAfter(groupDoc(g)).data.out)).data.p == p)
           );
-        // Se va su último aparato, o el grupo ya no existe.
+        // Se va su último aparato, o el grupo ya no existe (o se borra en
+        // esta misma escritura).
         allow delete: if signedIn() && (
           (resource.data.n <= 1 && leavingNow(g)
             && get(memberDoc(g, getAfter(groupDoc(g)).data.out)).data.p == p)
           || !exists(groupDoc(g))
+          || !existsAfter(groupDoc(g))
         );
       }
 
@@ -354,18 +373,25 @@ service cloud.firestore {
           && notTooSoon();
 
         allow delete: if signedIn() && (
-          // Mis partes, cuando quiera.
-          isMyPart(d)
+          // Mis partes: al salir (mi cabecera se va en esta misma escritura)
+          // o respetando el ritmo, para que borrar y volver a crear no sea
+          // una forma de escribir sin espera.
+          (isMyPart(d)
+            && (!existsAfter(memberDoc(g, me())) || notTooSoon()))
           // El grupo ya se borró: cada cual retira lo que quede.
           || (!exists(groupDoc(g)) && (d == me() || exists(memberDoc(g, me()))))
+          // Borro el grupo (solo quedo yo) y, con él, mi cabecera.
+          || (d == me() && !existsAfter(groupDoc(g)))
           // Las partes de otro: quien creó el grupo, o quien retira un
           // aparato que ya no está.
-          || (isPart(d) && d != me()
+          || (isPart(d) && !isMyPart(d)
             && (get(groupDoc(g)).data.owner == me()
               || (isMember(g) && !existsAfter(memberDoc(g, d.split('[.]')[0])))))
           // Una cabecera: salgo yo, quito otro aparato mío, o lo quita quien
-          // creó el grupo; y consta en los contadores.
+          // creó el grupo; consta en los contadores, y es la única que sale
+          // en esta escritura.
           || (!isPart(d)
+            && getAfter(groupDoc(g)).data.out == d
             && (d == me()
               || get(groupDoc(g)).data.owner == me()
               || myPerson(g) == resource.data.p)
@@ -385,7 +411,10 @@ service cloud.firestore {
         // El mío; el de un aparato que sale o ya no está; o lo que quede de
         // un grupo borrado.
         allow delete: if signedIn() && (
-          u == me()
+          (u == me()
+            && (resource == null
+              || !existsAfter(memberDoc(g, me()))
+              || request.time >= resource.data.at + duration.value(5, 's')))
           || !exists(groupDoc(g))
           || (isMember(g) && !existsAfter(memberDoc(g, u)))
         );
@@ -393,6 +422,9 @@ service cloud.firestore {
 
       // Quitados: no vuelven a entrar con esa identidad.
       match /banned/{u} {
+        // Cada cual puede saber si está vetado: así se le dice por qué no
+        // entra.
+        allow get: if signedIn() && u == me();
         allow read, delete: if isOwner(g);
         allow create: if isOwner(g)
           && request.resource.data.keys().hasOnly(['at'])
@@ -458,6 +490,17 @@ ve el código en grande y un botón para copiarlo. Sin esta página todo funcion
   (por ejemplo `https://TU-USUARIO.github.io/TU-SITIO/grupo/`).
 - Mándanos esa dirección: entra al compilar como `GRUPOS_LINK_BASE`. Tampoco es un secreto.
 - Comprobación: abre la dirección seguida de `#K7QM-2XRD` y debe verse ese código con el botón «Copiar».
+
+## 9. Limpieza (opcional, sin prisa)
+
+- **Invitaciones caducadas.** **Firestore** › **Time-to-live (TTL)** › **Create policy**: *Collection group*
+  `invites`, *Timestamp field* `exp`. Firestore borra cada invitación alrededor de un día después de caducar.
+  No cambia nada en la app.
+- **Grupos abandonados** (todos desinstalaron sin salir): no ocupan casi nada (caben más de 20 000 en el plan
+  gratuito). Cada 3–6 meses se pueden limpiar con la sesión de administración: se borra un grupo cuando la
+  cabecera de quien lo lleva (`groups/{g}/members/{owner}`, campo `at`) no existe o tiene más de 180 días;
+  con él, sus subcolecciones y `owners/{owner}`. Lo hacemos nosotros si nos lo pides.
+- **No** actives el borrado automático de cuentas anónimas: borraría identidades en uso.
 
 ## Región: `us-east1` (Carolina del Sur)
 

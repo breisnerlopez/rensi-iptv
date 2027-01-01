@@ -28,8 +28,8 @@ void main() {
     return d;
   }
 
-  GroupWatch watchOf(GroupDevice d) =>
-      GroupWatch(d.service, clock: () => d.now);
+  GroupWatch watchOf(GroupDevice d) => GroupWatch(d.service,
+      clock: () => d.now, wait: (time) async => clock.advance(time));
 
   Future<void> together() async {
     await ana.use();
@@ -228,6 +228,64 @@ void main() {
       await beto.use();
       ana_ = (await betoWatch.watchers()).single;
       expect(ana_.positionAt(beto.now).inSeconds, closeTo(3 * 60 + 4, 2));
+    });
+
+    test('a otra velocidad, los demás calculan con esa velocidad', () async {
+      await together();
+      await settle();
+      await ana.use();
+      await anaWatch.report(
+          key: 'm:603', position: minute * 10, playing: true, rate: 1.5);
+      // Diez minutos de reloj son quince de película: no es un salto.
+      clock.advance(minute * 10);
+      expect(
+          await anaWatch.report(
+              key: 'm:603', position: minute * 25, playing: true, rate: 1.5),
+          isFalse);
+      await beto.use();
+      final w = (await betoWatch.watchers()).single;
+      expect(w.rate, 1.5);
+      expect(w.positionAt(beto.now).inSeconds, closeTo(25 * 60, 3));
+      // Volver a velocidad normal se dice.
+      await ana.use();
+      expect(
+          await anaWatch.report(
+              key: 'm:603', position: minute * 25, playing: true),
+          isTrue);
+    });
+
+    test('por mucho que salte, este aparato no pasa de su tope por hora',
+        () async {
+      await together();
+      await settle();
+      await ana.use();
+      final writes = server.writes;
+      // Un reproductor que salta sin parar durante una hora.
+      for (var i = 0; i < 300; i++) {
+        clock.advance(const Duration(seconds: 10));
+        await anaWatch.report(
+            key: 'm:603', position: minute * (i % 90), playing: true);
+      }
+      expect(server.writes - writes, GroupWatch.maxWritesPerHour);
+      expect(anaWatch.hasPending, isTrue);
+      // A la hora siguiente vuelve a poder.
+      clock.advance(const Duration(hours: 1));
+      expect(
+          await anaWatch.report(
+              key: 'm:603', position: minute * 7, playing: true),
+          isTrue);
+    });
+
+    test('salir nada más empezar también retira el estado: espera lo que el '
+        'servicio pide y lo borra', () async {
+      await together();
+      await settle();
+      await ana.use();
+      await anaWatch.report(key: 'm:603', position: minute, playing: true);
+      final before = clock.now;
+      await anaWatch.stop();
+      expect(clock.now.difference(before), server.watchGapOf);
+      expect(server.watch.values.single, isEmpty);
     });
 
     test('al dejar de ver se retira; quien no dijo nada no gasta', () async {

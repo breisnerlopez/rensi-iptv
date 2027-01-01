@@ -225,11 +225,16 @@ abstract class GroupBackend {
   /// a entrar con esa identidad.
   Future<void> remove(String groupId, String memberId, {bool ban = false});
 
+  /// Sustituye el nombre cifrado del grupo (tras cambiar la clave, para que
+  /// quien entre después pueda leerlo). Solo quien lo lleva.
+  Future<void> setMeta(String groupId, Uint8List meta);
+
   /// Paso el grupo a otro aparato miembro. Solo quien lo tiene.
   Future<void> transfer(String groupId, String memberId);
 
-  /// Me quedo con un grupo sin dueño: su cabecera ya no está o lleva más de
-  /// [orphanAfter] sin dar señal. Si no es el caso, [GroupError.notOwner].
+  /// Me quedo con un grupo sin dueño: su cabecera ya no está, o lleva más de
+  /// [orphanAfter] sin dar señal y hace al menos otro tanto que el grupo es
+  /// suyo. Si no es el caso, [GroupError.notOwner].
   Future<void> claim(String groupId);
 
   /// Tras cuánto sin dar señal quien creó el grupo, otro miembro puede

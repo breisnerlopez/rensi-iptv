@@ -68,7 +68,7 @@
   "cst_pair_body": "Type this code on the phone",
   "cst_pair_close": "Close",
   "cst_config_title": "Receive settings?",
-  "cst_config_body": "{device} wants to send its playlists (with their usernames and passwords), settings, favorites, history and reminders, its Trakt session, its TMDB and OpenSubtitles keys and its parental PIN to this TV. Matching playlists on the TV will be replaced.",
+  "cst_config_body": "{device} wants to send its playlists (with their usernames and passwords), settings, favorites, history and reminders, its Trakt session, its TMDB and OpenSubtitles keys, its parental PIN and its place in its group to this TV. Matching playlists on the TV will be replaced.",
   "@cst_config_body": {
     "placeholders": {
       "device": {
@@ -165,7 +165,7 @@
   "cst_continue_here": "Keep watching here",
   "cst_remote_mode": "Remote control",
   "cst_send_config": "Send my settings to the TV",
-  "cst_send_config_body": "Your playlists (with their usernames and passwords), settings, favorites, history and reminders, your Trakt session, your TMDB and OpenSubtitles keys and the parental PIN will be sent, encrypted.",
+  "cst_send_config_body": "Your playlists (with their usernames and passwords), settings, favorites, history and reminders, your Trakt session, your TMDB and OpenSubtitles keys, the parental PIN and your place in your group will be sent, encrypted.",
   "cst_send": "Send",
   "cst_cancel": "Cancel",
   "cst_config_sent": "Accept it on the TV to finish",

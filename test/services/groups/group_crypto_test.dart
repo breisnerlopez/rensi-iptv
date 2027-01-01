@@ -1,3 +1,4 @@
+import 'dart:io' show gzip;
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -15,6 +16,24 @@ GroupCrypto fastCrypto([int seed = 1]) => GroupCrypto(
     );
 
 void main() {
+  test('no se infla más de lo razonable: lo que pasa del tope se descarta '
+      'sin llegar a ocupar la memoria', () async {
+    final c = fastCrypto();
+    final key = c.newGroupKey();
+    final small = await c.seal({'t': 'a' * 100000}, key, 'g|m');
+    expect((await c.open(small, key, 'g|m') as Map)['t'], hasLength(100000));
+    // 200 MB de ceros caben en 200 kB comprimidos.
+    final bomb = gzip.encode(Uint8List(200 * 1024 * 1024));
+    expect(bomb.length, lessThan(250000));
+    final watch = Stopwatch()..start();
+    expect(GroupCrypto.inflate(bomb), isNull);
+    expect(watch.elapsedMilliseconds, lessThan(2000));
+    expect(GroupCrypto.inflate(gzip.encode([1, 2, 3])), [1, 2, 3]);
+    expect(GroupCrypto.inflate([1, 2, 3]), isNull);
+    final big = await c.seal({'t': '0' * (5 * 1024 * 1024)}, key, 'g|m');
+    expect(await c.open(big, key, 'g|m'), isNull);
+  });
+
   test('el enlace de invitación lleva el código tras la almohadilla y se '
       'vuelve a leer al pegarlo', () {
     expect(GroupCode.link('K7QM2XRD'), isNull,
