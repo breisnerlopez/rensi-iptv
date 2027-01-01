@@ -152,6 +152,12 @@ abstract final class LiveRelay {
           }
         case ('rec', final String name, final Map<Object?, Object?> data):
           final full = data.cast<String, Object>();
+          if (name == 'grabación fin') {
+            _taping = null;
+          } else if (name == 'grabación parte') {
+            final url = full['url'], next = full['siguiente'];
+            if (url is String && next is String) _taping = (url, next);
+          }
           onRecording?.call(name, full);
           // Al reproductor (que lo apunta), sin direcciones ni rutas.
           onEvent?.call(name, {
@@ -169,6 +175,18 @@ abstract final class LiveRelay {
           ):
           onFields?.call(owner, url, interlaced, data.cast<String, Object>());
         case null: // el aislado se acabó
+          // Con una grabación en marcha: que quien la lleva se entere.
+          if (_taping case (final url, final path)) {
+            _taping = null;
+            var bytes = 0;
+            try {
+              bytes = File(path).lengthSync();
+            } catch (_) {}
+            onRecording?.call('grabación fin',
+                {'url': url, 'path': path, 'motivo': 'error', 'bytes': bytes, 'ms': 0});
+            onEvent?.call(
+                'grabación fin', {'motivo': 'error', 'bytes': bytes, 'ms': 0});
+          }
           _commands = null;
           _base = null;
           _starting = null;
@@ -285,15 +303,44 @@ abstract final class LiveRelay {
           agent,
         ),
         // Abrir con el proveedor tarda lo suyo.
-        within: Duration(seconds: open ? 30 : 10));
+        within: recordingPatience ?? Duration(seconds: open ? 30 : 10));
+    // Sin respuesta a tiempo: que no empiece después, cuando aquí ya se ha
+    // dicho que no. Un `false` es que no hay grabación ni conexión suya.
+    if (answer == null) _commands?.send(('reccancel', url, path));
+    if (answer == true) _taping = (url, path);
     return answer == true;
   }
 
+  /// Lo que se graba, visto desde aquí: por si el aislado se muere.
+  static (String, String)? _taping;
+
   /// Cierra el archivo. Devuelve los bytes escritos (0: nada que guardar). Si
-  /// el canal grababa sin reproductor, se cierra también su conexión.
+  /// el canal grababa sin reproductor, se cierra también su conexión. Vale
+  /// también con la grabación aún arrancando ([startRecording] sin contestar):
+  /// la cancela, y aquella devuelve `false`.
   static Future<int> stopRecording(String url) async {
     final answer = await _ask(('recstop', url));
+    if (_taping?.$1 == url) _taping = null;
     return answer is int ? answer : 0;
+  }
+
+  /// Sigue grabando el canal [url] en otro archivo, [nextPath], sin cerrar la
+  /// conexión ni perder nada: el cambio se hace en la siguiente imagen
+  /// completa, y el archivo nuevo empieza por las tablas (se abre solo). Para
+  /// partir una grabación larga (FAT32 no admite archivos de 4 GB). Cuando se
+  /// ha cambiado lo dice `grabación parte` (`path`: el que se cierra, sus
+  /// `bytes`, `siguiente`). Falso si ese canal no se está grabando.
+  static Future<bool> rotateRecording(String url, String nextPath) async =>
+      await _ask(('recturn', url, nextPath)) == true;
+
+  /// Un identificador del canal [url] que se puede apuntar: no es la
+  /// dirección ni se saca de él. Lo llevan los avisos que van al registro.
+  static String channelKey(String url) {
+    var hash = 0xcbf29ce484222325;
+    for (final unit in url.codeUnits) {
+      hash = (hash ^ unit) * 0x100000001b3;
+    }
+    return hash.toRadixString(16).replaceFirst('-', 'n');
   }
 
   /// Lo que se está grabando ahora mismo, o `null`.
@@ -348,8 +395,17 @@ abstract final class LiveRelay {
   @visibleForTesting
   static bool allowLoopback = false;
 
+  /// Las pruebas acortan lo que se espera la respuesta a [startRecording].
+  @visibleForTesting
+  static Duration? recordingPatience;
+
+  /// El aislado se muere sin avisar (una prueba).
+  @visibleForTesting
+  static void crash() => _isolate?.kill(priority: Isolate.immediate);
+
   @visibleForTesting
   static Future<void> stop() async {
+    _taping = null;
     _isolate?.kill(priority: Isolate.immediate);
     _isolate = null;
     _commands = null;
@@ -409,8 +465,13 @@ abstract final class LiveRelay {
           if (c.url == url) channel = c;
         }
         if (channel != null) {
-          unawaited(channel
-              .startRecording(path, reserve, free, keep: keep, giveUp: giveUp)
+          final found = channel;
+          // Aún abriéndose: se espera a saber si hay canal.
+          unawaited(found._ready.future
+              .then((ok) => ok
+                  ? found.startRecording(path, reserve, free,
+                      keep: keep, giveUp: giveUp)
+                  : false)
               .then(reply.send, onError: (_) => reply.send(false)));
         } else if (openIt && !direct.contains(url)) {
           // Nadie lo tiene abierto: lo abre el relevo, sin reproductor.
@@ -440,11 +501,39 @@ abstract final class LiveRelay {
         }
         if (channel == null) {
           reply.send(0);
+        } else if (channel._alone) {
+          // Aún arrancando: no llega a grabar, y se cierra su conexión.
+          channel._end();
+          reply.send(0);
         } else {
           unawaited(channel
               .stopRecording(null)
               .then(reply.send, onError: (_) => reply.send(0)));
         }
+      } else if (message case ('reccancel', final String url, final String path)) {
+        // Quien pidió grabar ya no espera: nada de esto puede quedar vivo.
+        for (final c in live.toList()) {
+          if (c.url != url) continue;
+          if (c._alone) {
+            c._end();
+          } else if (c._recPath == path && c._recStarting) {
+            c._recCancel = true;
+          } else if (c._recPath == path && c._rec != null) {
+            unawaited(c.stopRecording(null).then((_) async {
+              try {
+                await File(path).delete();
+              } catch (_) {}
+            }));
+          }
+        }
+        drop();
+      } else if (message
+          case (final SendPort reply, ('recturn', final String url, final String next))) {
+        var ok = false;
+        for (final c in live) {
+          if (c.url == url && c._taping) ok = c.rotate(next);
+        }
+        reply.send(ok);
       } else if (message case (final SendPort reply, 'recinfo')) {
         Object? info;
         for (final c in live) {
@@ -561,6 +650,9 @@ class _Channel {
     main.send(('event', event, data));
   }
 
+  /// Se sabe ya si hay canal (verdadero) o se acabó sin llegar a abrir.
+  final _ready = Completer<bool>();
+
   /// Un aviso de la grabación, con de qué canal es.
   /// Siempre con `url` y `path`: quien lo oye descarta así lo que sea de otra.
   void _tell(String event, [Map<String, Object> data = const {}]) => main.send(
@@ -676,9 +768,12 @@ class _Channel {
         direct.add(url);
         main.send(('direct', url));
       }
-      // Con de qué canal es: quien lo oye descarta así el tardío de otro.
-      _note('directo',
-          {'motivo': type.isEmpty ? 'no_es_ts' : type, 'url': url});
+      // Con de qué canal es (sin su dirección: esto se apunta): quien lo oye
+      // descarta así el tardío de otro.
+      _note('directo', {
+        'motivo': type.isEmpty ? 'no_es_ts' : type,
+        'canal': LiveRelay.channelKey(url),
+      });
       answer.statusCode = HttpStatus.found;
       answer.headers.set(HttpHeaders.locationHeader, url);
       return answer.close();
@@ -690,6 +785,7 @@ class _Channel {
     final down = _down = await answer.detachSocket();
     // Callado no escribe: solo así se entera de que el reproductor se fue.
     _hear(down);
+    if (!_ready.isCompleted) _ready.complete(true);
     _note('activo', const {});
     _beat();
     _look(start);
@@ -766,6 +862,7 @@ class _Channel {
       await input.cancel().catchError((_) {});
       return;
     }
+    if (!_ready.isCompleted) _ready.complete(true);
     started(true);
     await _send(out);
     await _serve(input, ended);
@@ -790,10 +887,7 @@ class _Channel {
     _fields = _probe();
     _down = down;
     _joining = true;
-    _videoPid = null;
-    _joinClock
-      ..reset()
-      ..start();
+    _joiner.reset();
     _hear(down);
     _note('activo', const {});
     _tell('enganche');
@@ -834,11 +928,7 @@ class _Channel {
 
   /// Recién enganchado: aún no ha pasado una imagen completa que darle.
   bool _joining = false;
-  int? _videoPid;
-  final _joinClock = Stopwatch();
-
-  /// Lo que se espera a una imagen completa marcada como tal.
-  static const _joinPatience = 2000;
+  final _joiner = _Joiner();
 
   /// Se está grabando (y no se está cerrando el archivo).
   bool get _taping => _rec != null && _recStopping == null;
@@ -870,12 +960,7 @@ class _Channel {
   /// primera imagen completa; desde ahí, con las tablas por delante.
   Uint8List _join(Uint8List data) {
     final tables = _splicer.tables;
-    final late = _joinClock.elapsedMilliseconds > _joinPatience;
-    if (tables.isEmpty && !late) return Uint8List(0);
-    final video = _videoPid ??= TsJoin.videoPid(tables);
-    var at = TsJoin.start(data, video, anyStart: late);
-    // Ni marcas ni inicios reconocibles: tal cual, que se apañe el lector.
-    if (at < 0 && _joinClock.elapsedMilliseconds > _joinPatience * 2) at = 0;
+    final at = _joiner.at(data, tables);
     if (at < 0) return Uint8List(0);
     _joining = false;
     return (BytesBuilder(copy: false)
@@ -1201,6 +1286,7 @@ class _Channel {
     if (down == null && !_keeps) return;
     _sent += data.length;
     _lastData.reset();
+    _refusals = 0;
     if (_retrying) {
       _retrying = false;
       _longTry = 0;
@@ -1216,7 +1302,10 @@ class _Channel {
     final taping = _taping;
     final done = _offer(down, out);
     // Ya sin grabación que proteger, vuelve a mandar el reproductor.
-    if (!taping) await done;
+    if (!taping) {
+      await done;
+      _unqueue();
+    }
   }
 
   /// Desde cuándo no llega nada del proveedor (grabando sin reproductor).
@@ -1231,6 +1320,26 @@ class _Channel {
   /// Rechazos que no se arreglan insistiendo.
   static bool _final(int status) =>
       status == 401 || status == 403 || status == 404;
+
+  /// Rechazos seguidos al reconectar, grabando. Hay paneles que dan uno
+  /// suelto sin que pase nada: solo acaban la grabación [_refusalsToStop]
+  /// seguidos, cada uno en su intento.
+  int _refusals = 0;
+  static const _refusalsToStop = 3;
+
+  /// Acabada la grabación y entregado lo que quedaba en cola, la entrega
+  /// vuelve al camino de siempre.
+  void _unqueue() {
+    if (_queued &&
+        !_taping &&
+        !_recStarting &&
+        !_alone &&
+        !_joining &&
+        _queue.isEmpty &&
+        _draining == null) {
+      _queued = false;
+    }
+  }
 
   /// Los intentos de siempre no han bastado y se está grabando: el canal no se
   /// acaba. Al reproductor, si lo hay, se le suelta (reabrirá y se
@@ -1258,6 +1367,7 @@ class _Channel {
       final answer = await _open();
       if (answer is HttpClientResponse) return answer;
       if (answer is int && _final(answer)) {
+        if (++_refusals < _refusalsToStop) continue;
         _note('fin', {'motivo': 'estado', 'estado': answer});
         await stopRecording('proveedor', answer);
         return null;
@@ -1276,7 +1386,9 @@ class _Channel {
       // No deja o no lo tiene: que lo vea el reproductor al recargar.
       if (answer is int && answer >= 400 && answer < 500) {
         // Grabando para seguir sin nadie, solo acaba un rechazo de verdad.
-        if (_keeps && !_final(answer)) continue;
+        if (_keeps && (!_final(answer) || ++_refusals < _refusalsToStop)) {
+          continue;
+        }
         _note('fin', {'motivo': 'estado', 'estado': answer});
         if (_keeps) await stopRecording('proveedor', answer);
         return null;
@@ -1293,7 +1405,7 @@ class _Channel {
   String _recPath = '';
   int _recBytes = 0, _recReserve = 0, _recQueued = 0, _recSinceCheck = 0;
   int? _recFakeFree;
-  final _recQueue = <Uint8List>[];
+  final _recQueue = <Object>[]; // Uint8List, o _Part: sigue en otro archivo
   bool _recBusy = false;
   Stopwatch? _recClock;
   Future<int>? _recStopping;
@@ -1310,13 +1422,33 @@ class _Channel {
   /// La grabación no muere con el reproductor.
   bool _recKeep = false;
 
-  /// Se está abriendo el archivo.
-  bool _recStarting = false;
+  /// Se está abriendo el archivo; y si mientras tanto se ha pedido parar.
+  bool _recStarting = false, _recCancel = false;
+
+  /// Aún no ha pasado la imagen completa en la que empieza el archivo.
+  bool _recJoining = false;
+  final _recJoin = _Joiner();
+
+  /// El archivo en el que seguir a partir de la siguiente imagen completa.
+  String? _recNext;
+
+  /// Ya se ha dicho que no se puede medir el sitio libre.
+  bool _recBlind = false;
+
+  /// Sigue en [path] desde la siguiente imagen completa.
+  bool rotate(String path) {
+    if (!_taping) return false;
+    _recNext = path;
+    _recJoin.reset();
+    return true;
+  }
 
   Future<bool> startRecording(String path, int reserve, int? fakeFree,
       {bool keep = false, int giveUp = 600000}) async {
     if (!_active || _rec != null || _recStarting) return false;
     _recStarting = true;
+    _recCancel = false;
+    _recBlind = false;
     var created = false;
     try {
       _recFakeFree = fakeFree;
@@ -1326,8 +1458,9 @@ class _Channel {
       if (free != null && free < reserve) return false;
       final file = await File(path).open(mode: FileMode.write);
       created = true;
-      if (!_active) {
-        // El canal se cerró mientras tanto: no queda un archivo vacío.
+      if (!_active || _recCancel) {
+        // El canal se cerró mientras tanto, o ya no se quiere: no queda un
+        // archivo vacío.
         await file.close();
         await File(path).delete();
         return false;
@@ -1349,9 +1482,11 @@ class _Channel {
         ..reset()
         ..start();
       _rec = file;
-      // Las tablas por delante: el archivo se abre desde el primer byte.
-      final tables = _splicer.tables;
-      if (tables.isNotEmpty) _record(tables);
+      // El archivo empieza en una imagen completa, con las tablas por
+      // delante: se abre desde el primer byte y sin basura al principio.
+      _recJoining = true;
+      _recNext = null;
+      _recJoin.reset();
       return true;
     } catch (_) {
       if (created) {
@@ -1369,20 +1504,53 @@ class _Channel {
   Future<int?> _free() async {
     final fake = _recFakeFree;
     if (fake != null) return fake - _recBytes;
+    Process? df;
+    int? free;
     try {
-      final r = await Process.run('df', ['-Pk', File(_recPath).parent.path])
+      df = await Process.start('df', ['-Pk', File(_recPath).parent.path]);
+      unawaited(df.stderr.drain<void>().catchError((_) {}));
+      final out = await systemEncoding.decodeStream(df.stdout)
           .timeout(const Duration(seconds: 3));
-      final m =
-          RegExp(r'\s\d+\s+\d+\s+(\d+)\s+\d+%').firstMatch('${r.stdout}');
-      return m == null ? null : int.parse(m[1]!) * 1024;
+      final m = RegExp(r'\s\d+\s+\d+\s+(\d+)\s+\d+%').firstMatch(out);
+      if (m != null) free = int.parse(m[1]!) * 1024;
     } catch (_) {
-      return null;
+      // Colgado o no lo hay: que no se quede el proceso.
+      df?.kill(ProcessSignal.sigkill);
     }
+    // Sin medida no se puede guardar el margen: que quien graba lo sepa.
+    if (free == null && !_recBlind) {
+      _recBlind = true;
+      _tell('aviso', const {'motivo': 'espacio_desconocido'});
+    }
+    return free;
+  }
+
+  /// Lo que sale hacia el reproductor, a la grabación.
+  void _record(Uint8List data) {
+    if (_rec == null || _recStopping != null) return;
+    if (_recJoining) {
+      final at = _recJoin.at(data, _splicer.tables);
+      if (at < 0) return;
+      _recJoining = false;
+      _put(_splicer.tables);
+      if (at > 0) data = Uint8List.sublistView(data, at);
+    } else if (_recNext case final next?) {
+      final at = _recJoin.at(data, _splicer.tables);
+      if (at >= 0) {
+        if (at > 0) _put(Uint8List.sublistView(data, 0, at));
+        _recNext = null;
+        _recQueue.add(_Part(next));
+        if (!_recBusy) unawaited(_drain());
+        _put(_splicer.tables);
+        data = Uint8List.sublistView(data, at);
+      }
+    }
+    _put(data);
   }
 
   /// A la cola de escritura; no espera a nadie.
-  void _record(Uint8List data) {
-    if (_rec == null || _recStopping != null) return;
+  void _put(Uint8List data) {
+    if (data.isEmpty || _rec == null || _recStopping != null) return;
     if (_recQueued + data.length > _recBacklog) {
       unawaited(stopRecording('lento'));
       return;
@@ -1398,7 +1566,24 @@ class _Channel {
       while (_recQueue.isNotEmpty) {
         final file = _rec;
         if (file == null) break;
-        final data = _recQueue.removeAt(0);
+        final item = _recQueue.removeAt(0);
+        if (item is _Part) {
+          // Otro archivo: se abre el nuevo antes de soltar el que hay.
+          final next = await File(item.path).open(mode: FileMode.write);
+          await file.close();
+          final closed = _recPath, bytes = _recBytes;
+          _rec = next;
+          _recPath = item.path;
+          _recBytes = 0;
+          _tell('parte', {
+            'path': closed,
+            'bytes': bytes,
+            'ms': _recClock?.elapsedMilliseconds ?? 0,
+            'siguiente': item.path,
+          });
+          continue;
+        }
+        final data = item as Uint8List;
         await file.writeFrom(data);
         _recQueued -= data.length;
         _recBytes += data.length;
@@ -1424,6 +1609,8 @@ class _Channel {
   /// Cierra el archivo. [why]: por qué paró sola (se avisa); `null` si lo pide
   /// la app. Devuelve lo escrito.
   Future<int> stopRecording(String? why, [int? status]) {
+    // Aún abriendo el archivo: que no llegue a empezar.
+    if (_recStarting) _recCancel = true;
     if (_recStopping == null && _rec != null) _recStatus = status;
     return _recStopping ??=
         _rec == null ? Future.value(0) : _stopRecording(why);
@@ -1433,25 +1620,31 @@ class _Channel {
   int? _recStatus;
 
   Future<int> _stopRecording(String? why) async {
-    final file = _rec!;
     // Lo que queda en cola entra si no es el disco el problema.
     if (why == 'lento' || why == 'error' || why == 'espacio') {
       _recQueue.clear();
     }
-    while (_recBusy) {
+    _recNext = null;
+    // Una escritura que no vuelve (una unidad colgada) no deja esto girando.
+    final waited = Stopwatch()..start();
+    while (_recBusy && waited.elapsedMilliseconds < 5000) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
-    try {
-      for (final data in _recQueue) {
-        await file.writeFrom(data);
-        _recBytes += data.length;
-      }
-    } catch (_) {}
+    final stuck = _recBusy;
+    final file = _rec!;
+    if (!stuck) {
+      try {
+        for (final data in _recQueue.whereType<Uint8List>().toList()) {
+          await file.writeFrom(data).timeout(const Duration(seconds: 5));
+          _recBytes += data.length;
+        }
+      } catch (_) {}
+    }
     _recQueue.clear();
     _recQueued = 0;
     _rec = null;
     try {
-      await file.close();
+      await file.close().timeout(const Duration(seconds: 2));
     } catch (_) {}
     if (why != null) {
       _tell('fin', {
@@ -1464,6 +1657,7 @@ class _Channel {
     }
     // Seguía vivo solo por la grabación: ya no hay para quién.
     if (_down == null) _end();
+    _unqueue();
     return _recBytes;
   }
 
@@ -1472,9 +1666,47 @@ class _Channel {
     if (_gone) return;
     final kept = _recKeep && _rec != null;
     _gone = true;
+    if (!_ready.isCompleted) _ready.complete(false);
     unawaited(stopRecording(kept ? 'proveedor' : 'canal'));
     _beating?.cancel();
     _client?.close(force: true);
     _down?.destroy();
+  }
+}
+
+/// La grabación sigue en otro archivo.
+class _Part {
+  const _Part(this.path);
+  final String path;
+}
+
+/// Busca en lo que va saliendo la imagen completa en la que puede empezar
+/// quien llega a mitad (un reproductor que se engancha, un archivo).
+class _Joiner {
+  final _clock = Stopwatch();
+  int? _video;
+
+  /// Lo que se espera a una imagen completa marcada como tal, contado desde
+  /// el primer dato (no desde que se pidió: puede no haber nada que mirar).
+  static const patience = 2000;
+
+  void reset() {
+    _clock
+      ..stop()
+      ..reset();
+    _video = null;
+  }
+
+  /// En qué byte de [data] se empieza, o -1 si aún no.
+  int at(Uint8List data, Uint8List tables) {
+    if (data.isEmpty) return -1;
+    if (!_clock.isRunning) _clock.start();
+    final late = _clock.elapsedMilliseconds > patience;
+    if (tables.isEmpty && !late) return -1;
+    final video = tables.isEmpty ? -1 : (_video ??= TsJoin.videoPid(tables));
+    final at = TsJoin.start(data, video, anyStart: late);
+    // Ni marcas ni inicios reconocibles: tal cual, que se apañe el lector.
+    if (at < 0 && _clock.elapsedMilliseconds > patience * 2) return 0;
+    return at;
   }
 }

@@ -197,8 +197,18 @@ static Future<bool> startRecording(String url, String path,
     @visibleForTesting int? freeBytes});
 
 /// Cierra el archivo y devuelve los bytes. Sin reproductor enganchado, cierra
-/// también la conexión con el proveedor.
+/// también la conexión con el proveedor. Con la grabación aún arrancando, la
+/// cancela (y aquel `startRecording` devuelve false).
 static Future<int> stopRecording(String url);
+
+/// Sigue grabando en `nextPath` sin cerrar la conexión ni perder nada: el
+/// cambio cae en la siguiente imagen completa y el archivo nuevo empieza por
+/// las tablas. false si ese canal no se graba. Cuando se ha hecho: `grabación
+/// parte`.
+static Future<bool> rotateRecording(String url, String nextPath);
+
+/// Identificador del canal que se puede apuntar (no es la dirección).
+static String channelKey(String url);
 
 /// Lo que el relevo graba ahora mismo (se lo pregunta a su aislado), o null.
 static Future<LiveRecording?> recording();
@@ -241,10 +251,26 @@ static void Function(String event, Map<String, Object> data)? onRecording;
   se le suelta (`grabación sola`, `motivo: pausa`) y la grabación sigue: al reanudar reabre el canal y se
   engancha sin conexión nueva. Sin `keepAlive`, la grabación sigue muriendo cuando el reproductor CIERRA o
   cambia de canal. Sin grabar, el camino de hoy.
-- **Archivo.** Si `startRecording` falla después de crear el archivo, lo borra: no queda uno de 0 bytes.
+- **Archivo.** Empieza siempre en una imagen completa, con PAT y PMT por delante (si el flujo no las marca,
+  a los 2 s en el primer inicio de imagen). Si `startRecording` falla después de crear el archivo, lo borra:
+  no queda uno de 0 bytes.
+- **Un `false` o un `stopRecording` son firmes.** Si `startRecording` devuelve false (también porque la
+  respuesta no llegó a tiempo: 10 s, 30 s con `open`) o se llama a `stopRecording` mientras arranca, no queda
+  grabación, ni conexión abierta por ella, ni archivo.
+- **Partes (FAT32).** El relevo no parte solo ni sabe de sistemas de archivos: la app llama a
+  `rotateRecording` antes de llegar al tope (p. ej. a los 3,9 GB) y el relevo cambia de archivo sin cerrar la
+  conexión. `recording().path` y `stopRecording` hablan de la parte en curso.
+- **Rechazos al reconectar.** Grabando, un 401/403/404 suelto no acaba la grabación: hacen falta 3 seguidos,
+  cada uno en su intento (hay paneles que los dan de forma pasajera). Al ABRIR (`open`), el primero basta.
+- **Pedir grabar con el canal abriéndose** espera a que abra (o a que falle) en vez de devolver false.
+- **Sitio libre.** Se mide con `df` al empezar y cada 8 MiB. Si no se puede medir, `reserveBytes` no se puede
+  aplicar y se dice una vez: `grabación aviso` (`motivo: espacio_desconocido`).
+- **Si el relevo se muere** grabando, sale `grabación fin` con `motivo: error` (y los bytes que tenga el
+  archivo).
 
 Eventos por `onRecording`. Todos llevan `url` y `path` (para descartar los tardíos de otra grabación). Salen
-también por `onEvent`, sin `url` ni `path` (el reproductor los apunta en el registro):
+también por `onEvent`, sin `url` ni `path` (el reproductor los apunta en el registro; ahí nunca va una
+dirección):
 
 | Evento | Datos | Cuándo |
 |---|---|---|
@@ -253,7 +279,9 @@ también por `onEvent`, sin `url` ni `path` (el reproductor los apunta en el reg
 | `grabación enganche` | — | Un reproductor se enganchó al canal vivo |
 | `grabación espera` | `ms` | Sin proveedor, reintentando |
 | `grabación vuelve` | — | Vuelven los datos |
+| `grabación parte` | `path` (la que se cierra), `bytes`, `ms`, `siguiente` | Se siguió en otro archivo |
+| `grabación aviso` | `motivo: espacio_desconocido` | No se puede medir el sitio libre |
 
 Por `onEvent`, `directo` (el canal no es un flujo continuo y no pasa por el relevo: no se puede grabar aquí)
-lleva `url` además de `motivo`.
+lleva `canal` además de `motivo`: el identificador `LiveRelay.channelKey(url)`, no la dirección.
 

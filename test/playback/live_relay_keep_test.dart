@@ -98,6 +98,12 @@ class _Proveedor {
   /// Contesta una lista HLS en vez de un flujo continuo.
   bool lista = false;
 
+  /// Lo que tarda en contestar (ms).
+  int retraso = 0;
+
+  /// Las próximas [rechazos] peticiones se contestan con 403.
+  int rechazos = 0;
+
   /// A qué canal le toca [estado] y [pagina] (`null`: a todos).
   String? solo;
 
@@ -114,6 +120,14 @@ class _Proveedor {
       final nombre = r.uri.pathSegments.last;
       final c = de(nombre);
       c.conexiones++;
+      if (retraso > 0) {
+        await Future<void>.delayed(Duration(milliseconds: retraso));
+      }
+      if (rechazos > 0) {
+        rechazos--;
+        r.response.statusCode = HttpStatus.forbidden;
+        return r.response.close().catchError((_) {});
+      }
       if (lista) {
         r.response.headers.contentType =
             ContentType('application', 'vnd.apple.mpegurl');
@@ -283,6 +297,7 @@ void main() {
       await LiveRelay.stop();
       LiveRelay.onEvent = null;
       LiveRelay.onRecording = null;
+      LiveRelay.recordingPatience = null;
       await p.server.close(force: true);
       LiveRelay.allowLoopback = false;
       LiveRelay.forced = null;
@@ -478,7 +493,12 @@ void main() {
       await o.abre(LiveRelay.urlFor(url));
       await _hasta(() => pasa.any((e) => e.$1 == 'directo'));
       final directo = pasa.singleWhere((e) => e.$1 == 'directo').$2;
-      expect(directo['url'], url);
+      // De qué canal es, sin su dirección (esto va al registro).
+      expect(directo['canal'], LiveRelay.channelKey(url));
+      expect(LiveRelay.channelKey(url), isNot(LiveRelay.channelKey('$url/')));
+      expect(LiveRelay.channelKey(url), matches(RegExp(r'^[0-9a-fn]{1,17}$')));
+      expect('$directo', isNot(contains('127.0.0.1')));
+      expect('$directo', isNot(contains('/u/p/')));
       expect(directo['motivo'], 'application/vnd.apple.mpegurl');
       // Y un canal así no se graba por el relevo, ni abriéndolo él.
       expect(
@@ -532,6 +552,72 @@ void main() {
       expect(de('fin'), isEmpty);
     }, timeout: const Timeout(Duration(seconds: 120)));
 
+    test('el proveedor se cae con el reproductor puesto, y él vuelve a pedir '
+        'el canal DURANTE la caída: se le suelta, se engancha sin gastar '
+        'conexiones, y cuando vuelven los datos ve el canal', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/m.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0,
+              keepAlive: true,
+              giveUpAfter: const Duration(minutes: 5)),
+          isTrue);
+      // Se cae con el reproductor enganchado: donde el relevo se rendiría,
+      // solo se le suelta; la grabación insiste.
+      p.estado = HttpStatus.serviceUnavailable;
+      await _hasta(() => de('espera').isNotEmpty, 30);
+      await _hasta(() => o.cerrado);
+      expect(de('sola').single['motivo'], 'espera');
+      expect(de('fin'), isEmpty);
+      expect(pasa.where((e) => e.$1 == 'fin').single.$2['motivo'],
+          'sin_respuesta');
+      o.cierra();
+
+      // El reproductor reabre el canal en plena caída: se engancha al canal
+      // vivo. Contesta 200 y late, sin una sola petición suya al proveedor.
+      final o2 = _Oyente();
+      await o2.abre(LiveRelay.urlFor(url));
+      expect(o2.estado, 200);
+      await _hasta(() => de('enganche').isNotEmpty);
+      var r = (await LiveRelay.recording())!;
+      expect((r.listening, r.retrying), (true, true));
+      await _hasta(() => o2.bytes >= 188 * 3, 10);
+      final latido = o2.principio.toBytes();
+      for (var i = 0; i + 188 <= latido.length; i += 188) {
+        expect(_pid(latido, i), 0x1fff, reason: 'solo relleno: no hay canal');
+      }
+      expect(p.de('1').vivas, 0);
+      expect(p.de('1').maxVivas, 1);
+      expect(o2.cerrado, isFalse);
+
+      // Vuelven los datos con él enganchado: le llega el canal, desde las
+      // tablas y una imagen completa, por la misma y única conexión.
+      p.estado = HttpStatus.ok;
+      await _hasta(() => de('vuelve').isNotEmpty, 40);
+      final o3 = _Oyente();
+      if (o2.cerrado) {
+        // Tardó más que su paciencia (25 s): reabre, como haría él.
+        await o3.abre(LiveRelay.urlFor(url));
+      }
+      final ve = o2.cerrado ? o3 : o2;
+      final antes = ve.bytes;
+      await _hasta(() => ve.bytes > antes + 188 * 2000, 30);
+      expect(p.de('1').maxVivas, 1, reason: 'nunca dos a la vez');
+      r = (await LiveRelay.recording())!;
+      expect((r.listening, r.retrying), (true, false));
+      final total = await LiveRelay.stopRecording(url);
+      final grabado = File(archivo).readAsBytesSync();
+      expect(grabado.length, total);
+      final s = _saltos(grabado);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(de('fin'), isEmpty);
+      ve.cierra();
+    }, timeout: const Timeout(Duration(seconds: 150)));
+
     test('si el proveedor no vuelve en el plazo que fija la app, acaba con '
         '«proveedor» y se cierra todo', () async {
       final url = p.canal('1');
@@ -562,8 +648,8 @@ void main() {
       expect(p.de('1').conexiones, conexiones, reason: 'ya no insiste');
     }, timeout: const Timeout(Duration(seconds: 120)));
 
-    test('un rechazo del proveedor (403) grabando sola acaba ya, con su '
-        'código', () async {
+    test('tres rechazos seguidos del proveedor (403) grabando sola acaban '
+        'la grabación, con su código', () async {
       final url = p.canal('1');
       final o = _Oyente();
       await o.abre(LiveRelay.urlFor(url));
@@ -695,6 +781,176 @@ void main() {
       expect((await LiveRelay.recording())!.path, archivo);
       await LiveRelay.stopRecording(url);
       o.cierra();
+    });
+
+    test('un rechazo suelto al reconectar no acaba la grabación', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/r.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, keepAlive: true),
+          isTrue);
+      LiveRelay.closeAll();
+      o.cierra();
+      await _hasta(() => de('sola').isNotEmpty);
+      // Dos 403 seguidos en las dos próximas reconexiones, y vuelve.
+      final antes = p.de('1').conexiones;
+      p.rechazos = 2;
+      await _hasta(() => p.rechazos == 0 && p.de('1').conexiones >= antes + 4,
+          30);
+      final tras = File(archivo).lengthSync();
+      await _hasta(() => File(archivo).lengthSync() > tras + 188 * 2000);
+      expect(de('fin'), isEmpty);
+      expect((await LiveRelay.recording())!.retrying, isFalse);
+      final total = await LiveRelay.stopRecording(url);
+      final grabado = File(archivo).readAsBytesSync();
+      expect(grabado.length, total);
+      final s = _saltos(grabado);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(p.de('1').maxVivas, 1);
+    }, timeout: const Timeout(Duration(seconds: 90)));
+
+    test('el archivo empieza siempre en una imagen completa, con las tablas '
+        'por delante', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      for (var n = 0; n < 5; n++) {
+        final archivo = '${carpeta.path}/s$n.ts';
+        // A mitad de emisión, cada vez en un punto distinto.
+        await Future<void>.delayed(Duration(milliseconds: 37 * n + 11));
+        expect(await LiveRelay.startRecording(url, archivo, reserveBytes: 0),
+            isTrue);
+        await _hasta(() => File(archivo).lengthSync() > 188 * 300);
+        await LiveRelay.stopRecording(url);
+        final ts = File(archivo).readAsBytesSync();
+        expect(_pid(ts, 0), 0, reason: 'PAT ($n)');
+        expect(_pid(ts, 188), _pmt, reason: 'PMT ($n)');
+        expect(_pid(ts, 376), _video, reason: 'vídeo ($n)');
+        expect(ts[376 + 1] & 0x40, isNot(0), reason: 'inicio de imagen ($n)');
+        expect(ts[376 + 5] & 0x40, isNot(0), reason: 'imagen completa ($n)');
+        final s = _saltos(ts);
+        expect((s.cc, s.serie, s.pcr), (0, 0, 0), reason: '$n');
+      }
+      o.cierra();
+    });
+
+    test('seguir en otro archivo (partes) sin cerrar la conexión: el cambio '
+        'cae en una imagen completa y entre partes no falta ni sobra nada',
+        () async {
+      final url = p.canal('1');
+      final a = '${carpeta.path}/t1.ts', b = '${carpeta.path}/t2.ts';
+      expect(await LiveRelay.rotateRecording(url, b), isFalse,
+          reason: 'no se graba');
+      expect(
+          await LiveRelay.startRecording(url, a, reserveBytes: 0, open: true),
+          isTrue);
+      await _hasta(() => File(a).lengthSync() > 188 * 2000);
+      expect(await LiveRelay.rotateRecording(url, b), isTrue);
+      await _hasta(() => de('parte').isNotEmpty);
+      final parte = de('parte').single;
+      expect(parte['url'], url);
+      expect(parte['path'], a);
+      expect(parte['siguiente'], b);
+      expect(parte['bytes'], File(a).lengthSync());
+      expect((await LiveRelay.recording())!.path, b);
+      await _hasta(() => File(b).lengthSync() > 188 * 2000);
+      expect(p.de('1').maxVivas, 1);
+      final total = await LiveRelay.stopRecording(url);
+      final t1 = File(a).readAsBytesSync(), t2 = File(b).readAsBytesSync();
+      expect(t2.length, total);
+      for (final ts in [t1, t2]) {
+        expect(_pid(ts, 0), 0, reason: 'PAT');
+        expect(_pid(ts, 188), _pmt, reason: 'PMT');
+        expect(ts[376 + 5] & 0x40, isNot(0), reason: 'imagen completa');
+        final s = _saltos(ts);
+        expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      }
+      // Seguidas: el vídeo de las dos, una detrás de otra, no tiene saltos.
+      final s = _saltos(Uint8List.fromList([...t1, ...t2]));
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(de('fin'), isEmpty);
+    });
+
+    test('parar mientras aún arranca una grabación con open: no llega a '
+        'grabar, no queda conexión ni archivo', () async {
+      p.retraso = 400;
+      final url = p.canal('1');
+      final archivo = '${carpeta.path}/u.ts';
+      final empieza =
+          LiveRelay.startRecording(url, archivo, reserveBytes: 0, open: true);
+      expect(await LiveRelay.stopRecording(url), 0);
+      expect(await empieza, isFalse);
+      expect(await LiveRelay.recording(), isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(p.de('1').vivas, 0);
+      expect(File(archivo).existsSync(), isFalse);
+      expect(await LiveRelay.recording(), isNull);
+      // Y se puede empezar de nuevo.
+      p.retraso = 0;
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, open: true),
+          isTrue);
+      await LiveRelay.stopRecording(url);
+    });
+
+    test('si la respuesta no llega a tiempo, startRecording dice que no y '
+        'nada empieza después: ni grabación, ni conexión, ni archivo',
+        () async {
+      p.retraso = 1500;
+      LiveRelay.recordingPatience = const Duration(milliseconds: 300);
+      final url = p.canal('1');
+      final archivo = '${carpeta.path}/x.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, open: true),
+          isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 3000));
+      expect(await LiveRelay.recording(), isNull);
+      expect(p.de('1').vivas, 0);
+      expect(File(archivo).existsSync(), isFalse);
+      expect(de('fin'), isEmpty);
+    });
+
+    test('pedir grabar con el canal aún abriéndose espera a que abra',
+        () async {
+      p.retraso = 600;
+      final url = p.canal('1');
+      final o = _Oyente();
+      final abre = o.abre(LiveRelay.urlFor(url));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      final archivo = '${carpeta.path}/y.ts';
+      expect(await LiveRelay.startRecording(url, archivo, reserveBytes: 0),
+          isTrue);
+      await abre;
+      await _hasta(() => File(archivo).lengthSync() > 188 * 300);
+      expect(p.de('1').conexiones, 1);
+      await LiveRelay.stopRecording(url);
+      o.cierra();
+    });
+
+    test('si el relevo se muere grabando, quien lleva la grabación se entera',
+        () async {
+      final url = p.canal('1');
+      final archivo = '${carpeta.path}/z.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, open: true),
+          isTrue);
+      await _hasta(() => File(archivo).lengthSync() > 188 * 300);
+      LiveRelay.crash();
+      await _hasta(() => de('fin').isNotEmpty);
+      final fin = de('fin').single;
+      expect(fin['motivo'], 'error');
+      expect(fin['url'], url);
+      expect(fin['path'], archivo);
+      expect(fin['bytes'], File(archivo).lengthSync());
+      expect(await LiveRelay.recording(), isNull);
     });
 
     test('open: una grabación programada abre ella el canal, sin '
