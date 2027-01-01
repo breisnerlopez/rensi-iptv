@@ -51,7 +51,8 @@ void main() {
       expect(lineas('respuesta estado=200').last,
           allOf(contains('tipo=text/html'), contains('clase=web')));
       d.sinDatosPrivados();
-      if (vueltas == 1) {
+      r['mensaje_claro_visto'] = d.pantalla().contains(claro);
+      if (vueltas == 1 && !largo) {
         falloConocido(
             r,
             'a mitad de emisión la pantalla solo dice «Se perdió la conexión. '
@@ -63,7 +64,7 @@ void main() {
 
       // Vuelve el canal: vuelve la imagen, sola.
       p.pagina = false;
-      final vuelve = await d.mira(45,
+      final vuelve = await d.mira(largo ? 70 : 45,
           listo: () => !d.reintentando() && d.posicion.inSeconds >= 3);
       r['vuelve_en_s'] = vuelve.segundos.round();
       expect(d.reintentando(), isFalse, reason: 'el aviso se quita solo');
@@ -79,6 +80,8 @@ void main() {
     r.addAll({...d.cuenta(), 'vueltas': vueltas});
     expect(p.maxALaVez, 1);
     expect(p.rechazadas, 0);
+    expect(p.maxPorMinuto, lessThanOrEqualTo(12),
+        reason: 'peticiones por minuto acotadas también con el canal caído');
     await d.termina();
   });
 }

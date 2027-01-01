@@ -30,7 +30,7 @@ void main() {
         EventBus().emit('player_content_item_index_changed', canal);
         cambios++;
         // En la TV, entre 2 y 4 s; aquí, con el tiempo comprimido.
-        await d.mira(largo ? 2 + 2 * azar.nextDouble() : 0.5 + 0.6 * azar.nextDouble());
+        await d.mira(largo ? 2 + 2 * azar.nextDouble() : 0.4 + 0.5 * azar.nextDouble());
         expect(p.maxALaVez, lessThanOrEqualTo(1),
             reason: 'dos conexiones a la vez en el cambio $cambios');
       }
@@ -66,11 +66,13 @@ void main() {
           reason: 'zapear no deja enchufes abiertos (servidores o conexiones)');
     }
     await d.termina();
-    if (enchufesAntes >= 0) {
-      await d.hasta(() => enchufesAbiertos() <= enchufesAntes + 3, 5);
+    if (conUno >= 0) {
+      // Un canal abierto son 4 enchufes en este proceso (reproductor ↔ relevo
+      // y relevo ↔ proveedor, los dos extremos de cada una). Cerrado, quedan
+      // solo los que escuchan: el proveedor simulado y el relevo.
+      await d.hasta(() => enchufesAbiertos() <= conUno - 4, 5);
       r['enchufes'] = '${r['enchufes']} → ${enchufesAbiertos()} (cerrado)';
-      // Queda el servidor del relevo (uno, de la app entera) y poco más.
-      expect(enchufesAbiertos(), lessThanOrEqualTo(enchufesAntes + 3),
+      expect(enchufesAbiertos(), lessThanOrEqualTo(conUno - 4),
           reason: 'al cerrar no quedan conexiones sueltas');
     }
   });

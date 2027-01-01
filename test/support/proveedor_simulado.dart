@@ -446,6 +446,9 @@ class ProveedorSimulado {
   /// Páginas (`200 text/html`) y estados de error servidos.
   int paginas = 0, estados = 0;
 
+  /// Cuántas veces se ha contestado cada estado de error.
+  final Map<int, int> porEstado = {};
+
   /// Lo más que ha habido abierto a la vez.
   int maxALaVez = 0;
   int cortesLimpios = 0, cortesRst = 0, parones = 0;
@@ -560,6 +563,7 @@ class ProveedorSimulado {
     _llegadas.add(segundos);
     if (estado case final codigo?) {
       estados++;
+      porEstado[codigo] = (porEstado[codigo] ?? 0) + 1;
       o.statusCode = codigo;
       o.headers.contentType = ContentType.html;
       o.write('<html><body><h1>$codigo</h1><p>user $usuario</p></body></html>');

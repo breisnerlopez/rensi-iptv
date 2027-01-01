@@ -197,9 +197,9 @@ void main() {
       await _espera(1);
       final enRafaga = _segundos(c.bytes);
       expect(enRafaga, inInclusiveRange(13, 15.5), reason: 'ráfaga de 14 s');
-      await _espera(3);
+      await _espera(2.5);
       final despues = _segundos(c.bytes);
-      expect(despues - enRafaga, inInclusiveRange(2.5, 3.5),
+      expect(despues - enRafaga, inInclusiveRange(2.0, 3.0),
           reason: 'a tiempo real');
       expect(c.fin.isCompleted, isFalse, reason: 'no se acaba');
       expect(p.saltos, 2);
@@ -359,13 +359,13 @@ void main() {
           tirones: Tirones(porMinuto: 30, mediana: 1.2, maxima: 1.6));
       await p.abre();
       final c = await _Cliente.abre(p.url());
-      await _espera(6);
+      await _espera(5);
       var huecos = 0;
       for (var i = 1; i < c.llegadas.length; i++) {
         if (c.llegadas[i].$1 - c.llegadas[i - 1].$1 >= 500) huecos++;
       }
       expect(huecos, greaterThanOrEqualTo(2));
-      expect(_segundos(c.bytes), inInclusiveRange(4.5, 7.5),
+      expect(_segundos(c.bytes), inInclusiveRange(3.5, 6.5),
           reason: 'no pierde nada: al final va al día');
       await c.cierra();
     });

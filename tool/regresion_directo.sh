@@ -31,7 +31,7 @@ for f in "${archivos[@]}"; do
   n=$(basename "$f" _test.dart); n=${n#directo_}
   printf '%-14s ' "$n"
   if flutter test --no-pub --reporter expanded "$f" >"$salida/$n.log" 2>&1; then
-    echo bien
+    if [ -f "$salida/$n.json" ]; then echo bien; else echo "omitido (solo en modo largo)"; fi
   else
     echo FALLA "($salida/$n.log)"; mal=1
   fi

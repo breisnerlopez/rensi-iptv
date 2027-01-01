@@ -66,7 +66,7 @@ Dos avisos para quien lo use:
 | `estados` | 5xx y 404 a mitad (se dice y se sigue) y 403 (pantalla de error, y para) |
 | `zapeo` | 15 cambios seguidos con límite de conexiones: nunca dos a la vez, sin fugas de conexiones ni de servidores locales |
 | `bufer` | Búfer de 60 s: empieza a 0,96× una vez, crece sin avisos; en largo se llena y vuelve a 1,00× |
-| `bufer_tope` | Proveedor lento: a los 10 min sin ganar, 1,00× con `sin_progreso` y no baja más |
+| `bufer_tope` | Proveedor lento: a los 10 min sin ganar, 1,00× con `sin_progreso` y no baja más. **Solo en largo** (12 min o más) |
 | `retroceso` | Pausa, atrás, al directo sin reabrir, y nada en disco al cerrar (recorte de disco, en largo ≥ 18 min) |
 | `caudal` | 16 Mbps y cambio 720p → 1080i a mitad: sin recargar ni reconectar |
 | `entrelazado` | Detección de entrelazado antes de la imagen; decisión «por copia» y memoria por canal |
@@ -99,10 +99,12 @@ tool/regresion_directo.sh --largo            # 10 min cada uno
 tool/regresion_directo.sh --largo 30 paron   # 30 min de «paron»
 ```
 
-Dos cosas solo se ven de verdad en largo: el búfer llenándose hasta 60 s y
-volviendo a 1,00× (`bufer`), el tope `sin_progreso` con reloj real
-(`bufer_tope`, con 12 min o más) y el recorte de disco del retroceso
-(`retroceso`, con 18 min o más: la ventana es de 15).
+Tres cosas solo se ven en largo, porque son minutos de reloj que no se dejan
+comprimir: el búfer llenándose hasta 60 s y volviendo a 1,00× (`bufer`), el
+tope `sin_progreso` (`bufer_tope`, con 12 min o más; en la suite normal sale
+como omitido) y el recorte de disco del retroceso (`retroceso`, con 18 min o
+más: la ventana es de 15). También el 403 que acaba en pantalla de error
+(`estados`), que tarda cerca de un minuto.
 
 Cada escenario, acabe bien o mal, deja una línea `REGRESION <nombre> {…}` en su
 salida y `build/regresion_directo/<nombre>.json`; el lanzador las junta en
@@ -157,9 +159,10 @@ al abrir un canal así).
    Lo normal es un `do { … } while` que en rápido da una vuelta.
 4. **El tiempo no se puede comprimir del todo**: mpv y el proveedor van a
    tiempo real. Lo que sí: acortar lo que se espera (ráfagas más cortas, un
-   parón de 17 s en vez de 60) y, solo para temporizadores de la app que
-   cuentan minutos, `mira(..., relojDeLaApp: 40)` — dejando dicho en el
-   escenario que eso prueba el cableado y no la espera.
+   parón de 16 s en vez de 60). Acelerar el reloj de la app NO vale: las
+   lecturas del motor tienen plazos de 1 s que vencerían en falso. Lo que
+   necesite minutos de verdad va con `soloLargoDesde: <minutos>` (en la suite
+   normal sale omitido, con el motivo) y su lógica, en una prueba unitaria.
 5. Lo que haga falta saber del relevo o del reproductor está en el registro del
    directo: `lineas('relevo empalme')`, `lineas('reapertura n=')`,
    `lineas('ritmo')`… Y de mpv, `d.texto('propiedad')`.

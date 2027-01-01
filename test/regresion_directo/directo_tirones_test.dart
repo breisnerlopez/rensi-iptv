@@ -17,7 +17,7 @@ void main() {
         tirones: Tirones(maxima: largo ? 7.7 : 7.0, maximaEn: 4));
     final d = CanalSimulado(t, p);
     await d.empieza();
-    final m = await d.mira(dura(17));
+    final m = await d.mira(dura(15));
     final silencios = lineas('relevo silencio');
     r.addAll({
       ...d.cuenta(),

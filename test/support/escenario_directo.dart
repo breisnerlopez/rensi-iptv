@@ -15,6 +15,7 @@ import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 
 import '../integration/live_cut_support.dart' show lineas, preparaCortes;
 import '../integration/live_server_support.dart';
@@ -96,8 +97,19 @@ class CanalSimulado extends DirectoDePrueba {
           liveItem(proveedor.url('$i'), 'Canal $i'),
       ];
 
+  /// Donde guarda el retroceso en directo (encendido de fábrica): una carpeta
+  /// de esta prueba, que se borra al acabar.
+  late final Directory raiz;
+
   /// Abre el proveedor y el reproductor, y espera a que haya imagen.
   Future<void> empieza({double imagen = 2, int espera = 30}) async {
+    raiz = (await tester.runAsync(() async =>
+        Directory.systemTemp.createTempSync('regresion_directo')))!;
+    LiveShiftSession.directoryOverride = () async => raiz;
+    addTearDown(() {
+      LiveShiftSession.directoryOverride = null;
+      if (raiz.existsSync()) raiz.deleteSync(recursive: true);
+    });
     await tester.runAsync(proveedor.abre);
     addTearDown(proveedor.cierra);
     await abre();
@@ -166,14 +178,8 @@ class CanalSimulado extends DirectoDePrueba {
   /// Mira el canal [segundos] (o hasta [listo]), midiendo dos veces por
   /// segundo. Devuelve lo de este rato; lo acumula también en [total].
   /// [cada]: lo que hace la prueba mientras tanto (se le pasa el segundo).
-  ///
-  /// [relojDeLaApp]: segundos de la app por cada segundo de verdad. mpv y el
-  /// proveedor van siempre a tiempo real; solo corren más los temporizadores
-  /// de la app (para llegar a un tope de minutos sin esperarlos).
   Future<Medida> mira(double segundos,
-      {bool Function()? listo,
-      void Function(double t)? cada,
-      int relojDeLaApp = 1}) async {
+      {bool Function()? listo, void Function(double t)? cada}) async {
     final m = Medida();
     final reloj = Stopwatch()..start();
     final cuadros0 = await numero('estimated-frame-number');
@@ -184,10 +190,10 @@ class CanalSimulado extends DirectoDePrueba {
     var avisaba = reintentando();
     while (reloj.elapsedMilliseconds < segundos * 1000 &&
         !(listo?.call() ?? false)) {
-      await tester.runAsync(() => Future<void>.delayed(
-          Duration(milliseconds: relojDeLaApp == 1 ? 100 : 25)));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
       final ahora = reloj.elapsed;
-      await tester.pump((ahora - antes) * relojDeLaApp);
+      await tester.pump(ahora - antes);
       antes = ahora;
       final t = ahora.inMilliseconds / 1000;
       cada?.call(t);
@@ -236,17 +242,18 @@ class CanalSimulado extends DirectoDePrueba {
 
   /// Lo que se pide siempre: la imagen no salta atrás, no se queda parada sin
   /// decirlo más de [parada] segundos, nunca hay dos conexiones a la vez con
-  /// el proveedor ni más de 7 llegadas en un minuto (la del canal y el tope de
-  /// 6 del vigilante de silencio) y, con [sinRecarga], el canal no se vuelve a
-  /// abrir desde cero.
-  void cumple(Medida m, {double parada = 2, bool sinRecarga = true}) {
+  /// el proveedor ni más de [porMinuto] llegadas en un minuto (7: la del canal
+  /// y el tope de 6 del vigilante de silencio) y, con [sinRecarga], el canal
+  /// no se vuelve a abrir desde cero.
+  void cumple(Medida m,
+      {double parada = 2, bool sinRecarga = true, int porMinuto = 7}) {
     expect(m.atras, lessThanOrEqualTo(0.5), reason: 'la imagen no salta atrás');
     expect(m.paradaSinAviso, lessThanOrEqualTo(parada),
         reason: 'imagen parada sin decirlo en pantalla (criterio del dueño)');
     expect(proveedor.maxALaVez, lessThanOrEqualTo(1),
         reason: 'nunca dos conexiones a la vez con el proveedor');
     expect(proveedor.rechazadas, 0, reason: 'ni una rechazada por el límite');
-    expect(proveedor.maxPorMinuto, lessThanOrEqualTo(7),
+    expect(proveedor.maxPorMinuto, lessThanOrEqualTo(porMinuto),
         reason: 'conexiones por minuto acotadas');
     if (sinRecarga) {
       expect(recargas, 0, reason: 'sin recarga completa del canal');
@@ -294,6 +301,9 @@ class CanalSimulado extends DirectoDePrueba {
     await hasta(() => proveedor.aLaVez == 0, 5);
     expect(proveedor.aLaVez, 0,
         reason: 'al cerrar no queda ninguna conexión con el proveedor');
+    await hasta(() => raiz.listSync().isEmpty, 3);
+    expect(raiz.listSync(), isEmpty,
+        reason: 'al cerrar no queda nada del retroceso en disco');
   }
 }
 
@@ -347,13 +357,24 @@ void falloConocido(Map<String, Object?> resumen, String explicacion,
 ///
 /// Cada escenario va en SU archivo: dos libmpv seguidos en el mismo proceso a
 /// veces no llegan a abrir.
+///
+/// [soloLargoDesde]: el escenario necesita esos minutos de reloj de verdad y
+/// no se puede comprimir; en la suite normal (y en un modo largo más corto)
+/// queda como omitido, con el motivo a la vista.
 @isTest
 void escenario(
   String nombre,
   String descripcion,
   Future<void> Function(WidgetTester t, Map<String, Object?> resumen) cuerpo, {
   int limiteRapido = 150,
+  int? soloLargoDesde,
 }) {
+  if (soloLargoDesde != null && (!largo || minutosLargo < soloLargoDesde)) {
+    test('[$nombre] $descripcion', () {},
+        skip: 'solo en modo largo con $soloLargoDesde min o más: '
+            'tool/regresion_directo.sh --largo $soloLargoDesde $nombre');
+    return;
+  }
   preparaCortes();
   setUp(ProviderResponses.instance.clear);
   testWidgets('[$nombre] $descripcion', (t) async {
