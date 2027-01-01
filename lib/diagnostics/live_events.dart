@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/diagnostics/live_open_trace.dart';
 import 'package:rensi_iptv/services/cinema/cinema_device.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
@@ -145,6 +146,7 @@ class LiveMonitor {
       // mpv avisa así cada vez que el decodificador cambia de formato.
       player.stream.videoParams.listen((p) {
         if ((p.dw ?? 0) <= 0) return;
+        LiveOpenTrace.instance.video();
         _log.note('reconfig', {
           'n': ++_reconfigs,
           'video': '${p.dw}x${p.dh}',
@@ -187,6 +189,7 @@ class LiveMonitor {
         _log.note('fin_de_flujo', {'n': ++_ends});
       }),
       player.stream.position.listen((p) {
+        LiveOpenTrace.instance.position(p);
         final ended = _ended;
         if (ended == null || p <= Duration.zero || p == _endedAt) return;
         if (player.state.completed) return;
@@ -396,6 +399,7 @@ class LiveMonitor {
     for (final s in _subs) {
       unawaited(s.cancel());
     }
+    if (mine) LiveOpenTrace.instance.end('cierre');
     _log.note(mine ? 'canal cerrado' : 'canal anterior cerrado');
     if (mine) {
       _log

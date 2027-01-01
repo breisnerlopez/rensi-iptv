@@ -1299,7 +1299,15 @@ class TvPlayerController extends ChangeNotifier {
     // El canal que se está abriendo (o al que se va) la pide él, a su hora.
     if (index == _epgAfterOpen || index == _pendingChannel) return;
     void load() {
+      final asked = _now();
       delegate.programmesFor(index).then((list) {
+        // Lo que tarda el proveedor en contestar (con guía guardada, nada): si
+        // va por segundos, es lo que puede retrasar al canal siguiente.
+        final ms = _now().difference(asked).inMilliseconds;
+        if (ms >= 300) {
+          LiveEvents.instance
+              .note('epg respuesta', {'ms': ms, 'entradas': list.length});
+        }
         if (_disposed) return;
         if (_programmes.length > 200) _programmes.clear();
         _programmes[index] = list;
@@ -1313,11 +1321,18 @@ class TvPlayerController extends ChangeNotifier {
   // --- Guía del canal recién puesto ------------------------------------------
   //
   // Preguntar al proveedor por la programación a la vez que se abre el flujo
-  // puede retrasar la apertura: se pide con la imagen ya en marcha, o pasado
-  // [epgOpenGrace] si no llega. Solo la del canal en el que se acaba: zapear
+  // puede retrasar la apertura: se pide cuando la imagen lleva [epgSettle] en
+  // marcha, o pasado [epgOpenGrace] si no llega. Solo la del canal en el que se acaba: zapear
   // otra vez la descarta. Hasta entonces la ficha enseña lo que ya se supiera.
 
-  static const Duration epgOpenGrace = Duration(milliseconds: 2500);
+  static const Duration epgOpenGrace = Duration(seconds: 8);
+
+  /// Lo que lleva viéndose el canal nuevo antes de preguntar por su guía. Hay
+  /// paneles que atienden a una cuenta de una en una: quien pasa canales (uno
+  /// cada pocos segundos) no debe dejar una consulta en curso que retrase la
+  /// apertura del siguiente.
+  static const Duration epgSettle = Duration(seconds: 3);
+  Timer? _epgSettleTimer;
 
   /// Canal cuya guía espera a su primera imagen.
   int? _epgAfterOpen;
@@ -1341,6 +1356,8 @@ class TvPlayerController extends ChangeNotifier {
   void _dropProgrammesAfterOpen() {
     _epgAfterOpenTimer?.cancel();
     _epgAfterOpenTimer = null;
+    _epgSettleTimer?.cancel();
+    _epgSettleTimer = null;
     _epgAfterOpen = null;
     _epgBaseline = null;
   }
@@ -1359,7 +1376,8 @@ class TvPlayerController extends ChangeNotifier {
     final baseline = _epgBaseline ??= position;
     if (_snap.buffering || delegate.phase != PlayerPhase.ready) return;
     if (position > Duration.zero && position != baseline) {
-      _askProgrammesAfterOpen();
+      // Ya se ve: se pregunta si sigue en él pasado [epgSettle].
+      _epgSettleTimer ??= Timer(epgSettle, _askProgrammesAfterOpen);
     }
   }
 
@@ -2161,7 +2179,7 @@ class TvPlayerController extends ChangeNotifier {
       _seekTimer, _landingTimer, _skipIntroTimer, _zapTimer, _programmeTimer,
       _numberTimer, _toastTimer, _hideTimer, _pauseInfoTimer, _dimTimer,
       _exitTimer, _holdTimer, _backHoldTimer, _backToLiveTimer,
-      _exitConfirmTimer, _epgAfterOpenTimer, //
+      _exitConfirmTimer, _epgAfterOpenTimer, _epgSettleTimer,
     ]) {
       t?.cancel();
     }

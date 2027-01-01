@@ -10,6 +10,7 @@ import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
 import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
+import 'package:rensi_iptv/diagnostics/live_open_trace.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/playlist_problem.dart';
@@ -3300,6 +3301,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _errorHandler.cancelPending();
       _failureSeen = _glitchRetry = false;
       _opens++;
+      if (contentItem.contentType == ContentType.liveStream) {
+        // Una recarga (vigilante, red, salida remontada) también se mide; la
+        // de un zapeo ya está en marcha.
+        if (!LiveOpenTrace.instance.busy) {
+          LiveOpenTrace.instance.begin('reapertura');
+        }
+        LiveOpenTrace.instance.mark('abrir');
+      }
       if (contentItem.contentType != ContentType.liveStream) _stopAsking();
       startAt ??= _heldStart;
       _heldStart = null;
@@ -4080,6 +4089,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   Future<void> _initializePlayer() async {
     if (!mounted) return;
+    final live = contentItem.contentType == ContentType.liveStream;
+    // Dónde se va el tiempo hasta la imagen, y que la programación no se pida
+    // al proveedor mientras tanto ([LiveOpenTrace]).
+    if (live) LiveOpenTrace.instance.begin('inicio');
 
     // Arranca el watchdog de carga: refresca el indicador cada segundo mientras
     // dure "Preparando…", para mostrar el tiempo transcurrido y, pasado un
@@ -4131,9 +4144,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await MpvPlaneController.previousReleased(); // nada, si no hubo plano
     if (!mounted || _playerDisposed) return;
     // Atascado no se abre otro encima, pero aún se puede enviar a otra pantalla.
+    if (live) LiveOpenTrace.instance.mark('ajustes');
     if (!VideoDecoderSession.processStuck && await _mountOutput(decoderMode)) {
       return;
     }
+    if (live) LiveOpenTrace.instance.mark('salida');
     // El intento de enganchar el plano también pudo dejarlo atascado.
     final stuck = VideoDecoderSession.processStuck;
 
@@ -4275,9 +4290,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
 
       _loadStage = 'audio';
+      if (live) LiveOpenTrace.instance.mark('cola');
       await _audioHandler
           .setQueue(mediaItems, initialIndex: currentItemIndex)
           .timeout(const Duration(seconds: 8), onTimeout: () {});
+      if (live) LiveOpenTrace.instance.mark('sonido');
 
       _loadStage = 'open';
       await _prepareQuickOpen();
@@ -4304,6 +4321,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // puesta después, mpv calla lo adelantado y puede quedarse colgado.
         await _primeLiveAudio();
         if (_playerDisposed) return;
+        LiveOpenTrace.instance.mark('abrir');
         await _player.open(Media(LiveRelay.urlFor(contentItem.url, owner: _relayOwner)));
       }
       _loadStage = 'ready';
@@ -4326,19 +4344,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // }
 
       _loadStage = 'audio';
+      if (live) LiveOpenTrace.instance.mark('cola');
       await _audioHandler
           .setQueue([mediaItem]).timeout(const Duration(seconds: 8),
               onTimeout: () {});
+      if (live) LiveOpenTrace.instance.mark('sonido');
 
       _loadStage = 'open';
       await _prepareQuickOpen();
       await _freeConnection();
       if (_playerDisposed) return;
-      final live = contentItem.contentType == ContentType.liveStream;
       _openingStart =
           live ? null : Duration(milliseconds: _resumeMsFor(watchHistory));
       if (live) await _primeLiveAudio();
       if (_playerDisposed) return;
+      if (live) LiveOpenTrace.instance.mark('abrir');
       await _player.open(
         Playlist([
           // Un directo ni tiene posición ni pasa por el intermediario, aunque su
@@ -5015,6 +5035,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             _fieldsMoved = null;
             _fieldsInPlace = null;
             _fieldsTurn++;
+            LiveOpenTrace.instance.begin('zapeo');
             await _silenceLive(false);
             if (_planeFailed) {
               await _reopenCurrent();
@@ -5032,6 +5053,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             } else {
               await _primeLiveAudio();
               if (_playerDisposed || !identical(contentItem, item)) return;
+              LiveOpenTrace.instance.mark('abrir');
               await _player.open(
                   Playlist([Media(LiveRelay.urlFor(item.url, owner: _relayOwner))]),
                   play: true);
@@ -5401,6 +5423,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
           widget.contentItem.contentType == ContentType.liveStream;
       if (isLive) {
         LiveRelay.onEvent = (event, data) {
+          LiveOpenTrace.instance.relay(event, data);
+          // Solo cuenta para el desglose de la apertura.
+          if (event == 'pide') return;
           if (event == 'respuesta') {
             // Ya apuntada (enmascarada) por quien la recibió.
             _noteResponse(ProviderResponses.instance.recent.lastOrNull);
@@ -5423,6 +5448,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
         };
         LiveRelay.onFields = _onFields;
         await LiveRelay.ready();
+        LiveOpenTrace.instance.mark('relevo');
+        if (LiveRelay.startMs case final ms?) {
+          LiveOpenTrace.instance.add('relevo_arranque_ms', ms);
+        }
         // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
         unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {
           if (agent.isNotEmpty) LiveRelay.agent = agent;

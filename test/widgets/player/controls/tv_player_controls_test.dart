@@ -899,7 +899,7 @@ void main() {
         d.log.where((x) => x.startsWith('index'));
     const chUp = LogicalKeyboardKey.channelUp;
 
-    run('zapeo A→B→C rápido: ni A ni B; C, con su primera imagen',
+    run('zapeo A→B→C rápido: ni A ni B; C, cuando su imagen lleva 3 s',
         FakeControlsDelegate.live, (t, h, d) async {
       LiveEvents.instance
         ..clear()
@@ -927,6 +927,10 @@ void main() {
       ];
       d.at(s(0.2));
       await t.pump(s(0.1));
+      expect(epg(d), isEmpty, reason: 'recién llegado: aún puede seguir zapeando');
+      await t.pump(s(2.5));
+      expect(epg(d), isEmpty);
+      await t.pump(s(0.5));
       expect(epg(d), ['epg $c']);
       expect(h.c.programmesOf(c)!.single.title, 'Ahora mismo',
           reason: 'la ficha se pone al día al llegar');
@@ -940,14 +944,33 @@ void main() {
       expect(line, isNot(contains('http')));
     });
 
-    run('sin imagen, a los 2,5 s', FakeControlsDelegate.live, (t, h, d) async {
+    run('sin imagen, a los 8 s', FakeControlsDelegate.live, (t, h, d) async {
       await send(t, [chUp]);
       await t.pump(s(0.4));
       final a = d.snapshot.value.queueIndex;
-      await t.pump(s(2.0));
+      await t.pump(s(7.5));
       expect(epg(d), isEmpty);
       await t.pump(s(0.6));
       expect(epg(d), ['epg $a']);
+    });
+
+    run('quien pasa canales (imagen y al siguiente) no deja consultas',
+        FakeControlsDelegate.live, (t, h, d) async {
+      for (var i = 0; i < 4; i++) {
+        await send(t, [chUp]);
+        await t.pump(s(0.4));
+        // Se ve…
+        d.at(s(0.2 + i));
+        await t.pump(s(0.1));
+        d.at(s(0.6 + i));
+        // …y a los 2,5 s, otro.
+        await t.pump(s(2.5));
+        expect(epg(d), isEmpty, reason: 'canal ${i + 1}');
+      }
+      // En el último se queda.
+      final last = d.snapshot.value.queueIndex;
+      await t.pump(s(0.6));
+      expect(epg(d), ['epg $last']);
     });
 
     run('con «Preparando…» o cargando búfer todavía no hay imagen',
@@ -961,6 +984,8 @@ void main() {
       d.phase = PlayerPhase.ready;
       d.at(s(0.4));
       await t.pump(s(0.1));
+      expect(epg(d), isEmpty);
+      await t.pump(s(3));
       expect(epg(d), hasLength(1));
     });
 
@@ -977,17 +1002,19 @@ void main() {
       expect(epg(d), isEmpty, reason: 'ahora se abre: tampoco compite');
       d.at(s(0.3));
       await t.pump(s(0.1));
+      expect(epg(d), isEmpty);
+      await t.pump(s(3));
       expect(epg(d), ['epg $a']);
     });
 
-    run('tras el PIN y sin imagen, a los 2,5 s de abrirse',
+    run('tras el PIN y sin imagen, a los 8 s de abrirse',
         FakeControlsDelegate.live, (t, h, d) async {
       d.holdSwitch = true;
       await send(t, [chUp]);
       final a = h.c.bannerIndex;
-      await t.pump(s(4));
+      await t.pump(s(9));
       d.release();
-      await t.pump(s(2.0));
+      await t.pump(s(7.5));
       expect(epg(d), isEmpty);
       await t.pump(s(0.6));
       expect(epg(d), ['epg $a']);
@@ -996,12 +1023,12 @@ void main() {
     run('volver a zapear antes de la imagen descarta la del canal que se deja',
         FakeControlsDelegate.live, (t, h, d) async {
       await send(t, [chUp]);
-      await t.pump(s(2.0));
+      await t.pump(s(6.0));
       await send(t, [chUp]);
       final b = h.c.bannerIndex;
-      await t.pump(s(1.0));
-      expect(epg(d), isEmpty, reason: 'los 2,5 s de A ya no cuentan');
-      await t.pump(s(2.0));
+      await t.pump(s(3.0));
+      expect(epg(d), isEmpty, reason: 'los 8 s de A ya no cuentan');
+      await t.pump(s(5.5));
       expect(epg(d), ['epg $b']);
     });
   });
