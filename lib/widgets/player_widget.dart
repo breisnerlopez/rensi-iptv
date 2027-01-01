@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:rensi_iptv/playback/interlaced_marks.dart';
 import 'package:rensi_iptv/playback/live_reconnect.dart';
 import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
@@ -5047,6 +5048,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // PROGRESIVO no se toca ni se suaviza.
         set('deinterlace', 'yes');
         if (isLive) set('stream-lavf-o', LiveReconnect.options);
+        if (await InterlacedMarks.optionFor(live: isLive) case final bsf?) {
+          set('vd-lavc-bsf', bsf);
+        }
         await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.

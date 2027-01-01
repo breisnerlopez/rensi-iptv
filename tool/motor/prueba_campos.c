@@ -1,0 +1,87 @@
+// Prueba del filtro h264_rensi_campos con la libmpv de Linux (compilar.sh host).
+// Uso: prueba_campos <vídeo> [filtro]   (lo lanza prueba_campos.sh)
+//
+// Decodifica el vídeo por software, con el filtro delante si se da, y escribe una
+// línea: fotogramas, cuántos salen marcados como entrelazados, cuántas veces cambia
+// la marca de uno al siguiente, una suma de todos los píxeles y otra de los bytes
+// que recibe el decodificador.
+#include <inttypes.h>
+#include <stdio.h>
+
+#include <libavcodec/avcodec.h>
+#include <libavcodec/bsf.h>
+#include <libavformat/avformat.h>
+
+static uint64_t suma(uint64_t h, const uint8_t *p, int n)
+{
+    for (int i = 0; i < n; i++)
+        h = (h ^ p[i]) * 1099511628211ULL;
+    return h;
+}
+
+static int fotogramas, entrelazados, cambios, antes = -1;
+static uint64_t pixeles = 1469598103934665603ULL, bytes = 1469598103934665603ULL;
+
+static void saca(AVCodecContext *dec, AVFrame *f)
+{
+    while (avcodec_receive_frame(dec, f) >= 0) {
+        fotogramas++;
+        entrelazados += f->interlaced_frame;
+        cambios += antes >= 0 && antes != f->interlaced_frame;
+        antes = f->interlaced_frame;
+        for (int p = 0; p < 3; p++) {
+            int alto = p ? f->height / 2 : f->height;
+            int ancho = p ? f->width / 2 : f->width;
+            for (int y = 0; y < alto; y++)
+                pixeles = suma(pixeles, f->data[p] + y * f->linesize[p], ancho);
+        }
+        av_frame_unref(f);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    AVFormatContext *in = NULL;
+    AVBSFContext *bsf = NULL;
+    const AVCodec *codec;
+    av_log_set_level(AV_LOG_ERROR);
+    if (argc < 2 || avformat_open_input(&in, argv[1], NULL, NULL) < 0 ||
+        avformat_find_stream_info(in, NULL) < 0)
+        return 2;
+    int v = av_find_best_stream(in, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
+    if (v < 0)
+        return 2;
+    AVCodecContext *dec = avcodec_alloc_context3(codec);
+    avcodec_parameters_to_context(dec, in->streams[v]->codecpar);
+    if (avcodec_open2(dec, codec, NULL) < 0)
+        return 2;
+    if (argc > 2) {
+        // Igual que mpv: si no se puede montar, se sigue sin él.
+        if (av_bsf_list_parse_str(argv[2], &bsf) < 0 ||
+            avcodec_parameters_copy(bsf->par_in, in->streams[v]->codecpar) < 0 ||
+            av_bsf_init(bsf) < 0)
+            av_bsf_free(&bsf);
+    }
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *f = av_frame_alloc();
+    while (av_read_frame(in, pkt) >= 0) {
+        if (pkt->stream_index == v) {
+            if (bsf && (av_bsf_send_packet(bsf, pkt) < 0 ||
+                        av_bsf_receive_packet(bsf, pkt) < 0))
+                return 3;
+            bytes = suma(bytes, pkt->data, pkt->size);
+            if (avcodec_send_packet(dec, pkt) < 0)
+                return 4;
+            saca(dec, f);
+        }
+        av_packet_unref(pkt);
+    }
+    avcodec_send_packet(dec, NULL);
+    saca(dec, f);
+    printf("fotogramas=%d entrelazados=%d cambios=%d pixeles=%016" PRIx64
+           " bytes=%016" PRIx64 " filtro=%s\n",
+           fotogramas, entrelazados, cambios, pixeles, bytes,
+           argc > 2 ? (bsf ? "si" : "no_montado") : "ninguno");
+    av_bsf_free(&bsf);
+    return 0;
+}

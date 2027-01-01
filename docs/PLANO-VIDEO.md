@@ -94,6 +94,28 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     cuadros en 24 s (061). El respaldo automático nunca lo intenta.
 19. **No decidas nada con `estimated-frame-number` ni `container-fps`:** hay archivos que no declaran la cadencia, y mpv
     deja entonces el primero en 0 con la imagen a la vista. De ahí salía el `no_video` de la sonda QA.
+20. **Canales entrelazados con la marca mezclada** (084). Un canal H.264 1080i trae a ratos unos tres fotogramas
+    anunciados como progresivos; el decodificador de la TV MediaTek pasa la marca fotograma a fotograma y la cadena de
+    imagen se reinicia dos veces: un tercio de segundo en negro con el sonido siguiendo (`MI_PQ … Queue interlace`,
+    `DispLink internalSetMute` en el registro del televisor). mpv no ve esa marca con `hwdec=mediacodec`, no tiene
+    opción de filtro de flujo, y no hay clave de MediaCodec que lo evite: el arreglo va en el **motor propio**
+    (`tool/motor/`, solo armeabi-v7a). La opción nueva `vd-lavc-bsf` pone delante del decodificador el filtro
+    `h264_rensi_campos` (`tool/motor/ffmpeg/`), solo en directo (`lib/playback/interlaced_marks.dart`):
+
+    | Modo | Qué hace |
+    |---|---|
+    | `off` | sin filtro |
+    | `mira` (de fábrica) | cuenta los cambios de marca y los apunta; no cambia un byte |
+    | `marca` | los fotogramas anunciados como progresivos se anuncian como dos campos, si el flujo admite campos y o están codificados en campos o van más entrelazados que progresivos |
+    | `quita` | quita el SEI de temporización en los flujos que admiten campos: el decodificador decide solo |
+
+    Un canal progresivo de verdad (`frame_mbs_only_flag = 1`), HEVC o cualquier cosa que el filtro no entienda pasan
+    byte a byte. En `RENSI_LIVE`: `entrelazado si marca_cambia n=4 prog=12 cod_cambia=0 img=… arreglados=… modo=…`
+    (`n`, cambios de la marca anunciada; `cod_cambia`, cambios en cómo está codificado, que ningún filtro arregla).
+    En la app de pruebas se cambia sin reinstalar: `set-pref?k=qa_entrelazado&v=off|mira|marca|quita`, y vale desde
+    el canal siguiente. Con la libmpv de media_kit no hay filtro ni aviso, y la app va como antes.
+    Sin aparato: `tool/motor/muestra_entrelazado.py`, `tool/motor/prueba_campos.sh` y
+    `test/integration/interlaced_marks_libmpv_test.dart`.
 
 ## Decodificador × salida en TV MediaTek
 

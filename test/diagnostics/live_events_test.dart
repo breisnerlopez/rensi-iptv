@@ -75,6 +75,27 @@ void main() {
     expect(log.lines, hasLength(4));
   });
 
+  test('el motor avisa de que la marca de entrelazado cambia', () async {
+    await monitor.sample();
+    log.clear();
+    engine.emiteLog(
+        'h264_rensi_campos: campos cambio ent=1 img=183 prog_sei=6 '
+        'prog_cod=0 cambios_sei=4 cambios_cod=0 tocados=0 errores=0 modo=0');
+    engine.emiteLog('otra cosa del motor');
+    // El resumen del minuto, sin nada nuevo, no se apunta; otro cambio, sí.
+    engine.emiteLog('campos resumen ent=1 img=1983 prog_sei=6 prog_cod=0 '
+        'cambios_sei=4 cambios_cod=0 tocados=0 errores=0 modo=0');
+    engine.emiteLog('campos cambio ent=1 img=2500 prog_sei=9 prog_cod=0 '
+        'cambios_sei=6 cambios_cod=0 tocados=0 errores=0 modo=0');
+    await pumpEventQueue();
+    expect(events(), [
+      'entrelazado si marca_cambia n=4 prog=6 cod_cambia=0 img=183 '
+          'arreglados=0 errores=0 modo=mira en=cambio',
+      'entrelazado si marca_cambia n=6 prog=9 cod_cambia=0 img=2500 '
+          'arreglados=0 errores=0 modo=mira en=cambio',
+    ]);
+  });
+
   test('descartes, búfer vacío, formato, salida de audio, pista y pantalla',
       () async {
     await monitor.sample();

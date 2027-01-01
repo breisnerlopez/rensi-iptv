@@ -4,7 +4,8 @@
 #
 #   tool/motor/compilar.sh [armeabi-v7a] [arm64-v8a] [x86_64] [host]
 #
-# «host» es para Linux: sirve para probar el parche sin un aparato.
+# «host» es para Linux: sirve para probar los parches sin un aparato (prueba_campos.sh).
+# La app solo lleva la de armeabi-v7a (android/app/build.gradle.kts); sumas.txt, igual.
 # Entorno: MOTOR_DIR (trabajo, ~5 GB; por defecto build/motor), ANDROID_HOME con
 # el NDK 25.2.9519653, NUCLEOS. Hace falta make, pkg-config, python3 con venv, git,
 # curl, zip, unzip y, para x86_64 y host, nasm 2.16.03.
@@ -106,6 +107,9 @@ for dep in ffmpeg mpv; do
   done
 done
 
+# Lo que Rensi añade a FFmpeg como archivo entero; el parche solo lo da de alta.
+cp "$AQUI"/ffmpeg/*.c "$DEPS/ffmpeg/libavcodec/"
+
 # FFmpeg: lo de siempre más las opciones de ffmpeg.txt.
 cp "$SCRIPTS/flavors/default.sh" "$SCRIPTS/scripts/ffmpeg.sh"
 RENSI_FFMPEG=$(sed -E 's/#.*//' "$AQUI/ffmpeg.txt" | xargs)
@@ -147,7 +151,7 @@ for abi in "${ABIS[@]}"; do
     "$AQUI/empaquetar.sh" "$abi" "$salida"
   fi
   "$CADENA/llvm-nm" -D --defined-only "$salida/libmpv.so" > "$MOTOR_DIR/$abi.simbolos"
-  for s in mpv_create rensi_subs_set_callback rensi_subs_free rensi_subs_now; do
+  for s in mpv_create rensi_subs_set_callback rensi_subs_free rensi_subs_now av_bsf_list_parse_str; do
     grep -q " $s\$" "$MOTOR_DIR/$abi.simbolos" || falla "$abi: falta $s"
   done
   echo "$abi: $(stat -c %s "$salida/libmpv.so") bytes, $((SECONDS - inicio)) s"

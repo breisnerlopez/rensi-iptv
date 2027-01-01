@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/playback/interlaced_marks.dart';
 import 'package:rensi_iptv/services/cinema/cinema_device.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
@@ -150,6 +151,13 @@ class LiveMonitor {
         if (m != null) {
           _log.note('reconexion_interna', {'n': ++_reconnects, 'espera_s': m[1]});
         }
+        // El motor propio cuenta los cambios de la marca de entrelazado.
+        final marks = InterlacedReport.parse(l.text);
+        // Los resúmenes de cada minuto solo se apuntan si traen algo nuevo.
+        if (marks != null && marks.changed(_marks)) {
+          _marks = marks;
+          _log.note(marks.note.$1, marks.note.$2);
+        }
       }),
       // El servidor cerró y no se pudo reponer: el reproductor recarga el canal.
       player.stream.completed.listen((done) {
@@ -179,6 +187,7 @@ class LiveMonitor {
   }
 
   bool? _buffering;
+  InterlacedReport? _marks;
   int _ticks = 0;
   int _reconnects = 0, _ends = 0;
   Stopwatch? _ended;

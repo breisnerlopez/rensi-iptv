@@ -107,6 +107,10 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
 
   void emiteError(String e) => _add(errorController, e);
 
+  /// Una línea del registro de mpv, como las que da FFmpeg.
+  void emiteLog(String text, {String level = 'warn'}) => _add(
+      logController, PlayerLog(prefix: 'ffmpeg', level: level, text: text));
+
   /// Lo que contesta el servidor si se le pregunta; null, calla.
   int? estadoHttp;
 

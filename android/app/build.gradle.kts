@@ -151,7 +151,8 @@ if (motorPropio) {
         // La receta descarga sus .jar al configurarse; aquí ya están.
         afterEvaluate {
             val destino = layout.buildDirectory.dir("output").get().asFile
-            listOf("armeabi-v7a", "arm64-v8a", "x86_64").forEach { abi ->
+            // Solo en 32 bits, que es donde se ha probado; el resto lleva la de media_kit.
+            listOf("armeabi-v7a").forEach { abi ->
                 val jar = File("$salida/$abi/rensi-$abi.jar")
                 if (!jar.exists()) {
                     throw GradleException("Falta $jar: tool/motor/compilar.sh $abi")
@@ -163,8 +164,6 @@ if (motorPropio) {
                 }
                 jar.copyTo(File(destino, "default-$abi.jar"), overwrite = true)
             }
-            // No hay motor propio para esta arquitectura: mejor sin ella que mezclada.
-            File(destino, "default-x86.jar").delete()
         }
     }
 }

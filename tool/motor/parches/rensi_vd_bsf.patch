@@ -1,0 +1,191 @@
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+index 74d0b3c94d..c2bfdab3e6 100644
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -23,6 +23,7 @@
+ #include <stdbool.h>
+ 
+ #include <libavcodec/avcodec.h>
++#include <libavcodec/bsf.h>
+ #include <libavformat/version.h>
+ #include <libavutil/common.h>
+ #include <libavutil/hwcontext.h>
+@@ -58,6 +59,7 @@
+ 
+ static void init_avctx(struct mp_filter *vd);
+ static void uninit_avctx(struct mp_filter *vd);
++static void init_bsf(struct mp_filter *vd);
+ 
+ static int get_buffer2_direct(AVCodecContext *avctx, AVFrame *pic, int flags);
+ static enum AVPixelFormat get_format_hwdec(struct AVCodecContext *avctx,
+@@ -84,6 +86,7 @@ struct vd_lavc_params {
+     bool check_hw_profile;
+     int software_fallback;
+     char **avopts;
++    char *bsf;
+     int dr;
+     char **hwdec_api;
+     char *hwdec_codecs;
+@@ -119,6 +122,7 @@ const struct m_sub_options vd_lavc_conf = {
+         {"vd-lavc-software-fallback", OPT_CHOICE(software_fallback,
+             {"no", INT_MAX}, {"yes", 1}), M_RANGE(1, INT_MAX)},
+         {"vd-lavc-o", OPT_KEYVALUELIST(avopts)},
++        {"vd-lavc-bsf", OPT_STRING(bsf)},
+         {"vd-lavc-dr", OPT_CHOICE(dr,
+             {"auto", -1}, {"no", 0}, {"yes", 1})},
+         {"vd-apply-cropping", OPT_BOOL(apply_cropping)},
+@@ -175,6 +179,12 @@ typedef struct lavc_ctx {
+     AVCodecContext *avctx;
+     AVFrame *pic;
+     AVPacket *avpkt;
++    // Rensi: filtros de flujo antes del decodificador (--vd-lavc-bsf).
++    AVBSFContext *bsf;
++    AVPacket *bsf_pkt;
++    struct demux_packet *bsf_src; // el paquete que ya está filtrado en bsf_pkt
++    int64_t bsf_reports;
++    bool bsf_eof;
+     bool use_hwdec;
+     struct hwdec_info hwdec; // valid only if use_hwdec==true
+     bstr *attempted_hwdecs;
+@@ -824,6 +834,8 @@ static void init_avctx(struct mp_filter *vd)
+     if (avcodec_open2(avctx, lavc_codec, NULL) < 0)
+         goto error;
+ 
++    init_bsf(vd);
++
+     // Sometimes, the first packet contains information required for correct
+     // decoding of the rest of the stream. The only currently known case is the
+     // x264 build number (encoded in a SEI element), needed to enable a
+@@ -843,10 +855,97 @@ error:
+     uninit_avctx(vd);
+ }
+ 
++// Rensi: si el filtro no se puede montar, o falla, se sigue sin él.
++static void init_bsf(struct mp_filter *vd)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++    const char *desc = ctx->opts->bsf;
++
++    if (!desc || !desc[0])
++        return;
++    // Un filtro que no es para este códec no se intenta: FFmpeg lo daría por error.
++    char name[64];
++    snprintf(name, sizeof(name), "%.*s", (int)strcspn(desc, "=,"), desc);
++    const AVBitStreamFilter *first = av_bsf_get_by_name(name);
++    if (first && first->codec_ids) {
++        const enum AVCodecID *id = first->codec_ids;
++        while (*id != AV_CODEC_ID_NONE && *id != ctx->avctx->codec_id)
++            id++;
++        if (*id == AV_CODEC_ID_NONE)
++            goto error;
++    }
++    if (av_bsf_list_parse_str(desc, &ctx->bsf) < 0)
++        goto error;
++    if (avcodec_parameters_from_context(ctx->bsf->par_in, ctx->avctx) < 0)
++        goto error;
++    ctx->bsf->time_base_in = ctx->codec_timebase;
++    if (av_bsf_init(ctx->bsf) < 0)
++        goto error;
++    ctx->bsf_pkt = av_packet_alloc();
++    if (!ctx->bsf_pkt)
++        goto error;
++    MP_VERBOSE(vd, "Filtro de flujo: %s\n", desc);
++    return;
++
++error:
++    MP_VERBOSE(vd, "Sin filtro de flujo '%s': no vale para este vídeo.\n", desc);
++    av_bsf_free(&ctx->bsf);
++}
++
++// Un filtro puede contar lo que ve y dejarlo en sus opciones «informe» (texto) e
++// «informes» (cuántos lleva). Sale por el registro de este mpv: el de FFmpeg solo
++// llega a la primera instancia de mpv del proceso.
++static void report_bsf(struct mp_filter *vd)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++    int64_t n = 0;
++    uint8_t *text = NULL;
++
++    if (av_opt_get_int(ctx->bsf, "informes", AV_OPT_SEARCH_CHILDREN, &n) < 0 ||
++        n == ctx->bsf_reports)
++        return;
++    ctx->bsf_reports = n;
++    if (av_opt_get(ctx->bsf, "informe", AV_OPT_SEARCH_CHILDREN, &text) >= 0 &&
++        text && text[0])
++        MP_WARN(vd, "%s\n", text);
++    av_free(text);
++}
++
++// El paquete de ctx->avpkt, filtrado. NULL si no hay filtro o ha fallado.
++static AVPacket *filter_packet(struct mp_filter *vd, struct demux_packet *pkt)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++
++    if (!ctx->bsf)
++        return NULL;
++    // Si el decodificador no lo aceptó, vuelve el mismo: no se filtra dos veces.
++    if (ctx->bsf_src == pkt)
++        return ctx->bsf_pkt;
++    ctx->bsf_src = NULL;
++    av_packet_unref(ctx->bsf_pkt);
++    if (av_packet_ref(ctx->bsf_pkt, ctx->avpkt) < 0 ||
++        av_bsf_send_packet(ctx->bsf, ctx->bsf_pkt) < 0 ||
++        av_bsf_receive_packet(ctx->bsf, ctx->bsf_pkt) < 0)
++    {
++        MP_WARN(vd, "El filtro de flujo ha fallado: se sigue sin él.\n");
++        av_packet_unref(ctx->bsf_pkt);
++        av_bsf_free(&ctx->bsf);
++        return NULL;
++    }
++    ctx->bsf_src = pkt;
++    report_bsf(vd);
++    return ctx->bsf_pkt;
++}
++
+ static void reset_avctx(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+ 
++    if (ctx->bsf)
++        av_bsf_flush(ctx->bsf);
++    ctx->bsf_src = NULL;
++    ctx->bsf_eof = false;
++
+     if (ctx->avctx && avcodec_is_open(ctx->avctx))
+         avcodec_flush_buffers(ctx->avctx);
+     ctx->flushing = false;
+@@ -879,6 +978,8 @@ static void uninit_avctx(struct mp_filter *vd)
+     flush_all(vd);
+     av_frame_free(&ctx->pic);
+     mp_free_av_packet(&ctx->avpkt);
++    av_bsf_free(&ctx->bsf);
++    av_packet_free(&ctx->bsf_pkt);
+     av_buffer_unref(&ctx->cached_hw_frames_ctx);
+ 
+     avcodec_free_context(&ctx->avctx);
+@@ -1148,8 +1249,23 @@ static int send_packet(struct mp_filter *vd, struct demux_packet *pkt)
+ 
+     mp_set_av_packet(ctx->avpkt, pkt, &ctx->codec_timebase);
+ 
+-    int ret = avcodec_send_packet(avctx, pkt ? ctx->avpkt : NULL);
+-    if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
++    AVPacket *filtered = pkt ? filter_packet(vd, pkt) : NULL;
++    if (!pkt && ctx->bsf && !ctx->bsf_eof) {
++        // Fin del vídeo: el filtro hace su último informe.
++        ctx->bsf_eof = true;
++        av_packet_unref(ctx->bsf_pkt);
++        if (av_bsf_send_packet(ctx->bsf, NULL) >= 0) {
++            while (av_bsf_receive_packet(ctx->bsf, ctx->bsf_pkt) >= 0)
++                av_packet_unref(ctx->bsf_pkt);
++        }
++        report_bsf(vd);
++    }
++    int ret = avcodec_send_packet(avctx, filtered ? filtered :
++                                         pkt ? ctx->avpkt : NULL);
++    if (ret == AVERROR(EAGAIN))
++        return ret;
++    ctx->bsf_src = NULL;
++    if (ret == AVERROR_EOF)
+         return ret;
+ 
+     if (ctx->hw_probing && ctx->num_sent_packets < 32 &&
