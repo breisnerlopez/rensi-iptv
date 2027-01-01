@@ -47,6 +47,32 @@ void main() {
     await h.close();
   });
 
+  testWidgets('la app graba pero este canal no: la ficha sale apagada («No '
+      'disponible»), tiene foco, y OK dice por qué sin cerrar las fichas',
+      (t) async {
+    final d = FakeControlsDelegate.live()
+      ..recordBlocked = true
+      ..push();
+    final h = await ControlsHarness.pump(t, d);
+    await send(t, [ok]);
+    expect(h.c.optionIds, contains('record'));
+    await goTo(t, h, 'record');
+    expect(find.descendant(of: chip, matching: find.text('Grabar')),
+        findsOneWidget);
+    expect(find.descendant(of: chip, matching: find.text('No disponible')),
+        findsOneWidget);
+    d.log.clear();
+    await send(t, [ok]);
+    await t.pump();
+    expect(d.log.where((l) => l.contains('record')), isEmpty,
+        reason: 'no intenta grabar');
+    expect(find.textContaining('Este canal no se puede grabar'), findsOneWidget);
+    expect(h.c.layer, TvPlayerLayer.options);
+    expect(mark, findsNothing);
+    await t.pump(const Duration(seconds: 8));
+    await h.close();
+  });
+
   testWidgets('OK abre las fichas; DERECHA llega a «Grabar»; OK empieza y '
       'sale la marca REC con su duración; OK otra vez para', (t) async {
     final d = FakeControlsDelegate.live()

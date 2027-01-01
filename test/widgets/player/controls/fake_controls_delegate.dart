@@ -108,6 +108,7 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   bool incognito = false;
   DateTime? recordingSince;
   bool canRecord = false;
+  bool recordBlocked = false;
   String audioId = 'auto';
   String subsId = 'no';
   double speed = 1;
@@ -189,6 +190,7 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
       sleepRemaining: sleep,
       recordingSince: recordingSince,
       canRecord: canRecord,
+      recordBlocked: recordBlocked,
       recording: recordingSince != null,
       incognito: incognito,
       canOpenExternal: true,

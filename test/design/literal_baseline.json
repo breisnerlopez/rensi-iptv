@@ -53,6 +53,9 @@
   "radio": 1,
   "icono": 1
  },
+ "lib/screens/recordings_screen.dart": {
+  "icono": 2
+ },
  "lib/screens/settings/tv_home_settings_card.dart": {
   "fontSize": 1
  },

@@ -26,15 +26,21 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 ## Grabar un canal
 
 - En un canal en directo: **OK › Grabar** empieza; otra vez, para. Mientras graba se ve **REC** y el tiempo.
-- Se graba lo que estás viendo, desde que lo pides. Al cambiar de canal o salir, la grabación se cierra y
-  queda guardada (la app te lo dice).
+- Se graba el directo del canal desde que lo pides (aunque hayas retrocedido: lo que se guarda es lo que
+  se emite en ese momento, no lo que tienes en pantalla).
+- Al cambiar de canal, salir o **poner el canal en pausa**, la grabación se cierra y queda guardada (la app
+  te lo dice, y la fila de la grabación recuerda por qué terminó).
 - Para sola si queda poco espacio (siempre se deja 1 GB libre en la memoria del aparato) o al llegar a la
   duración máxima: 3 horas, o lo que pongas en Ajustes › Reproducción › Duración máxima al grabar.
-- **Ajustes › Reproducción › Grabaciones**: la lista con fecha, duración y tamaño, y cuánto espacio queda.
-  OK sobre una: verla o borrarla.
+- **Ajustes › Reproducción › Grabaciones**: la lista con el nombre del programa (si el canal tiene guía),
+  canal, fecha, duración y tamaño, y cuánto espacio queda. OK sobre una: verla, continuar donde la
+  dejaste o borrarla. «Borrar varias» deja elegir cuáles o borrar de una vez las ya vistas.
+- En una unidad USB con formato FAT32 un archivo no puede pasar de 4 GB: al llegar, la grabación se
+  cierra y lo dice.
 - **Carpeta de grabaciones**: la memoria del aparato o una unidad USB/SD.
-- Si la TV se apaga de golpe mientras graba, lo grabado hasta ese momento no se pierde.
-- Algunos canales no se pueden grabar (la ficha «Grabar» no aparece).
+- Si la TV se apaga de golpe mientras graba, lo grabado hasta ese momento no se pierde: al volver, la app
+  la recupera y te lo dice.
+- Algunos canales no se pueden grabar: la ficha «Grabar» sale apagada («No disponible») y OK dice por qué.
 - Las grabaciones se quedan en el aparato: no van en la copia de seguridad ni a Google Drive.
 
 **Un canal no tiene guía:** el proveedor no la da, o su identificador no coincide

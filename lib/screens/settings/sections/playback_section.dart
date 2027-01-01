@@ -33,7 +33,7 @@ Future<List<(String, String?, int?)>> _recordingTargets() async => [
           ('', null, v.freeBytes)
         // Una unidad solo se ofrece si es una carpeta normal en la que se
         // puede escribir: el relevo y mpv graban con rutas de archivo.
-        else if (DvrService.usableFolder(
+        else if (await DvrService.usableFolderAsync(
             '${v.directory.parent.path}/recordings'))
           ('${v.directory.parent.path}/recordings', v.id, v.freeBytes),
     ];

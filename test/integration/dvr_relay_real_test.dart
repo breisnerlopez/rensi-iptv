@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -211,5 +212,133 @@ void main() {
     await wait(200);
     expect(dvr.isRecording, isTrue);
     expect(told, isEmpty);
+  });
+
+  test('la ficha: canal y programa al empezar; al acabar, por qué (parada a '
+      'mano, zapear, duración máxima, espacio, lo que diga el relevo)',
+      () async {
+    RecordingCard card(String path) => RecordingCard.read(path)!;
+
+    // A mano.
+    expect(
+        await dvr.record(player,
+            channelName: 'La 1 HD', programName: ' Telediario ', relayUrl: url),
+        isNull);
+    var path = dvr.activePath!;
+    expect(card(path).channel, 'La 1 HD');
+    expect(card(path).program, 'Telediario');
+    expect(card(path).end, isNull, reason: 'grabando');
+    await dvr.stop(player);
+    expect(card(path).end, RecordingEnd.stopped);
+    var list = await dvr.list();
+    expect(list.single.name, 'Telediario');
+    expect(list.single.channel, 'La 1 HD');
+    await dvr.delete(list.single);
+    expect(File('$path.json').existsSync(), isFalse, reason: 'se va con ella');
+
+    // Zapear o salir.
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    path = dvr.activePath!;
+    await dvr.stop(player, why: DvrProblem.channelClosed);
+    expect(card(path).end, RecordingEnd.channel);
+    expect((await dvr.list()).single.name, 'Canal', reason: 'sin guía: el canal');
+    await dvr.delete((await dvr.list()).single);
+
+    // Sin sitio (lo ve la app).
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    path = dvr.activePath!;
+    free = 900 * mb;
+    await wait(300);
+    expect(told.single.$1, DvrProblem.noSpace);
+    expect(card(path).end, RecordingEnd.space);
+    await dvr.delete((await dvr.list()).single);
+    free = 20 * gb;
+    told.clear();
+
+    // Lo que diga el relevo al parar solo.
+    for (final (why, end) in [
+      ('lento', RecordingEnd.slow),
+      ('error', RecordingEnd.error),
+      ('canal', RecordingEnd.channel),
+      ('espacio', RecordingEnd.space),
+    ]) {
+      await dvr.record(player, channelName: 'Canal', relayUrl: url);
+      path = dvr.activePath!;
+      File(path).writeAsBytesSync(List.filled(1000, 0x47));
+      dvr.relayEvent('grabación fin', {'motivo': why});
+      await wait(100);
+      expect(card(path).end, end, reason: why);
+      await dvr.delete((await dvr.list()).single);
+      told.clear();
+    }
+
+    // Una que no llegó a guardar nada no deja ficha suelta.
+    relayWrites = 0;
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    path = dvr.activePath!;
+    expect(await dvr.stop(player), isNull);
+    expect(dir.listSync(), isEmpty);
+  });
+
+  test('el aviso de fin de OTRA grabación (un canal anterior que se cierra '
+      'tarde) no cierra esta', () async {
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    final path = dvr.activePath!;
+    dvr.relayEvent('grabación fin', {'motivo': 'canal', 'path': '/otra.ts'});
+    dvr.relayEvent('grabación fin',
+        {'motivo': 'canal', 'url': 'http://proveedor.example/live/u/p/8.ts'});
+    await wait(100);
+    expect(dvr.isRecording, isTrue);
+    expect(told, isEmpty);
+    // El suyo (con su ruta y su dirección), sí.
+    File(path).writeAsBytesSync(List.filled(1000, 0x47));
+    dvr.relayEvent(
+        'grabación fin', {'motivo': 'canal', 'path': path, 'url': url});
+    await wait(100);
+    expect(dvr.isRecording, isFalse);
+    expect(told.single.$1, DvrProblem.channelClosed);
+  });
+
+  test('un intento que falla no deja un archivo vacío, y uno vacío que '
+      'hubiera no sale en la lista', () async {
+    relayAccepts = false;
+    dvr.relayStart = (u, path, reserve) async {
+      File(path).writeAsBytesSync(const []); // lo creó y luego falló
+      return false;
+    };
+    expect(await dvr.record(player, channelName: 'Canal', relayUrl: url),
+        DvrProblem.failed);
+    expect(dir.listSync(), isEmpty);
+    File('${dir.path}/Canal-20270101-210000.ts').writeAsBytesSync(const []);
+    expect(await dvr.list(), isEmpty);
+    expect(await dvr.listFast(), isEmpty);
+  });
+
+  test('en FAT32 la escritura falla al llegar al tope del archivo: se dice '
+      'eso, no «fallo al escribir»', () async {
+    dvr.fileLimit = 2 * mb;
+    addTearDown(() => dvr.fileLimit = DvrService.fatFileLimit);
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    var path = dvr.activePath!;
+    File(path).writeAsBytesSync(List.filled(2 * mb - 4096, 0x47));
+    dvr.relayEvent('grabación fin', {'motivo': 'error'});
+    await wait(150);
+    expect(told.single.$1, DvrProblem.fileTooBig);
+    expect(RecordingCard.read(path)!.end, RecordingEnd.fileLimit);
+    told.clear();
+    // Un fallo lejos del tope sigue siendo un fallo.
+    await dvr.record(player, channelName: 'Canal 2', relayUrl: url);
+    path = dvr.activePath!;
+    File(path).writeAsBytesSync(List.filled(5000, 0x47));
+    dvr.relayEvent('grabación fin', {'motivo': 'error'});
+    await wait(150);
+    expect(told.single.$1, DvrProblem.failed);
+  });
+
+  test('pausa: se apunta como tal', () async {
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    final path = dvr.activePath!;
+    expect(await dvr.stop(player, why: DvrProblem.paused), path);
+    expect(RecordingCard.read(path)!.end, RecordingEnd.paused);
   });
 }

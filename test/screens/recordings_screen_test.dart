@@ -9,6 +9,8 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/screens/recordings_screen.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,6 +41,13 @@ void main() {
         break;
       }
     }
+    // La lista sale primero; las duraciones se leen después (cada paso de
+    // lectura del disco necesita su vuelta).
+    for (var i = 0; i < 40; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await t.pump();
+    }
     await t.pumpAndSettle();
   }
 
@@ -55,9 +64,323 @@ void main() {
   void put(String name, int bytes) =>
       File('${dir.path}/$name').writeAsBytesSync(List.filled(bytes, 0));
 
+  Future<void> press(WidgetTester t, LogicalKeyboardKey k) async {
+    if (k == LogicalKeyboardKey.goBack) {
+      // ATRÁS del mando llega como «volver» del sistema.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      return;
+    }
+    await t.sendKeyDownEvent(k);
+    await t.pump(const Duration(milliseconds: 20));
+    await t.sendKeyUpEvent(k);
+    await t.pumpAndSettle();
+  }
+
+  /// El texto de la fila (o el botón) que tiene el foco.
+  bool onFocus(String text) {
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus == null) return false;
+    return find
+            .descendant(of: find.byWidget(focus.widget), matching: find.text(text))
+            .evaluate()
+            .isNotEmpty ||
+        find
+            .ancestor(of: find.text(text), matching: find.byWidget(focus.widget))
+            .evaluate()
+            .isNotEmpty;
+  }
+
+  String file(String channel, int hour) =>
+      '${dir.path}/$channel-20270101-${hour.toString().padLeft(2, '0')}0000.ts';
+
+  /// Una grabación con su ficha.
+  String rec(String channel, int hour, {RecordingCard? card, int bytes = 1024 * 1024}) {
+    final path = file(channel, hour);
+    File(path).writeAsBytesSync(List.filled(bytes, 0));
+    card?.write(path);
+    return path;
+  }
+
+  testWidgets('la fila se llama como el programa de la guía y dice el canal; '
+      'sin guía, el canal; y por qué terminó, si no la paraste tú', (t) async {
+    rec('La_1', 21,
+        card: const RecordingCard(
+            channel: 'La 1 HD', program: 'Telediario', end: RecordingEnd.limit));
+    rec('Canal_Dos', 20, card: const RecordingCard(end: RecordingEnd.stopped));
+    rec('Canal_Tres', 19, card: const RecordingCard(end: RecordingEnd.killed));
+    rec('Canal_Cuatro', 18); // sin ficha (de una versión anterior)
+    await pump(t);
+    expect(find.text('Telediario'), findsOneWidget);
+    expect(find.textContaining('La 1 HD · '), findsOneWidget);
+    expect(find.textContaining('Llegó a la duración máxima'), findsOneWidget);
+    expect(find.text('Canal Dos'), findsOneWidget);
+    expect(find.textContaining('Recuperada tras un cierre inesperado'),
+        findsOneWidget);
+    expect(find.text('Canal Cuatro'), findsOneWidget);
+    // Parada a mano o sin ficha: nada que contar.
+    for (final path in [file('Canal_Dos', 20), file('Canal_Cuatro', 18)]) {
+      final row = t.widget<RensiListRow>(find.byKey(ValueKey('recording:$path')));
+      expect(row.subtitle, isNot(contains('\n')));
+    }
+    // Para el lector de pantalla, todo en una frase.
+    final row = t.widget<RensiListRow>(
+        find.byKey(ValueKey('recording:${file('La_1', 21)}')));
+    expect(row.semanticValue, contains('La 1 HD'));
+    expect(row.semanticValue, contains('Llegó a la duración máxima'));
+    expect(row.semanticValue, contains('1 MB'));
+  });
+
+  testWidgets('cada motivo de fin tiene su texto en los 10 idiomas', (t) async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final loc = lookupAppLocalizations(locale);
+      final texts = {
+        for (final end in RecordingEnd.values) end: recordingEndText(end, loc),
+      };
+      expect(texts[RecordingEnd.stopped], isNull);
+      final said = texts.values.nonNulls.toSet();
+      expect(said, hasLength(RecordingEnd.values.length - 1),
+          reason: '$locale: un texto distinto por motivo');
+    }
+  });
+
+  testWidgets('tras un cierre a la fuerza: «Recuperamos 1 grabación», una vez',
+      (t) async {
+    rec('Canal_Uno', 21, bytes: 188 * 50);
+    File('${file('Canal_Uno', 21)}${DvrService.markerSuffix}')
+        .writeAsStringSync('');
+    await pump(t);
+    expect(find.text('Recuperamos 1 grabación tras un cierre inesperado.'),
+        findsOneWidget);
+    expect(find.textContaining('Recuperada tras un cierre inesperado'),
+        findsOneWidget);
+    expect(dvr.recovered.value, 0);
+    await t.pump(const Duration(seconds: 8));
+    expect(find.text('Recuperamos 1 grabación tras un cierre inesperado.'),
+        findsNothing);
+  });
+
+  testWidgets('continuar donde se dejó: la ficha guarda la posición; vista '
+      'hasta el final queda como «Vista» y vuelve a empezar', (t) async {
+    final path = rec('Canal_Uno', 21);
+    final opened = <(ContentItem, int)>[];
+    final realPlayer = recordingPlayer, realProgress = takeRecordingProgress;
+    addTearDown(() {
+      recordingPlayer = realPlayer;
+      takeRecordingProgress = realProgress;
+    });
+    recordingPlayer = (item, startMs) {
+      opened.add((item, startMs));
+      return const Scaffold(body: Text('reproductor'));
+    };
+    (Duration, Duration)? progress =
+        (const Duration(minutes: 12, seconds: 30), const Duration(minutes: 40));
+    takeRecordingProgress = (p) async {
+      expect(p, path);
+      return progress;
+    };
+    await pump(t);
+
+    // Primera vez: «Ver», desde el principio.
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.text('Ver'), findsOneWidget);
+    expect(find.textContaining('Continuar desde'), findsNothing);
+    await press(t, LogicalKeyboardKey.select);
+    await settle(t);
+    expect(opened.single.$2, 0);
+    await press(t, LogicalKeyboardKey.goBack);
+    await settle(t);
+    expect(RecordingCard.read(path)!.watched,
+        const Duration(minutes: 12, seconds: 30));
+    expect(find.textContaining('Vas por 12:30'), findsOneWidget);
+    expect(onFocus('Canal Uno'), isTrue, reason: 'el foco vuelve a su fila');
+
+    // Segunda: el foco está en «Continuar desde 12:30».
+    await press(t, LogicalKeyboardKey.select);
+    expect(onFocus('Continuar desde 12:30'), isTrue);
+    expect(find.text('Ver desde el principio'), findsOneWidget);
+    progress = (const Duration(minutes: 39, seconds: 50), const Duration(minutes: 40));
+    await press(t, LogicalKeyboardKey.select);
+    await settle(t);
+    expect(opened.last.$2, const Duration(minutes: 12, seconds: 30).inMilliseconds);
+    await press(t, LogicalKeyboardKey.goBack);
+    await settle(t);
+    final card = RecordingCard.read(path)!;
+    expect(card.seen, isTrue);
+    expect(card.watched, Duration.zero);
+    expect(find.textContaining('Vista'), findsOneWidget);
+
+    // Ya vista: otra vez «Ver», desde el principio. Y «Ver desde el
+    // principio» existe cuando hay por dónde seguir.
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.text('Ver'), findsOneWidget);
+    expect(find.textContaining('Continuar desde'), findsNothing);
+    // Si el reproductor no guardó nada (se salió al instante), no se toca.
+    progress = null;
+    await press(t, LogicalKeyboardKey.select);
+    await settle(t);
+    await press(t, LogicalKeyboardKey.goBack);
+    await settle(t);
+    expect(RecordingCard.read(path)!.seen, isTrue);
+  });
+
+  testWidgets('borrar varias con el mando: se eligen, se confirma con lo que '
+      'se libera, y el foco queda en la vecina; ATRÁS deja de elegir',
+      (t) async {
+    final a = rec('Canal_A', 23, bytes: 2 * 1024 * 1024);
+    final b = rec('Canal_B', 22, bytes: 3 * 1024 * 1024);
+    final c = rec('Canal_C', 21);
+    final d = rec('Canal_D', 20);
+    await pump(t);
+    expect(onFocus('Canal A'), isTrue);
+    await press(t, LogicalKeyboardKey.arrowUp);
+    expect(onFocus('Borrar varias'), isTrue);
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.text('Elegir cuáles'), findsOneWidget);
+    expect(find.textContaining('ya vista'), findsNothing,
+        reason: 'no hay ninguna vista');
+    await press(t, LogicalKeyboardKey.select);
+    await settle(t);
+    // Eligiendo: el foco en la primera; OK marca y desmarca.
+    expect(onFocus('Canal A'), isTrue);
+    final delete = find.byKey(const ValueKey('recordings:delete_picked'));
+    expect(t.widget<RensiListRow>(delete).enabled, isFalse);
+    expect(find.text('Borrar 0 grabaciones'), findsOneWidget);
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.byKey(ValueKey('recording:check:on:$a')), findsOneWidget);
+    expect(find.text('Borrar 1 grabación'), findsOneWidget);
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.byKey(ValueKey('recording:check:off:$a')), findsOneWidget);
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.text('Borrar 1 grabación'), findsOneWidget);
+    expect(onFocus('Canal A'), isTrue, reason: 'marcar no mueve el foco');
+    await press(t, LogicalKeyboardKey.arrowDown);
+    expect(onFocus('Canal B'), isTrue);
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.text('Borrar 2 grabaciones'), findsOneWidget);
+    // ATRÁS: deja de elegir, sigue en la pantalla, no borra nada.
+    await press(t, LogicalKeyboardKey.goBack);
+    expect(find.byKey(const ValueKey('recordings:delete_picked')), findsNothing);
+    expect(find.text('Canal A'), findsOneWidget);
+    expect(dir.listSync().where((f) => f.path.endsWith('.ts')), hasLength(4));
+
+    // Otra vez, ahora hasta el final.
+    while (!onFocus('Borrar varias')) {
+      await press(t, LogicalKeyboardKey.arrowUp);
+    }
+    await press(t, LogicalKeyboardKey.select);
+    await press(t, LogicalKeyboardKey.select);
+    await settle(t);
+    await press(t, LogicalKeyboardKey.select); // A
+    await press(t, LogicalKeyboardKey.arrowDown);
+    await press(t, LogicalKeyboardKey.select); // B
+    while (!onFocus('Borrar 2 grabaciones')) {
+      await press(t, LogicalKeyboardKey.arrowUp);
+    }
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.text('¿Borrar 2 grabaciones?'), findsOneWidget);
+    expect(find.text('Se liberan 5 MB.'), findsOneWidget);
+    await t.tap(find.text('Borrar').last);
+    await settle(t);
+    await t.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text('2 grabaciones borradas'), findsOneWidget);
+    expect(File(a).existsSync() || File(b).existsSync(), isFalse);
+    expect(File(c).existsSync() && File(d).existsSync(), isTrue);
+    expect(onFocus('Canal C'), isTrue, reason: 'la vecina de las borradas');
+    expect(find.byKey(const ValueKey('recordings:delete_picked')), findsNothing);
+    await t.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('«Borrar las ya vistas»: solo esas, con confirmación', (t) async {
+    final seen = rec('Canal_A', 23, card: const RecordingCard(seen: true));
+    final seen2 = rec('Canal_B', 22, card: const RecordingCard(seen: true));
+    final half = rec('Canal_C', 21,
+        card: const RecordingCard(watched: Duration(minutes: 3)));
+    await pump(t);
+    await t.tap(find.text('Borrar varias'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Borrar las ya vistas (2)'));
+    await t.pumpAndSettle();
+    expect(find.text('¿Borrar 2 grabaciones?'), findsOneWidget);
+    await t.tap(find.text('Borrar').last);
+    await settle(t);
+    await t.pumpAndSettle(const Duration(seconds: 1));
+    expect(File(seen).existsSync() || File(seen2).existsSync(), isFalse);
+    expect(File(half).existsSync(), isTrue);
+    expect(File('$seen.json').existsSync(), isFalse, reason: 'ni su ficha');
+    // Con una sola no hay «Borrar varias».
+    expect(find.text('Borrar varias'), findsNothing);
+    await t.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('borrar una: el foco pasa a la de al lado (la anterior si era '
+      'la última)', (t) async {
+    rec('Canal_A', 23);
+    rec('Canal_B', 22);
+    await pump(t);
+    await press(t, LogicalKeyboardKey.arrowDown);
+    expect(onFocus('Canal B'), isTrue);
+    await press(t, LogicalKeyboardKey.select);
+    await t.tap(find.text('Borrar'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Borrar').last);
+    await settle(t);
+    await t.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text('Grabación borrada'), findsOneWidget);
+    expect(onFocus('Canal A'), isTrue);
+    await t.pump(const Duration(seconds: 8));
+  });
+
+  testWidgets('cambiar el nombre: en el teléfono sí, en la TV no se ofrece',
+      (t) async {
+    final path = rec('Canal_Uno', 21,
+        card: const RecordingCard(channel: 'Canal Uno', program: 'Cine'));
+    await pump(t);
+    await t.tap(find.text('Cine'));
+    await t.pumpAndSettle();
+    expect(find.text('Cambiar nombre'), findsOneWidget);
+    await t.tap(find.text('Cambiar nombre'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'La final');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    if (find.byType(TextField).evaluate().isNotEmpty) {
+      await t.tap(find.text('Guardar'));
+      await t.pumpAndSettle();
+    }
+    await settle(t);
+    expect(RecordingCard.read(path)!.title, 'La final');
+    expect(find.text('La final'), findsOneWidget);
+    expect(find.textContaining('Canal Uno · '), findsOneWidget);
+
+    final real = recordingsOnTv;
+    addTearDown(() => recordingsOnTv = real);
+    recordingsOnTv = () => true;
+    await t.tap(find.text('La final'));
+    await t.pumpAndSettle();
+    expect(find.text('Ver'), findsOneWidget);
+    expect(find.text('Cambiar nombre'), findsNothing);
+  });
+
+  testWidgets('los tamaños se dicen con los números y unidades del idioma',
+      (t) async {
+    AppLocalizations l(String code) => lookupAppLocalizations(Locale(code));
+    const gb = 1024 * 1024 * 1024;
+    expect(recordingSize(3 * gb ~/ 2, l('es')), '1,5 GB');
+    expect(recordingSize(3 * gb ~/ 2, l('en')), '1.5 GB');
+    expect(recordingSize(3 * gb ~/ 2, l('fr')), '1,5 Go');
+    expect(recordingSize(3 * gb ~/ 2, l('ru')), '1,5 ГБ');
+    expect(recordingSize(5 * 1024 * 1024, l('fr')), '5 Mo');
+    expect(recordingRoughTime(const Duration(minutes: 134), l('es')), '2 h 10 min');
+    expect(recordingRoughTime(const Duration(minutes: 45), l('es')), '45 min');
+  });
+
   testWidgets('vacía: dice cómo grabar', (t) async {
     await pump(t);
-    expect(find.textContaining('OK › Grabar'), findsOneWidget);
+    expect(find.text('Aún no hay grabaciones. Abre un canal y pulsa «Grabar».'),
+        findsOneWidget);
+    // Con un botón para ir a por una.
+    expect(find.text('Ir a TV en vivo'), findsOneWidget);
   });
 
   testWidgets('lista con canal y tamaño; ver abre el archivo; borrar pide confirmación',
@@ -76,7 +399,7 @@ void main() {
     final opened = <ContentItem>[];
     final real = recordingPlayer;
     addTearDown(() => recordingPlayer = real);
-    recordingPlayer = (item) {
+    recordingPlayer = (item, startMs) {
       opened.add(item);
       return const Scaffold(body: Text('reproductor'));
     };
@@ -164,7 +487,7 @@ void main() {
     final opened = <ContentItem>[];
     final real = recordingPlayer;
     addTearDown(() => recordingPlayer = real);
-    recordingPlayer = (item) {
+    recordingPlayer = (item, startMs) {
       opened.add(item);
       return const Scaffold(body: Text('reproductor'));
     };

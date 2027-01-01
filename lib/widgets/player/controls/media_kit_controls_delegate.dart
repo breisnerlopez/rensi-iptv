@@ -62,6 +62,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     required this.currentPhase,
     required this.onStartNow,
     this.canRecord,
+    this.recordBlocked,
     this.isRecording,
     this.onToggleRecording,
     this.recordingSince,
@@ -119,6 +120,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   final PlayerPhase Function() currentPhase;
   final VoidCallback onStartNow;
   final bool Function()? canRecord;
+  final bool Function()? recordBlocked;
   final bool Function()? isRecording;
   final VoidCallback? onToggleRecording;
   final DateTime? Function()? recordingSince;
@@ -357,6 +359,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
           (kind != PlayerContentKind.episode || _series != null),
       sleepRemaining: SleepTimerService.instance.remaining.value,
       canRecord: canRecord?.call() ?? false,
+      recordBlocked: recordBlocked?.call() ?? false,
       recording: isRecording?.call() ?? false,
       recordingSince: recordingSince?.call(),
       incognito: _incognito,

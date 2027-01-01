@@ -310,7 +310,7 @@ class TvPlayerController extends ChangeNotifier {
           'audio',
           'subs',
           'fit',
-          if (_snap.canRecord) 'record',
+          if (_snap.canRecord || _snap.recordBlocked) 'record',
           if (_snap.queueLength > 1) 'channels',
           // Con el retroceso encendido DERECHA ya no es «último canal»: aquí
           // lo tiene cualquier mando.
@@ -1567,7 +1567,12 @@ class TvPlayerController extends ChangeNotifier {
           _lastChannel();
         }
       case 'record':
-        delegate.toggleRecording();
+        if (_snap.canRecord) {
+          delegate.toggleRecording();
+        } else {
+          // Apagada: dice por qué, y las fichas siguen.
+          showToast(loc.ret_rec_why_format);
+        }
         _navigated = true;
         _arm();
       case 'favorite':

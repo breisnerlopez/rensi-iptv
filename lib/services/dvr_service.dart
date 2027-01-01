@@ -13,6 +13,7 @@ import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
+import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr/ts_head.dart';
 import 'package:rensi_iptv/services/dvr/ts_info.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
@@ -26,10 +27,26 @@ class Recording {
     required this.startedAt,
     required this.bytes,
     this.duration,
+    this.card = const RecordingCard(),
   });
 
   /// Lo que dura, leído del propio archivo; null si no se sabe.
   final Duration? duration;
+
+  /// Su ficha (programa, por qué terminó, por dónde se dejó); vacía si no
+  /// tiene.
+  final RecordingCard card;
+
+  /// El canal, como se veía si la ficha lo dice.
+  String get channel => card.channel.isNotEmpty ? card.channel : title;
+
+  /// Lo que se enseña como nombre: el que le puso el usuario, el programa de
+  /// la guía o, sin ninguno, el canal.
+  String get name => card.title.isNotEmpty
+      ? card.title
+      : card.program.isNotEmpty
+          ? card.program
+          : channel;
 
   Recording withDuration(Duration? duration) => Recording(
         path: path,
@@ -37,6 +54,16 @@ class Recording {
         startedAt: startedAt,
         bytes: bytes,
         duration: duration,
+        card: card,
+      );
+
+  Recording withCard(RecordingCard card) => Recording(
+        path: path,
+        title: title,
+        startedAt: startedAt,
+        bytes: bytes,
+        duration: duration,
+        card: card,
       );
 
   final String path;
@@ -113,7 +140,18 @@ class Recording {
 /// Por qué no empezó (o se paró sola) una grabación. [slow]: la memoria donde
 /// se guarda no da abasto. [channelClosed]: el canal se cerró o se cambió.
 /// [maxDuration]: llegó a la duración máxima elegida en Ajustes.
-enum DvrProblem { noSpace, failed, slow, channelClosed, maxDuration }
+/// [paused]: el canal se puso en pausa (o la app pasó a segundo plano): el
+/// reproductor deja de leer y el relevo de copiar. [fileTooBig]: el archivo
+/// llegó al tope de la unidad (4 GB en FAT32).
+enum DvrProblem {
+  noSpace,
+  failed,
+  slow,
+  channelClosed,
+  maxDuration,
+  paused,
+  fileTooBig,
+}
 
 /// Quién escribe el archivo.
 enum DvrEngine {
@@ -215,6 +253,12 @@ class DvrService {
   DvrEngine? _engine;
   String? _relayUrl;
 
+  /// La grabación en marcha sigue aunque el reproductor deje de leer (pausa,
+  /// INICIO). Hoy ninguna: el relevo copia al entregar, y sin lectura no hay
+  /// copia. Pasa a ser cierto con el relevo R1 (`keepAlive`: la grabación no
+  /// depende del oyente); entonces pausar deja de cerrarla.
+  bool get survivesPause => _engine != DvrEngine.relay;
+
   /// Con qué se está grabando; null si no se graba.
   DvrEngine? get engine => _engine;
   bool _internal = true;
@@ -240,7 +284,7 @@ class DvrService {
     final chosen = await recordingsLocation.read();
     if (chosen.isNotEmpty && chosen != own.path) {
       // Unidad desconectada o de solo lectura: se graba en la de la app.
-      if (usableFolder(chosen)) return (Directory(chosen), false);
+      if (await usableFolderAsync(chosen)) return (Directory(chosen), false);
     }
     own.createSync(recursive: true);
     return (own, true);
@@ -270,7 +314,14 @@ class DvrService {
   /// que no sea el que se graba ahora) se recorta a paquetes enteros y se le
   /// ordenan los extremos, como al parar; si no tiene nada que ver, se borra.
   /// Devuelve cuántas grabaciones recuperó. Nunca lanza.
-  Future<int> recover() async {
+  Future<int> recover() => _recovering ??=
+      _recover().whenComplete(() => _recovering = null);
+
+  /// Una pasada a la vez: el arranque y «Grabaciones» la piden casi juntos, y
+  /// ordenar dos veces el mismo archivo le quitaría otro fotograma.
+  Future<int>? _recovering;
+
+  Future<int> _recover() async {
     var recovered = 0;
     try {
       for (final path in await _folders()) {
@@ -286,14 +337,23 @@ class DvrService {
               final length = file.lengthSync();
               if (length < _minBytes) {
                 file.deleteSync();
+                RecordingCard.delete(ts);
               } else {
-                if (length % 188 != 0) {
-                  final raf = file.openSync(mode: FileMode.append);
-                  raf.truncateSync(length ~/ 188 * 188);
-                  raf.closeSync();
+                final card = RecordingCard.read(ts);
+                // Con el motivo ya apuntado, el archivo ya se cerró bien (o ya
+                // se recuperó y la marca no se pudo borrar): no se repite.
+                if (card?.end == null) {
+                  if (length % 188 != 0) {
+                    final raf = file.openSync(mode: FileMode.append);
+                    raf.truncateSync(length ~/ 188 * 188);
+                    raf.closeSync();
+                  }
+                  await tidyTsHead(ts);
+                  (card ?? const RecordingCard())
+                      .copyWith(end: RecordingEnd.killed)
+                      .write(ts);
+                  recovered++;
                 }
-                await tidyTsHead(ts);
-                recovered++;
               }
             }
             m.deleteSync();
@@ -301,8 +361,13 @@ class DvrService {
         }
       }
     } catch (_) {}
+    if (recovered > 0) this.recovered.value += recovered;
     return recovered;
   }
+
+  /// Grabaciones recuperadas tras un cierre a la fuerza que aún no se han
+  /// contado en pantalla. Quien lo cuenta lo pone a cero.
+  final ValueNotifier<int> recovered = ValueNotifier(0);
 
   void _mark(String path) {
     try {
@@ -320,7 +385,24 @@ class DvrService {
   final Map<String, (int bytes, Duration? duration)> _durations = {};
 
   /// Todas las grabaciones, la más reciente primero, con su duración.
-  Future<List<Recording>> list() async {
+  Future<List<Recording>> list() async => measure(await listFast());
+
+  /// Pone a cada una su duración, leyéndola del archivo si no se sabía.
+  Future<List<Recording>> measure(List<Recording> list) async {
+    final out = <Recording>[];
+    for (final r in list) {
+      var known = _durations[r.path];
+      if (known == null || known.$1 != r.bytes) {
+        known = _durations[r.path] = (r.bytes, await tsDuration(r.path));
+      }
+      out.add(r.withDuration(known.$2));
+    }
+    return out;
+  }
+
+  /// La lista sin abrir ningún vídeo (la duración, solo si ya se sabía): para
+  /// pintar enseguida; [measure] la completa.
+  Future<List<Recording>> listFast() async {
     await recover();
     final out = <Recording>[];
     for (final path in await _folders()) {
@@ -330,12 +412,12 @@ class DvrService {
         for (final f in dir.listSync()) {
           if (f is! File || f.path == _activePath) continue;
           final r = Recording.fromFile(f);
-          if (r == null) continue;
-          var known = _durations[r.path];
-          if (known == null || known.$1 != r.bytes) {
-            known = _durations[r.path] = (r.bytes, await tsDuration(r.path));
-          }
-          out.add(r.withDuration(known.$2));
+          // Vacío: un intento que no llegó a escribir nada, no una grabación.
+          if (r == null || r.bytes == 0) continue;
+          final known = _durations[r.path];
+          out.add(r
+              .withDuration(known != null && known.$1 == r.bytes ? known.$2 : null)
+              .withCard(RecordingCard.read(r.path) ?? const RecordingCard()));
         }
       } catch (_) {}
     }
@@ -357,6 +439,7 @@ class DvrService {
       final f = File(recording.path);
       if (f.existsSync()) f.deleteSync();
       _unmark(recording.path);
+      RecordingCard.delete(recording.path);
       _durations.remove(recording.path);
       return true;
     } catch (_) {
@@ -370,6 +453,7 @@ class DvrService {
   Future<DvrProblem?> record(
     Player player, {
     required String channelName,
+    String programName = '',
     String? relayUrl,
     double? fromPts,
     Duration kept = Duration.zero,
@@ -393,6 +477,7 @@ class DvrService {
     try {
       return await _record(player, platform, engine,
           channelName: channelName,
+          programName: programName,
           relayUrl: relayUrl,
           fromPts: fromPts,
           kept: kept);
@@ -408,6 +493,7 @@ class DvrService {
     NativePlayer platform,
     DvrEngine engine, {
     required String channelName,
+    required String programName,
     required String? relayUrl,
     required double? fromPts,
     required Duration kept,
@@ -443,10 +529,12 @@ class DvrService {
         case DvrEngine.relay:
           // Él vuelve a mirar el sitio (y lo vigila mientras escribe).
           if (!await relayStart(relayUrl!, path, reserve)) {
+            _dropEmpty(path);
             return DvrProblem.failed;
           }
       }
     } catch (_) {
+      _dropEmpty(path);
       return DvrProblem.failed;
     }
     _engine = engine;
@@ -454,6 +542,8 @@ class DvrService {
     _activePath = path;
     _player = player;
     _mark(path);
+    _card = RecordingCard(channel: channelName.trim(), program: programName.trim())
+      ..write(path);
     _startedAt = clock();
     var max = 0;
     try {
@@ -465,6 +555,33 @@ class DvrService {
     _watch = Timer.periodic(watchEvery, (_) => unawaited(_checkLimits()));
     return null;
   }
+
+  RecordingCard _card = const RecordingCard();
+
+  /// Un intento de grabar que falló puede dejar el archivo creado y vacío.
+  void _dropEmpty(String path) {
+    try {
+      final f = File(path);
+      if (f.existsSync() && f.lengthSync() == 0) f.deleteSync();
+    } catch (_) {}
+  }
+
+  /// Apunta en la ficha por qué terminó. Si el archivo no quedó, la ficha
+  /// tampoco.
+  void _finish(String path, String? kept, RecordingEnd end) {
+    if (kept == null) return RecordingCard.delete(path);
+    (RecordingCard.read(path) ?? _card).copyWith(end: end).write(path);
+  }
+
+  static RecordingEnd _endOf(DvrProblem problem) => switch (problem) {
+        DvrProblem.noSpace => RecordingEnd.space,
+        DvrProblem.slow => RecordingEnd.slow,
+        DvrProblem.channelClosed => RecordingEnd.channel,
+        DvrProblem.maxDuration => RecordingEnd.limit,
+        DvrProblem.failed => RecordingEnd.error,
+        DvrProblem.paused => RecordingEnd.paused,
+        DvrProblem.fileTooBig => RecordingEnd.fileLimit,
+      };
 
   /// En pruebas, otro reloj.
   @visibleForTesting
@@ -480,14 +597,14 @@ class DvrService {
     final limit = _maxDuration;
     final started = _startedAt;
     if (limit != null && started != null && clock().difference(started) >= limit) {
-      final saved = await stop(player);
+      final saved = await stop(player, why: DvrProblem.maxDuration);
       onStopped?.call(DvrProblem.maxDuration, saved);
       return;
     }
     final free = await freeSpace(File(path).parent.path);
     if (_activePath != path) return;
     if (free != null && free >= dvrReserveFor(internal: _internal)) return;
-    final saved = await stop(player);
+    final saved = await stop(player, why: DvrProblem.noSpace);
     onStopped?.call(DvrProblem.noSpace, saved);
   }
 
@@ -497,20 +614,32 @@ class DvrService {
     if (event != 'grabación fin' || _engine != DvrEngine.relay) return;
     final path = _activePath;
     if (path == null) return;
+    // El aviso de otra grabación (un canal anterior que se cierra tarde) no
+    // es de esta: si dice de cuál es, tiene que coincidir.
+    final itsPath = data['path'], itsUrl = data['url'];
+    if (itsPath is String && itsPath != path) return;
+    if (itsUrl is String && itsUrl != _relayUrl) return;
     _clear();
-    final problem = switch (data['motivo']) {
+    var problem = switch (data['motivo']) {
       'espacio' => DvrProblem.noSpace,
       'lento' => DvrProblem.slow,
       'canal' => DvrProblem.channelClosed,
       _ => DvrProblem.failed,
     };
     final kept = _keep(path);
+    // En FAT32 un archivo no pasa de 4 GB: la escritura falla justo ahí. No
+    // es un fallo del disco, y se dice lo que es.
+    if (problem == DvrProblem.failed && kept != null && _atFileLimit(kept)) {
+      problem = DvrProblem.fileTooBig;
+    }
     if (kept == null) {
       _unmark(path);
+      _finish(path, null, _endOf(problem));
       return onStopped?.call(problem, null);
     }
     _closing.add(path);
     unawaited(tidyTsHead(kept).whenComplete(() {
+      _finish(path, kept, _endOf(problem));
       _unmark(path);
       _closing.remove(path);
       onStopped?.call(problem, kept);
@@ -525,6 +654,22 @@ class DvrService {
     _watch = null;
     _player = null;
     since.value = null;
+  }
+
+  /// El tope de tamaño de un archivo en FAT32 (4 GiB − 1), con 1 MiB de
+  /// margen: la última escritura no entra entera.
+  static const fatFileLimit = 4 * 1024 * 1024 * 1024 - 1;
+
+  /// En pruebas, otro tope.
+  @visibleForTesting
+  int fileLimit = fatFileLimit;
+
+  bool _atFileLimit(String path) {
+    try {
+      return File(path).lengthSync() >= fileLimit - 1024 * 1024;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// El archivo si tiene algo; si quedó vacío se borra.
@@ -544,7 +689,10 @@ class DvrService {
   /// Stop the active recording. Returns the finished file's path when it exists
   /// and holds data, else null (and cleans up an empty stub). Clearing
   /// `stream-record` (empty string) tells libmpv to finalize the file.
-  Future<String?> stop(Player player) async {
+  ///
+  /// [why]: si no la para el usuario (zapear o salir: [DvrProblem
+  /// .channelClosed]); queda apuntado en la ficha de la grabación.
+  Future<String?> stop(Player player, {DvrProblem? why}) async {
     final path = _activePath;
     final engine = _engine;
     final relayUrl = _relayUrl;
@@ -552,7 +700,9 @@ class DvrService {
     if (path == null) return null;
     _closing.add(path);
     try {
-      return await _close(player, path, engine, relayUrl);
+      final kept = await _close(player, path, engine, relayUrl);
+      _finish(path, kept, why == null ? RecordingEnd.stopped : _endOf(why));
+      return kept;
     } finally {
       _unmark(path);
       _closing.remove(path);
@@ -592,6 +742,21 @@ class DvrService {
 
   /// [path] es una carpeta normal en la que se puede escribir (no una
   /// dirección `content://` ni una unidad de solo lectura).
+  /// Lo mismo sin parar la pantalla: una unidad USB lenta puede tardar.
+  static Future<bool> usableFolderAsync(String path) async {
+    if (!path.startsWith('/') || path.contains('://')) return false;
+    try {
+      final dir = await Directory(path).create(recursive: true);
+      final probe =
+          File('${dir.path}/.rensi_${DateTime.now().microsecondsSinceEpoch}');
+      await probe.writeAsBytes(const [0], flush: true);
+      await probe.delete();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static bool usableFolder(String path) {
     if (!path.startsWith('/') || path.contains('://')) return false;
     try {

@@ -191,6 +191,17 @@ mpv tiene abierto es una dirección suya (`LiveRelay.original`), y el aviso `dir
   `<archivo>.ts.grabando` al lado. Al arrancar la app y al abrir «Grabaciones», `DvrService.recover()` cierra
   bien cada archivo con marca: lo recorta a paquetes enteros, ordena sus extremos como al parar y quita la
   marca; si no llegó a tener nada, lo borra. Un TS no necesita cabecera final: lo escrito hasta el corte vale.
+- **Pausar mientras se graba** (ficha «Pausa», o INICIO, que en la TV pausa el reproductor): el reproductor
+  deja de leer del relevo y, como el relevo entrega y copia en el mismo paso (`_send` espera al `flush` del
+  oyente), dejaría de copiar sin avisar. Hasta que el relevo separe la grabación de la entrega (su R1), la
+  app cierra la grabación al pausar (`_stopRecordingForPause`): guardada, con aviso y motivo `paused` en la
+  ficha. Nunca queda un REC contando en falso.
+- **Ficha por grabación** (`lib/services/dvr/recording_card.dart`, `<archivo>.ts.json`): canal como se veía,
+  programa de la guía al empezar, por qué terminó (`RecordingEnd`), por dónde se dejó de ver, si está vista y
+  el nombre puesto a mano. Nunca la dirección del canal. Sin ficha la grabación sigue valiendo. El progreso
+  de «continuar» vive aquí y no en el historial (se lee del historial al salir del reproductor y se borra).
+- **FAT32**: la escritura falla al llegar a 4 GB − 1; se reconoce por el tamaño y el motivo es `fileLimit`
+  («tamaño máximo de archivo de la unidad»), no «fallo al escribir». El troceo en partes es el tramo C.
 - **Zapear o salir mientras se graba**: la grabación se cierra, queda guardada y se dice («Grabación guardada:
   se cerró al cambiar de canal o salir»). Seguir grabando un canal mientras se ve otro costaría una segunda
   conexión del proveedor; y seguir grabando fuera del reproductor exigiría mantener vivo el relevo sin nadie
@@ -212,6 +223,12 @@ mismo archivo por HTTP y un MP4 local por la misma pantalla sí se ven; el modo 
 llega a crear su contexto gráfico.
 
 ## Sin hacer
+
+- **La grabación debe SEGUIR al pausar, cambiar de canal o salir** (alcance de producción). Hoy se cierra
+  (guardada, con aviso y motivo): es el estado honesto mientras el relevo copie al entregar. Con el relevo R1
+  (`LiveRelay.startRecording(..., keepAlive: true)`) `DvrService.survivesPause` pasa a ser cierto para el
+  motor `relay` y `_stopRecordingForPause` deja de actuar; el aviso y el motivo `paused` quedan solo para
+  cuando no hay relevo R1. Lo mismo para zapear y salir (tramo B).
 
 - **Grabar incluyendo lo ya visto en Android** («grabar desde hace N min»): no es viable hoy. Lo ya visto lo
   guarda mpv en su caché del retroceso, en un formato propio que solo él sabe volcar (`dump-cache`), y el libmpv

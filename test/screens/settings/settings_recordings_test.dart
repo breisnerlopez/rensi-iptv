@@ -1,6 +1,5 @@
 // Ajustes de grabar en la TV, con el mando: «Grabaciones», la carpeta y la
 // duración máxima.
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';

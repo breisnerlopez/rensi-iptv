@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr/recording_server.dart';
 import 'package:rensi_iptv/services/dvr/ts_info.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
@@ -118,6 +119,11 @@ void main() {
     expect(list.first.duration, isNotNull);
     expect(list.first.duration! > const Duration(seconds: 1), isTrue);
     expect(list.first.duration! < list.last.duration!, isTrue);
+    // Queda dicho en su ficha, y la pantalla lo cuenta una vez.
+    expect(list.first.card.end, RecordingEnd.killed);
+    expect(list.last.card.end, isNull, reason: 'la que no se tocó');
+    expect(dvr.recovered.value, 1);
+    dvr.recovered.value = 0;
 
     // Y el reproductor de verdad lo abre, por el servidor local, y salta.
     final server = RecordingServer();
@@ -127,6 +133,34 @@ void main() {
     final (d, width) = await play(address, seek: const Duration(seconds: 1));
     expect(d > const Duration(seconds: 1), isTrue);
     expect(width, greaterThan(0), reason: 'tiene imagen');
+  });
+
+  test('dos pasadas a la vez (el arranque y «Grabaciones») ordenan el '
+      'archivo UNA vez; y si la marca no se puede borrar, la siguiente no lo '
+      'vuelve a recortar', () async {
+    final cut = clip.length * 2 ~/ 3 ~/ 188 * 188;
+    final f = killed('Canal_Uno-20270101-210000.ts', cut);
+    final results = await Future.wait([dvr.recover(), dvr.recover()]);
+    expect(results, [1, 1], reason: 'la misma pasada para los dos');
+    expect(dvr.recovered.value, 1);
+    dvr.recovered.value = 0;
+    final once = f.readAsBytesSync();
+    // La marca vuelve (como si no se hubiera podido borrar): ya tiene motivo.
+    File('${f.path}${DvrService.markerSuffix}').writeAsStringSync('');
+    expect(await dvr.recover(), 0);
+    expect(f.readAsBytesSync(), once, reason: 'ni un paquete más anulado');
+    expect(RecordingCard.read(f.path)!.end, RecordingEnd.killed);
+  });
+
+  test('la lista se pinta sin abrir ningún vídeo; las duraciones llegan '
+      'después', () async {
+    File('${dir.path}/Canal_Uno-20270101-210000.ts').writeAsBytesSync(clip);
+    final fast = await dvr.listFast();
+    expect(fast.single.duration, isNull);
+    final measured = await dvr.measure(fast);
+    expect(measured.single.duration, isNotNull);
+    // Ya sabida: la siguiente lista rápida la trae.
+    expect((await dvr.listFast()).single.duration, measured.single.duration);
   });
 
   test('la marca dura lo que la grabación: se pone al empezar y se quita al '
@@ -185,6 +219,16 @@ void main() {
     expect(b3, clip.sublist(clip.length - 10));
     final (s4, _, _) = await get(address, 'bytes=${clip.length}-');
     expect(s4, 416);
+    // Un número que no cabe en un entero, o un tramo sin números: no existe.
+    for (final range in [
+      'bytes=99999999999999999999999-',
+      'bytes=0-99999999999999999999999',
+      'bytes=-',
+    ]) {
+      final (status, body, _) = await get(address, range);
+      expect(status, 416, reason: range);
+      expect(body, isEmpty);
+    }
     // Otra ruta (sin la clave), u otro archivo: nada.
     final (s5, _, _) = await get(address.replace(path: '/g.ts'));
     expect(s5, 404);

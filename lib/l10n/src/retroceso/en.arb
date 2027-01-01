@@ -28,7 +28,7 @@
   "ret_rec_stopped_space": "Recording stopped because storage is almost full. What was recorded is saved.",
   "ret_recordings": "Recordings",
   "ret_recordings_help": "Watch and delete what you recorded from live channels.",
-  "ret_recordings_empty": "No recordings yet. On a live channel: OK › Record.",
+  "ret_recordings_empty": "No recordings yet. Open a channel and press Record.",
   "ret_rec_location": "Recordings folder",
   "ret_rec_location_help": "Where your recordings are saved.",
   "ret_loc_internal": "Device storage",
@@ -93,5 +93,147 @@
         "type": "String"
       }
     }
-  }
+  },
+  "ret_rec_end_space": "Stopped: storage was almost full",
+  "ret_rec_end_slow": "Stopped: the storage was too slow",
+  "ret_rec_end_error": "Stopped by a write error",
+  "ret_rec_end_channel": "Closed when you changed channel or left",
+  "ret_rec_end_limit": "Reached the maximum length",
+  "ret_rec_end_killed": "Recovered after an unexpected shutdown",
+  "ret_rec_recovered": "{count, plural, =1{We recovered 1 recording after an unexpected shutdown.} other{We recovered {count} recordings after an unexpected shutdown.}}",
+  "ret_rec_resume": "Resume from {time}",
+  "ret_rec_from_start": "Watch from the start",
+  "ret_rec_seen": "Watched",
+  "ret_rec_left_at": "You are at {time}",
+  "ret_rec_manage": "Delete several",
+  "ret_rec_pick": "Choose which",
+  "ret_rec_delete_seen": "{count, plural, =1{Delete the watched one (1)} other{Delete the watched ones ({count})}}",
+  "ret_rec_delete_n": "{count, plural, =1{Delete 1 recording} other{Delete {count} recordings}}",
+  "ret_rec_delete_n_confirm": "{count, plural, =1{Delete 1 recording?} other{Delete {count} recordings?}}",
+  "ret_rec_deleted_n": "{count, plural, =1{Recording deleted} other{{count} recordings deleted}}",
+  "ret_rec_size_freed": "Frees {size}.",
+  "ret_rec_rename": "Rename",
+  "ret_rec_go_live": "Go to Live TV",
+  "ret_rec_summary_used": "Recorded: {used}",
+  "ret_size_gb": "{n} GB",
+  "ret_size_mb": "{n} MB",
+  "ret_rec_sr_recording": "{minutes, plural, =0{Recording} =1{Recording, 1 minute} other{Recording, {minutes} minutes}}",
+  "ret_rec_chip_off": "Unavailable",
+  "ret_rec_why_format": "This channel can't be recorded: its provider sends it in a format the app can't record yet.",
+  "ret_rec_fits": "About {time} fit here.",
+  "ret_dur_hm": "{hours} h {minutes} min",
+  "ret_dur_m": "{minutes} min",
+  "@ret_rec_recovered": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_resume": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_left_at": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_delete_seen": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_delete_n": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_delete_n_confirm": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_deleted_n": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_size_freed": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_summary_used": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_size_gb": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_size_mb": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_sr_recording": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_fits": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_dur_hm": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_dur_m": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_stopped_pause": "The recording stopped when you paused the channel. It has been saved.",
+  "ret_rec_end_pause": "Stopped when the channel was paused",
+  "ret_rec_stopped_filesize": "The recording reached this drive's maximum file size (4 GB). It has been saved.",
+  "ret_rec_end_filesize": "Reached the drive's maximum file size (4 GB)",
+  "ret_rec_open_failed": "The recording could not be opened."
 }

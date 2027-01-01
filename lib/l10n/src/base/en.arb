@@ -2,7 +2,7 @@
   "accent_color": "Accent colour",
   "search_trending": "Trending",
   "dvr_record": "Record",
-  "dvr_stop": "Stop recording",
+  "dvr_stop": "Stop",
   "dvr_recording": "Recording…",
   "dvr_saved": "Recording saved",
   "dvr_failed": "Couldn't record this stream",

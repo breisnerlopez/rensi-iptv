@@ -39,14 +39,20 @@ class RecordingServer {
       final range = RegExp(r'^bytes=(\d*)-(\d*)$')
           .firstMatch(r.headers.value(HttpHeaders.rangeHeader) ?? '');
       if (range != null) {
+        // Un número que no cabe en un entero es un tramo que no existe.
         final a = range[1]!, b = range[2]!;
-        if (a.isEmpty && b.isNotEmpty) {
-          start = max(0, length - int.parse(b));
-        } else if (a.isNotEmpty) {
-          start = int.parse(a);
-          if (b.isNotEmpty) end = min(end, int.parse(b));
+        final from = a.isEmpty ? null : int.tryParse(a);
+        final to = b.isEmpty ? null : int.tryParse(b);
+        final bad = (a.isNotEmpty && from == null) ||
+            (b.isNotEmpty && to == null) ||
+            (a.isEmpty && b.isEmpty);
+        if (a.isEmpty && to != null) {
+          start = max(0, length - to);
+        } else if (from != null) {
+          start = from;
+          if (to != null) end = min(end, to);
         }
-        if (start > end || start >= length) {
+        if (bad || start > end || start >= length) {
           out.statusCode = HttpStatus.requestedRangeNotSatisfiable;
           out.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$length');
           return await out.close();
