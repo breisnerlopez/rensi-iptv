@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:http/http.dart' as http;
 
 import 'assistant_presets.dart';
@@ -119,6 +120,13 @@ class OpenAiCompatibleProvider implements AssistantProvider {
     };
   }
 
+  /// La clave solo viaja cifrada. La dirección sin cifrar del servicio
+  /// simulado vale en pruebas y en la compilación de QA, nunca en la que se
+  /// publica.
+  static bool secureEnough(Uri uri,
+          {required bool release, required bool qa}) =>
+      uri.scheme == 'https' || !release || qa;
+
   http.Request _request(Map<String, Object?> body) {
     if (!config.isComplete) {
       throw const AssistantException(AssistantErrorKind.noKey);
@@ -127,6 +135,10 @@ class OpenAiCompatibleProvider implements AssistantProvider {
     try {
       uri = config.endpoint('/chat/completions');
     } catch (_) {
+      throw const AssistantException(AssistantErrorKind.noKey);
+    }
+    if (!secureEnough(uri,
+        release: kReleaseMode, qa: const bool.fromEnvironment('RENSI_QA'))) {
       throw const AssistantException(AssistantErrorKind.noKey);
     }
     return http.Request('POST', uri)

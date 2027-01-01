@@ -135,6 +135,10 @@ class AssistantKeyRelay {
     await _server.close(force: true);
   }
 
+  /// Cómo acabó, para quien recargue la página.
+  String? _result;
+  bool _resultOk = false;
+
   Future<void> _serve(HttpRequest req) async {
     final res = req.response;
     try {
@@ -149,6 +153,17 @@ class AssistantKeyRelay {
         ..set('X-Content-Type-Options', 'nosniff')
         ..set('Content-Security-Policy',
             "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'");
+      final kept = _result;
+      if (kept != null) {
+        // Ya se guardó: quien recarga ve cómo acabó, además de que la
+        // página está cerrada.
+        res.statusCode = HttpStatus.gone;
+        res.write(_page(
+            done: _resultOk ? kept : null,
+            alert: _resultOk ? texts.expired : '$kept ${texts.expired}',
+            form: false));
+        return;
+      }
       if (isExpired) {
         res.statusCode = HttpStatus.gone;
         res.write(_page(alert: texts.expired, form: false));
@@ -166,11 +181,22 @@ class AssistantKeyRelay {
           return;
         }
       }
-      final form = Uri.splitQueryString(utf8.decode(bytes, allowMalformed: true));
-      // Al pegar se cuelan espacios y saltos de línea.
-      final key = (form['key'] ?? '').replaceAll(RegExp(r'\s+'), '');
-      if (key.length < 8 || key.length > 400 || _busy) {
+      String key;
+      try {
+        final form =
+            Uri.splitQueryString(utf8.decode(bytes, allowMalformed: true));
+        // Al pegar se cuelan espacios y saltos de línea.
+        key = (form['key'] ?? '').replaceAll(RegExp(r'\s+'), '');
+      } catch (_) {
+        key = ''; // un «%» suelto u otro formulario roto
+      }
+      if (key.length < 8 || key.length > 400) {
         res.write(_page(alert: texts.invalid));
+        return;
+      }
+      if (_busy) {
+        // Otro teléfono está a medias: su clave no es «inválida».
+        res.write(_page(alert: texts.failed));
         return;
       }
       _busy = true;
@@ -185,12 +211,13 @@ class AssistantKeyRelay {
       switch (check) {
         case KeyCheck.saved:
           _used = true;
-          res.write(_page(
-            done: texts.saved.replaceAll('{end}', _ending(key)),
-            form: false,
-          ));
+          _resultOk = true;
+          _result = texts.saved.replaceAll('{end}', _ending(key));
+          res.write(_page(done: _result, form: false));
         case KeyCheck.noBalance:
           _used = true;
+          _resultOk = false;
+          _result = texts.noBalance;
           res.write(_page(alert: texts.noBalance, form: false));
         case KeyCheck.invalid:
           _failures++;

@@ -327,6 +327,20 @@ void main() {
           'pensado en DeepSeek');
     });
   });
+
+  test('la clave solo viaja cifrada en la versión que se publica', () {
+    final http = Uri.parse('http://localhost:8787/chat/completions');
+    final https = Uri.parse('https://api.deepseek.com/chat/completions');
+    bool ok(Uri u, {required bool release, required bool qa}) =>
+        OpenAiCompatibleProvider.secureEnough(u, release: release, qa: qa);
+    expect(ok(https, release: true, qa: false), isTrue);
+    expect(ok(http, release: true, qa: false), isFalse);
+    expect(ok(http, release: true, qa: true), isTrue); // compilación de QA
+    expect(ok(http, release: false, qa: false), isTrue); // pruebas
+    for (final p in AssistantPreset.all) {
+      expect(Uri.parse(p.baseUrl).scheme, 'https', reason: p.id);
+    }
+  });
 }
 
 Future<AssistantException> _failure(Future<Object?> call) async {

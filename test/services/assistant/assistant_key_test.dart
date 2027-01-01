@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -198,6 +199,9 @@ void main() {
       final (status, again) = await call(relay.url);
       expect(status, 410);
       expect(again, contains('Esta página ha caducado'));
+      // …pero quien recarga ve cómo acabó, sin la clave.
+      expect(again, contains('…6789'));
+      expect(again, isNot(contains('sk-prueba')));
       expect((await call(relay.url, key: 'sk-otra-clave-9999')).$1, 410);
       expect(received, hasLength(1));
     });
@@ -277,6 +281,44 @@ void main() {
       expect(html, contains('dir="rtl"'));
       expect(html, contains('&lt;b&gt;'));
       expect(html, contains('a &amp; b'));
+    });
+  });
+
+  group('página de la clave: formularios raros', () {
+    test('un «%» suelto no deja la página en blanco; ocupada no es «inválida»',
+        () async {
+      final gate = Completer<KeyCheck>();
+      final relay = (await AssistantKeyRelay.start(
+        texts: _texts,
+        address: InternetAddress.loopbackIPv4,
+        onKey: (_) => gate.future,
+      ))!;
+      addTearDown(relay.stop);
+      Future<String> post(String body) async {
+        final client = HttpClient();
+        try {
+          final req = await client.postUrl(Uri.parse(relay.url));
+          req.headers.contentType =
+              ContentType('application', 'x-www-form-urlencoded');
+          req.write(body);
+          final res = await req.close();
+          return await utf8.decodeStream(res);
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      final broken = await post('key=%E0%A4%A&x=%');
+      expect(broken, contains('La clave no es válida'));
+      expect(broken, contains('<form'));
+
+      final first = post('key=sk-primera-clave-0001');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final second = await post('key=sk-segunda-clave-0002');
+      expect(second, contains('No se pudo comprobar'));
+      expect(second, isNot(contains('La clave no es válida')));
+      gate.complete(KeyCheck.saved);
+      expect(await first, contains('…0001'));
     });
   });
 }

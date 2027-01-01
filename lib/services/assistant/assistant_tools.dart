@@ -447,6 +447,10 @@ class AssistantToolbox {
   /// Lo que el control parental exige antes de [name]: el PIN de Ajustes o de
   /// Listas, y que el título de la referencia siga a la vista.
   Future<ToolOutcome?> _gate(String name, Map<String, Object?> args) async {
+    // Con la app entera cerrada por PIN no contesta ninguna orden.
+    if (await _asks(ParentalScope.app) && !await host.verifyPin()) {
+      return ToolOutcome.error('parental_lock');
+    }
     final scope = _withSettings.contains(name)
         ? ParentalScope.settings
         : name == 'list_sources'
