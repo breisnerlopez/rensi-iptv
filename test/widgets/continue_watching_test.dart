@@ -134,7 +134,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Quitar del historial'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
+    await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
 
     expect(removed, isNull, reason: 'un diálogo cancelado no borra datos');
