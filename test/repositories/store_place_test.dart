@@ -51,9 +51,8 @@ void main() {
             label: 'Kingston',
             freeBytes: 52 * gb,
             holes: false)),
-        'Guardando en: USB «Kingston» (52,0 GB libres). En este USB, lo '
-        'guardado empieza de nuevo cada cierto tiempo si sigues en el mismo '
-        'canal.');
+        'Guardando en: USB «Kingston» (52,0 GB libres). En el mismo canal, '
+        'lo guardado empieza de nuevo cada cierto tiempo.');
     expect(line(const StoreStatus(kind: StoreKind.internal)),
         'Guardando en: memoria interna');
     expect(

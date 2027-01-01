@@ -69,7 +69,7 @@
   "alm_auto": "Automatic",
   "alm_internal": "Internal storage",
   "alm_usb": "USB storage",
-  "alm_help": "Automatic uses a connected USB drive if it has room and is fast enough; otherwise, internal storage. “USB storage” never writes to internal storage: without a USB drive you can only rewind the last minute. Eject the drive from the TV settings before unplugging it.",
+  "alm_help": "Automatic uses a USB drive when one has room; otherwise internal storage. “USB storage” never writes to internal storage. Eject the drive before unplugging it.",
   "alm_now_usb": "Saving to: USB “{name}” ({gb} GB free)",
   "@alm_now_usb": {
     "placeholders": {
@@ -101,7 +101,7 @@
   "alm_why_usb_failed": "The USB drive failed or was removed.",
   "alm_why_slow": "This storage writes too slowly.",
   "alm_why_failed": "The storage failed while writing.",
-  "alm_usb_rotates": "On this USB drive, what is saved starts over every so often if you stay on the same channel.",
+  "alm_usb_rotates": "On the same channel, what is saved starts over every so often.",
   "alm_rotated": "What was saved for rewinding starts over: the file on the USB drive reached its limit.",
   "alm_lost": "The USB drive is no longer available: the channel keeps playing and only the last minute can be rewound.",
   "alm_slow": "The USB drive writes too slowly for live rewind: it will not be used.",

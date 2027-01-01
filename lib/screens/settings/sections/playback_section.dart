@@ -72,10 +72,8 @@ final playbackEntries = <SettingsEntry>[
     SettingDescriptor<String>.choice(
       section: _playback,
       title: (loc) => loc.alm_title,
-      subtitle: (loc) => switch (LiveStore.status.value) {
-        null => loc.alm_help,
-        final status => '${storeStatusLabel(loc, status)}\n${loc.alm_help}',
-      },
+      // Tres líneas como mucho: en cuanto se sabe dónde se guarda, eso.
+      subtitle: (loc) => storeStatusLabel(loc, LiveStore.status.value),
       order: 41,
       options: [
         SettingOption('auto', (loc) => loc.alm_auto),
