@@ -1,0 +1,22 @@
+{
+ "v": 1,
+ "files": {
+  "/index.html": "text/html; charset=utf-8",
+  "/app.css": "text/css; charset=utf-8",
+  "/textos.js": "text/javascript; charset=utf-8",
+  "/enlace.js": "text/javascript; charset=utf-8",
+  "/app.js": "text/javascript; charset=utf-8",
+  "/version.json": "application/json; charset=utf-8",
+  "/icono.svg": "image/svg+xml",
+  "/i18n/es.json": "application/json; charset=utf-8",
+  "/i18n/en.json": "application/json; charset=utf-8",
+  "/i18n/fr.json": "application/json; charset=utf-8",
+  "/i18n/de.json": "application/json; charset=utf-8",
+  "/i18n/pt.json": "application/json; charset=utf-8",
+  "/i18n/ru.json": "application/json; charset=utf-8",
+  "/i18n/tr.json": "application/json; charset=utf-8",
+  "/i18n/ar.json": "application/json; charset=utf-8",
+  "/i18n/hi.json": "application/json; charset=utf-8",
+  "/i18n/zh.json": "application/json; charset=utf-8"
+ }
+}
