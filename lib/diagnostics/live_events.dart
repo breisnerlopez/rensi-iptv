@@ -45,8 +45,10 @@ class LiveEvents {
     if (!active) return;
     final t = clock();
     String two(int n) => n.toString().padLeft(2, '0');
-    final line = StringBuffer('${two(t.hour)}:${two(t.minute)}:${two(t.second)}'
-        '.${t.millisecond.toString().padLeft(3, '0')} $event');
+    final line = StringBuffer(
+      '${two(t.hour)}:${two(t.minute)}:${two(t.second)}'
+      '.${t.millisecond.toString().padLeft(3, '0')} $event',
+    );
     data.forEach((k, v) => line.write(' $k=$v'));
     // Por si algún aviso del motor trae una dirección: nunca se apunta.
     final text = '$line'.replaceAll(_url, '<url>').replaceAll('\n', ' ');
@@ -102,8 +104,9 @@ class LiveEvents {
       }
       final day = clock().toIso8601String().substring(0, 10);
       _file(0).writeAsStringSync(
-          '${_unsaved.map((l) => '$day $l').join('\n')}\n',
-          mode: FileMode.append);
+        '${_unsaved.map((l) => '$day $l').join('\n')}\n',
+        mode: FileMode.append,
+      );
       _unsaved.clear();
     } catch (_) {
       // Sin disco sigue en memoria y en logcat.
@@ -129,8 +132,11 @@ class LiveEvents {
 /// Mira un canal cada 2 s y apunta en [LiveEvents] solo lo que cambia. Lee una
 /// docena de propiedades de mpv por muestra, fuera del hilo principal.
 class LiveMonitor {
-  LiveMonitor(this.player,
-      {this.every = const Duration(seconds: 2), this.fast = true}) {
+  LiveMonitor(
+    this.player, {
+    this.every = const Duration(seconds: 2),
+    this.fast = true,
+  }) {
     _log
       ..owner = this
       ..active = true
@@ -139,17 +145,39 @@ class LiveMonitor {
       // mpv avisa así cada vez que el decodificador cambia de formato.
       player.stream.videoParams.listen((p) {
         if ((p.dw ?? 0) <= 0) return;
-        _log.note('reconfig',
-            {'n': ++_reconfigs, 'video': '${p.dw}x${p.dh}', 'pix': p.pixelformat});
+        _log.note('reconfig', {
+          'n': ++_reconfigs,
+          'video': '${p.dw}x${p.dh}',
+          'pix': p.pixelformat,
+        });
       }),
-      player.stream.playlist.listen((_) => _log.note('apertura', {'n': ++_opens})),
+      player.stream.playlist.listen(
+        (_) => _log.note('apertura', {'n': ++_opens}),
+      ),
       player.stream.error.listen((_) => _log.note('error_mpv')),
       // FFmpeg repone la conexión sin que mpv dé el canal por terminado.
       player.stream.log.listen((l) {
         final m = _reconnect.firstMatch(l.text);
         if (m != null) {
-          _log.note('reconexion_interna', {'n': ++_reconnects, 'espera_s': m[1]});
+          _log.note('reconexion_interna', {
+            'n': ++_reconnects,
+            'espera_s': m[1],
+          });
+          return;
         }
+        // Lo demás que avisa la red (FFmpeg), sin direcciones y con tope: para
+        // saber en una TV qué pasó en un corte aunque el texto sea otro.
+        if (!const {'warn', 'error', 'fatal'}.contains(l.level)) return;
+        if (!_network.hasMatch('${l.prefix} ${l.text}') || ++_warned > 40)
+          return;
+        final text = l.text
+            .trim()
+            .replaceAll(_address, '…')
+            .replaceAll(' ', '_');
+        _log.note('aviso_red', {
+          'de': l.prefix,
+          'texto': text.length > 90 ? text.substring(0, 90) : text,
+        });
       }),
       // El servidor cerró y no se pudo reponer: el reproductor recarga el canal.
       player.stream.completed.listen((done) {
@@ -183,8 +211,18 @@ class LiveMonitor {
   int _reconnects = 0, _ends = 0;
   Stopwatch? _ended;
   Duration? _endedAt;
-  static final _reconnect =
-      RegExp(r'Will reconnect at \d+ in (\d+) second');
+  static final _reconnect = RegExp(
+    r'Will reconnect at \S+ in (\d+) second',
+    caseSensitive: false,
+  );
+  static final _network = RegExp(
+    r'^ffmpeg (http|https|tcp|tls|hls|crypto|mpegts)\b',
+    caseSensitive: false,
+  );
+  static final _address = RegExp(
+    r'\S+://\S+|\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b|\b[\w-]+(\.[\w-]+)+(:\d+)?\b',
+  );
+  int _warned = 0;
 
   /// Mientras pasa algo se mira cada 100 ms, hasta 3 s después de lo último
   /// apuntado: así cada línea lleva la hora con esa precisión.
@@ -258,9 +296,14 @@ class LiveMonitor {
     _busy = true;
     try {
       final names = [..._counters.keys, ..._format, ..._others];
-      final values = await Future.wait(names.map((n) => MpvProperties.read(
-              player, n)
-          .timeout(const Duration(seconds: 1), onTimeout: () => '')));
+      final values = await Future.wait(
+        names.map(
+          (n) => MpvProperties.read(
+            player,
+            n,
+          ).timeout(const Duration(seconds: 1), onTimeout: () => ''),
+        ),
+      );
       if (_disposed) return;
       final p = Map.fromIterables(names, values);
       _drops(p);
@@ -295,10 +338,13 @@ class LiveMonitor {
     final w = p['video-params/w']!;
     if (w.isEmpty) return;
     final fps = double.tryParse(p['container-fps']!)?.toStringAsFixed(2);
-    final now = '${w}x${p['video-params/h']} fps=$fps'
+    final now =
+        '${w}x${p['video-params/h']} fps=$fps'
         ' codec=${p['video-format']} dec=${p['hwdec-current']}';
     if (now == _lastFormat) return;
-    _log.note(_lastFormat == null ? 'formato' : 'cambio_formato', {'video': now});
+    _log.note(_lastFormat == null ? 'formato' : 'cambio_formato', {
+      'video': now,
+    });
     _lastFormat = now;
   }
 

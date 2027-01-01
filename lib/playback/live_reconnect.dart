@@ -37,7 +37,9 @@ abstract final class LiveReconnect {
   static String optionsFor(String url) {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.path.toLowerCase().endsWith('.ts')) return '';
-    if (_plainHosts.contains(uri.authority) || _plainUrls.contains(url)) {
+    if (_plainHosts.contains(uri.authority) ||
+        _plainUrls.contains(url) ||
+        _suspended.contains(url)) {
       return '';
     }
     return _options;
@@ -52,10 +54,19 @@ abstract final class LiveReconnect {
     _plainUrls.add(url);
   }
 
+  static final _suspended = <String>{};
+
+  /// [url] se quedó callado: mientras no vuelva a ir bien ([resume]) se abre
+  /// como siempre, que es quien sabe tratar a un servidor colgado con una sola
+  /// conexión.
+  static void suspend(String url) => _suspended.add(url);
+  static void resume(String url) => _suspended.remove(url);
+
   @visibleForTesting
   static void forgetSession() {
     _plainHosts.clear();
     _plainUrls.clear();
+    _suspended.clear();
   }
 
   /// Las pruebas miden también cómo era sin esto.
@@ -121,6 +132,70 @@ class LiveReconnectGuard {
   }
 
   void cancel() {
+    _timer?.cancel();
+    _timer = null;
+  }
+}
+
+/// Un canal que CALLA sin cerrar. FFmpeg, con la reconexión puesta, a los 5 s
+/// abre otra conexión sin haber soltado la primera: dos a la vez, y hay cuentas
+/// que solo admiten una. Esto se adelanta: si en [limit] no entra nada, avisa
+/// para recargar como se hacía siempre (primero se cierra, luego se abre).
+class LiveSilenceWatch {
+  LiveSilenceWatch({
+    required this.marker,
+    required this.onSilence,
+    required this.onFlowing,
+    this.limit = const Duration(milliseconds: 3500),
+    this.healthy = const Duration(seconds: 10),
+    this.every = const Duration(milliseconds: 500),
+  });
+
+  /// Hasta dónde llega lo descargado. `null` o vacío: no se sabe (en pausa,
+  /// abriendo, sin las opciones puestas) y esa mirada no cuenta.
+  final Future<String?> Function() marker;
+  final void Function() onSilence, onFlowing;
+  final Duration limit, healthy, every;
+
+  Timer? _timer;
+  String? _mark;
+  int _still = 0, _flow = 0;
+  bool _busy = false;
+
+  void start() => _timer ??= Timer.periodic(every, (_) => unawaited(_tick()));
+
+  Future<void> _tick() async {
+    if (_busy) return;
+    _busy = true;
+    String? now;
+    try {
+      now = await marker();
+    } catch (_) {
+    } finally {
+      _busy = false;
+    }
+    if (_timer == null) return;
+    if (now == null || now.isEmpty) {
+      _mark = null;
+      _still = _flow = 0;
+      return;
+    }
+    if (now != _mark) {
+      _mark = now;
+      _still = 0;
+      if (++_flow == healthy.inMilliseconds ~/ every.inMilliseconds) {
+        onFlowing();
+      }
+      return;
+    }
+    _flow = 0;
+    if (++_still < limit.inMilliseconds ~/ every.inMilliseconds) return;
+    _mark = null;
+    _still = 0;
+    onSilence();
+  }
+
+  void stop() {
     _timer?.cancel();
     _timer = null;
   }

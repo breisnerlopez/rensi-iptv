@@ -215,3 +215,58 @@ void pruebaHls(String nombre,
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 120)));
 }
+
+/// Emite y, a los [calla] s, deja de mandar sin cerrar. La conexión siguiente
+/// vuelve a emitir, sin callar.
+class SeCalla extends DirectoDePrueba {
+  SeCalla(super.tester, {this.calla = 8});
+
+  final int calla;
+  final _clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
+  final _reloj = Stopwatch();
+  int _enviado = 0;
+  int aLaVez = 0, maxALaVez = 0;
+  bool _fin = false;
+
+  Future<void> para() async {
+    _fin = true;
+    await hasta(() => aLaVez == 0, 5);
+  }
+
+  @override
+  Future<void> sirve(HttpRequest r, Uint8List _) async {
+    if (_fin) return r.response.close().catchError((_) {});
+    final primera = ++peticiones == 1;
+    aLaVez++;
+    if (aLaVez > maxALaVez) maxALaVez = aLaVez;
+    _reloj.start();
+    final porSegundo = _clip.length ~/ 60;
+    r.response.headers.contentType = ContentType('video', 'mp2t');
+    r.response.headers.chunkedTransferEncoding = false;
+    r.response.persistentConnection = false;
+    // A pelo: callada no escribe, y solo así se entera de que el otro colgó.
+    final s = await r.response.detachSocket();
+    var fuera = false;
+    s.listen((_) {}, onDone: () => fuera = true, onError: (_) => fuera = true);
+    final abierta = Stopwatch()..start();
+    try {
+      while (!fuera && !_fin) {
+        final callada = primera && abierta.elapsed.inSeconds >= calla;
+        final hasta = ((_reloj.elapsedMilliseconds + 3000) * porSegundo ~/ 1000)
+                ~/ 188 * 188;
+        if (!callada && hasta > _enviado && _enviado < _clip.length) {
+          final fin = hasta > _clip.length ? _clip.length : hasta;
+          s.add(Uint8List.sublistView(_clip, _enviado, fin));
+          _enviado = fin;
+          await s.flush();
+        }
+        await Zone.root.run(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      }
+    } catch (_) {
+    } finally {
+      aLaVez--;
+      s.destroy();
+    }
+  }
+}

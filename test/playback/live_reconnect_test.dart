@@ -81,4 +81,57 @@ void main() {
       });
     });
   });
+
+  group('silencio', () {
+    LiveSilenceWatch mira(String? Function() marca, List<String> pasa) =>
+        LiveSilenceWatch(
+            marker: () async => marca(),
+            onSilence: () => pasa.add('silencio'),
+            onFlowing: () => pasa.add('va'))
+          ..start();
+
+    test('3,5 s sin que entre nada: avisa antes de los 5 s de FFmpeg', () {
+      fakeAsync((a) {
+        final pasa = <String>[];
+        final w = mira(() => '12.5', pasa);
+        a.elapse(const Duration(milliseconds: 3400));
+        expect(pasa, isEmpty);
+        a.elapse(const Duration(milliseconds: 700));
+        expect(pasa, ['silencio']);
+        w.stop();
+      });
+    });
+
+    test('entran datos: no avisa, y a los 10 s lo da por bueno', () {
+      fakeAsync((a) {
+        final pasa = <String>[];
+        var n = 0;
+        final w = mira(() => '${n++}', pasa);
+        a.elapse(const Duration(seconds: 30));
+        expect(pasa, ['va']);
+        w.stop();
+      });
+    });
+
+    test('abriendo o en pausa (no se sabe): no cuenta', () {
+      fakeAsync((a) {
+        final pasa = <String>[];
+        String? marca = '';
+        final w = mira(() => marca, pasa);
+        a.elapse(const Duration(seconds: 20));
+        marca = null;
+        a.elapse(const Duration(seconds: 20));
+        expect(pasa, isEmpty);
+        w.stop();
+      });
+    });
+  });
+
+  test('un canal que calló se abre como siempre hasta que vuelve a ir bien',
+      () {
+    LiveReconnect.suspend('http://a/1.ts');
+    expect(LiveReconnect.optionsFor('http://a/1.ts'), '');
+    LiveReconnect.resume('http://a/1.ts');
+    expect(LiveReconnect.optionsFor('http://a/1.ts'), LiveReconnect.standard);
+  });
 }
