@@ -43,5 +43,6 @@
   "vivo_conn_lost": "A conexão caiu. Tentando de novo…",
   "vivo_conn_lost_n": "A conexão caiu. Tentando de novo… (tentativa {n})",
   "vivo_no_sound": "Sem som nesta transmissão. Tente outra faixa de áudio.",
-  "vivo_cut_short": "Parou antes do fim. Tente de novo para continuar de onde estava."
+  "vivo_cut_short": "Parou antes do fim. Tente de novo para continuar de onde estava.",
+  "vivo_retrying_n": "Tentando de novo… (tentativa {n})"
 }

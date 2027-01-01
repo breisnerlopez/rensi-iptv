@@ -71,5 +71,13 @@
     }
   },
   "vivo_no_sound": "No sound on this stream. Try another audio track.",
-  "vivo_cut_short": "It stopped before the end. Retry to continue where it was."
+  "vivo_cut_short": "It stopped before the end. Retry to continue where it was.",
+  "vivo_retrying_n": "Retrying… (attempt {n})",
+  "@vivo_retrying_n": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

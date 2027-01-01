@@ -561,6 +561,22 @@ void main() {
     expect(neededBytes(Uint8List(64), 0, 9000), 0);
   });
 
+  test('lo que contestó el proveedor es de cada título y de cada apertura',
+      () async {
+    provider.files['3.mp4'] = film;
+    provider.refuse = true;
+    final url = provider.url('1.mp4');
+    final local = QuickOpen.urlFor(url, resume: false);
+    final client = HttpClient();
+    await (await (await client.getUrl(Uri.parse(local))).close()).drain<void>();
+    client.close(force: true);
+    await settle();
+    expect(QuickOpen.statusOf(url), 403);
+    expect(QuickOpen.statusOf(provider.url('3.mp4')), isNull);
+    QuickOpen.urlFor(url, resume: false);
+    expect(QuickOpen.statusOf(url), isNull);
+  });
+
   test('la carpeta de índices no crece sin límite', () async {
     final c = IndexCache(cache, maxBytes: 3000);
     for (var i = 0; i < 5; i++) {

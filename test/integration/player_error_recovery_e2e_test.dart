@@ -57,13 +57,14 @@ void main() {
       // reach the dead host, and the error handler exhausts its retries and
       // surfaces the Retry screen. Generous budget for the retry backoff.
       final state = tester.state(find.byType(PlayerWidget)) as dynamic;
-      await pumpUntil(
-        tester,
+      for (var i = 0; i < 160; i++) {
         // ignore: avoid_dynamic_calls
-        () => state.hasError == true,
-        cycles: 80,
-        ms: 250,
-      );
+        if (state.hasError == true) break;
+        // Cuatro reintentos en 15 s, al paso del reloj real.
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 250)));
+      }
 
       expect(find.byType(PlayerWidget), findsOneWidget,
           reason: 'el player no debe crashear ante una URL muerta');

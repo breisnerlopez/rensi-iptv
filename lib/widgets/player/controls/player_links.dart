@@ -1,6 +1,7 @@
 // Lo que los controles usan de otros módulos sin importarlos. Cada función la
 // conecta su dueño una vez al arrancar la app; mientras esté a null, la opción
 // correspondiente no aparece.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -19,25 +20,41 @@ abstract final class PlayerLinks {
 
   /// Qué contesta el servidor a [url], o null si calla o no se llega a él. Solo
   /// se lee el código: la conexión se corta sin bajar nada.
-  static Future<int?> Function(String url, String userAgent) httpStatus =
-      _httpStatus;
+  static Future<int?> Function(String url, String userAgent, Duration within)
+      httpStatus = _httpStatus;
 
-  static Future<int?> _httpStatus(String url, String userAgent) async {
+  /// Corta la pregunta en marcha, si la hay: ya no hace falta la respuesta.
+  static void stopAsking() => _stop?.call();
+  static void Function()? _stop;
+
+  static Future<int?> _httpStatus(
+      String url, String userAgent, Duration within) async {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.isScheme('http') && !uri.isScheme('https')) {
       return null;
     }
     final client = HttpClient()..userAgent = userAgent;
+    final stopped = Completer<int?>();
+    void stop() {
+      if (!stopped.isCompleted) stopped.complete(null);
+      client.close(force: true);
+    }
+
+    _stop = stop;
     try {
-      return await client
-          .getUrl(uri)
-          .then((r) => r.close())
-          .then((r) => r.statusCode)
-          .timeout(const Duration(seconds: 5));
+      return await Future.any([
+        client.getUrl(uri).then((r) {
+          // Aún no ha salido nada hacia el servidor.
+          if (stopped.isCompleted) r.abort();
+          return r.close();
+        }).then((r) => r.statusCode),
+        stopped.future,
+      ]).timeout(within);
     } catch (_) {
       return null;
     } finally {
-      client.close(force: true);
+      stop();
+      if (_stop == stop) _stop = null;
     }
   }
 

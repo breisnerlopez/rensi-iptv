@@ -43,5 +43,6 @@
   "vivo_conn_lost": "Bağlantı koptu. Yeniden deneniyor…",
   "vivo_conn_lost_n": "Bağlantı koptu. Yeniden deneniyor… (deneme {n})",
   "vivo_no_sound": "Bu yayında ses yok. Başka bir ses parçası deneyin.",
-  "vivo_cut_short": "Sona gelmeden kesildi. Kaldığı yerden devam etmek için yeniden deneyin."
+  "vivo_cut_short": "Sona gelmeden kesildi. Kaldığı yerden devam etmek için yeniden deneyin.",
+  "vivo_retrying_n": "Yeniden deneniyor… (deneme {n})"
 }

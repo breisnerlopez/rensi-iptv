@@ -361,17 +361,25 @@ void main() {
   });
 
   testReproductor(
-    'película que acaba antes de tiempo: error y sigue donde iba',
-    (b) async {
-      await peliculaReproduciendo(b);
-      b.motor.ordenes.clear();
+      'película que acaba antes de tiempo: se reabre; si repite, error y botón',
+      (b) async {
+    await peliculaReproduciendo(b);
+    b.motor.ordenes.clear();
+    Future<void> corta() async {
       b.motor.emiteCompletado(true);
       b.motor.emitePlaying(false);
-      await b.avanza(_s * 4);
-      expect(b.capas(), contains('error'));
-      expect(find.textContaining('Se cortó antes del final'), findsOneWidget);
-      await b.pulsa(Tecla.ok);
-      expect(b.motor.ordenes, contains('open pelicula.mkv @600s'));
-    },
-  );
+      await b.avanza(_s * 5);
+    }
+
+    await corta();
+    expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
+    expect(b.capas(), isNot(contains('error')));
+    b.motor.ordenes.clear();
+    await corta();
+    expect(b.motor.ordenes, isEmpty);
+    expect(b.capas(), contains('error'));
+    expect(find.textContaining('Se cortó antes del final'), findsOneWidget);
+    await b.pulsa(Tecla.ok);
+    expect(b.motor.ordenes, contains('open pelicula.mkv @600s'));
+  });
 }

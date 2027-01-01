@@ -43,5 +43,6 @@
   "vivo_conn_lost": "Se perdió la conexión. Reintentando…",
   "vivo_conn_lost_n": "Se perdió la conexión. Reintentando… (intento {n})",
   "vivo_no_sound": "Sin sonido en esta emisión. Prueba otra pista de audio.",
-  "vivo_cut_short": "Se cortó antes del final. Si reintentas, sigue donde iba."
+  "vivo_cut_short": "Se cortó antes del final. Si reintentas, sigue donde iba.",
+  "vivo_retrying_n": "Reintentando… (intento {n})"
 }

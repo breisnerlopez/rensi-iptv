@@ -35,10 +35,14 @@ class PlayerErrorHandler {
         lower.contains('error while decoding frame');
   }
 
+  /// Lo que falta como poco para el próximo intento.
+  Duration get nextDelay => Duration(
+      milliseconds: (_baseDelayMs * (1 << _retryCount)).clamp(1000, 30000));
+
   /// [retry]: se reintenta aunque no sea «Failed to open», con la misma espera y
   /// el mismo tope.
   void handleError(String error, Function() onRetry, Function(String) showSnackBar,
-      {bool isLive = false, bool retry = false}) {
+      {bool isLive = false, bool retry = false, int? maxRetries}) {
     // Advisory hint (e.g. force-seekable) on a LIVE stream: clean no-op. Return
     // BEFORE cancelling any pending retry so a genuine in-flight "Failed to
     // open" backoff is preserved, and without reopening or setting hasError.
@@ -49,11 +53,11 @@ class PlayerErrorHandler {
     _errorTimer?.cancel();
 
     // Exponential backoff (1s, 2s, 4s, 8s, 16s)
-    int delayMs = (_baseDelayMs * (1 << _retryCount)).clamp(1000, 30000);
+    final delay = nextDelay;
 
     if ((retry || error.contains('Failed to open')) &&
-        _retryCount < _maxRetryCount) {
-      _errorTimer = Timer(Duration(milliseconds: delayMs), () {
+        _retryCount < (maxRetries ?? _maxRetryCount)) {
+      _errorTimer = Timer(delay, () {
         _retryCount++;
         onRetry();
       });

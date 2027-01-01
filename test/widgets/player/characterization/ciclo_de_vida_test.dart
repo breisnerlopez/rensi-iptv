@@ -125,7 +125,7 @@ void main() {
       final e = episodios();
       await b.reproduce(e[0], cola: e);
       final items = b.escucha('player_content_item');
-      b.motor.avanzaSolo(1);
+      b.motor.terminaYSigue(1);
       await b.asienta();
       expect(PlayerState.currentContent, same(e[1]));
       expect(PlayerState.currentIndex, 1);
@@ -167,7 +167,7 @@ void main() {
       final e = episodios();
       await b.reproduce(e[0], cola: e);
       await b.pulsa(Tecla.der);
-      b.motor.avanzaSolo(1);
+      b.motor.terminaYSigue(1);
       await b.avanza(_s);
       expect(b.motor.ordenes, isEmpty);
     });

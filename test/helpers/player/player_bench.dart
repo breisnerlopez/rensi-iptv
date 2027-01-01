@@ -224,7 +224,7 @@ class PlayerBench {
   static void prepara() => MediaKit.ensureInitialized();
 
   void _prepara() {
-    PlayerLinks.httpStatus = (_, __) async => motor.estadoHttp;
+    PlayerLinks.httpStatus = (_, __, ___) async => motor.estadoHttp;
     wl.wakelockPlusPlatformInstance = FakeWakelock();
     GetIt.instance.registerSingleton<MyAudioHandler>(_AudioDePrueba(motor));
     AppState.currentPlaylist = Playlist(
