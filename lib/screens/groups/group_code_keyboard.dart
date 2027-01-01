@@ -151,14 +151,16 @@ class _Key extends StatelessWidget {
                   : MediaQuery.withNoTextScaling(
                       child: Text(
                         label,
-                        style: RensiType.of(context).bodyLarge.copyWith(
-                              fontSize: 24,
-                              height: 1.1,
-                              fontWeight: FontWeight.w700,
+                        // La letra de «tecla» del sistema, un paso por encima
+                        // para leerla desde el sofá.
+                        style: RensiType.of(context)
+                            .title
+                            .copyWith(
                               color: enabled
                                   ? RensiTone.of(context).primary
                                   : c.textDisabled,
-                            ),
+                            )
+                            .weight(700),
                       ),
                     ),
             ),

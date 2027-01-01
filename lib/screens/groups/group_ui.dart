@@ -352,13 +352,15 @@ class GroupCodeView extends StatelessWidget {
     final m = RensiMetrics.of(context);
     final font = size ?? (m.isTv ? 52.0 : 40.0);
     final chars = code.split('');
-    final style = RensiType.of(context).bodyLarge.copyWith(
+    final style = RensiType.of(context)
+        .bodyLarge
+        .copyWith(
           fontSize: font,
           height: 1.15,
-          fontWeight: FontWeight.w700,
           color: c.text,
           fontFeatures: const [FontFeature.tabularFigures()],
-        );
+        )
+        .weight(700);
     Widget cell(int i) => Container(
           width: font * 0.82,
           alignment: Alignment.center,

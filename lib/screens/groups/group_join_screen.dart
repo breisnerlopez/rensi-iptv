@@ -13,6 +13,7 @@ import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_crypto.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
+import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// «Unirme con un código». Devuelve `true` al entrar en el grupo.
 ///
@@ -592,7 +593,8 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
       // El código se escribe de izquierda a derecha en cualquier idioma.
       Directionality(
         textDirection: TextDirection.ltr,
-        child: TextField(
+        child: TvFieldTraversal(
+            child: TextField(
           key: const ValueKey('f:grupo-unirse:codigo'),
           controller: _codeField,
           autofocus: _code.isEmpty,
@@ -601,19 +603,13 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
           textCapitalization: TextCapitalization.characters,
           keyboardType: TextInputType.visiblePassword,
           textInputAction: TextInputAction.done,
-          style: t.bodyLarge.copyWith(
-            fontSize: 28,
-            height: 1.3,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 3,
-            color: c.text,
-          ),
+          style: t.display.copyWith(letterSpacing: 3, color: c.text),
           decoration: InputDecoration(
             labelText: l.grupos_code_label,
             helperText: l.grupos_code_progress(_code.length, GroupCode.length),
           ),
           onChanged: _onFieldChanged,
-        ),
+        )),
       ),
       const SizedBox(height: RensiSpace.s2),
       Align(
