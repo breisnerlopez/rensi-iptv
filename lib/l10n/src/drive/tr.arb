@@ -188,5 +188,6 @@
   "drv_ago_now": "az önce",
   "drv_ago_min": "{n} dk önce",
   "drv_ago_h": "{n} sa önce",
-  "drv_ago_days": "{n} gün önce"
+  "drv_ago_days": "{n} gün önce",
+  "drv_dev_forgetting": "Cihaz Drive'ından kaldırılıyor…"
 }

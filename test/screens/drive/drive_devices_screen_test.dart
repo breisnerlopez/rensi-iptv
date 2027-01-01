@@ -305,8 +305,9 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('olvidar un aparato: pregunta con el foco en Cancelar, y solo '
-        'al confirmar lo borra', (tester) async {
+    testWidgets('otro aparato: OK abre su ficha con el foco en «Volver»; '
+        'olvidar pide confirmación con el foco en Cancelar y solo entonces '
+        'borra', (tester) async {
       otherTv();
       await grant();
       await enable(tester);
@@ -317,22 +318,33 @@ void main() {
       await key(tester, _down);
       expect(focused(), other);
 
+      // La ficha: nada destructivo bajo el primer OK.
+      await key(tester, _ok);
+      expect(focused(), 'f:drive-aparato:volver');
+      expect(find.text('Tele del cuarto'), findsWidgets);
+      expect(find.textContaining('Última vez: hace 3 d'), findsOneWidget);
+      expect(find.textContaining('aparecerá de nuevo'), findsOneWidget);
+      await key(tester, _ok);
+      expect(focused(), other, reason: '«Volver» devuelve el foco a su fila');
+      expect(drive.files.containsKey('archivo-tv-2'), isTrue);
+
+      await key(tester, _ok);
+      await key(tester, _down);
+      expect(focused(), 'f:drive-aparato:olvidar');
       await key(tester, _ok);
       expect(find.text('¿Olvidar Tele del cuarto?'), findsOneWidget);
-      expect(find.textContaining('aparecerá de nuevo'), findsOneWidget);
       expect(focused(), 'f:dialogo:0');
       await key(tester, _ok);
       expect(find.text('¿Olvidar Tele del cuarto?'), findsNothing);
       expect(drive.files.containsKey('archivo-tv-2'), isTrue,
           reason: 'cancelar no borra');
-      expect(focused(), other, reason: 'el foco vuelve a la fila');
+      expect(focused(), 'f:drive-aparato:olvidar');
 
-      // ATRÁS también cierra sin borrar.
+      // ATRÁS en el diálogo también cierra sin borrar.
       await key(tester, _ok);
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(drive.files.containsKey('archivo-tv-2'), isTrue);
-      expect(focused(), other);
 
       final told = <String>[];
       DriveSync.onForget.add((id) async => told.add(id));
@@ -341,7 +353,13 @@ void main() {
       await key(tester, _right);
       if (focused() != 'f:dialogo:1') await key(tester, _down);
       expect(focused(), 'f:dialogo:1');
-      await key(tester, _ok);
+      await tester.sendKeyEvent(_ok);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // Mientras se borra lo dice.
+      if (drive.files.containsKey('archivo-tv-2')) {
+        expect(find.text('Quitando el aparato de tu Drive…'), findsOneWidget);
+      }
       await settleReal(
           tester, () => !drive.files.containsKey('archivo-tv-2'));
       expect(row(other), findsNothing);
@@ -349,6 +367,7 @@ void main() {
       expect(find.text('Tele del cuarto ya no está en tus aparatos.'),
           findsOneWidget);
       expect(find.textContaining('Aún no hay más aparatos'), findsOneWidget);
+      expect(find.byType(DriveDevicesScreen), findsOneWidget);
       expect(focused(), isNotNull, reason: 'el mando no se queda sin foco');
       await finish(tester);
     });
@@ -655,6 +674,7 @@ void main() {
       loc.drv_dev_forget_title('x'),
       loc.drv_dev_forget_body,
       loc.drv_dev_forgotten('x'),
+      loc.drv_dev_forgetting,
       loc.drv_dev_privacy,
       loc.drv_dev_settings_note,
       loc.drv_dev_connect_first,

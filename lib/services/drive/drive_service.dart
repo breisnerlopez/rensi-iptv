@@ -17,6 +17,7 @@ import 'package:rensi_iptv/services/drive/drive_source.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/screens/drive/received_settings.dart';
 import 'package:rensi_iptv/services/sync/history_origin.dart';
 
 /// Punto de entrada único a Google Drive: qué está configurado, qué está
@@ -102,6 +103,7 @@ class DriveService extends ChangeNotifier {
       await drivePreview.remove();
       await s.sync.load();
       await HistoryOrigin.load();
+      ReceivedSettings.listen();
       if (!await UserPreferences.getDriveSyncEnabled()) return;
       await s.setSyncEnabled(true);
     } catch (_) {

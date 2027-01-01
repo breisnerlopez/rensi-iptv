@@ -4645,6 +4645,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Keep the screen on while actually playing; release it on pause/stop so
     // we don't hold the wakelock in the background.
     _playingSubscription = _player.stream.playing.listen((playing) {
+      // Al pausar, el avance se guarda ya y se avisa: otro aparato puede
+      // querer retomarlo enseguida («Continuar en otro aparato»).
+      if (!playing && !_playerDisposed) {
+        unawaited(_flushWatchHistoryOnLifecycle()
+            .whenComplete(() => EventBus().emit('playback_paused', null)));
+      }
       // Arranque quien arranque (reconexión, siguiente episodio, una orden de
       // fuera): con la app cerrada con PIN no suena nada.
       if (playing && AppLock.locked.value) unawaited(_player.pause());

@@ -188,5 +188,6 @@
   "drv_ago_now": "अभी",
   "drv_ago_min": "{n} मिनट पहले",
   "drv_ago_h": "{n} घंटे पहले",
-  "drv_ago_days": "{n} दिन पहले"
+  "drv_ago_days": "{n} दिन पहले",
+  "drv_dev_forgetting": "डिवाइस आपके Drive से हटाया जा रहा है…"
 }

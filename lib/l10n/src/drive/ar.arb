@@ -188,5 +188,6 @@
   "drv_ago_now": "الآن",
   "drv_ago_min": "قبل {n} د",
   "drv_ago_h": "قبل {n} س",
-  "drv_ago_days": "قبل {n} ي"
+  "drv_ago_days": "قبل {n} ي",
+  "drv_dev_forgetting": "جارٍ إزالة الجهاز من Drive…"
 }

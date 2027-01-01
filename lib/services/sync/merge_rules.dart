@@ -159,7 +159,12 @@ SyncObservation observeLocal({
         at: own ?? firstSeenAt ?? now,
         data: item.data,
         del: was?.del ?? 0,
-        rev: firstSeenAt == null ? max(now, (was?.del ?? 0) + 1) : 0,
+        // Con fecha propia (lo visto, un favorito) cuenta cuándo se hizo, no
+        // cuándo se supo: lo que otro aparato quitó DESPUÉS sigue quitado
+        // aunque este se sume más tarde con su copia antigua.
+        rev: firstSeenAt == null
+            ? max(was == null ? own ?? now : now, (was?.del ?? 0) + 1)
+            : 0,
       );
       out[key] = record;
       localAt[key] = record.at;

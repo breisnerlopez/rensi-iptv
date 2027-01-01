@@ -244,7 +244,9 @@ class DriveSyncTiming {
   const DriveSyncTiming({
     this.start = const Duration(seconds: 6),
     this.interval = const Duration(minutes: 5),
+    this.poll = const Duration(seconds: 45),
     this.quiet = const Duration(seconds: 4),
+    this.quietPaused = const Duration(seconds: 2),
     this.quietPlaying = const Duration(seconds: 30),
     this.quietLeaving = const Duration(seconds: 1),
     this.leavingEvery = const Duration(minutes: 2),
@@ -256,8 +258,16 @@ class DriveSyncTiming {
   /// Tras abrir la app.
   final Duration start;
 
-  /// La ronda periódica. Sin cambios cuesta una consulta pequeña.
+  /// La ronda con la app en segundo plano.
   final Duration interval;
+
+  /// La ronda con la app a la vista y sin reproducir: lo que se pausó en otra
+  /// tele tiene que estar aquí en menos de un minuto. Sin cambios cuesta una
+  /// consulta pequeña: 1.920 al día por aparato si pasara las 24 h abierto.
+  final Duration poll;
+
+  /// Tras pausar: el avance sube ya, sin la calma larga del reproductor.
+  final Duration quietPaused;
 
   /// Calma tras un cambio (un favorito, salir de un título) antes de subirlo.
   final Duration quiet;
@@ -335,6 +345,9 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   static const kind = 'sync';
 
+  /// Cuánto espera «Olvidar este aparato» a la pasada en curso.
+  static const forgetWait = Duration(seconds: 12);
+
   /// Quien guarda algo más de un aparato (el pase de la red de casa) se
   /// apunta aquí: «Olvidar este aparato» es uno solo. Recibe su id.
   static final List<Future<void> Function(String deviceId)> onForget = [];
@@ -344,6 +357,9 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   static const formatKey = 'rensi_sync_v';
 
   /// Lo que cambia cuando el usuario hace algo que los demás deben ver.
+  /// Lo emite el reproductor al pausar, ya con el avance guardado.
+  static const pausedEvent = 'playback_paused';
+
   static const _changeEvents = [
     'history_changed',
     'favorites_changed',
@@ -378,6 +394,9 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   /// Hay un cambio de aquí que aún no ha subido.
   bool _wanted = false;
 
+  /// La pasada se dejó para después sin intentarlo.
+  bool _deferred = false;
+
   /// Pidieron subir mientras otra pasada ya había leído: hace falta otra.
   bool _again = false;
 
@@ -399,10 +418,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Este aparato primero; los demás, del más reciente al más antiguo.
   List<SyncDevice> get devices => _status.devices;
-
-  /// Por dónde va la pasada en curso: para saber dónde se atasca una prueba.
-  @visibleForTesting
-  String debugStage = '';
 
   /// Cuántos reintentos seguidos lleva (0 = el último intento fue bien).
   @visibleForTesting
@@ -435,10 +450,11 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(load());
     unawaited(HistoryOrigin.load());
     _first = Timer(timing.start, () => unawaited(run()));
-    _timer = Timer.periodic(timing.interval, (_) => unawaited(run()));
+    _timer = Timer.periodic(timing.poll, (_) => _round());
     for (final name in _changeEvents) {
       _events.add(EventBus().on<dynamic>(name).listen((_) => _changed()));
     }
+    _events.add(EventBus().on<dynamic>(pausedEvent).listen((_) => _paused()));
   }
 
   void stop() {
@@ -482,6 +498,24 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// La ronda: a la vista, cada [DriveSyncTiming.poll]; en segundo plano,
+  /// cada [DriveSyncTiming.interval]. Con el reproductor abierto no baja nada
+  /// (lo pendiente de subir tiene su propio temporizador).
+  void _round() {
+    final last = _lastAttempt;
+    if (!_foreground &&
+        last != null &&
+        DateTime.now().difference(last) < timing.interval) {
+      return;
+    }
+    unawaited(run());
+  }
+
+  /// Se pausó: lo que esté esperando la calma larga sube ya.
+  void _paused() {
+    if (_wanted && _timer != null) _schedule(timing.quietPaused);
+  }
+
   /// Algo cambió en este aparato: se sube cuando pase la calma.
   void _changed() {
     if (_applying > 0 || _timer == null) return;
@@ -521,9 +555,25 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       if (force) _again = true;
       return running;
     }
+    // Con el reproductor abierto una ronda no hace nada: tampoco puede
+    // llevarse por delante la subida o el reintento que estaban esperando.
+    if (!force && _isBusy()) return Future.value(false);
+    final pending = (_push?.isActive ?? false) || (_retry?.isActive ?? false);
     _push?.cancel();
     _retry?.cancel();
-    return _running = _guarded(force).whenComplete(() {
+    _deferred = false;
+    return _running = _guarded(force).then((done) {
+      // No llegó a intentarlo (empezó un vídeo, app cerrada con PIN): lo que
+      // esperaba subir sigue esperando.
+      if (_deferred &&
+          _timer != null &&
+          (pending || _wanted) &&
+          !(_retry?.isActive ?? false) &&
+          !(_push?.isActive ?? false)) {
+        _schedule(_isBusy() ? timing.quietPlaying : timing.retry);
+      }
+      return done;
+    }).whenComplete(() {
       _running = null;
       if (_again) {
         _again = false;
@@ -534,24 +584,28 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<bool> _guarded(bool force) async {
-    debugStage = 'inicio';
-    if ((!force && _isBusy()) || !await driveSyncEnabled.read()) return false;
-    debugStage = 'bloqueo';
+    if (!await driveSyncEnabled.read()) {
+      _wanted = false;
+      return false;
+    }
     // Con la app cerrada con PIN no sale ni entra nada.
-    if (await AppLock.blocksPlayback()) return false;
-    debugStage = 'permiso';
+    if (await AppLock.blocksPlayback()) {
+      _deferred = true;
+      return false;
+    }
     final grant = await auth.backupGrant();
     if (grant == null) return false;
-    debugStage = 'estado';
     await load();
-    debugStage = 'pasada';
     _lastAttempt = DateTime.now();
     DriveError error;
     try {
       final client =
           DriveClient(auth: auth, grant: grant, retryDelay: retryDelay);
       final done = await _sync(client, force);
-      if (done == null) return false;
+      if (done == null) {
+        _deferred = true;
+        return false;
+      }
       _failures = 0;
       _wanted = false;
       await _setStatus(DriveSyncStatus(
@@ -592,7 +646,11 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   /// aportó ya está en los demás. Si ese aparato vuelve a sincronizar,
   /// reaparece. Devuelve el motivo si no se pudo.
   Future<DriveError?> removeDevice(String deviceId) async {
-    await _running?.catchError((_) => false);
+    // La pasada en curso puede estar reintentando sin red: no se espera más
+    // que un rato. Borrar un archivo ajeno no choca con ella.
+    await _running
+        ?.catchError((_) => false)
+        .timeout(forgetWait, onTimeout: () => false);
     try {
       if ((await _device()).id == deviceId) return DriveError.forbidden;
       final grant = await auth.backupGrant();
@@ -639,11 +697,8 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   Future<({bool newer, List<SyncDevice> devices})?> _sync(
       DriveClient client, bool force) async {
     final memory = await store.read();
-    debugStage = 'aparato';
     final device = await _device();
-    debugStage = 'lista';
     final files = await client.listAll(_query, limit: 100);
-    debugStage = 'descargas';
 
     // Todas las fechas van en la hora de Google, que es la misma para todos.
     final skew = _skew(client.clockSkew.inMilliseconds, memory.skewMs);
@@ -653,6 +708,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
     final others = <Map<String, SyncRecords>>[];
     final otherNames = <String>[];
+    final otherIds = <String>[];
     final seenDevices = <String, SyncDevice>{};
     final mines = <DriveFile>[];
     final alive = <String>{};
@@ -679,6 +735,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
           }
           others.add(cached.records);
           otherNames.add(f.properties[DriveBackupEntry.deviceNameKey] ?? '');
+          otherIds.add(owner);
           items = _count(cached.records);
         } on _NewerFormat {
           state = SyncDeviceState.newer;
@@ -730,9 +787,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     if (!force && _isBusy()) return null;
 
     final now = auth.now().millisecondsSinceEpoch + skew;
-    debugStage = 'diario';
     final removals = await SyncJournal.read();
-    debugStage = 'colecciones';
     // Queda anotada en el aparato aunque la app muriera al restaurar.
     final restoredAt =
         (await RestoreHooks.epoch())?.millisecondsSinceEpoch ?? 0;
@@ -806,10 +861,29 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
                     when t.data != null && t.at == r.at)
                   key: otherNames[i],
         };
+        c.rejected.clear();
         try {
           applied =
               await SyncJournal.silenced(() => c.apply(changes, sources));
           if (applied.isNotEmpty) c.announce();
+          // Un registro que no se entiende se salta, él solo, y se apunta a
+          // su aparato: lo demás de ese archivo y de los otros sigue su curso.
+          for (final key in c.rejected) {
+            for (var i = 0; i < theirs.length; i++) {
+              if (!theirs[i].containsKey(key)) continue;
+              final d = seenDevices[otherIds[i]];
+              if (d == null || d.state != SyncDeviceState.ok) continue;
+              debugPrint('Drive: un registro de ${c.name} de otro aparato '
+                  'no se entiende y se salta');
+              seenDevices[d.id] = SyncDevice(
+                id: d.id,
+                name: d.name,
+                at: d.at,
+                items: d.items,
+                state: SyncDeviceState.damaged,
+              );
+            }
+          }
         } finally {
           c.origins = const {};
           // Los avisos se reparten después de este turno.
@@ -833,10 +907,8 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       uploaded: mine == null ? '' : memory.uploaded,
       skewMs: skew,
     );
-    debugStage = 'memoria';
     await store.write(next);
     await SyncJournal.forget(removals);
-    debugStage = 'subida';
 
     final published = {
       for (final c in collections)

@@ -427,5 +427,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "drv_dev_forgetting": "Removing the device from your Drive…"
 }

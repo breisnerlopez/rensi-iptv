@@ -136,31 +136,21 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
   String _nameOf(AppLocalizations l, SyncDevice d) =>
       d.name.isEmpty ? l.drv_dev_unnamed : d.name;
 
-  Future<void> _forget(SyncDevice device) async {
+  /// La ficha del otro aparato: qué se sabe de él y, aparte, olvidarlo.
+  Future<void> _openDevice(SyncDevice device) async {
     final l = context.loc;
     final name = _nameOf(l, device);
-    final ok = await showRensiDialog<bool>(
-      context,
-      title: l.drv_dev_forget_title(name),
-      message: l.drv_dev_forget_body,
-      actions: [
-        RensiDialogAction(label: l.drv_cancel, value: false, autofocus: true),
-        RensiDialogAction(
-          label: l.drv_dev_forget,
-          value: true,
-          style: RensiButtonStyle.destructive,
-        ),
-      ],
-    );
-    if (ok != true) return;
-    final error = await _sync.removeDevice(device.id);
-    if (!mounted) return;
-    RensiToast.show(
-      context,
-      error == null ? l.drv_dev_forgotten(name) : driveErrorText(l, error),
-      isError: error != null,
-      icon: error == null ? RensiIcons.check : null,
-    );
+    final forgotten = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => _OtherDeviceScreen(
+        sync: _sync,
+        device: device,
+        name: name,
+        line: _deviceLine(l, device),
+      ),
+    ));
+    if (forgotten != true || !mounted) return;
+    RensiToast.show(context, l.drv_dev_forgotten(name),
+        icon: RensiIcons.check);
   }
 
   String _deviceLine(AppLocalizations l, SyncDevice d) => switch (d.state) {
@@ -252,7 +242,7 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
                 subtitle: _deviceLine(l, d),
                 subtitleLines: 2,
                 chevron: true,
-                onPressed: () => _forget(d),
+                onPressed: () => _openDevice(d),
               ),
           for (final row in DriveDevicesScreen.extraRows) row(context),
         ]),
@@ -271,6 +261,105 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
       ]);
     }
     return DrivePage(title: l.drv_sync, child: body);
+  }
+}
+
+/// Ficha de otro aparato. El foco nace en «Volver»; olvidar pide confirmación
+/// y, mientras se borra de Drive, lo dice.
+class _OtherDeviceScreen extends StatefulWidget {
+  const _OtherDeviceScreen({
+    required this.sync,
+    required this.device,
+    required this.name,
+    required this.line,
+  });
+
+  final DriveSync sync;
+  final SyncDevice device;
+  final String name;
+  final String line;
+
+  @override
+  State<_OtherDeviceScreen> createState() => _OtherDeviceScreenState();
+}
+
+class _OtherDeviceScreenState extends State<_OtherDeviceScreen> {
+  bool _working = false;
+
+  Future<void> _forget() async {
+    final l = context.loc;
+    final ok = await showRensiDialog<bool>(
+      context,
+      title: l.drv_dev_forget_title(widget.name),
+      message: l.drv_dev_forget_body,
+      actions: [
+        RensiDialogAction(label: l.drv_cancel, value: false, autofocus: true),
+        RensiDialogAction(
+          label: l.drv_dev_forget,
+          value: true,
+          style: RensiButtonStyle.destructive,
+        ),
+      ],
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _working = true);
+    final error = await widget.sync.removeDevice(widget.device.id);
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() => _working = false);
+    RensiToast.show(context, driveErrorText(l, error), isError: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    final t = RensiType.of(context);
+    final c = RensiColors.of(context);
+    return PopScope(
+      // A medias no se sale: el archivo puede estar ya borrado.
+      canPop: !_working,
+      child: DrivePage(
+        title: widget.name,
+        child: DriveSettingsList(children: [
+          if (widget.line.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: RensiSpace.s4),
+              child: Text(widget.line, style: t.bodyLarge),
+            ),
+          RensiRowGroup(children: [
+            RensiListRow(
+              key: const ValueKey('f:drive-aparato:volver'),
+              title: l.drv_back,
+              autofocus: true,
+              enabled: !_working,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            RensiListRow(
+              key: const ValueKey('f:drive-aparato:olvidar'),
+              title: l.drv_dev_forget,
+              destructive: true,
+              enabled: !_working,
+              trailing: _working ? const RensiLoadingDots() : null,
+              onPressed: _forget,
+            ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(top: RensiSpace.s3),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _working ? l.drv_dev_forgetting : l.drv_dev_forget_body,
+                key: const ValueKey('drive-aparato:nota'),
+                style: t.label.copyWith(color: c.text2),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
   }
 }
 

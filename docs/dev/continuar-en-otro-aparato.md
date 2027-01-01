@@ -19,6 +19,15 @@ una tele: todo corre contra `tool/fake_drive`.
 - **Solo borra en los demás lo que el usuario borró a propósito** (`SyncJournal`). Que algo falte aquí, que el
   archivo de otro esté dañado o que sea de una versión posterior no borra nada. Un archivo de formato
   posterior no se lee ni se pisa (tampoco el propio, si se volvió a una versión anterior) y se avisa.
+- Lo que un aparato aporta por primera vez se fecha con cuándo se vio, no con cuándo se supo: un título que otro
+  aparato quitó después no vuelve porque este se sume más tarde con su copia antigua.
+- **Reloj mal al ver.** La corrección de hora se mide al sincronizar. Si el reloj estaba mal cuando se vio algo
+  y se corrigió antes de sincronizar, ese avance lleva una fecha equivocada. No se ha resuelto (haría falta
+  guardar el desfase con cada avance); está en la ayuda.
+- **Versiones antiguas.** La 2.24.1 y anteriores ignoran en silencio el historial y los favoritos que escriben
+  las versiones nuevas (otra huella de fuente). Está en la ayuda; no hay aviso dentro de esas versiones.
+- **Olvidar no bloquea.** Un aparato olvidado que sigue activo vuelve a aparecer en su siguiente pasada; el
+  texto del diálogo lo dice. No hay marca de olvido que el olvidado respete.
 - **Salvedad conocida, a favor de no perder**: si al borrar un título otro aparato tenía un cambio suyo aún sin
   subir, ese título puede volver. La app no guarda cuándo se volvió a añadir, solo cuándo se subió.
 
@@ -31,9 +40,16 @@ una tele: todo corre contra `tool/fake_drive`.
 | 16 ajustes personales (`UserPreferences.driveSyncedKeys`) | Lo físico del aparato (`driveDeviceBoundKeys`) |
 | Nombre del aparato y cuándo se vio (marcas del archivo) | Lo que AQUÍ está oculto, bloqueado o es de adultos |
 
-El filtro de lo bloqueado se aplica al subir y al recibir (`SyncPrivacy`), y con la app cerrada con PIN no sale
-ni entra nada. Diferencia deliberada con el envío por la red de casa: un título que no está en el catálogo (se
-está recargando) **sí** sale; darlo por privado lo haría desaparecer y volver en cada recarga.
+El filtro de lo bloqueado se aplica al subir y al recibir (`SyncPrivacy`) en el historial, los favoritos
+(canales incluidos) y Mi lista, y con la app cerrada con PIN no sale ni entra nada. No hay filtro «al pintar»
+propio: lo que no entra no está para pintarse.
+
+Un título que no está en el catálogo (se está recargando) no tiene categoría. Si el usuario no oculta ni bloquea
+nada, sale. Si oculta o bloquea algo, **no sale** hasta poder clasificarlo; lo ya subido no se retira y nada se
+borra en los demás. Al recibir sí se acepta: quien lo envió ya lo filtró con sus reglas.
+
+Un registro mal tipado en el archivo de otro aparato se salta él solo (`SyncCollection.rejected`) y ese aparato
+queda marcado como «no se puede leer lo que guardó»; lo demás sigue.
 
 La huella de una fuente es la del envío local (`castSourceKey`). La huella anterior se sigue leyendo y se
 convierte (`SyncSources.current`). Una lista sin dirección conserva la anterior.
@@ -42,15 +58,27 @@ convierte (`SyncSources.current`). Una lista sin dirección conserva la anterior
 
 | Momento | Espera |
 |---|---|
-| Al guardar el avance: pausar, terminar, salir de un título | 4 s de calma (30 s con el reproductor abierto) |
+| Al pausar (el reproductor guarda el avance y avisa: `playback_paused`) | 2 s |
+| Al terminar o salir de un título | 4 s de calma |
 | Un favorito, Mi lista | 4 s |
 | Al salir de la app o apagar la tele | 1 s |
 | Al abrir la app | 6 s |
 | Al volver a la app | ya |
-| Ronda | cada 5 min |
+| Ronda, con la app a la vista y sin reproducir | cada 45 s |
+| Ronda, en segundo plano | cada 5 min |
+| Con el reproductor abierto | no baja nada; lo pendiente de subir conserva su temporizador |
 | Tras un fallo de red | 30 s, 1 min, 2 min… hasta 15 min |
 
-Mientras se ve algo el avance se guarda cada 20 s y la espera de 30 s vuelve a empezar: solo vence al pausar.
+Mientras se ve algo el avance se guarda cada 20 s y espera una calma de 30 s que se renueva con cada guardado;
+pausar la acorta a 2 s. Pausar en una tele → visible en otra abierta y sin reproducir: 2 s + 45 s + lo que tarden
+una subida y una bajada, por debajo del minuto (`drive_sync_devices_test.dart`, a escala 1:20 con temporizadores
+reales; no hay reloj simulado porque la pasada escribe en disco y en la base de datos).
+
+**Cuota de Drive.** Una ronda en reposo es una consulta (`files.list`). A 45 s son 80 por hora y 1.920 al día
+por aparato que pasara las 24 h con la app a la vista sin reproducir; en un uso de 4 h diarias, unas 320. El
+límite publicado de la API de Drive es por minuto (12.000 consultas por minuto por proyecto y por usuario), no
+diario: un aparato gasta 1,3 por minuto. El tope de proyecto se alcanzaría con unos 9.000 aparatos a la vista a
+la vez; la cifra del proyecto hay que confirmarla en la consola de Google, no se ha comprobado aquí.
 En reposo una ronda cuesta **una consulta**: lo de los demás no se vuelve a bajar si no cambió y lo propio no se
 sube. Una vez por hora se actualiza una marca para que los demás vean que el aparato sigue vivo.
 

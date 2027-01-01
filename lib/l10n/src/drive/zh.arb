@@ -188,5 +188,6 @@
   "drv_ago_now": "刚刚",
   "drv_ago_min": "{n} 分钟前",
   "drv_ago_h": "{n} 小时前",
-  "drv_ago_days": "{n} 天前"
+  "drv_ago_days": "{n} 天前",
+  "drv_dev_forgetting": "正在从你的 Drive 中移除该设备…"
 }

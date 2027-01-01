@@ -14,3 +14,25 @@ vídeos de Drive: es una función avanzada, no algo garantizado para todos.
 
 Para retirar el permiso: «Desvincular» en Rensi, o
 [tu cuenta de Google](https://myaccount.google.com/permissions).
+
+## Continuar en otro aparato
+
+Empiezas una película o un episodio en una tele y aparece en «Seguir viendo» de tus
+otros aparatos, en su punto. Está apagado hasta que lo enciendes, en **cada** aparato:
+Ajustes › Google Drive › «Continuar en otro aparato». Todos con la misma cuenta de
+Google y con la misma fuente añadida.
+
+- **Cuánto tarda.** Al pausar o salir de un título sube en unos segundos. El otro
+  aparato lo recoge en menos de un minuto si tiene Rensi abierta y no está
+  reproduciendo; si está viendo algo, al salir del reproductor.
+- **Qué viaja.** Lo visto de películas y series, favoritos, Mi lista y tus ajustes
+  personales. No viajan tus fuentes ni sus claves, ni lo que en ese aparato esté en
+  una categoría oculta, bloqueada con PIN o de adultos.
+- **Todos los aparatos, en la misma versión.** La 2.24.1 y anteriores no entienden
+  lo que guardan las versiones nuevas: no dan error, simplemente no lo muestran.
+  Actualiza todos los aparatos.
+- **Olvidar un aparato** lo quita de la lista y borra de tu Drive lo que guardó. Si
+  ese aparato sigue en uso con la función encendida, vuelve a aparecer: apágala allí.
+- **La hora del aparato.** Si un aparato tiene mal la fecha mientras ves algo y luego
+  se corrige, ese avance puede quedar con una fecha equivocada y perder frente a otro
+  más antiguo. Deja la fecha en automático.

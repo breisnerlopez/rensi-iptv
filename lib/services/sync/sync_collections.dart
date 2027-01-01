@@ -72,6 +72,10 @@ abstract class SyncCollection {
   /// Lo pone la sincronización justo antes de [apply].
   Map<String, String> origins = const {};
 
+  /// Claves que [apply] no pudo entender (un tipo que no toca, una clave mal
+  /// formada). Se saltan sin tumbar el resto.
+  final rejected = <String>{};
+
   /// Cuántos elementos, los más recientes, se publican. Es un límite de tamaño
   /// del archivo: lo que no cabe no se da por borrado.
   int? get publishLimit => null;
@@ -194,52 +198,242 @@ Iterable<List<String>> _chunks(Set<String> all) sync* {
   }
 }
 
+String? _text(Object? v) => v is String ? v : null;
+int _whole(Object? v) => v is int ? v : 0;
+
+/// Las claves de una fuente de este aparato y con la forma esperada. Las mal
+/// formadas (otra versión, un archivo tocado a mano) van a [rejected].
+List<String> _wellFormed(Iterable<String> keys, int parts, SyncSources sources,
+    Set<String> rejected) {
+  final out = <String>[];
+  for (final k in keys) {
+    try {
+      final split = k.split('|');
+      if (split.length != parts) throw const FormatException('clave');
+      split.forEach(Uri.decodeComponent);
+      if (sources.has(split.first)) out.add(k);
+    } catch (_) {
+      rejected.add(k);
+    }
+  }
+  return out;
+}
+
 String _encode(String s) => Uri.encodeComponent(s);
 String _decode(String s) => Uri.decodeComponent(s);
 
+/// Lo que la privacidad dice de unos elementos: [private] no sale ni entra;
+/// [unknown] no se pudo clasificar habiendo categorías ocultas o bloqueadas,
+/// y por eso no sale (entrar sí: quien lo envió ya lo filtró con las suyas).
+typedef SyncPrivate = ({Set<String> private, Set<String> unknown});
+
 /// Lo que no se cuenta a los otros aparatos ni se acepta de ellos: lo que
 /// AQUÍ está en una categoría oculta, bloqueada o de adultos, o tiene título
-/// de adultos. Es la misma regla del envío por la red local (`CastPrivacy`),
-/// salvo en lo que no se reconoce: sin catálogo (se está recargando) no se
-/// sabe la categoría, y darlo por privado lo haría desaparecer y volver.
+/// de adultos. Es la misma regla del envío por la red local (`CastPrivacy`).
+///
+/// Lo que no está en el catálogo (se está recargando) no tiene categoría. Si
+/// el usuario no oculta ni bloquea nada, no hay nada que proteger y sale. Si
+/// oculta o bloquea algo, no sale hasta que se pueda clasificar: que falte
+/// aquí no borra nada en los demás.
 class SyncPrivacy {
   final _known = <String, bool>{};
   String _signature = '';
+  bool _guarded = false;
   DateTime _since = DateTime.fromMillisecondsSinceEpoch(0);
 
   static const _life = Duration(minutes: 30);
 
+  /// Particiones que no son de un proveedor: no tienen categorías.
+  static const _open = {'__drive__'};
+
   static String rowKey(WatchHistory h) =>
       '${h.playlistId}|${h.contentType.index}|${h.streamId}';
 
-  /// De [rows], las claves ([rowKey]) de las que no pueden salir ni entrar.
-  Future<Set<String>> private(List<WatchHistory> rows) async {
-    if (rows.isEmpty) return const {};
-    final signature = jsonEncode([
-      await UserPreferences.getHiddenCategories(),
-      await UserPreferences.getLockedCategories(),
-    ]);
+  static String favoriteKey(Favorite f) =>
+      '${f.playlistId}|${f.contentType.index}|${f.streamId}|'
+      '${f.episodeId ?? ''}';
+
+  Future<Set<String>> _categories() async {
+    final hidden = await UserPreferences.getHiddenCategories();
+    final locked = await UserPreferences.getLockedCategories();
+    final signature = jsonEncode([hidden, locked]);
     final now = DateTime.now();
     if (signature != _signature || now.difference(_since) > _life) {
       _known.clear();
       _signature = signature;
       _since = now;
     }
-    final unknown = [
+    _guarded = hidden.isNotEmpty || locked.isNotEmpty;
+    return {...hidden, ...locked};
+  }
+
+  /// Historial: [rowKey] de cada fila.
+  Future<SyncPrivate> history(List<WatchHistory> rows) async {
+    if (rows.isEmpty) return (private: const {}, unknown: const {});
+    await _categories();
+    final missing = [
       for (final h in rows)
         if (!_known.containsKey(rowKey(h))) h,
     ];
-    if (unknown.isNotEmpty) {
+    if (missing.isNotEmpty) {
       final library =
           TraktLibrary(_db, TraktStore(MemoryTraktStorage()));
       // Lo que no se reconoce no se apunta: se volverá a mirar.
-      for (final e in await library.resolve(unknown)) {
+      for (final e in await library.resolve(missing)) {
         _known[rowKey(e.row)] = e.id.private;
       }
     }
+    final private = <String>{}, unknown = <String>{};
+    for (final h in rows) {
+      final key = rowKey(h), known = _known[key];
+      if (isAdultTitle(h.title) || (known ?? false)) {
+        private.add(key);
+      } else if (known == null &&
+          _guarded &&
+          !_open.contains(h.playlistId)) {
+        unknown.add(key);
+      }
+    }
+    return (private: private, unknown: unknown);
+  }
+
+  /// Favoritos (canales, películas, series, episodios): [favoriteKey].
+  Future<SyncPrivate> favorites(List<Favorite> rows) async {
+    if (rows.isEmpty) return (private: const {}, unknown: const {});
+    final closed = await _categories();
+    final adult = {
+      for (final r in await _db
+          .customSelect('SELECT playlist_id AS p, type AS t, '
+              'category_id AS c, category_name AS n FROM categories')
+          .get())
+        if (isAdultCategory(r.read<String>('n')))
+          '${r.read<String>('p')}|${r.read<String>('t')}|'
+              '${r.read<String>('c')}',
+    };
+    bool hides(String pid, Iterable<String> types, String? category,
+            {String? name, String? group}) =>
+        closed.contains(category) ||
+        types.any((t) => adult.contains('$pid|$t|$category')) ||
+        isAdultCategory(group) ||
+        isAdultTitle(name);
+
+    // Clave → si es privado. Lo que no aparece no está en el catálogo.
+    final seen = <String, bool>{};
+    void note(String key, bool private) =>
+        seen[key] = (seen[key] ?? false) || private;
+
+    final byPlaylist = <String, List<Favorite>>{};
+    for (final f in rows) {
+      (byPlaylist[f.playlistId] ??= []).add(f);
+    }
+    for (final MapEntry(key: pid, value: list) in byPlaylist.entries) {
+      Set<String> ids(ContentType type) => {
+            for (final f in list)
+              if (f.contentType == type) f.streamId,
+          };
+      final live = _db.liveStreams, vod = _db.vodStreams;
+      final series = _db.seriesStreams, m3uSeries = _db.m3uSeries;
+      final items = _db.m3uItems;
+      final found = <(ContentType, String), bool>{};
+      for (final part in _chunks(ids(ContentType.liveStream))) {
+        final q = _db.selectOnly(live)
+          ..addColumns([live.streamId, live.categoryId, live.name])
+          ..where(live.playlistId.equals(pid) & live.streamId.isIn(part));
+        for (final r in await q.get()) {
+          found[(ContentType.liveStream, r.read(live.streamId)!)] = hides(
+              pid, const ['live'], r.read(live.categoryId),
+              name: r.read(live.name));
+        }
+      }
+      for (final part in _chunks(ids(ContentType.vod))) {
+        final q = _db.selectOnly(vod)
+          ..addColumns([vod.streamId, vod.categoryId, vod.name])
+          ..where(vod.playlistId.equals(pid) & vod.streamId.isIn(part));
+        for (final r in await q.get()) {
+          found[(ContentType.vod, r.read(vod.streamId)!)] = hides(
+              pid, const ['vod'], r.read(vod.categoryId),
+              name: r.read(vod.name));
+        }
+      }
+      for (final part in _chunks(ids(ContentType.series))) {
+        final q = _db.selectOnly(series)
+          ..addColumns([series.seriesId, series.categoryId, series.name])
+          ..where(series.playlistId.equals(pid) & series.seriesId.isIn(part));
+        for (final r in await q.get()) {
+          found[(ContentType.series, r.read(series.seriesId)!)] = hides(
+              pid, const ['series'], r.read(series.categoryId),
+              name: r.read(series.name));
+        }
+        final m = _db.selectOnly(m3uSeries)
+          ..addColumns(
+              [m3uSeries.seriesId, m3uSeries.categoryId, m3uSeries.name])
+          ..where(m3uSeries.playlistId.equals(pid) &
+              m3uSeries.seriesId.isIn(part));
+        for (final r in await m.get()) {
+          found[(ContentType.series, r.read(m3uSeries.seriesId)!)] = hides(
+              pid, const ['series'], r.read(m3uSeries.categoryId),
+              name: r.read(m3uSeries.name));
+        }
+      }
+      // En una lista M3U el favorito guarda la dirección y enlaza al elemento.
+      final byItem = <String, bool>{};
+      final wanted = {
+        for (final f in list) ...[f.streamId, if (f.m3uItemId != null) f.m3uItemId!],
+      };
+      for (final part in _chunks(wanted)) {
+        final q = _db.selectOnly(items)
+          ..addColumns([
+            items.id,
+            items.url,
+            items.name,
+            items.categoryId,
+            items.groupTitle,
+            items.groupName,
+          ])
+          ..where(items.playlistId.equals(pid) &
+              (items.id.isIn(part) | items.url.isIn(part)));
+        for (final r in await q.get()) {
+          final private = hides(
+            pid,
+            const ['live', 'vod', 'series'],
+            r.read(items.categoryId),
+            name: r.read(items.name),
+            group: '${r.read(items.groupTitle) ?? ''} '
+                '${r.read(items.groupName) ?? ''}',
+          );
+          for (final k in [r.read(items.id)!, r.read(items.url)!]) {
+            byItem[k] = (byItem[k] ?? false) || private;
+          }
+        }
+      }
+      for (final f in list) {
+        final key = favoriteKey(f);
+        if (found[(f.contentType, f.streamId)] case final p?) note(key, p);
+        if (byItem[f.streamId] case final p?) note(key, p);
+        if (byItem[f.m3uItemId] case final p?) note(key, p);
+      }
+    }
+    final private = <String>{}, unknown = <String>{};
+    for (final f in rows) {
+      final key = favoriteKey(f), known = seen[key];
+      if (isAdultTitle(f.name) || (known ?? false)) {
+        private.add(key);
+      } else if (known == null && _guarded && !_open.contains(f.playlistId)) {
+        unknown.add(key);
+      }
+    }
+    return (private: private, unknown: unknown);
+  }
+
+  /// Mi lista (`603|movie`): los títulos que aquí solo están en sitios
+  /// privados, o con título de adultos.
+  Future<Set<String>> wishes(Map<String, String> titles) async {
+    if (titles.isEmpty) return const {};
+    final library = TraktLibrary(_db, TraktStore(MemoryTraktStorage()));
     return {
-      for (final h in rows)
-        if (isAdultTitle(h.title) || (_known[rowKey(h)] ?? false)) rowKey(h),
+      ...await library.privateTitles(titles.keys.toSet()),
+      for (final e in titles.entries)
+        if (isAdultTitle(e.value)) e.key,
     };
   }
 }
@@ -286,14 +480,19 @@ class HistorySync extends SyncCollection {
     });
     final out = <String, SyncLocalItem>{};
     final incomplete = <String>{};
-    final private = await _privacy.private(all);
+    final privacy = await _privacy.history(all);
     // De la más antigua a la más reciente: si la misma fuente está dos veces,
     // queda lo último visto.
     for (final h in all) {
       final source = sources.keyOf(h.playlistId);
       if (source == null) continue;
       // Lo oculto, bloqueado o de adultos no sale de este aparato.
-      if (private.contains(SyncPrivacy.rowKey(h))) continue;
+      if (privacy.private.contains(SyncPrivacy.rowKey(h))) continue;
+      // Ni lo que ahora mismo no se puede clasificar: que falte no borra nada.
+      if (privacy.unknown.contains(SyncPrivacy.rowKey(h))) {
+        incomplete.add(source);
+        continue;
+      }
       final id =
           m3u(h) ? urls[h.streamId] : SourcePrivacy.mark(h.streamId);
       if (id == null) {
@@ -331,7 +530,7 @@ class HistorySync extends SyncCollection {
 
   @override
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
-    final keys = changes.keys.where((k) => sources.has(_part(k, 0))).toList();
+    final keys = _wellFormed(changes.keys, 2, sources, rejected);
     final ids = await _references.find(
       {
         for (final k in keys)
@@ -352,7 +551,7 @@ class HistorySync extends SyncCollection {
 
     // Lo que AQUÍ está oculto, bloqueado o es de adultos no se guarda, aunque
     // el otro aparato no lo sepa o sea de una versión que no filtra.
-    final private = await _privacy.private([
+    final private = (await _privacy.history([
       for (final k in keys)
         if (changes[k]!.data case final d? when changes[k]!.isAlive)
           if (d['t'] case final int t
@@ -362,76 +561,84 @@ class HistorySync extends SyncCollection {
                 playlistId: sources.idOf(_part(k, 0))!,
                 contentType: ContentType.values[t],
                 streamId: id,
-                seriesId: d['s'] as String?,
+                seriesId: _text(d['s']),
                 lastWatched: DateTime.fromMillisecondsSinceEpoch(0),
-                title: d['n'] as String? ?? '',
+                title: _text(d['n']) ?? '',
               ),
-    ]);
+    ]))
+        .private;
     for (final k in keys) {
-      final source = _part(k, 0), playlistId = sources.idOf(source)!;
-      final raw = _decode(_part(k, 1));
-      final id = idOf(k);
-      if (id == null) continue;
-      final r = changes[k]!, d = r.data;
-      if (d != null &&
-          r.isAlive &&
-          d['t'] is int &&
-          private.contains('$playlistId|${d['t']}|$id')) {
-        // Consta como visto, para no volver a intentarlo en cada pasada.
-        done.add(k);
-        continue;
-      }
-      if (d == null || !r.isAlive) {
-        for (final p in sources.idsOf(source)) {
-          await service.deleteWatchHistory(
-              p, sources.isM3u(source) ? ids[(p, raw)]?.id ?? id : id);
-        }
-      } else {
-        final type = d['t'];
-        if (type is! int || type < 0 || type >= ContentType.values.length) {
+      // Un registro que no se entiende se salta él solo.
+      try {
+        final source = _part(k, 0), playlistId = sources.idOf(source)!;
+        final raw = _decode(_part(k, 1));
+        final id = idOf(k);
+        if (id == null) continue;
+        final r = changes[k]!, d = r.data;
+        if (d != null &&
+            r.isAlive &&
+            d['t'] is int &&
+            private.contains('$playlistId|${d['t']}|$id')) {
+          // Consta como visto, para no volver a intentarlo en cada pasada.
+          done.add(k);
           continue;
         }
-        final existing = await service.getWatchHistory(playlistId, id);
-        final series = d['s'] as String? ?? existing?.seriesId;
-        final at = sources.toLocal(r.at);
-        final total = d['d'] as int? ?? 0;
-        var position = d['p'] as int? ?? 0;
-        final from = origins[k];
-        if (from != null) {
-          // Lo terminado sigue terminado; lo demás, diez segundos antes.
-          if (!isFinished(position, total)) {
-            position = max(0, position - resumeBack.inMilliseconds);
+        if (d == null || !r.isAlive) {
+          for (final p in sources.idsOf(source)) {
+            await service.deleteWatchHistory(
+                p, sources.isM3u(source) ? ids[(p, raw)]?.id ?? id : id);
           }
-          received.add(
-              (playlistId: playlistId, streamId: id, device: from, at: at));
+        } else {
+          final type = d['t'];
+          if (type is! int || type < 0 || type >= ContentType.values.length) {
+            rejected.add(k);
+            continue;
+          }
+          final existing = await service.getWatchHistory(playlistId, id);
+          final series = _text(d['s']) ?? existing?.seriesId;
+          final at = sources.toLocal(r.at);
+          final total = _whole(d['d']);
+          var position = _whole(d['p']);
+          final from = origins[k];
+          if (from != null) {
+            // Lo terminado sigue terminado; lo demás, diez segundos antes.
+            if (!isFinished(position, total)) {
+              position = max(0, position - resumeBack.inMilliseconds);
+            }
+            received.add(
+                (playlistId: playlistId, streamId: id, device: from, at: at));
+          }
+          // Antes de guardarla: quien la vea ya sabe que no es de aquí.
+          if (existing == null ||
+              existing.lastWatched.difference(at).inSeconds != 0) {
+            HistoryReceived([(playlistId: playlistId, at: at)]).emit();
+          }
+          await service.saveWatchHistory(WatchHistory(
+            playlistId: playlistId,
+            contentType: ContentType.values[type],
+            streamId: id,
+            seriesId: series,
+            watchDuration: Duration(milliseconds: position),
+            totalDuration: Duration(milliseconds: total),
+            lastWatched: at,
+            imagePath: _text(d['i']) ??
+                existing?.imagePath ??
+                await _references.image(
+                    playlistId, ContentType.values[type], id,
+                    series: series),
+            title: _text(d['n']) ?? '',
+            containerExtension: _text(d['x']),
+            providerId: existing?.providerId,
+            watchedAt: switch (d['w']) {
+              final int at => sources.toLocal(at),
+              _ => null,
+            },
+          ));
         }
-        // Antes de guardarla: quien la vea ya sabe que no es de aquí.
-        if (existing == null ||
-            existing.lastWatched.difference(at).inSeconds != 0) {
-          HistoryReceived([(playlistId: playlistId, at: at)]).emit();
-        }
-        await service.saveWatchHistory(WatchHistory(
-          playlistId: playlistId,
-          contentType: ContentType.values[type],
-          streamId: id,
-          seriesId: series,
-          watchDuration: Duration(milliseconds: position),
-          totalDuration: Duration(milliseconds: total),
-          lastWatched: at,
-          imagePath: d['i'] as String? ??
-              existing?.imagePath ??
-              await _references.image(playlistId, ContentType.values[type], id,
-                  series: series),
-          title: d['n'] as String? ?? '',
-          containerExtension: d['x'] as String?,
-          providerId: existing?.providerId,
-          watchedAt: switch (d['w']) {
-            final int at => sources.toLocal(at),
-            _ => null,
-          },
-        ));
+        done.add(k);
+      } catch (_) {
+        rejected.add(k);
       }
-      done.add(k);
     }
     // Antes de avisar: quien repinte ya sabe de dónde viene cada avance.
     await HistoryOrigin.record(received);
@@ -452,21 +659,38 @@ class FavoritesSync extends SyncCollection {
       '${f.contentType.index}|${_encode(SourcePrivacy.mark(f.streamId))}|'
       '${_encode(SourcePrivacy.mark(f.episodeId ?? ''))}';
 
+  final _privacy = SyncPrivacy();
+
   @override
-  Future<SyncContents> read(SyncSources sources) async => SyncContents({
-        // Si la misma fuente está dos veces, queda el último.
-        for (final f in (await _db.getAllFavorites())
-          ..sort((a, b) => a.updatedAt.compareTo(b.updatedAt)))
-          if (sources.keyOf(f.playlistId) case final source?)
-            keyOf(source, f): (
-              at: sources.toShared(f.updatedAt),
-              data: {
-                'n': SourcePrivacy.text(f.name) ?? '',
-                if (SourcePrivacy.image(f.imagePath) case final i?) 'i': i,
-                'c': sources.toShared(f.createdAt),
-              },
-            ),
-      });
+  Future<SyncContents> read(SyncSources sources) async {
+    final all = (await _db.getAllFavorites())
+      ..sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+    final privacy = await _privacy.favorites(all);
+    final out = <String, SyncLocalItem>{};
+    final incomplete = <String>{};
+    // Si la misma fuente está dos veces, queda el último.
+    for (final f in all) {
+      final source = sources.keyOf(f.playlistId);
+      if (source == null) continue;
+      // Lo oculto, bloqueado o de adultos no sale de este aparato: el nombre
+      // de un favorito dice tanto como el de lo visto.
+      final key = SyncPrivacy.favoriteKey(f);
+      if (privacy.private.contains(key)) continue;
+      if (privacy.unknown.contains(key)) {
+        incomplete.add(source);
+        continue;
+      }
+      out[keyOf(source, f)] = (
+        at: sources.toShared(f.updatedAt),
+        data: {
+          'n': SourcePrivacy.text(f.name) ?? '',
+          if (SourcePrivacy.image(f.imagePath) case final i?) 'i': i,
+          'c': sources.toShared(f.createdAt),
+        },
+      );
+    }
+    return SyncContents(out, incomplete);
+  }
 
   @override
   String sourceOf(String key) => _part(key, 0);
@@ -482,7 +706,7 @@ class FavoritesSync extends SyncCollection {
       final source = sources.keyOf(f.playlistId);
       if (source != null) (local[keyOf(source, f)] ??= []).add(f);
     }
-    final keys = changes.keys.where((k) => sources.has(_part(k, 0))).toList();
+    final keys = _wellFormed(changes.keys, 4, sources, rejected);
     // En M3U el favorito se guarda por dirección, pero enlaza con el elemento.
     final ids = await _references.find(
       {
@@ -491,48 +715,75 @@ class FavoritesSync extends SyncCollection {
       },
       {for (final p in sources.playlists) p.id},
     );
+    // Lo que llega vivo, ya como quedaría aquí.
+    final incoming = <String, Favorite>{};
+    for (final k in keys) {
+      try {
+        final r = changes[k]!, d = r.data, mine = local[k]?.last;
+        if (d == null || !r.isAlive) continue;
+        final source = _part(k, 0), playlistId = sources.idOf(source)!;
+        final stream = _decode(_part(k, 2)), episode = _decode(_part(k, 3));
+        final type = int.tryParse(_part(k, 1));
+        if (type == null || type < 0 || type >= ContentType.values.length) {
+          rejected.add(k);
+          continue;
+        }
+        final m3u = ids[(playlistId, stream)];
+        if (sources.isM3u(source) && m3u == null) continue;
+        final at = sources.toLocal(r.at);
+        incoming[k] = Favorite(
+          id: mine?.id ?? const Uuid().v4(),
+          playlistId: playlistId,
+          contentType: ContentType.values[type],
+          streamId: m3u?.url ?? stream,
+          episodeId: episode.isEmpty ? null : episode,
+          m3uItemId: m3u?.id,
+          name: _text(d['n']) ?? '',
+          imagePath: _text(d['i']) ??
+              mine?.imagePath ??
+              await _references.image(
+                  playlistId, ContentType.values[type], m3u?.id ?? stream),
+          createdAt: d['c'] is int ? sources.toLocal(d['c'] as int) : at,
+          updatedAt: at,
+        );
+      } catch (_) {
+        rejected.add(k);
+      }
+    }
+    // Lo que AQUÍ está oculto, bloqueado o es de adultos no se crea.
+    final private =
+        (await _privacy.favorites(incoming.values.toList())).private;
     final done = <String>{};
     for (final k in keys) {
-      final r = changes[k]!, d = r.data, mine = local[k]?.last;
-      if (d == null || !r.isAlive) {
-        final gone = local[k] ?? const <Favorite>[];
-        SavedReceived(goneFavorites: {for (final f in gone) _rowOf(f)}).emit();
-        for (final f in gone) {
-          await _db.deleteFavorite(f.id);
+      if (rejected.contains(k)) continue;
+      try {
+        final r = changes[k]!, d = r.data, mine = local[k]?.last;
+        if (d == null || !r.isAlive) {
+          final gone = local[k] ?? const <Favorite>[];
+          SavedReceived(goneFavorites: {for (final f in gone) _rowOf(f)})
+              .emit();
+          for (final f in gone) {
+            await _db.deleteFavorite(f.id);
+          }
+          done.add(k);
+          continue;
         }
+        final saved = incoming[k];
+        if (saved == null) continue;
+        if (private.contains(SyncPrivacy.favoriteKey(saved))) {
+          // Consta como visto, para no volver a intentarlo en cada pasada.
+          done.add(k);
+          continue;
+        }
+        // Antes de guardarlo: quien lo vea ya sabe que no es de aquí.
+        SavedReceived(favorites: [
+          (row: _rowOf(saved), at: saved.createdAt, had: mine?.createdAt),
+        ]).emit();
+        await _db.restoreFavorite(saved);
         done.add(k);
-        continue;
+      } catch (_) {
+        rejected.add(k);
       }
-      final source = _part(k, 0), playlistId = sources.idOf(source)!;
-      final stream = _decode(_part(k, 2)), episode = _decode(_part(k, 3));
-      final type = int.parse(_part(k, 1));
-      if (type < 0 || type >= ContentType.values.length) continue;
-      final m3u = ids[(playlistId, stream)];
-      if (sources.isM3u(source) && m3u == null) continue;
-      final at = sources.toLocal(r.at);
-      final saved = Favorite(
-        id: mine?.id ?? const Uuid().v4(),
-        playlistId: playlistId,
-        contentType: ContentType.values[type],
-        streamId: m3u?.url ?? stream,
-        episodeId: episode.isEmpty ? null : episode,
-        m3uItemId: m3u?.id,
-        name: d['n'] as String? ?? '',
-        imagePath: d['i'] as String? ??
-            mine?.imagePath ??
-            await _references.image(
-                playlistId, ContentType.values[type], m3u?.id ?? stream),
-        createdAt: d['c'] is int
-            ? sources.toLocal(d['c'] as int)
-            : at,
-        updatedAt: at,
-      );
-      // Antes de guardarlo: quien lo vea ya sabe que no es de aquí.
-      SavedReceived(favorites: [
-        (row: _rowOf(saved), at: saved.createdAt, had: mine?.createdAt),
-      ]).emit();
-      await _db.restoreFavorite(saved);
-      done.add(k);
     }
     return done;
   }
@@ -558,11 +809,22 @@ class WishlistSync extends SyncCollection {
   static String keyOf(TmdbSearchResult r) => '${r.mediaType.name}|${r.id}';
   static String _wishOf(TmdbSearchResult r) => '${r.id}|${r.mediaType.name}';
 
+  final _privacy = SyncPrivacy();
+
+  /// Un título que aquí solo está en una categoría oculta, bloqueada o de
+  /// adultos no sale: su nombre lo delataría.
   @override
-  Future<SyncContents> read(SyncSources sources) async => SyncContents({
-        for (final r in await TmdbWishlistService.getItems())
+  Future<SyncContents> read(SyncSources sources) async {
+    final items = await TmdbWishlistService.getItems();
+    final private = await _privacy.wishes({
+      for (final r in items) _wishOf(r): r.title,
+    });
+    return SyncContents({
+      for (final r in items)
+        if (!private.contains(_wishOf(r)))
           keyOf(r): (at: null, data: r.toJson()),
-      });
+    });
+  }
 
   @override
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
@@ -571,26 +833,43 @@ class WishlistSync extends SyncCollection {
     final ordered = changes.entries.toList()
       ..sort((a, b) => a.value.stamp.compareTo(b.value.stamp));
     final done = <String>{};
+    // Lo que llega vivo y aquí sería privado no se crea.
+    final arriving = <String, TmdbSearchResult>{};
     for (final MapEntry(:key, :value) in ordered) {
-      final items = {
-        for (final r in await TmdbWishlistService.getItems()) keyOf(r): r,
-      };
-      final mine = items[key], data = value.data;
-      if (data == null || !value.isAlive) {
-        if (mine != null) {
-          SavedReceived(goneWishes: {_wishOf(mine)}).emit();
-          await TmdbWishlistService.remove(mine);
-        }
-      } else if (mine == null) {
-        try {
-          final wish = TmdbSearchResult.fromJson(data);
-          SavedReceived(wishes: {_wishOf(wish)}).emit();
-          await TmdbWishlistService.toggle(wish);
-        } catch (_) {
-          continue;
-        }
+      final data = value.data;
+      if (data == null || !value.isAlive) continue;
+      try {
+        arriving[key] = TmdbSearchResult.fromJson(data);
+      } catch (_) {
+        rejected.add(key);
       }
-      done.add(key);
+    }
+    final private = await _privacy.wishes({
+      for (final r in arriving.values) _wishOf(r): r.title,
+    });
+    for (final MapEntry(:key, :value) in ordered) {
+      if (rejected.contains(key)) continue;
+      try {
+        final items = {
+          for (final r in await TmdbWishlistService.getItems()) keyOf(r): r,
+        };
+        final mine = items[key], data = value.data;
+        if (data == null || !value.isAlive) {
+          if (mine != null) {
+            SavedReceived(goneWishes: {_wishOf(mine)}).emit();
+            await TmdbWishlistService.remove(mine);
+          }
+        } else if (mine == null) {
+          final wish = arriving[key]!;
+          if (!private.contains(_wishOf(wish))) {
+            SavedReceived(wishes: {_wishOf(wish)}).emit();
+            await TmdbWishlistService.toggle(wish);
+          }
+        }
+        done.add(key);
+      } catch (_) {
+        rejected.add(key);
+      }
     }
     return done;
   }
@@ -618,6 +897,18 @@ class SettingsSync extends SyncCollection {
           k: (at: null, data: {'v': v}),
     });
   }
+
+  /// Lo que otro aparato (de otra versión) publique y aquí no cruza no se
+  /// guarda ni se reenvía desde este.
+  @override
+  bool belongs(String key, SyncSources sources) =>
+      UserPreferences.driveSyncedKeys.contains(key);
+
+  /// Quien pinta con ajustes leídos al arrancar (tema, idioma) se entera.
+  static const receivedEvent = 'settings_received';
+
+  @override
+  void announce() => EventBus().emit(receivedEvent, null);
 
   @override
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {

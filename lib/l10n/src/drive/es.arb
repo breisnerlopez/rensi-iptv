@@ -188,5 +188,6 @@
   "drv_ago_now": "ahora mismo",
   "drv_ago_min": "hace {n} min",
   "drv_ago_h": "hace {n} h",
-  "drv_ago_days": "hace {n} d"
+  "drv_ago_days": "hace {n} d",
+  "drv_dev_forgetting": "Quitando el aparato de tu Drive…"
 }

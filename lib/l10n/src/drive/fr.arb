@@ -188,5 +188,6 @@
   "drv_ago_now": "à l'instant",
   "drv_ago_min": "il y a {n} min",
   "drv_ago_h": "il y a {n} h",
-  "drv_ago_days": "il y a {n} j"
+  "drv_ago_days": "il y a {n} j",
+  "drv_dev_forgetting": "Suppression de l'appareil de votre Drive…"
 }

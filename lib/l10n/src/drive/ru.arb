@@ -188,5 +188,6 @@
   "drv_ago_now": "только что",
   "drv_ago_min": "{n} мин назад",
   "drv_ago_h": "{n} ч назад",
-  "drv_ago_days": "{n} дн. назад"
+  "drv_ago_days": "{n} дн. назад",
+  "drv_dev_forgetting": "Устройство удаляется с вашего Drive…"
 }

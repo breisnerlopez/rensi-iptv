@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/favorite.dart';
+import 'package:rensi_iptv/models/tmdb_search_result.dart';
+import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
@@ -37,6 +40,8 @@ const _fast = DriveSyncTiming(
   interval: Duration(hours: 1),
   quiet: Duration(milliseconds: 40),
   quietPlaying: Duration(milliseconds: 700),
+  quietPaused: Duration(milliseconds: 40),
+  poll: Duration(hours: 1),
   quietLeaving: Duration(milliseconds: 10),
   leavingEvery: Duration(seconds: 5),
   retry: Duration(milliseconds: 40),
@@ -455,6 +460,162 @@ void main() {
       expect(await minutes('b', '2'), 40, reason: 'faltar no es borrar');
     });
 
+    Future<void> favorite(_Device d, String list, String id, String name,
+            {ContentType type = ContentType.vod}) =>
+        d.db.insertFavorite(Favorite(
+          id: '$list-${type.index}-$id',
+          playlistId: list,
+          contentType: type,
+          streamId: id,
+          name: name,
+          createdAt: clock,
+          updatedAt: clock,
+        ));
+
+    Future<void> channel(_Device d, String list, String id, String name,
+            {String category = '1'}) =>
+        d.db.customStatement(
+          'INSERT INTO live_streams (stream_id, name, stream_icon, '
+          "category_id, epg_channel_id, playlist_id) VALUES (?, ?, '', ?, '', ?)",
+          [id, name, category, list],
+        );
+
+    test('favoritos: el de una categoría bloqueada, el canal de una oculta y '
+        'el de adultos no salen a Drive ni se crean en la otra tele',
+        () async {
+      await sala.use();
+      await source('a');
+      await movie(sala, 'a', '1', 'Normal');
+      await movie(sala, 'a', '2', 'Peli con PIN', category: '7');
+      await channel(sala, 'a', '30', 'Canal escondido', category: '8');
+      await UserPreferences.setLockedCategories(['7']);
+      await UserPreferences.setHiddenCategories(['8']);
+      await favorite(sala, 'a', '1', 'Normal');
+      await favorite(sala, 'a', '2', 'Peli con PIN');
+      await favorite(sala, 'a', '30', 'Canal escondido',
+          type: ContentType.liveStream);
+      await favorite(sala, 'a', '4', 'XXX Adults only');
+      await sala.run();
+      final up = uploaded('tv-sala');
+      expect(up, contains('Normal'));
+      for (final name in ['Peli con PIN', 'Canal escondido', 'Adults']) {
+        expect(up, isNot(contains(name)), reason: name);
+      }
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      expect([for (final f in await cuarto.db.getAllFavorites()) f.name],
+          ['Normal']);
+      // En la sala siguen todos.
+      await sala.use();
+      expect(await sala.db.getAllFavorites(), hasLength(4));
+    });
+
+    test('favoritos: lo que llega y AQUÍ está bloqueado no se crea', () async {
+      await sala.use();
+      await source('a');
+      await favorite(sala, 'a', '2', 'Peli');
+      await favorite(sala, 'a', '1', 'Otra');
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await movie(cuarto, 'b', '2', 'Peli', category: '7');
+      await movie(cuarto, 'b', '1', 'Otra');
+      await UserPreferences.setLockedCategories(['7']);
+      await cuarto.run();
+      expect([for (final f in await cuarto.db.getAllFavorites()) f.name],
+          ['Otra']);
+      // Y no se reintenta en cada pasada.
+      later();
+      await cuarto.run();
+      drive.log.clear();
+      later();
+      await cuarto.run();
+      expect(count('/upload/'), 0);
+      expect(count('alt=media'), 0);
+    });
+
+    test('Mi lista: un título que aquí solo está en una categoría bloqueada '
+        'no sale, ni se crea donde lo esté', () async {
+      TmdbSearchResult wish(int id, String title) => TmdbSearchResult(
+          id: id, mediaType: TmdbMediaType.movie, title: title, voteAverage: 0);
+      Future<void> withTmdb(_Device d, String list, String id, int tmdb,
+              String category) =>
+          d.db.customStatement(
+            'INSERT INTO vod_streams (stream_id, name, stream_icon, '
+            'category_id, rating, rating5based, container_extension, '
+            "playlist_id, tmdb_id) VALUES (?, 'x', '', ?, '0', 0, 'mp4', ?, ?)",
+            [id, category, list, tmdb],
+          );
+      await sala.use();
+      await source('a');
+      await withTmdb(sala, 'a', '2', 603, '7');
+      await UserPreferences.setLockedCategories(['7']);
+      await TmdbWishlistService.toggle(wish(603, 'Secreta'));
+      await TmdbWishlistService.toggle(wish(11, 'Abierta'));
+      await sala.run();
+      expect(uploaded('tv-sala'), contains('Abierta'));
+      expect(uploaded('tv-sala'), isNot(contains('Secreta')));
+
+      // Y al revés: la manda un aparato que no la bloquea.
+      foreign('otro', content: {
+        'v': 4,
+        'records': {
+          'wishlist': {
+            'movie|603': {
+              'a': clock.millisecondsSinceEpoch,
+              'd': wish(603, 'Secreta').toJson(),
+            },
+            'movie|12': {
+              'a': clock.millisecondsSinceEpoch,
+              'd': wish(12, 'Nueva').toJson(),
+            },
+          },
+        },
+      });
+      await TmdbWishlistService.remove(wish(603, 'Secreta'));
+      later();
+      await sala.run();
+      expect({for (final r in await TmdbWishlistService.getItems()) r.title},
+          {'Abierta', 'Nueva'});
+    });
+
+    test('con algo bloqueado, lo que no está en el catálogo no sale hasta '
+        'poder clasificarlo; y no se borra en nadie', () async {
+      await sala.use();
+      await source('a');
+      await UserPreferences.setLockedCategories(['7']);
+      await watch('a', '2', 40);
+      await favorite(sala, 'a', '2', 'Sin clasificar');
+      await sala.run();
+      expect(uploaded('tv-sala'), isNot(contains('|2"')));
+      expect(uploaded('tv-sala'), isNot(contains('Sin clasificar')));
+      // Llega el catálogo: era de una categoría abierta.
+      await movie(sala, 'a', '2', 'Sin clasificar');
+      later(const Duration(minutes: 31));
+      await sala.run();
+      expect(uploaded('tv-sala'), contains('|2"'));
+      expect(uploaded('tv-sala'), contains('Sin clasificar'));
+      // Se recarga el catálogo (vacío un momento): lo subido no se retira.
+      await sala.db.customStatement('DELETE FROM vod_streams');
+      later(const Duration(minutes: 31));
+      await sala.run();
+      expect(uploaded('tv-sala'), contains('|2"'));
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      expect(await minutes('b', '2'), 40);
+    });
+
+    test('sin nada oculto ni bloqueado, lo que no está en el catálogo sale',
+        () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '2', 40);
+      await sala.run();
+      expect(uploaded('tv-sala'), contains('|2"'));
+    });
+
     test('con la app cerrada con PIN no sube ni baja nada', () async {
       await sala.use();
       await source('a');
@@ -616,6 +777,124 @@ void main() {
       later();
       await sala.run();
       expect(await minutes('a', '7'), 40);
+    });
+
+    test('un registro mal tipado en el archivo de otro se salta él solo: lo '
+        'demás llega, no hay error y se apunta a ese aparato', () async {
+      await seeded();
+      final at = clock.millisecondsSinceEpoch;
+      final src = castSourceKey(url: 'http://panel.example.org', username: 'u');
+      foreign('raro', content: {
+        'v': 4,
+        'records': {
+          'history': {
+            '$src|8': {
+              'a': at,
+              'd': {'t': 1, 'n': 'Buena', 'p': 600000, 'd': 6000000},
+            },
+            '$src|9': {
+              'a': at,
+              'd': {'t': 'uno', 'n': 7, 'p': 'mucho', 'd': [], 's': 5},
+            },
+            '$src|10': {
+              'a': at,
+              'd': {'t': 1, 'n': 12, 'p': '3', 'd': null, 's': 5, 'x': 1},
+            },
+            '$src': {'a': at, 'd': {'t': 1}},
+            '$src|%E0%A4%A': {'a': at, 'd': {'t': 1}},
+          },
+          'favorites': {
+            '$src|x|5|': {'a': at, 'd': {'n': 'Tipo absurdo'}},
+            '$src|1|5|': {'a': at, 'd': {'n': 3, 'i': 4, 'c': 'ayer'}},
+            '$src|1|6|': {'a': at, 'd': {'n': 'Buena fav'}},
+            '$src|1': {'a': at, 'd': {'n': 'Corta'}},
+          },
+          'wishlist': {
+            'movie|1': {'a': at, 'd': {'id': 'no', 'title': 4}},
+          },
+        },
+      }, marks: {'rensi_device_name': 'Raro'});
+      later();
+      await sala.run();
+      expect(sala.sync.error, isNull);
+      expect(await minutes('a', '7'), 40);
+      expect(await minutes('a', '8'), 10);
+      expect(await minutes('a', '9'), isNull);
+      expect(
+          {for (final f in await sala.db.getAllFavorites()) f.streamId},
+          containsAll(['6']));
+      expect(sala.sync.devices.firstWhere((d) => d.id == 'raro').state,
+          SyncDeviceState.damaged);
+      // Y no se queda reintentando con error.
+      later();
+      await sala.run();
+      expect(sala.sync.error, isNull);
+      expect(sala.sync.failures, 0);
+    });
+
+    test('ajustes que aquí no cruzan (volumen, decodificador…) recibidos de '
+        'otro aparato ni se aplican ni se reenvían desde este', () async {
+      await seeded();
+      final at = clock.millisecondsSinceEpoch;
+      foreign('otro', content: {
+        'v': 4,
+        'records': {
+          'settings': {
+            for (final k in [
+              'volume',
+              'video_decoder_mode',
+              'video_surface',
+              'audio_delay_ms.hdmi',
+            ])
+              k: {'a': at, 'd': {'v': 'x'}},
+            'autoplay_next': {'a': at, 'd': {'v': false}},
+          },
+        },
+      });
+      later();
+      await sala.run();
+      later();
+      await sala.run();
+      final mine = utf8.decode(fileOf('tv-sala').bytes);
+      for (final k in ['volume', 'video_decoder_mode', 'video_surface',
+          'audio_delay_ms']) {
+        expect(mine, isNot(contains(k)), reason: k);
+      }
+      expect(mine, contains('autoplay_next'));
+      final p = await SharedPreferences.getInstance();
+      expect(p.get('volume'), isNull);
+      expect(p.get('video_decoder_mode'), isNull);
+    });
+
+    test('lo que una tele quitó no vuelve porque otra, que lo vio antes, '
+        'encienda la función después', () async {
+      // El cuarto lo vio ayer, con la función apagada.
+      await cuarto.use();
+      await source('b');
+      await watch('b', '7', 20);
+      // La sala lo ve hoy, lo sube y después lo quita.
+      later(const Duration(days: 1));
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await sala.run();
+      later();
+      await WatchHistoryService().deleteWatchHistory('a', '7');
+      await sala.run();
+      // El cuarto enciende la función: su copia antigua no lo devuelve.
+      later();
+      await cuarto.run();
+      expect(await minutes('b', '7'), isNull);
+      later();
+      await sala.run();
+      expect(await minutes('a', '7'), isNull);
+      // Pero lo que vea después de aquel borrado sí cuenta.
+      later();
+      await cuarto.use();
+      await watch('b', '7', 55);
+      await cuarto.run();
+      await sala.run();
+      expect(await minutes('a', '7'), 55);
     });
 
     test('de una versión posterior: no se lee, se avisa y no se pierde nada',
@@ -929,6 +1208,139 @@ void main() {
       await until(() => syncFiles().isNotEmpty, why: 'no subió al pausar');
       await until(() => !sala.sync.isRunning);
       expect(utf8.decode(fileOf('tv-sala').bytes), contains('"p":900000'));
+    });
+
+    test('una ronda (o volver a la app) con el vídeo abierto no se lleva por '
+        'delante la subida que esperaba la pausa', () async {
+      await started(sala);
+      await source('a');
+      sala.busy = true;
+      await watch('a', '7', 40);
+      EventBus().emit('history_changed', null);
+      await wait(100);
+      expect(await sala.sync.run(), isFalse);
+      sala.sync.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await wait(100);
+      expect(await sala.sync.run(), isFalse);
+      await until(() => syncFiles().isNotEmpty, why: 'se perdió la subida');
+      await until(() => !sala.sync.isRunning);
+      expect(utf8.decode(fileOf('tv-sala').bytes), contains('"p":2400000'));
+    });
+
+    test('tampoco se lleva el reintento tras un fallo de red', () async {
+      await started(sala);
+      await source('a');
+      sala.busy = true;
+      await watch('a', '7', 40);
+      for (var i = 0; i < 4; i++) {
+        drive.failures.add(('/drive/v3/files', FakeResponse(0, const [])));
+      }
+      expect(await sala.sync.run(force: true), isFalse);
+      expect(sala.sync.error, DriveError.offline);
+      expect(await sala.sync.run(), isFalse);
+      await until(() => syncFiles().isNotEmpty, why: 'se perdió el reintento');
+    });
+
+    test('al PAUSAR sube ya, sin la calma larga del reproductor', () async {
+      await started(sala);
+      await source('a');
+      sala.busy = true;
+      await watch('a', '7', 40);
+      EventBus().emit('history_changed', null);
+      EventBus().emit(DriveSync.pausedEvent, null);
+      final sw = Stopwatch()..start();
+      await until(() => syncFiles().isNotEmpty, why: 'no subió al pausar');
+      expect(sw.elapsedMilliseconds, lessThan(600),
+          reason: 'esperó la calma de reproducir (700 ms)');
+      // Una pausa sin nada nuevo que contar no gasta una pasada.
+      await until(() => !sala.sync.isRunning);
+      final runs = count('GET /drive/v3/files');
+      EventBus().emit(DriveSync.pausedEvent, null);
+      await wait(150);
+      expect(count('GET /drive/v3/files'), runs);
+    });
+
+    test('pausar en una tele → está en la otra en menos de un minuto (a '
+        'escala 1:20: las mismas reglas con las esperas de fábrica ÷ 20)',
+        () async {
+      const factory = DriveSyncTiming();
+      expect(factory.quietPaused + factory.poll,
+          lessThanOrEqualTo(const Duration(seconds: 50)),
+          reason: 'quedan 10 s para guardar, subir y bajar');
+      Duration scaled(Duration d) => d ~/ 20;
+      final timing = DriveSyncTiming(
+        start: const Duration(hours: 1),
+        interval: const Duration(hours: 1),
+        poll: scaled(factory.poll),
+        quiet: scaled(factory.quiet),
+        quietPlaying: scaled(factory.quietPlaying),
+        quietPaused: scaled(factory.quietPaused),
+      );
+      // El cuarto ya está al día y a la vista, sin reproducir nada.
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      // La sala ve algo y pausa.
+      sala.timing = timing;
+      await sala.use();
+      await source('a');
+      sala.sync.start();
+      sala.busy = true;
+      await watch('a', '7', 40);
+      final sw = Stopwatch()..start();
+      EventBus().emit('history_changed', null);
+      EventBus().emit(DriveSync.pausedEvent, null);
+      await until(() => syncFiles().any(
+          (f) => utf8.decode(f.bytes).contains('"p":2400000')));
+      final up = sw.elapsedMilliseconds;
+      sala.sync.stop();
+      await until(() => !sala.sync.isRunning);
+      // El cuarto, en el peor caso: su ronda acaba de pasar.
+      cuarto.timing = timing;
+      await cuarto.use();
+      cuarto.sync.start();
+      addTearDown(cuarto.sync.stop);
+      sw
+        ..reset()
+        ..start();
+      while (await minutes('b', '7') == null &&
+          sw.elapsedMilliseconds < 5000) {
+        await wait(10);
+      }
+      final down = sw.elapsedMilliseconds;
+      expect(await minutes('b', '7'), 40);
+      expect(up + down, lessThan(60000 ~/ 20),
+          reason: 'subir $up ms + bajar $down ms, a escala 1:20');
+    });
+
+    test('a la vista y sin reproducir pregunta en cada ronda corta; con un '
+        'vídeo abierto o en segundo plano, no', () async {
+      sala.timing = const DriveSyncTiming(
+        start: Duration(hours: 1),
+        interval: Duration(hours: 1),
+        poll: Duration(milliseconds: 60),
+      );
+      await sala.use();
+      await source('a');
+      await sala.sync.run();
+      sala.sync.start();
+      addTearDown(sala.sync.stop);
+      drive.log.clear();
+      await until(() => count('GET /drive/v3/files') >= 3);
+      expect(count('/upload/'), 0, reason: 'en reposo solo consulta');
+      expect(count('alt=media'), 0);
+      sala.busy = true;
+      await until(() => !sala.sync.isRunning);
+      drive.log.clear();
+      await wait(250);
+      expect(drive.log, isEmpty, reason: 'reproduciendo no baja');
+      sala.busy = false;
+      sala.sync.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await until(() => !sala.sync.isRunning);
+      await wait(80);
+      drive.log.clear();
+      await wait(250);
+      expect(drive.log, isEmpty, reason: 'en segundo plano va a la ronda larga');
     });
 
     test('la ronda periódica sigue sin molestar con un vídeo en marcha',

@@ -188,5 +188,6 @@
   "drv_ago_now": "gerade eben",
   "drv_ago_min": "vor {n} Min.",
   "drv_ago_h": "vor {n} Std.",
-  "drv_ago_days": "vor {n} T."
+  "drv_ago_days": "vor {n} T.",
+  "drv_dev_forgetting": "Gerät wird aus deinem Drive entfernt…"
 }
