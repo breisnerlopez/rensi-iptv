@@ -59,6 +59,38 @@ class FakeTvBox {
   int connects = 0;
   int _issued = 0;
 
+  /// Esta TV sabe pasar a otra lo que se ve (`handoff.targets`/`handoff.send`,
+  /// de las pantallas de TV). [targets]: las que ve; [sendCode]: cómo acaba.
+  void knowsHandoffSend(List<(String, String)> targets,
+      {String sendCode = 'moved'}) {
+    registry
+      ..register(AppCommand(
+        name: 'handoff.targets',
+        roles: CommandRoles.members,
+        mutates: false,
+        run: (c, a) => targets.isEmpty
+            ? const CommandResult.error('none')
+            : CommandResult.ok({
+                'items': [
+                  for (final (id, name) in targets) {'id': id, 'name': name}
+                ],
+              }),
+      ))
+      ..register(AppCommand(
+        name: 'handoff.send',
+        roles: CommandRoles.members,
+        args: const {'id': CommandArg(ArgType.string, required: true, max: 16)},
+        run: (c, a) {
+          sent.add(a['id'] as String);
+          if (sendCode != 'moved') return CommandResult.error(sendCode);
+          app.player.on = false;
+          return const CommandResult.ok({'code': 'moved'});
+        },
+      ));
+  }
+
+  final sent = <String>[];
+
   List<String> callsOf(String name) =>
       [for (final c in calls) if (c.$1 == name) '${c.$2}'];
 
@@ -88,7 +120,7 @@ class FakeTvBox {
   }
 
   Future<void> publishText() => registry.events
-      .publish(HubTopic.text, (_) => textStateOf(app.field?.target));
+      .publish(HubTopic.text, (c) => textStateOf(app.field?.target, c.role));
 
   Future<void> publishPlayer() =>
       registry.events.publish(HubTopic.player, (c) async {

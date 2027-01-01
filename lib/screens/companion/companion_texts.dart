@@ -10,9 +10,14 @@ import '../../widgets/player/controls/track_labels.dart'
     show channelsLabel, codecLabel, formatClock, languageName;
 
 /// Por qué no se pudo hacer lo pedido. [forBack]: la orden era «Atrás».
+///
+/// [forKey]: la orden era una tecla o escribir (ahí `busy` es «la TV está
+/// preguntando algo», no «otro está abriendo»).
 String companionError(AppLocalizations loc, String? code,
-        {bool forBack = false}) =>
+        {bool forBack = false, bool forKey = false}) =>
     switch (code) {
+      HandoffCode.busy when forKey || forBack => loc.mtv_err_tv_asking,
+      CompanionCode.atRoot => loc.mtv_err_at_root,
       CompanionLocal.unreachable ||
       CompanionLocal.timeout =>
         loc.mtv_err_unreachable,
@@ -41,7 +46,8 @@ String companionError(AppLocalizations loc, String? code,
 /// Cómo acabó «Pasar a la otra TV».
 String companionMoveResult(AppLocalizations loc, String code, String device) =>
     switch (code) {
-      HandoffCode.opened => loc.mtv_moved(device),
+      HandoffCode.opened || CompanionLocal.moved => loc.mtv_moved(device),
+      HandoffCode.busy => loc.mtv_err_busy,
       HandoffCode.parental => loc.mtv_move_parental(device),
       HandoffCode.noSource ||
       HandoffCode.otherSource ||

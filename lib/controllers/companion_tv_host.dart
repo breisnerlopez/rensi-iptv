@@ -22,6 +22,7 @@ import '../repositories/favorites_repository.dart';
 import '../repositories/search_repository.dart';
 import '../services/app_lock.dart';
 import '../services/app_navigator.dart';
+import '../services/app_state.dart';
 import '../services/cast/cast_handoff.dart';
 import '../services/cast/cast_privacy.dart';
 import '../services/commands/app_commands.dart';
@@ -55,13 +56,18 @@ void registerCompanionArea() {
   CastReceiverRuntime.areas.add(CommandArea(
     CompanionCommands.names,
     () => appCompanionCommands(
-        enabled: () => CastReceiverRuntime.instance.companionOn),
+        enabled: () => (_started ?? CastReceiverRuntime.instance).companionOn),
   ));
-  CastReceiverRuntime.beforeStart.add((runtime) => defineCompanionTopics(
-      AppCommands.instance.events,
-      enabled: () => runtime.companionOn));
+  CastReceiverRuntime.beforeStart.add((runtime) {
+    _started = runtime;
+    defineCompanionTopics(AppCommands.instance.events,
+        enabled: () => runtime.companionOn);
+  });
   publishTextChanges();
 }
+
+/// El receptor que arrancó (en la app, el único que hay).
+CastReceiverRuntime? _started;
 
 /// Quién escucha los avisos del compañero (el campo con foco y la pantalla):
 /// quien puede manejar, y solo con «Conectar el móvil» encendido. Se mira al
@@ -84,7 +90,10 @@ void publishTextChanges({AppCommands? commands}) {
       final events = (commands ?? AppCommands.instance).events;
       if (!events.hasSubscribers(HubTopic.text)) return;
       unawaited(events.publish(
-          HubTopic.text, (_) => textStateOf(RemoteTextTargets.current)));
+          HubTopic.text,
+          // A cada uno lo que puede ver: el contenido solo si el campo tiene
+          // eco y su papel lo permite (text_commands.dart, textEchoes).
+          (c) => textStateOf(RemoteTextTargets.current, c.role)));
     });
   }
 
@@ -131,6 +140,9 @@ void stopPublishingTextChanges() {
 /// interruptor de Ajustes.
 List<AppCommand> appCompanionCommands({bool Function()? enabled}) {
   RemoteTextTargets.fallback ??= focusedTextTarget;
+  if (!TvOnlyPrompts.checks.contains(_dialogCheck)) {
+    TvOnlyPrompts.checks.add(_dialogCheck);
+  }
   return companionCommands(
     CompanionHosts(
       text: () => RemoteTextTargets.current,
@@ -143,6 +155,8 @@ List<AppCommand> appCompanionCommands({bool Function()? enabled}) {
     locked: () => AppLock.locked.value,
   );
 }
+
+bool _dialogCheck() => tvDialogOnTop();
 
 // ── Texto ───────────────────────────────────────────────────────────────────
 
@@ -190,9 +204,28 @@ RemoteTextTarget? focusedTextTarget() {
                 ? RemoteTextKind.number
                 : RemoteTextKind.text,
     identity: field,
+    // Un campo que ninguna pantalla apuntó: no se sabe qué guarda (el usuario
+    // de una lista, su dirección…), así que su contenido no sale. Quien quiera
+    // eco lo apunta con RemoteTextTargets.push.
+    echo: false,
     secret: field.widget.obscureText ||
         type == TextInputType.visiblePassword,
   );
+}
+
+/// Hay un diálogo encima de todo. En esta app un diálogo es una pregunta al
+/// que está delante de la TV («¿Recibir la configuración?», el PIN parental,
+/// «¿Sigues ahí?», el código para emparejar, «¿Borrar…?»): no la contesta
+/// nadie desde fuera. Hojas y menús (que no preguntan) sí se recorren.
+bool tvDialogOnTop([NavigatorState? navigator]) {
+  final nav = navigator ?? appNavigatorKey.currentState;
+  if (nav == null) return false;
+  Route<Object?>? top;
+  nav.popUntil((r) {
+    top = r;
+    return true;
+  });
+  return top is RawDialogRoute;
 }
 
 // ── Teclas ──────────────────────────────────────────────────────────────────
@@ -217,6 +250,13 @@ class AppNavHost implements NavHost {
       return true;
     });
     return top is! PopupRoute;
+  }
+
+  @override
+  bool get backLeavesApp {
+    if (PlayerState.isPlayerActive) return false;
+    final nav = appNavigatorKey.currentState;
+    return nav != null && !nav.canPop();
   }
 
   @override
@@ -316,18 +356,35 @@ class _Catalog {
   }
 }
 
+/// El único paso por el que una orden de fuera hace preguntar al proveedor:
+/// los episodios de una serie que esta TV aún no abrió. Sin `forceRefresh`:
+/// si ya están guardados, no se pregunta.
+final appProviderGate = ProviderGate((key) async {
+  final seriesId = key.substring(key.indexOf('\n') + 1);
+  final info = await AppState.xtreamCodeRepository
+      ?.getSeriesInfo(seriesId)
+      .timeout(const Duration(seconds: 8));
+  return info != null;
+});
+
 class AppSearchHost implements SearchHost {
   AppSearchHost({
     HandoffCatalog catalog = const HandoffCatalog(),
     NavigatorState? Function()? navigator,
     HandoffHost? handoff,
+    ProviderGate? provider,
   })  : _c = _Catalog(catalog),
+        _provider = provider ?? appProviderGate,
         _handoff = handoff,
         _navigator = navigator ?? (() => appNavigatorKey.currentState);
 
   final _Catalog _c;
+  final ProviderGate _provider;
   final HandoffHost? _handoff;
   final NavigatorState? Function() _navigator;
+
+  /// Por lista: la misma serie en otra lista es otra pregunta.
+  String _gateKey(String seriesId) => '${_c.active?.id ?? ''}\n$seriesId';
 
   @override
   Future<SearchPage?> search(
@@ -362,15 +419,16 @@ class AppSearchHost implements SearchHost {
   }
 
   @override
-  Future<List<CatalogEntry>?> episodes(ShowKey show) async {
+  Future<List<CatalogEntry>?> episodes(ShowKey show,
+      {String session = ''}) async {
     final list = _c.active;
     final series = await _c.showItem(show);
     if (list == null || series == null) return null;
     final db = _c.catalog.db;
     var all = await db.getEpisodesBySeriesId(show.id, list.id);
     // Una serie que aquí nunca se abrió: sus episodios se piden al proveedor
-    // con la cuenta de ESTE aparato.
-    if (all.isEmpty && await _c.catalog.fetchSeries(show.id)) {
+    // con la cuenta de ESTE aparato, por el paso con tope.
+    if (all.isEmpty && await _provider.ask(_gateKey(show.id), session: session)) {
       all = await db.getEpisodesBySeriesId(show.id, list.id);
     }
     return [
@@ -400,12 +458,27 @@ class AppSearchHost implements SearchHost {
     required int posMs,
     required String Function(String url) urlKey,
     String from = '',
-  }) =>
-      // El mismo camino que «Enviar a…» entre TV: resuelve con la lista de
-      // aquí, respeta el control parental y el bloqueo, cierra lo que hubiera
-      // (una sola conexión) y avisa en pantalla de quién lo manda.
-      (_handoff ?? AppHandoffHost.instance)
-          .open(ref, posMs: posMs, urlKey: urlKey, from: from);
+    String session = '',
+  }) async {
+    // Un episodio que esta TV no conoce (de una serie sin abrir aquí, o
+    // inventado): antes de que abrirlo haga preguntar al proveedor, se
+    // pregunta por el paso con tope; si ni así existe, no se abre.
+    if (ref.contentType == 'series' && ref.seriesId.isNotEmpty) {
+      var known = await resolveHandoff(ref, urlKey, catalog: _c.catalog);
+      if (known.code == HandoffCode.notFound) {
+        if (!await _provider.ask(_gateKey(ref.seriesId), session: session)) {
+          return CompanionCode.notFound;
+        }
+        known = await resolveHandoff(ref, urlKey, catalog: _c.catalog);
+        if (known.code == HandoffCode.notFound) return CompanionCode.notFound;
+      }
+    }
+    // El mismo camino que «Enviar a…» entre TV: resuelve con la lista de
+    // aquí, respeta el control parental y el bloqueo, cierra lo que hubiera
+    // (una sola conexión) y avisa en pantalla de quién lo manda.
+    return (_handoff ?? AppHandoffHost.instance)
+        .open(ref, posMs: posMs, urlKey: urlKey, from: from);
+  }
 
   @override
   Future<String> showDetail(

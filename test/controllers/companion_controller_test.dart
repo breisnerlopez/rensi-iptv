@@ -281,6 +281,44 @@ void main() {
       expect(salon.app.nav.pressed, ['down']);
     });
 
+    test('un «no» de la TV no es una caída: ni reconecta ni repite',
+        () async {
+      salon.app.catalog.watchCode = HandoffCode.rejected;
+      final connects = salon.connects;
+      final phases = <CompanionPhase>[];
+      c.addListener(() => phases.add(c.phase));
+      final r = await c.watch(TvEntry.fromWire({
+        'kind': 'vod',
+        'ref': movieRef().toJson(),
+        'title': 'Dune',
+      })!);
+      expect(r.error, HandoffCode.rejected);
+      expect(phases, isNot(contains(CompanionPhase.reconnecting)));
+      expect(salon.connects, connects);
+      expect(salon.callsOf(SearchCommands.watch), hasLength(1));
+    });
+
+    test('con los tiempos de la app, la TV apagada se nota en 5 s como mucho',
+        () async {
+      // 1,5 s entre comprobaciones + 2 s de plazo: también con avisos de la TV.
+      final real = CompanionController(
+        discover: net.discover,
+        newClient: net.hub,
+        memory: net.memory,
+        isOnWifi: () async => true,
+      );
+      expect(real.pollEvery + real.fastReply,
+          lessThanOrEqualTo(const Duration(seconds: 5)));
+      await real.start();
+      await until(() => salon.registry.events.hasSubscribers('text'));
+      final watch = Stopwatch()..start();
+      salon.sleep();
+      await until(() => real.phase == CompanionPhase.problem,
+          within: const Duration(seconds: 5), why: 'notar la caída');
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      real.dispose();
+    });
+
     test('la TV se apaga: lo dice en menos de 5 s y nada se queda colgado',
         () async {
       final watch = Stopwatch()..start();
@@ -368,6 +406,41 @@ void main() {
       expect(c.text, isNull);
     });
 
+    test('un campo que la TV no cuenta: se escribe a ciegas y no se pisa',
+        () async {
+      salon.app.field =
+          FakeField(label: 'Usuario', kind: RemoteTextKind.text, echo: false)
+            ..value = 'lo-que-habia';
+      await c.refresh();
+      expect(c.text!.echo, isFalse);
+      expect(c.text!.secret, isFalse);
+      expect(c.text!.value, '');
+      c.type('nuevo');
+      await until(() => !c.typingPending);
+      expect(salon.app.field!.value, 'nuevo');
+      expect(c.typeError, isNull);
+    });
+
+    test('la TV está preguntando algo: escribir y las teclas dicen «busy»',
+        () async {
+      final asking = TvOnlyPrompts.enter('prueba');
+      addTearDown(() => TvOnlyPrompts.leave(asking));
+      expect((await c.key('ok')).error, HandoffCode.busy);
+      c.type('x');
+      await until(() => c.typeError != null);
+      expect(c.typeError, HandoffCode.busy);
+      expect(c.phase, CompanionPhase.ready);
+    });
+
+    test('recorte de la TV: el móvil se queda con lo que cupo', () async {
+      salon.app.field = FakeField(label: 'Buscar', maxLength: 4);
+      await c.refresh();
+      c.type('dunes de arena');
+      await until(() => !c.typingPending);
+      expect(salon.app.field!.value, 'dune');
+      expect(c.text!.value, 'dune');
+    });
+
     test('lo escrito en la TV con su mando llega al móvil', () async {
       final before = c.textRevision;
       salon.app.field!.value = 'desde el mando';
@@ -410,7 +483,7 @@ void main() {
               return const CommandResult.error(CommandError.rate);
             }
             salon.app.field!.value = a['value'] as String;
-            return CommandResult.ok({'value': a['value']});
+            return CommandResult.ok({'len': (a['value'] as String).length});
           },
         ));
       c.type('despacio');
@@ -744,6 +817,55 @@ void main() {
       expect(await c.moveTo(salon.asDevice), CompanionLocal.sameTv);
       salon.app.player.on = false;
       expect(await c.moveTo(c.otherTvs.single), CompanionCode.nothing);
+    });
+
+    test('si la TV sabe pasarlo ella, lo hace ella (vale para M3U)',
+        () async {
+      expect(await c.moveTargets(), isNull,
+          reason: 'esta TV no sabe: queda el camino del móvil');
+      salon.knowsHandoffSend([('0123456789abcdef', 'Dormitorio')]);
+      // Una lista M3U: el móvil solo no podría.
+      salon.app.player.nowRef = HandoffRef(
+          contentType: 'vod', urlKey: 'k' * 43, title: 'Suelto', source: source);
+      final targets = (await c.moveTargets())!;
+      expect(targets.single.name, 'Dormitorio');
+      expect(await c.moveVia(targets.single), CompanionLocal.moved);
+      expect(salon.sent, ['0123456789abcdef']);
+      expect(dormitorio.connects, 0, reason: 'el móvil no habla con la otra');
+      expect(c.tvName, 'Salón');
+      await until(() => c.player == null, why: 'aquí dejó de verse');
+    });
+
+    test('pasar por la TV: sin otras TV, y cada motivo de que no se pueda',
+        () async {
+      salon.knowsHandoffSend([]);
+      expect(await c.moveTargets(), isEmpty);
+      for (final code in [
+        'no_source', 'parental', 'unreachable', 'failed', 'cannot_move', //
+        'nothing', 'busy',
+      ]) {
+        final tv = FakeTvBox('Salón', 'tv-$code')
+          ..knowsHandoffSend([('0123456789abcdef', 'Dormitorio')],
+              sendCode: code);
+        final n = FakeNetwork([tv]);
+        await n.trust.save(tv.id, tv.issue(), name: tv.name);
+        n.memory.device = tv.asDevice;
+        final other = n.controller();
+        await other.start();
+        final target = (await other.moveTargets())!.single;
+        expect(await other.moveVia(target), code);
+        expect(other.phase, CompanionPhase.ready, reason: code);
+        other.dispose();
+      }
+    });
+
+    test('ids que no son los de la TV no se ofrecen', () async {
+      salon.knowsHandoffSend([
+        ('192.0.2.7', 'Con dirección'),
+        ('0123456789abcdef', 'Buena'),
+        ('ABCDEF0123456789', 'Mayúsculas'),
+      ]);
+      expect((await c.moveTargets())!.map((t) => t.name), ['Buena']);
     });
 
     test('cambiar de TV desde la lista', () async {

@@ -248,6 +248,55 @@ void main() {
       expect(rig.salon.app.field!.value, 'sk-nueva');
     });
 
+    testWidgets('un campo que la TV no cuenta (el usuario de una lista): se '
+        'dice, y se escribe a la vista', (tester) async {
+      rig.salon.app.field = FakeField(
+          label: 'Usuario',
+          kind: RemoteTextKind.text,
+          echo: false,
+          value: 'lo-que-habia');
+      await ready(tester);
+      final field = tester.widget<TextField>(k('companion:write:field'));
+      expect(field.controller!.text, '');
+      expect(field.obscureText, isFalse);
+      expect(
+          find.text('La TV no enseña lo que ya había en este campo: escribe '
+              'el texto entero.'),
+          findsOneWidget);
+      expect(find.textContaining('lo-que-habia'), findsNothing);
+      await tester.enterText(k('companion:write:field'), 'nuevo');
+      await settle(tester);
+      expect(rig.salon.app.field!.value, 'nuevo');
+      // El sondeo no borra lo que se está escribiendo.
+      await settle(tester, 4000);
+      expect(
+          tester
+              .widget<TextField>(k('companion:write:field'))
+              .controller!
+              .text,
+          'nuevo');
+    });
+
+    testWidgets('la TV pregunta algo a quien está delante: se explica',
+        (tester) async {
+      await ready(tester);
+      final asking = TvOnlyPrompts.enter('prueba');
+      addTearDown(() => TvOnlyPrompts.leave(asking));
+      await tester.enterText(k('companion:write:field'), 'x');
+      await settle(tester);
+      expect(
+          find.text('La TV está preguntando algo. Contéstalo con su mando.'),
+          findsOneWidget);
+      await tester.tap(k('companion:tab:remote'));
+      await tester.pump();
+      await tester.tap(k('companion:key:ok'));
+      await settle(tester);
+      expect(rig.salon.app.nav.pressed, isEmpty);
+      expect(
+          find.text('La TV está preguntando algo. Contéstalo con su mando.'),
+          findsWidgets);
+    });
+
     testWidgets('lo escrito en la TV con el mando aparece en el móvil',
         (tester) async {
       await ready(tester);
@@ -453,6 +502,19 @@ void main() {
           find.text(
               'Atrás no saca del vídeo. Para dejar de ver, usa el botón de detener.'),
           findsOneWidget);
+    });
+
+    testWidgets('Atrás en la primera pantalla no saca de la app: lo dice',
+        (tester) async {
+      await ready(tester, field: false);
+      rig.salon.app.nav.atRoot = true;
+      await tester.tap(k('companion:tab:remote'));
+      await tester.pump();
+      await tester.ensureVisible(k('companion:key:back'));
+      await tester.tap(k('companion:key:back'));
+      await settle(tester);
+      expect(rig.salon.app.nav.pressed, isEmpty);
+      expect(find.text('Ya estás en el inicio.'), findsOneWidget);
     });
 
     testWidgets('en árabe la cruceta no se da la vuelta', (tester) async {
@@ -671,6 +733,40 @@ void main() {
       await settle(tester, 1200);
       expect(rig.c.tvName, 'Salón');
       expect(k('companion:now'), findsOneWidget);
+    });
+
+    testWidgets('si la TV sabe pasarlo ella, se le pide a ella',
+        (tester) async {
+      rig.salon.knowsHandoffSend([
+        ('0123456789abcdef', 'Dormitorio'),
+        ('fedcba9876543210', 'Cocina'),
+      ]);
+      await playingOnSalon(tester);
+      await tester.tap(k('companion:now:open'));
+      await settle(tester);
+      await tester.ensureVisible(k('companion:option:move'));
+      await tester.tap(k('companion:option:move'));
+      await settle(tester);
+      expect(find.text('¿A qué TV lo pasas?'), findsOneWidget);
+      await tester.tap(find.text('Cocina'));
+      await settle(tester, 1200);
+      expect(rig.salon.sent, ['fedcba9876543210']);
+      expect(rig.dormitorio.connects, 0);
+      expect(find.text('Ya está en Cocina'), findsOneWidget);
+      expect(rig.c.tvName, 'Salón');
+    });
+
+    testWidgets('la TV lo intenta y la otra no tiene la lista', (tester) async {
+      rig.salon.knowsHandoffSend([('0123456789abcdef', 'Dormitorio')],
+          sendCode: 'no_source');
+      await playingOnSalon(tester);
+      await tester.tap(k('companion:now:open'));
+      await settle(tester);
+      await tester.ensureVisible(k('companion:option:move'));
+      await tester.tap(k('companion:option:move'));
+      await settle(tester, 1200);
+      expect(find.text('Dormitorio no tiene esta lista.'), findsOneWidget);
+      expect(k('companion:now'), findsOneWidget, reason: 'aquí sigue');
     });
 
     testWidgets('sin otra TV encendida lo dice', (tester) async {

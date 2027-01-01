@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/companion_controller.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/services/commands/areas/companion_commands.dart';
 
 import 'companion_harness.dart';
 
@@ -94,6 +95,13 @@ void main() {
             label: 'Clave del asistente de inteligencia artificial',
             secret: true));
     check('escribir clave');
+    rig = await open(
+        before: (r) => r.salon.app.field = FakeField(
+            label: 'Dirección del servidor de la lista',
+            kind: RemoteTextKind.url,
+            echo: false));
+    expect(k('companion:write:blind'), findsOneWidget);
+    check('escribir a ciegas');
 
     // Buscar.
     rig = await open(before: (r) => r.salon.app.field = null);

@@ -79,7 +79,7 @@ void main() {
     for (final v in ['d', 'du', 'dun', 'dune']) {
       final r = await c.call(TextCommands.set, {'value': v});
       expect(r['ok'], isTrue);
-      expect((r['r'] as Map)['value'], v);
+      expect(r['r'], {'len': v.length}, reason: 'lo escrito no vuelve');
     }
     expect(tv.app.field!.value, 'dune');
     expect(tv.app.field!.writers.toSet(), {'Pixel de prueba'});

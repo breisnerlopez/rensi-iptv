@@ -78,8 +78,9 @@ class _CompanionWriteTabState extends State<CompanionWriteTab> {
       return;
     }
     if (c.typingPending) return;
-    if (field.secret) {
-      // De una clave la TV no devuelve el contenido: se empieza de cero.
+    if (!field.echo) {
+      // De una clave (o de un campo que la TV no cuenta) no vuelve el
+      // contenido: se empieza de cero y no se pisa lo que se escribe aquí.
       if (force) _text.clear();
       return;
     }
@@ -129,7 +130,9 @@ class _CompanionWriteTabState extends State<CompanionWriteTab> {
     if (!mounted) return;
     setState(() => _submitting = false);
     companionSay(
-        context, r.ok ? loc.mtv_write_submitted : companionError(loc, r.error),
+        context, r.ok
+            ? loc.mtv_write_submitted
+            : companionError(loc, r.error, forKey: true),
         error: !r.ok);
   }
 
@@ -219,9 +222,10 @@ class _CompanionWriteTabState extends State<CompanionWriteTab> {
         ),
         const SizedBox(height: RensiSpace.s3),
         input,
-        if (field.secret) ...[
+        if (field.secret || !field.echo) ...[
           const SizedBox(height: RensiSpace.s2),
-          Text(loc.mtv_write_secret,
+          Text(field.secret ? loc.mtv_write_secret : loc.mtv_write_blind,
+              key: const ValueKey('companion:write:blind'),
               style: t.caption.copyWith(color: colors.text2)),
         ],
         if (error != null) ...[
@@ -229,7 +233,9 @@ class _CompanionWriteTabState extends State<CompanionWriteTab> {
           Semantics(
             liveRegion: true,
             child: Text(
-              waiting ? loc.mtv_write_waiting : companionError(loc, error),
+              waiting
+                  ? loc.mtv_write_waiting
+                  : companionError(loc, error, forKey: true),
               key: const ValueKey('companion:write:error'),
               style: t.caption.copyWith(color: colors.errorText),
             ),

@@ -72,6 +72,9 @@ abstract final class CompanionLocal {
   /// Esa lista no permite pasar lo que se ve a otra TV.
   static const cannotMove = 'cannot_move';
 
+  /// La TV pasó a otra lo que se veía (`handoff.send`).
+  static const moved = 'moved';
+
   /// No hay otra TV a la que pasar.
   static const noOtherTv = 'no_other_tv';
 
@@ -522,10 +525,11 @@ class CompanionController extends ChangeNotifier {
     }
   }
 
+  /// La TV no contestó. Un «no» suyo (`rejected`: lo dijeron con el mando)
+  /// es una respuesta, no una caída.
   static bool _lost(TvReply r) =>
       r.error == CompanionLocal.unreachable ||
-      r.error == CompanionLocal.timeout ||
-      r.error == HandoffCode.rejected;
+      r.error == CompanionLocal.timeout;
 
   /// Pide [name] a la TV. No lanza. Si la TV no contesta intenta recuperar la
   /// conexión y, con [repeatable], repite la orden una vez.
@@ -538,6 +542,7 @@ class CompanionController extends ChangeNotifier {
     Map<String, dynamic> args = const {},
     bool repeatable = false,
     bool slow = false,
+    Duration? within,
   ]) async {
     final client = _client;
     if (client == null || _phase == CompanionPhase.problem) {
@@ -547,13 +552,13 @@ class CompanionController extends ChangeNotifier {
       if (!await (_reconnecting ?? Future.value(false))) {
         return const TvReply.error(CompanionLocal.unreachable);
       }
-      return send(name, args, repeatable, slow);
+      return send(name, args, repeatable, slow, within);
     }
     if (_phase != CompanionPhase.ready) {
       return const TvReply.error(CompanionLocal.unreachable);
     }
-    final within = slow ? slowReply : fastReply;
-    final reply = await _call(client, name, args, within);
+    final wait = within ?? (slow ? slowReply : fastReply);
+    final reply = await _call(client, name, args, wait);
     if (!_lost(reply) || _disposed) return _seen(reply);
     if (!identical(client, _client)) {
       return const TvReply.error(CompanionLocal.unreachable);
@@ -564,7 +569,7 @@ class CompanionController extends ChangeNotifier {
     if (!repeatable) return const TvReply.error(CompanionLocal.timeout);
     final again = _client;
     if (again == null) return const TvReply.error(CompanionLocal.unreachable);
-    return _seen(await _call(again, name, args, within));
+    return _seen(await _call(again, name, args, wait));
   }
 
   /// Lo que una respuesta cualquiera enseña del estado de la TV.
@@ -651,9 +656,9 @@ class CompanionController extends ChangeNotifier {
       _poller?.cancel();
       _poller = null;
     } else {
-      // Con avisos de la TV basta con comprobar de vez en cuando que sigue ahí.
-      _poller ??= Timer.periodic(_subscribed ? pollEvery * 3 : pollEvery,
-          (_) => unawaited(_poll()));
+      // Siempre a este ritmo: es también lo que descubre que la TV se apagó
+      // (como mucho [pollEvery] + [fastReply] después).
+      _poller ??= Timer.periodic(pollEvery, (_) => unawaited(_poll()));
     }
   }
 
@@ -673,6 +678,8 @@ class CompanionController extends ChangeNotifier {
     return _polling ??= _doPoll().whenComplete(() => _polling = null);
   }
 
+  int _polls = 0;
+
   Future<void> _doPoll() async {
     {
       var changed = false;
@@ -684,7 +691,9 @@ class CompanionController extends ChangeNotifier {
         changed = _takePlayer(null);
       }
       // Mientras se escribe manda el móvil: no se pisa con lo que diga la TV.
-      if (!_typingNow) {
+      // Con avisos de la TV, el campo solo se repasa de vez en cuando.
+      final textDue = !_subscribed || !_textKnown || _polls++ % 3 == 0;
+      if (textDue && !_typingNow) {
         final text = await send(TextCommands.state, const {}, true);
         if (text.ok && !_typingNow) {
           changed = _takeText(text.data, fromTv: true) || changed;
@@ -805,15 +814,12 @@ class CompanionController extends ChangeNotifier {
     if (reply.ok) {
       _typeError = null;
       final old = _text;
-      if (old != null && !old.secret) {
-        _text = TvTextField(
-          label: old.label,
-          kind: old.kind,
-          secret: old.secret,
-          value: wireValue(reply.data) ?? value,
-          maxLength: old.maxLength,
-          canSubmit: old.canSubmit,
-        );
+      if (old != null && old.echo) {
+        // La TV no devuelve lo escrito: dice cuánto quedó tras recortar.
+        final len = reply.data['len'];
+        _text = old.withValue(len is int && len >= 0 && len < value.length
+            ? value.substring(0, len)
+            : value);
       }
     } else if (reply.error == CommandError.rate) {
       // El freno de la TV: se espera y se manda lo último.
@@ -836,9 +842,6 @@ class CompanionController extends ChangeNotifier {
     }
     if (_pendingText != null && _phase == CompanionPhase.ready) _pumpText();
   }
-
-  static String? wireValue(Map<String, dynamic> data) =>
-      data['value'] is String ? data['value'] as String : null;
 
   /// «Intro» en el campo de la TV, después de que llegue lo escrito.
   Future<TvReply> submitText() async {
@@ -1036,6 +1039,38 @@ class CompanionController extends ChangeNotifier {
             ? HandoffCode.unsupported
             : CompanionLocal.unreachable;
     }
+  }
+
+  /// Las TV a las que ESTA TV puede pasar lo que se ve (lo hace ella, con su
+  /// lista: vale también para listas M3U). null = esta TV no sabe hacerlo o
+  /// lo tiene apagado: queda [moveTo].
+  Future<List<TvTarget>?> moveTargets() async {
+    final r = await send('handoff.targets', const {}, true);
+    if (r.ok) return TvTarget.listFromWire(r.data['items']);
+    return switch (r.error) {
+      'none' => const [],
+      CommandError.unknown || CommandError.off || CommandError.forbidden => null,
+      _ => const [],
+    };
+  }
+
+  /// Pide a la TV que pase lo que se ve a [target]. Devuelve `moved` o por
+  /// qué no (`no_source`, `parental`, `unreachable`, `failed`, `cannot_move`,
+  /// `nothing`, `busy`). Tarda: la TV espera a que allí se vea.
+  Future<String> moveVia(TvTarget target) async {
+    final client = _client;
+    if (client == null || _phase != CompanionPhase.ready) {
+      return CompanionLocal.unreachable;
+    }
+    // Directo, sin el «se cayó → reconecta» de [send]: aquí `unreachable` es
+    // la respuesta de la TV sobre la OTRA TV. Si la que no contesta es esta,
+    // lo descubre el sondeo de después.
+    final r = await _call(
+        client, 'handoff.send', {'id': target.id}, const Duration(seconds: 25));
+    unawaited(_poll());
+    if (!r.ok) return r.error ?? CommandError.failed;
+    final code = r.data['code'];
+    return code is String ? code : CompanionLocal.moved;
   }
 
   /// [moveTo] quedó esperando el código de la otra TV.
