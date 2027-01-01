@@ -85,6 +85,10 @@ class FakeEngine implements LiveShiftEngine {
 }
 
 void main() {
+  // Estas pruebas parten del colchón de 15 s elegido a mano (la caché de
+  // antes del ajuste); de fábrica son 60.
+  setUp(() => LiveBuffer.cacheOptions(seconds: 15));
+
   late Directory dir;
   late FakeEngine engine;
   late DateTime now;

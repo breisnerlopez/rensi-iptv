@@ -25,6 +25,9 @@ void main() {
     final alAviso = reloj.elapsed.inSeconds;
     expect(d.aviso(), isTrue, reason: '«Se perdió la conexión. Reintentando…»');
     expect(d.error(), isFalse, reason: 'callar no es un rechazo');
+    // Con el colchón de fábrica el aviso puede salir antes (quedan menos de
+    // 3 s y se vacía) de que el relevo dé los 8 s sin datos por una espera.
+    await d.hasta(() => lineas('relevo espera').isNotEmpty, 10);
     expect(lineas('relevo espera'), isNotEmpty);
     // 8 s sin datos; la imagen aguanta lo que quedara de colchón (6 s).
     expect(alAviso, lessThanOrEqualTo(12));
