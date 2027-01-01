@@ -184,9 +184,15 @@ void main() {
       };
     });
 
-    Future<CinemaSession> playing(WidgetTester t) async {
+    var reopenedLive = 0;
+    var recording = false;
+    Future<CinemaSession> playing(WidgetTester t, {bool live = false}) async {
+      reopenedLive = 0;
+      recording = false;
       final s = CinemaSession(player,
-          isLive: false,
+          isLive: live,
+          reopenLive: () => reopenedLive++,
+          isRecording: () => recording,
           titleKey: () => title,
           onSurroundFailed: () => warned++,
           onDialogueFailed: () => warned += 100);
@@ -255,6 +261,47 @@ void main() {
       await wait(t, 60);
       expect(warned, 1);
       expect(await audioSurroundFailedPref.read(), isEmpty);
+      end(s);
+    });
+
+    testWidgets('en un canal, tras elegir pista el usuario, un silencio no es '
+        'culpa del equipo: ni estéreo ni apuntado; pasado el margen, sí',
+        (t) async {
+      await audioPassthroughPref.write('auto');
+      out = _bar;
+      final s = await playing(t, live: true);
+      await wait(t, 30);
+      s.audio.userChangedTrack();
+      sounds = false;
+      await wait(t, 60); // mpv calla lo que tenía adelantado
+      expect(warned, 0);
+      expect(reopenedLive, 0);
+      expect(engine.propiedades['ao'], 'audiotrack,opensles');
+      expect(await audioSurroundFailedPref.read(), isEmpty);
+      sounds = true;
+      await wait(t, 60);
+      sounds = false; // ya sin margen: esto sí es que no suena
+      await wait(t, 60);
+      expect(warned, 1);
+      expect(reopenedLive, 1);
+      end(s);
+    });
+
+    testWidgets('grabando un canal, ni el modo noche ni un «no suena» lo '
+        'reabren ni quitan la pista', (t) async {
+      await audioPassthroughPref.write('auto');
+      out = _bar;
+      final s = await playing(t, live: true);
+      recording = true;
+      await s.audio.setNight(true);
+      await s.audio.setDialogue(1);
+      await s.audio.surroundFailed();
+      expect(reopenedLive, 0);
+      expect(engine.propiedades.containsKey('aid'), isFalse);
+      recording = false;
+      await s.audio.setNight(false);
+      expect(reopenedLive, 1);
+      expect(engine.propiedades.containsKey('aid'), isFalse);
       end(s);
     });
 

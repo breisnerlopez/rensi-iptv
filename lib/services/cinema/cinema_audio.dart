@@ -13,7 +13,10 @@ import 'engine_features.dart';
 /// y el retraso de cada equipo. Con todo de fábrica no escribe nada en mpv.
 class CinemaAudio {
   CinemaAudio(this.player,
-      {this.onSurroundFailed, this.onDialogueFailed, this.reopenLive});
+      {this.onSurroundFailed,
+      this.onDialogueFailed,
+      this.reopenLive,
+      this.isRecording});
 
   final Player player;
 
@@ -26,6 +29,25 @@ class CinemaAudio {
   /// Solo en directo: reabre el canal. Quitar y poner la pista lo dejaría mudo
   /// todo lo que haya adelantado, y luego con la imagen parada otro tanto.
   final VoidCallback? reopenLive;
+
+  /// Se está grabando el canal: reabrirlo partiría la grabación.
+  final bool Function()? isRecording;
+
+  bool get _live => reopenLive != null;
+
+  /// Lecturas (una cada 2 s) en las que un silencio se achaca al cambio de pista
+  /// que acaba de hacer el usuario, no al equipo: mpv calla hasta un minuto si
+  /// la pista se cambió en caliente (grabando no se puede reabrir).
+  static const _userGrace = 45;
+  int _grace = 0;
+
+  /// El usuario acaba de elegir pista en un canal. Si luego «no suena», no es
+  /// el equipo: ni se pasa a estéreo ni se apunta como fallido.
+  void userChangedTrack() {
+    if (!_live) return;
+    _grace = _userGrace;
+    _startWatch();
+  }
 
   /// Retraso del equipo que suena, en ms.
   final ValueNotifier<int> delayMs = ValueNotifier(0);
@@ -158,7 +180,16 @@ class CinemaAudio {
   Future<void> _reopenTrack({bool evenPaused = false}) async {
     final s = player.state;
     if (!evenPaused && (!s.playing || s.position <= Duration.zero)) return;
-    if (reopenLive case final reopen?) return reopen();
+    if (reopenLive case final reopen?) {
+      // En un canal nunca se quita y pone la pista (lo deja mudo y con la imagen
+      // parada). Grabando tampoco se reabre: el ajuste entra en la siguiente
+      // apertura.
+      if (isRecording?.call() ?? false) {
+        debugPrint('RENSI_CINE sonido reapertura=aplazada motivo=grabando');
+        return;
+      }
+      return reopen();
+    }
     var id = await MpvProperties.read(player, 'aid');
     if (_disposed) return;
     if (int.tryParse(id) == null) {
@@ -173,7 +204,7 @@ class CinemaAudio {
     _watchFilter();
     _watchTimer?.cancel();
     if (!_plan.needsWatch || _disposed) return;
-    final watch = AudioWatch();
+    var watch = AudioWatch();
     var asking = false, tick = 0;
     _watchTimer = Timer.periodic(const Duration(seconds: 2), (t) async {
       final s = player.state;
@@ -192,10 +223,19 @@ class CinemaAudio {
         final track = await MpvProperties.read(player, 'aid');
         final pts = await MpvProperties.read(player, 'audio-pts');
         if (_disposed || !t.isActive || !player.state.playing) return;
-        if (watch.beat(
+        final silent = watch.beat(
             currentAo: ao,
             audioTrack: track == 'no' && _wantsSound ? 'auto' : track,
-            audioPts: double.tryParse(pts))) {
+            audioPts: double.tryParse(pts));
+        if (_grace > 0) {
+          _grace--;
+          if (silent) {
+            debugPrint('RENSI_CINE sonido calla motivo=cambio_de_pista');
+            watch = AudioWatch();
+          }
+          return;
+        }
+        if (silent) {
           t.cancel();
           await surroundFailed(remember: !watch.done);
         }

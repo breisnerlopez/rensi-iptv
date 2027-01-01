@@ -20,6 +20,7 @@ void main() {
           playing: true,
           buffering: false,
           reopening: now.reopening,
+          hasAudio: now.hasAudio,
         );
       }
     }
@@ -38,6 +39,7 @@ void main() {
         playing: playing ?? now.playing,
         buffering: buffering ?? now.buffering,
         reopening: reopening ?? now.reopening,
+        hasAudio: now.hasAudio,
       );
 
   setUp(() {
@@ -50,6 +52,7 @@ void main() {
       playing: true,
       buffering: false,
       reopening: false,
+      hasAudio: true,
     );
     rescue = LiveAudioRescue(read: () async => now, reopen: () => reopened++);
   });
@@ -93,6 +96,7 @@ void main() {
           playing: true,
           buffering: false,
           reopening: false,
+          hasAudio: true,
         );
       }
       expect(reopened, 1);
@@ -131,6 +135,35 @@ void main() {
       expect(reopened, 0);
       tick(async, 2);
       expect(reopened, 1);
+    });
+  });
+
+  test('un canal sin sonido: basta con que avance la imagen', () {
+    fakeAsync((async) {
+      now = (
+        position: now.position,
+        audioPts: null,
+        cache: 12.0,
+        playing: true,
+        buffering: false,
+        reopening: false,
+        hasAudio: false,
+      );
+      rescue.arm();
+      for (var i = 0; i < 10; i++) {
+        async.elapse(const Duration(seconds: 1));
+        now = (
+          position: now.position + const Duration(seconds: 1),
+          audioPts: null,
+          cache: 12.0,
+          playing: true,
+          buffering: false,
+          reopening: false,
+          hasAudio: false,
+        );
+      }
+      expect(reopened, 0);
+      expect(rescue.armed, isFalse);
     });
   });
 }

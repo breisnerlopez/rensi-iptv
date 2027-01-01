@@ -1736,6 +1736,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (mounted) _showNotice(context.loc.cin_dialogue_failed);
       },
       reopenLive: () => unawaited(_reopenWhenFree()),
+      isRecording: () => DvrService.instance.isRecording,
     );
     PlayerState.liveAudioOff.value = false;
     _tuning = _tuneForPerformance();
@@ -2823,8 +2824,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// adelantado (de segundos a un minuto) y después con la imagen parada otro
   /// tanto. Por eso «Sin audio» solo calla, y otra pista reabre el canal.
   Future<void> _chooseLiveAudio(AudioTrack track) async {
-    if (track.id == 'no') return _silenceLive(true);
+    if (track.id == 'no') {
+      await _silenceLive(true);
+      return _rescueLiveAudio();
+    }
     await _silenceLive(false);
+    _cinema.audio.userChangedTrack();
     await UserPreferences.setAudioTrack(track.language ?? 'null');
     final now = await MpvProperties.read(_player, 'aid')
         .timeout(const Duration(seconds: 1), onTimeout: () => '');
@@ -2842,9 +2847,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   Future<void> _silenceLive(bool off) async {
-    if (PlayerState.liveAudioOff.value == off) return;
+    // Siempre se escribe: el indicador es de toda la app y el motor, de este
+    // reproductor; así no pueden quedar distintos.
+    if (PlayerState.liveAudioOff.value != off) {
+      LiveEvents.instance.note('pista', {'mudo': off ? 'si' : 'no'});
+    }
     PlayerState.liveAudioOff.value = off;
-    LiveEvents.instance.note('pista', {'mudo': off ? 'si' : 'no'});
+    EventBus().emit('player_track_changed', null);
     await MpvProperties.write(_player, 'mute', off ? 'yes' : 'no');
   }
 
@@ -2868,6 +2877,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         playing: s.playing,
         buffering: s.buffering,
         reopening: _reopenInProgress || _opens != _rescueOpens,
+        hasAudio: s.track.audio.id != 'no' &&
+            s.tracks.audio.any((t) => t.id != 'auto' && t.id != 'no'),
       );
     },
     reopen: () {

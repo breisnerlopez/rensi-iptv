@@ -65,6 +65,9 @@ class DirectoDePrueba {
   ContentItem contenido(String base) => liveItem('$base/c.ts', 'Canal');
   int? get empiezaEn => null;
 
+  /// La lista en la que va el canal.
+  List<ContentItem> cola(ContentItem item, String base) => [item];
+
   Future<void> sirve(HttpRequest r, Uint8List clip) async {
     peticiones++;
     if (colgado) return; // ni cabeceras
@@ -99,7 +102,8 @@ class DirectoDePrueba {
         () => HttpServer.bind(InternetAddress.loopbackIPv4, 0)))!;
     _server.listen((r) => sirve(r, clip));
     addTearDown(() => _server.close(force: true));
-    final item = contenido('http://127.0.0.1:${_server.port}');
+    final base = 'http://127.0.0.1:${_server.port}';
+    final item = contenido(base);
     await tester.pumpWidget(MaterialApp(
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -107,7 +111,9 @@ class DirectoDePrueba {
       home: Scaffold(
           body: 
           PlayerWidget(
-              contentItem: item, queue: [item], startPositionMs: empiezaEn)),
+              contentItem: item,
+              queue: cola(item, base),
+              startPositionMs: empiezaEn)),
     ));
   }
 

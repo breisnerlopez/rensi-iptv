@@ -12,6 +12,9 @@ typedef LiveAudioReading = ({
 
   /// Hay una apertura en marcha, o ha habido otra desde que se armó.
   bool reopening,
+
+  /// El canal tiene sonido que deba avanzar (una pista puesta).
+  bool hasAudio,
 });
 
 /// Tras tocar el sonido de un canal que ya se veía (callar, volver a oír, la
@@ -65,9 +68,10 @@ class LiveAudioRescue {
         }
         final before = last!;
         final moves = now.position > before.position;
-        final sounds = now.audioPts != null &&
-            before.audioPts != null &&
-            now.audioPts != before.audioPts;
+        final sounds = !now.hasAudio ||
+            now.audioPts != null &&
+                before.audioPts != null &&
+                now.audioPts != before.audioPts;
         if (moves && sounds) return cancel();
         last = (
           position: now.position,
@@ -76,6 +80,7 @@ class LiveAudioRescue {
           playing: true,
           buffering: false,
           reopening: false,
+          hasAudio: now.hasAudio,
         );
         if (--left > 0) return;
         cancel();

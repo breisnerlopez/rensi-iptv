@@ -186,7 +186,7 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
       if (mounted) {
         setState(() {
           selectedVideoTrack = PlayerState.selectedVideo.id;
-          selectedAudioTrack = PlayerState.selectedAudio.id;
+          selectedAudioTrack = PlayerState.shownAudioId;
           selectedSubtitleTrack = PlayerState.selectedSubtitle.id;
         });
       }
@@ -199,7 +199,7 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
     subtitleTracks = PlayerState.subtitles;
 
     selectedVideoTrack = PlayerState.selectedVideo.id;
-    selectedAudioTrack = PlayerState.selectedAudio.id;
+    selectedAudioTrack = PlayerState.shownAudioId;
     selectedSubtitleTrack = PlayerState.selectedSubtitle.id;
   }
 

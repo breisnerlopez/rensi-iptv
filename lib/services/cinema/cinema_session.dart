@@ -26,11 +26,13 @@ class CinemaSession {
     VoidCallback? onSurroundFailed,
     VoidCallback? onDialogueFailed,
     VoidCallback? reopenLive,
+    bool Function()? isRecording,
   })  : _titleKey = titleKey,
         audio = CinemaAudio(player,
             onSurroundFailed: onSurroundFailed,
             onDialogueFailed: onDialogueFailed,
-            reopenLive: isLive ? reopenLive : null),
+            reopenLive: isLive ? reopenLive : null,
+            isRecording: isRecording),
         _frameRate = FrameRateMatcher(player, isLive: isLive),
         _isLive = isLive {
     current = this;

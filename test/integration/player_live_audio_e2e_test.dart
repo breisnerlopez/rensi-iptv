@@ -2,13 +2,17 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/content_type.dart' as tipo;
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import 'harness.dart';
 import 'live_server_support.dart';
@@ -63,6 +67,10 @@ class _DosPistas extends DirectoDePrueba {
       _abiertas--;
     }
   }
+
+  @override
+  List<ContentItem> cola(ContentItem item, String base) =>
+      [item, liveItem('$base/otro.ts', 'Otro')];
 
   Future<String> lee(String propiedad) async =>
       (await tester.runAsync(() =>
@@ -147,4 +155,59 @@ void main() {
     await d.para();
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 90)));
+
+  testWidgets('«Sin audio» no se queda puesto: se quita al cambiar de canal, '
+      'al elegir otra pista y al abrir después una película', (t) async {
+    final d = _DosPistas(t);
+    await d.abre();
+    await d.hasta(() => d.posicion.inSeconds >= 3, 20);
+
+    Future<void> calla() async {
+      d.elige('no');
+      await d.hasta(() => PlayerState.liveAudioOff.value, 5);
+      await d.hasta(() => false, 1);
+      expect(await d.lee('mute'), 'yes');
+      // Lo que marcan los dos selectores, el de TV y el táctil.
+      expect(PlayerState.shownAudioId, 'no');
+    }
+
+    Future<void> suena(String motivo) async {
+      await d.hasta(() => !PlayerState.liveAudioOff.value, 10);
+      await d.hasta(() => false, 1);
+      expect(PlayerState.liveAudioOff.value, isFalse, reason: motivo);
+      expect(await d.lee('mute'), 'no', reason: motivo);
+      expect(PlayerState.shownAudioId, isNot('no'), reason: motivo);
+    }
+
+    await calla();
+    final antes = d.peticiones;
+    EventBus().emit('player_content_item_index_changed', 1);
+    await d.hasta(() => d.peticiones > antes, 10);
+    await suena('otro canal');
+    await d.hasta(() => d.posicion.inSeconds >= 2, 20);
+
+    await calla();
+    d.elige('2');
+    await suena('otra pista');
+
+    await calla();
+    await d.para();
+    await disposePlayerCleanly(t);
+    // Otro reproductor (una película): ni el motor ni el indicador heredan nada.
+    final peli = ContentItem(
+        File('test/fixtures/pelicula_40s.mp4').absolute.path,
+        'Peli',
+        '',
+        tipo.ContentType.vod);
+    await t.pumpWidget(MaterialApp(
+      locale: const Locale('es'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(body: PlayerWidget(contentItem: peli, queue: [peli])),
+    ));
+    await d.hasta(() => d.posicion.inSeconds >= 1, 20);
+    expect(PlayerState.liveAudioOff.value, isFalse);
+    expect(await d.lee('mute'), 'no');
+    await disposePlayerCleanly(t);
+  }, timeout: const Timeout(Duration(seconds: 150)));
 }
