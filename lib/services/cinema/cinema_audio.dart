@@ -12,7 +12,8 @@ import 'engine_features.dart';
 /// Lleva los ajustes de sonido al reproductor: envolvente, modo noche, diálogos
 /// y el retraso de cada equipo. Con todo de fábrica no escribe nada en mpv.
 class CinemaAudio {
-  CinemaAudio(this.player, {this.onSurroundFailed, this.onDialogueFailed});
+  CinemaAudio(this.player,
+      {this.onSurroundFailed, this.onDialogueFailed, this.reopenLive});
 
   final Player player;
 
@@ -21,6 +22,10 @@ class CinemaAudio {
 
   /// El filtro de los diálogos no arrancó y se ha quitado.
   final VoidCallback? onDialogueFailed;
+
+  /// Solo en directo: reabre el canal. Quitar y poner la pista lo dejaría mudo
+  /// todo lo que haya adelantado, y luego con la imagen parada otro tanto.
+  final VoidCallback? reopenLive;
 
   /// Retraso del equipo que suena, en ms.
   final ValueNotifier<int> delayMs = ValueNotifier(0);
@@ -153,6 +158,7 @@ class CinemaAudio {
   Future<void> _reopenTrack({bool evenPaused = false}) async {
     final s = player.state;
     if (!evenPaused && (!s.playing || s.position <= Duration.zero)) return;
+    if (reopenLive case final reopen?) return reopen();
     var id = await MpvProperties.read(player, 'aid');
     if (_disposed) return;
     if (int.tryParse(id) == null) {

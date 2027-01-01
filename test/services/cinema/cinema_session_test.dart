@@ -140,6 +140,19 @@ void main() {
     expect(engine.propiedades.containsKey('ao'), isFalse);
   });
 
+  test('en directo se reabre el canal, sin quitar y poner la pista', () async {
+    await audioPassthroughPref.write('auto');
+    out = _bar;
+    var reopened = 0;
+    final s = CinemaSession(player,
+        isLive: true, titleKey: () => 't', reopenLive: () => reopened++);
+    addTearDown(s.dispose);
+    await s.prepare();
+    await s.audio.surroundFailed();
+    expect(reopened, 1);
+    expect(engine.propiedades.containsKey('aid'), isFalse);
+  });
+
   test('paso directo elegido pero sin motor que lo haga: nunca se pide', () async {
     await audioPassthroughPref.write('passthrough');
     out = _bar;
