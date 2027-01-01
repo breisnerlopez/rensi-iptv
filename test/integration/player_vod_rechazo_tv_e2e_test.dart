@@ -52,7 +52,6 @@ void main() {
       var error = false;
       var tope = position;
       bool mira() {
-        if (position > tope) tope = position;
         error |= screenHasError(tester);
         return false;
       }
@@ -61,6 +60,7 @@ void main() {
       p.estado = HttpStatus.forbidden;
       p.corta = true;
       final antes = p.peticiones;
+      tope = position;
       if (pasajero) {
         // Hasta que la primera reapertura se lleva su 403, y un poco más.
         await until(tester, () => mira() || p.peticiones > antes, seconds: 30);
@@ -68,10 +68,14 @@ void main() {
         p
           ..corta = false
           ..estado = HttpStatus.ok;
+        // Lo guardado puede seguir saliendo mientras tanto: cuenta desde el
+        // corte, no desde lo último que se vio.
+        final corte = tope;
         await until(tester, () {
           mira();
-          return position >= tope + const Duration(seconds: 6);
+          return position >= corte + const Duration(seconds: 6);
         }, seconds: 90);
+        tope = corte;
         debugPrint('VOD TV 403 pasajero: visto hasta $tope, acaba en '
             '$position, ${p.peticiones - antes} peticiones desde el corte\n'
             '${p.registro.join('\n')}');
@@ -83,12 +87,14 @@ void main() {
           return error;
         }, seconds: 90);
         expect(error, isTrue, reason: 'el proveedor no deja');
+        // Con el error en pantalla el diagnóstico pregunta una vez qué contesta.
+        await until(tester, () => false, seconds: 4);
         final n = p.peticiones;
         await until(tester, () => false, seconds: 40);
         debugPrint('VOD TV 403 sostenido: ${n - antes} peticiones desde el '
             'corte\n${p.registro.join('\n')}');
         expect(p.peticiones, n, reason: 'ni una petición más');
-        expect(n - antes, inInclusiveRange(2, 8));
+        expect(n - antes, inInclusiveRange(2, 9));
       }
       expect(p.registro.where((l) => l.contains('abiertas 2')), isEmpty,
           reason: 'nunca dos conexiones a la vez');
