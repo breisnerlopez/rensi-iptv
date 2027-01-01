@@ -1,0 +1,4 @@
+{
+  "rel_switch_title": "Développeur : relais de la TV en direct",
+  "rel_switch_hint": "Maintient l'image lorsque le fournisseur ferme la connexion d'une chaîne. Ne le désactivez que pour diagnostiquer un problème."
+}

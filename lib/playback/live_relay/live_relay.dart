@@ -28,8 +28,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// como lo notaba y manda el reintento de siempre.
 ///
 /// Corre en su propio aislado: nada de esto pasa por el hilo de la pantalla.
+/// ¿Hay que decir «Reintentando…»? Lo que era, tras el evento [event] del
+/// relevo: `espera` lo enciende (lleva rato sin nada que entregar) y lo apaga
+/// que vuelva a haber imagen, que el flujo se acabe o que se abra otro.
+bool relayWaits(String event, bool was) => switch (event) {
+      'espera' => true,
+      'empalme' || 'discontinuidad' || 'fin' || 'activo' || 'directo' => false,
+      _ => was,
+    };
+
 abstract final class LiveRelay {
-  /// Clave del ajuste oculto (y de la orden QA `qa_pref`): `false` lo apaga.
+  /// Clave del ajuste (`liveRelayEnabled`, en Avanzado) y de la orden QA
+  /// `qa_pref`: `false` lo apaga. Se lee al abrir cada canal.
   static const preference = 'live_relay';
 
   /// Con qué nombre se presenta al proveedor: el del reproductor.
@@ -401,8 +411,13 @@ class _Channel {
     if (!_isTs(type, start)) {
       await input.cancel();
       _client?.close(force: true);
-      // Un 200 sin nada dentro no dice qué es: que se vuelva a mirar.
-      if (start.isNotEmpty) {
+      // Solo se recuerda como «directo» lo que se ha visto que es otra cosa:
+      // una lista, o datos de sobra que no son TS. Un 200 vacío o a medias
+      // (el proveedor cerró nada más abrir) no dice nada: se vuelve a mirar.
+      final known = type.contains('mpegurl') ||
+          _startsWith(start, '#EXTM3U') ||
+          start.length >= TsSplicer.packet * 4;
+      if (known) {
         direct.add(url);
         main.send(('direct', url));
       }
@@ -436,6 +451,20 @@ class _Channel {
     _leave();
   }
 
+  static bool _startsWith(Uint8List data, String text) {
+    var at = 0;
+    // Con o sin marca de orden de bytes y espacios por delante.
+    if (data.length >= 3 && data[0] == 0xef && data[1] == 0xbb) at = 3;
+    while (at < data.length && data[at] <= 0x20) {
+      at++;
+    }
+    if (data.length - at < text.length) return false;
+    for (var i = 0; i < text.length; i++) {
+      if (data[at + i] != text.codeUnitAt(i)) return false;
+    }
+    return true;
+  }
+
   bool _isTs(String type, Uint8List start) {
     // Por cómo empieza, no por el tipo que diga el servidor: los hay que
     // sirven un `.ts` como texto. Una lista HLS nunca empieza así.
@@ -460,6 +489,9 @@ class _Channel {
   /// Lo más que se espera, latiendo, a dar con el punto donde seguir.
   static const _seekPatience = Duration(seconds: 25);
 
+  /// A partir de cuánto sin entregar nada se avisa a la app (`espera`).
+  static const waitNotice = Duration(seconds: 8);
+
   Timer? _beating;
 
   /// Mientras se repone la conexión y se descarta lo ya entregado, al
@@ -470,11 +502,17 @@ class _Channel {
   void _beat() {
     if (_beating != null) return;
     final since = Stopwatch()..start();
+    var waitingTold = false;
     _beating = Timer.periodic(const Duration(milliseconds: 400), (timer) {
       if (_gone || !_splicer.seeking) {
         timer.cancel();
         _beating = null;
         return;
+      }
+      // Mucho rato sin nada que entregar: que la app lo sepa y avise.
+      if (!waitingTold && since.elapsed > waitNotice) {
+        waitingTold = true;
+        _note('espera', {'ms': since.elapsedMilliseconds});
       }
       if (since.elapsed > _seekPatience) {
         _note('fin', const {'motivo': 'sin_empalme'});

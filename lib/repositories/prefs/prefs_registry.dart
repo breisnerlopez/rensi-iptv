@@ -28,6 +28,7 @@ import 'movil_prefs.dart';
 import 'nav_prefs.dart';
 import 'pref_key.dart';
 import 'qa_prefs.dart';
+import 'relevo_prefs.dart';
 import 'remapeo_prefs.dart';
 import 'retroceso_prefs.dart';
 import 'seguridad_prefs.dart';
@@ -69,6 +70,7 @@ abstract final class PrefsRegistry {
     movilPrefs,
     navPrefs,
     qaPrefs,
+    relevoPrefs,
     remapeoPrefs,
     retrocesoPrefs,
     seguridadPrefs,

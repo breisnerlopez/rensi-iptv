@@ -1,0 +1,4 @@
+{
+  "rel_switch_title": "Developer: live TV relay",
+  "rel_switch_hint": "Keeps the picture going when the provider closes a channel's connection. Turn it off only to diagnose a problem."
+}
