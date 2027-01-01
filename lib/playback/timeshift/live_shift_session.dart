@@ -326,43 +326,49 @@ class LiveShiftSession {
     engine.reopen();
   }
 
-  /// Apagado por falta de sitio, se sigue vigilando: que el motor ya no
-  /// escriba en disco y que no quede archivo. Si el canal no se llegó a
-  /// reabrir (otra cosa lo impidió), se insiste.
+  /// Apagado por falta de sitio, se sigue vigilando. Lo que manda es el
+  /// MOTOR, no el archivo: mpv puede seguir escribiendo en uno ya borrado
+  /// (ocupa hasta que lo cierra), así que no basta con que la carpeta esté
+  /// vacía. El canal tiene que haberse abierto DESPUÉS de quitar la caché en
+  /// disco; hasta verlo, se insiste en reabrir.
   Future<void> _guardExhausted() async {
     _exhaustedTicks++;
-    final files = _files();
-    if (files.isEmpty) return;
-    final onDisk = await engine.option('cache-on-disk') == 'yes';
-    if (onDisk) await _restoreOptions();
-    if (_disposed) return;
-    var growing = false;
-    for (final f in files) {
-      int length;
-      try {
-        length = f.lengthSync();
-      } catch (_) {
-        continue;
-      }
-      if (length > (_seen[f.path] ?? -1) && _seen.containsKey(f.path)) {
-        growing = true;
-      }
-      _seen[f.path] = length;
+    if (await engine.option('cache-on-disk') == 'yes') {
+      // Alguien la repuso: lo abierto desde entonces puede estar en disco.
+      await _restoreOptions();
+      _cleanOpen = false;
     }
-    // Tras reabrir, mpv borra el suyo; lo que quede ya no es de nadie. Borrar
-    // un archivo que mpv aún tuviera abierto no lo rompe: deja de ocupar al
-    // cerrarlo.
+    if (_disposed) return;
+    if (!_cleanOpen) {
+      // ¿Sigue el motor con un archivo de caché? Solo lo tiene lo que se
+      // abrió con la caché en disco.
+      final cache =
+          CacheState.parse(await engine.option('demuxer-cache-state'));
+      if (_disposed) return;
+      final onDisk = cache == null ? null : cache.fileBytes > 0;
+      if (onDisk == false) {
+        _cleanSeen++;
+        // Dos lecturas seguidas: justo al reabrir aún responde el de antes.
+        if (_cleanSeen >= 2) _cleanOpen = true;
+      } else {
+        _cleanSeen = 0;
+        // La reapertura pudo descartarse (había otra en curso): se repite.
+        if (onDisk == true && _exhaustedTicks % 5 == 0) engine.reopen();
+      }
+    }
+    // Lo que quede en la carpeta ya no sirve. Borrar un archivo que mpv aún
+    // tuviera abierto no lo rompe: deja de ocupar cuando lo cierra.
     if (_exhaustedTicks >= 3) {
-      for (final f in files) {
+      for (final f in _files()) {
         try {
           f.deleteSync();
         } catch (_) {}
       }
     }
-    if (growing && _exhaustedTicks % 10 == 0) engine.reopen();
   }
 
-  final Map<String, int> _seen = {};
+  bool _cleanOpen = false;
+  int _cleanSeen = 0;
   int _exhaustedTicks = 0;
 
   List<File> _files() {

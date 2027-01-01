@@ -312,7 +312,10 @@ void main() {
     final file = File('${dir.path}/mpv-cache-x.dat');
     // Al reabrir, mpv abre según lo que tenga puesto EN ESE MOMENTO.
     String? atReopen;
-    engine.onReopen = () => atReopen = engine.props['cache-on-disk'];
+    engine.onReopen = () {
+      atReopen = engine.props['cache-on-disk'];
+      engine.fileBytes = 0; // abierto ya sin archivo de caché
+    };
     free = 200 * mb; // otra cosa llenó la memoria
     await live(s, 20);
     expect(s.exhausted, isTrue);
@@ -329,26 +332,54 @@ void main() {
     await s.dispose();
   });
 
-  test('sin sitio y el canal NO se reabrió: insiste hasta que deja de escribir',
+  test('sin sitio y la reapertura se descartó: insiste aunque el archivo ya esté borrado',
       () async {
     final s = make();
     await s.applyOptions();
     engine.end = 3;
     await live(s, 60);
+    final file = File('${dir.path}/mpv-cache-x.dat');
+    // Había otra reapertura en curso: esta no hace nada, y el motor sigue con
+    // su archivo de caché (file-cache-bytes > 0).
     free = 200 * mb;
-    await live(s, 16);
+    await live(s, 20);
+    expect(s.exhausted, isTrue);
     expect(engine.reopened, 1);
-    // Alguien volvió a poner la caché en disco y hay un archivo creciendo.
+    await live(s, 4);
+    expect(file.existsSync(), isFalse, reason: 'el archivo ya se borró');
+    // Sin archivo a la vista, mpv sigue escribiendo en el borrado: se insiste.
+    await live(s, 10);
+    expect(engine.reopened, greaterThan(2));
+    // Por fin se reabre de verdad: deja de insistir.
+    engine.fileBytes = 0;
+    await live(s, 3);
+    final settled = engine.reopened;
+    await live(s, 30);
+    expect(engine.reopened, settled);
+    await s.dispose();
+  });
+
+  test('agotado, si alguien repone la caché en disco: se quita y se reabre',
+      () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 60);
+    engine.onReopen = () => engine.fileBytes = 0;
+    free = 200 * mb;
+    await live(s, 30);
+    expect(engine.reopened, 1);
+    // Un canal nuevo abierto con la caché en disco repuesta por otro.
+    engine.onReopen = null;
     engine.props['cache-on-disk'] = 'yes';
-    final file = File('${dir.path}/mpv-cache-y.dat');
-    for (var i = 0; i < 25; i++) {
-      file.writeAsBytesSync(List.filled(100 * (i + 1), 0));
-      engine.props['cache-on-disk'] = 'yes';
-      await live(s, 1);
-    }
-    expect(engine.reopened, greaterThan(1));
-    expect(engine.log.where((l) => l == 'cache-on-disk=no').length,
-        greaterThan(5));
+    engine.fileBytes = 5 * mb;
+    await live(s, 2);
+    expect(engine.props['cache-on-disk'], 'no');
+    engine.onReopen = () => engine.fileBytes = 0;
+    await live(s, 6);
+    expect(engine.reopened, 2);
+    await live(s, 20);
+    expect(engine.reopened, 2);
     await s.dispose();
   });
 
