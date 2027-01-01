@@ -212,16 +212,19 @@ void main() {
     expect(fps, 5, reason: 'la cadencia con la que mpv creó el decodificador');
 
     // Lo que hace el reproductor al saber la cabecera.
-    await mpv.command(['set', 'fps', fps.toStringAsFixed(3)]);
     await mpv.command(['set', 'correct-pts', 'no']);
     expect(await MpvProperties.read(player, 'correct-pts'), 'no');
     final before = await lee('time-pos');
-    await mpv.command(['seek', '0', 'relative+exact']);
-    await hasta(
-        () async =>
-            await MpvProperties.read(player, 'seeking') == 'no' &&
-            await lee('time-pos') > before + 1.5,
+    await hasta(() async => await lee('time-pos') > before + 1,
+        'la imagen sigue en caliente');
+    // Volver a anclar: conmutar, sin saltos.
+    await mpv.command(['set', 'correct-pts', 'yes']);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await mpv.command(['set', 'correct-pts', 'no']);
+    final anchored = await lee('time-pos');
+    await hasta(() async => await lee('time-pos') > anchored + 1,
         'la imagen sigue tras anclar');
+    expect(await MpvProperties.read(player, 'seeking'), 'no');
     final clock = Stopwatch()..start();
     final from = await lee('time-pos');
     await Future<void>.delayed(const Duration(seconds: 3));
@@ -232,7 +235,6 @@ void main() {
 
     // Y al quitarlo (otro canal): sigue.
     await mpv.command(['set', 'correct-pts', 'yes']);
-    await mpv.command(['set', 'fps', '0']);
     final after = await lee('time-pos');
     await hasta(() async => await lee('time-pos') > after + 1, 'sigue al quitarlo');
     expect(connections, 1, reason: 'nada de esto vuelve a pedir al proveedor');

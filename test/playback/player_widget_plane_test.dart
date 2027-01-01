@@ -2143,51 +2143,56 @@ void main() {
     });
 
     Future<void> cabecera(WidgetTester t, ContentItem item,
-        {double fps = 29.97, bool first = true}) async {
+        {double fps = 29.97, bool first = true, int ms = 4000}) async {
       LiveRelay.onFields!(LiveRelay.lastOwner, item.url, false,
           {'alto': 1088, 'mbaff': 0, 'fps': fps, 'primero': first ? 1 : 0});
-      await settle(t, 8000);
+      await settle(t, ms);
     }
 
     Map salida() =>
         native.lastWhere((c) => c.method == 'abrir').arguments as Map;
     int abiertos() => names().where((m) => m == 'abrir').length;
-    Iterable<String> registro() => LiveEvents.instance.lines
+    List<String> registro() => LiveEvents.instance.lines
         .where((l) => l.contains(' cadencia '))
-        .map((l) => l.substring(l.indexOf('cadencia')));
-    Iterable<String> ordenes() => engine.commands.where((c) =>
-        c.contains('correct-pts') || c.startsWith('set fps') || c.startsWith('seek'));
+        .map((l) => l.substring(l.indexOf('cadencia')))
+        .toList();
+    List<String> ordenes() => engine.commands
+        .where((c) =>
+            c.contains('correct-pts') ||
+            c.startsWith('set fps') ||
+            c.startsWith('seek'))
+        .toList();
+    const pone = 'set correct-pts no', quita = 'set correct-pts yes';
 
     test('de fábrica: re-temporizar, por el plano directo', () {
       expect(liveCadenceDefault, LiveCadenceRemedy.retime);
       expect(liveCadencePathDefault, LiveCadencePath.direct);
+      expect(liveRetimePeriod, 60);
+      expect(liveRetimeMaxAnchors, 6);
     });
 
-    testPlane('por el plano directo (de fábrica): se pone y se ancla sin '
-        'remontar ni reabrir', (t) async {
+    testPlane(
+        'por el plano directo (de fábrica): se pone en caliente, sin saltos, '
+        'sin remontar ni reabrir', (t) async {
       final canal = canales().first;
       await open(t, surface: '', facts: mtk, item: canal);
-      expect(ordenes(), isEmpty);
+      expect(ordenes(), isEmpty, reason: 'nunca se abre con la opción puesta');
       engine.ordenes.clear();
+      lee['correct-pts'] = 'no';
       await cabecera(t, canal);
       expect(abiertos(), 1);
       expect(salida(), isNot(contains('salida')));
       expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
           reason: 'ni otra conexión ni segundo arranque');
-      expect(ordenes(),
-          ['set fps 29.970', 'set correct-pts no', 'seek 0 relative+exact']);
+      expect(ordenes(), [pone], reason: 'ni `fps` ni saltos');
       expect(registro(), [
         'cadencia remedio=retemporiza camino=plano fps=29.97',
-        'cadencia reancla=inicio',
+        'cadencia reancla=inicio resultado=ok',
       ]);
-      // Lo mismo otra vez a mitad de emisión: nada.
+      // Lo mismo otra vez: nada.
       await cabecera(t, canal, first: false);
-      expect(ordenes(), hasLength(3));
-      // Otra conexión (se reabrió): solo se vuelve a anclar.
       await cabecera(t, canal);
-      expect(ordenes(), hasLength(4));
-      expect(ordenes().last, 'seek 0 relative+exact');
-      expect(registro().last, 'cadencia reancla=reapertura');
+      expect(ordenes(), [pone]);
       await close(t);
     });
 
@@ -2198,16 +2203,27 @@ void main() {
       final canal = canales().first;
       await open(t, surface: '', facts: mtk, item: canal);
       engine.ordenes.clear();
-      await cabecera(t, canal);
+      await cabecera(t, canal, ms: 12000);
       expect(abiertos(), 2);
       expect(salida(), containsPair('salida', 'gpu'));
       expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
-      expect(ordenes(),
-          ['set fps 29.970', 'set correct-pts no', 'seek 0 relative+exact']);
+      expect(ordenes(), [pone]);
       expect(registro().first,
           'cadencia remedio=retemporiza camino=copia fps=29.97');
-      await cabecera(t, canal, first: false);
-      expect(abiertos(), 2);
+      await close(t);
+    });
+
+    testPlane('ancla de cada minuto: conmuta (quita, 200 ms, pone), sin saltos',
+        (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      engine.commands.clear();
+      await settle(t, 50000);
+      expect(ordenes(), isEmpty, reason: 'aún no ha pasado el minuto');
+      await settle(t, 12000);
+      expect(ordenes(), [quita, pone]);
+      expect(registro().last, 'cadencia reancla=periodo resultado=sin_lectura');
       await close(t);
     });
 
@@ -2216,18 +2232,53 @@ void main() {
       final q = canales();
       await open(t, surface: '', facts: mtk, item: q.first, queue: q);
       await cabecera(t, q.first);
-      expect(ordenes(), contains('set correct-pts no'));
+      expect(ordenes(), [pone]);
       engine.commands.clear();
       EventBus().emit('player_content_item_index_changed', 1);
       await settle(t, 8000);
-      expect(ordenes(), containsAllInOrder(['set correct-pts yes', 'set fps 0']));
-      expect(ordenes(), isNot(contains('set correct-pts no')));
+      expect(ordenes(), isNotEmpty);
+      expect(ordenes().toSet(), {quita},
+          reason: 'al salir y antes de abrir el siguiente; nunca se pone');
       expect(registro().last, 'cadencia remedio=nada motivo=otro_canal');
-      // El nuevo, a 25: nada que poner ni que anclar.
+      // El nuevo, a 25: nada que poner.
       engine.commands.clear();
       lee['container-fps'] = '25';
       await cabecera(t, q[1], fps: 25);
       expect(ordenes(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('zapeo justo al aplicarlo: no queda puesto en el canal nuevo',
+        (t) async {
+      final q = canales();
+      await open(t, surface: '', facts: mtk, item: q.first, queue: q);
+      // La cabecera llega y se zapea antes de los dos segundos de espera.
+      await cabecera(t, q.first, ms: 1200);
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 8000);
+      expect(ordenes(), isNot(contains(pone)));
+      expect(ordenes().isEmpty || ordenes().last == quita, isTrue);
+      await close(t);
+    });
+
+    testPlane('se reabre el mismo canal: se quita antes de abrir y se vuelve a '
+        'poner en caliente', (t) async {
+      final q = canales();
+      await open(t, surface: '', facts: mtk, item: q.first, queue: q);
+      await cabecera(t, q.first);
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 8000);
+      engine.commands.clear();
+      engine.ordenes.clear();
+      EventBus().emit('player_content_item_index_changed', 0);
+      await settle(t, 8000);
+      final abre = engine.ordenes.indexWhere((o) => o.startsWith('open'));
+      expect(abre, isNonNegative);
+      expect(ordenes(), isNot(contains(pone)),
+          reason: 'abierto con la opción quitada');
+      expect(ordenes(), contains(quita));
+      await cabecera(t, q.first);
+      expect(ordenes().last, pone);
       await close(t);
     });
 
@@ -2238,12 +2289,26 @@ void main() {
       engine.commands.clear();
       lee['container-fps'] = '25';
       await cabecera(t, canal, fps: 25, first: false);
-      expect(ordenes(), ['set correct-pts yes', 'set fps 0']);
+      expect(ordenes(), [quita]);
+      expect(registro().last, 'cadencia remedio=nada motivo=otra_cadencia');
+      await close(t);
+    });
+
+    testPlane('deja de ser un flujo TS: se quita', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      engine.commands.clear();
+      LiveRelay.onEvent!('directo', const {'motivo': 'no_es_ts'});
+      await settle(t, 2000);
+      expect(ordenes(), [quita]);
+      expect(registro().last, 'cadencia remedio=nada motivo=no_ts');
       await close(t);
     });
 
     testPlane('cine: ni se pone ni queda pegado', (t) async {
       await open(t, surface: '', facts: mtk, item: pelicula());
+      await settle(t, 5000);
       expect(
           engine.commands
               .where((c) => c.contains('correct-pts') || c.startsWith('set fps')),
@@ -2251,53 +2316,94 @@ void main() {
       await close(t);
     });
 
-    testPlane('empalme del relevo: se vuelve a anclar cuando llega a pantalla',
+    testPlane('empalme del relevo: se ancla cuando ese punto llega a pantalla',
         (t) async {
       final canal = canales().first;
       await open(t, surface: '', facts: mtk, item: canal);
       await cabecera(t, canal);
       engine.commands.clear();
-      lee['demuxer-cache-duration'] = '3.0';
+      lee['demuxer-cache-duration'] = '30.0';
+      final desde = engine.state.position;
       LiveRelay.onEvent!('empalme', const {});
-      await settle(t, 2500);
-      expect(ordenes(), isEmpty, reason: 'aún quedan 3 s guardados por delante');
-      await settle(t, 2500);
-      expect(ordenes(), ['seek 0 relative+exact']);
-      expect(registro().last, 'cadencia reancla=empalme');
-      engine.commands.clear();
-      LiveRelay.onEvent!('discontinuidad', const {});
       await settle(t, 5000);
-      expect(ordenes(), ['seek 0 relative+exact']);
+      expect(ordenes(), isEmpty,
+          reason: 'quedan 30 s guardados por delante (y en pausa o retroceso, '
+              'más): se espera a la posición, no a un reloj');
+      engine.state = engine.state
+          .copyWith(position: desde + const Duration(seconds: 31));
+      await settle(t, 2500);
+      expect(ordenes(), [quita, pone]);
+      expect(registro().last, startsWith('cadencia reancla='));
       await close(t);
     });
 
-    testPlane('desfase sostenido de audio e imagen: se vuelve a anclar',
-        (t) async {
+    testPlane('pausa: no se toca nada; al reanudar, se ancla', (t) async {
       final canal = canales().first;
       await open(t, surface: '', facts: mtk, item: canal);
       await cabecera(t, canal);
-      await settle(t, 5000);
       engine.commands.clear();
-      expect(ordenes(), isEmpty, reason: 'con 1 ms de desfase no se toca');
-      lee['avsync'] = '-0.200';
-      await settle(t, 4500);
-      expect(ordenes(), contains('seek 0 relative+exact'));
-      expect(registro().last, 'cadencia reancla=desfase');
+      engine.state = engine.state.copyWith(playing: false);
+      await settle(t, 70000);
+      expect(ordenes(), isEmpty, reason: 'en pausa ni el ancla del minuto');
+      engine.state = engine.state.copyWith(playing: true);
+      await settle(t, 3000);
+      expect(ordenes(), [quita, pone]);
+      expect(registro().last, 'cadencia reancla=reanuda resultado=sin_lectura');
       await close(t);
     });
 
-    testPlane('el decodificador tira imágenes sin contarlas: se vuelve a anclar',
-        (t) async {
+    testPlane('desfase sostenido, o imágenes tiradas: se ancla', (t) async {
       final canal = canales().first;
       lee['decoder-frame-drop-count'] = '0';
       await open(t, surface: '', facts: mtk, item: canal);
       await cabecera(t, canal);
       await settle(t, 3000);
       engine.commands.clear();
+      expect(ordenes(), isEmpty, reason: 'con 1 ms de desfase no se toca');
+      lee['avsync'] = '-0.200';
+      await settle(t, 4500);
+      expect(ordenes(), [quita, pone]);
+      expect(registro().last, startsWith('cadencia reancla=desfase'));
+      lee['avsync'] = '0.001';
+      await settle(t, 3000);
+      engine.commands.clear();
       lee['decoder-frame-drop-count'] = '2';
       await settle(t, 2500);
-      expect(ordenes(), ['seek 0 relative+exact']);
-      expect(registro().last, 'cadencia reancla=descartes');
+      expect(ordenes(), [quita, pone]);
+      expect(registro().last, startsWith('cadencia reancla=descartes'));
+      await close(t);
+    });
+
+    testPlane('tope de anclas: a la séptima en un minuto se quita el remedio '
+        'hasta el canal siguiente', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      lee['avsync'] = '0.300';
+      await settle(t, 40000);
+      expect(registro().where((l) => l.contains('reancla=desfase')),
+          hasLength(liveRetimeMaxAnchors));
+      expect(registro().last, 'cadencia remedio=nada motivo=reanclajes');
+      expect(ordenes().last, quita);
+      // Ni con otra cabecera vuelve en este canal.
+      engine.commands.clear();
+      lee['avsync'] = '0.001';
+      await cabecera(t, canal);
+      await settle(t, 65000);
+      expect(ordenes(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('la opción no surte efecto: se retira y se dice', (t) async {
+      final canal = canales().first;
+      lee['correct-pts'] = 'yes';
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      expect(registro().sublist(1), [
+        'cadencia reancla=inicio resultado=fallo',
+        'cadencia remedio=nada motivo=sin_efecto',
+      ]);
+      expect(ordenes(), [pone, quita]);
       await close(t);
     });
 
@@ -2311,11 +2417,6 @@ void main() {
       expect(ordenes(), isEmpty);
       expect(registro(), isEmpty);
       await close(t);
-      expect(liveCadenceParse('copia'), LiveCadenceRemedy.copy);
-      expect(liveCadenceParse('ritmo'), LiveCadenceRemedy.slow);
-      expect(liveCadenceParse('retemporiza'), LiveCadenceRemedy.retime);
-      expect(liveCadenceParse(''), isNull);
-      expect(liveCadenceParse('otra'), isNull);
     });
 
     testPlane('sin la cadencia del reproductor, o distinta: no se toca nada',

@@ -128,16 +128,22 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     - **Quién lo ve:** el mismo `TsFieldProbe` (`timing_info` de la cabecera de secuencia). Solo H.264 por el relevo.
       Solo se aplica si el `container-fps` del reproductor coincide (±0,02): es la cadencia con la que mpv reparte.
     - **Qué se hace:** solo en directo, TV MediaTek y decodificador en «Automático» (quien elige modo a mano manda);
-      4K y 50/59,94 quedan fuera. Se pone al saber la cabecera y se quita (`correct-pts=yes`) al cambiar de canal o
-      si el canal deja de ser de esos; cine y series usan otro reproductor y no lo heredan.
-    - **El ancla:** re-temporizado, mpv ya no sabe la hora real de cada imagen: cuenta desde la primera que decodifica
-      tras un salto. Se vuelve a anclar (`seek 0 relative+exact`, una fracción de segundo de imagen quieta) al
-      ponerlo, en cada reapertura, cuando un empalme o discontinuidad del relevo llega a pantalla, si sube
-      `decoder-frame-drop-count` y si `avsync` pasa de 80 ms dos segundos. Pausa no desancla; retroceso y «Volver al
-      directo» son saltos y anclan solos. **Ojo:** `avsync` no ve un ancla mala (compara marcas inventadas); la
-      sincronía real de labios solo se comprueba mirando la TV.
-    - **Registro:** `RENSI_LIVE cadencia remedio=retemporiza camino=plano|copia fps=29.97`, `cadencia reancla=inicio|
-      reapertura|empalme|descartes|desfase`, `cadencia remedio=nada motivo=otro_canal`; `campos … fps=…`.
+      4K y 50/59,94 quedan fuera. Se pone SIEMPRE en caliente, con la imagen dos segundos en marcha (`correct-pts`
+      surte efecto imagen a imagen y continúa desde la última marca real), nunca antes de abrir: antes de cada
+      apertura se escribe `correct-pts=yes`. Se quita al cambiar de canal, si el canal deja de ser de esos, si la
+      salida deja de ser la suya (software, otro decodificador) o si deja de ser un flujo TS. `fps` no se escribe: en
+      caliente reparte con la cadencia con la que se creó el decodificador (la del contenedor), de ahí el ±0,02.
+    - **El ancla:** re-temporizado, mpv ya no sabe la hora real de cada imagen, y nada lo mide (`avsync` compara marcas
+      inventadas). Volver a anclar es conmutar: `yes`, 200 ms de imágenes con su marca real, `no`. Sin saltos: vale
+      con cualquier colchón y no toca la caché ni el audio; cuesta como mucho un hueco de 67 ms y deja un error ≤33 ms
+      que no se acumula. Se hace cada 60 s (`liveRetimePeriod`: acota la deriva a lo de un minuto, ≤40 ms por cadencia
+      más 33 ms por imagen perdida), cuando un empalme o discontinuidad del relevo llega a pantalla (por posición:
+      respeta pausa y retroceso), al reanudar tras una pausa, tras un salto, si sube `decoder-frame-drop-count` y si
+      `avsync` pasa de 80 ms dos segundos. Tope: 6 por minuto (`liveRetimeMaxAnchors`); pasado, el remedio se quita en
+      ese canal hasta el siguiente. **La sincronía real de labios solo se comprueba mirando la TV.**
+    - **Registro:** `RENSI_LIVE cadencia remedio=retemporiza camino=plano|copia fps=29.97`; después de cada ancla,
+      `cadencia reancla=inicio|reapertura|periodo|empalme|reanuda|salto|descartes|desfase resultado=ok|sin_lectura|
+      fallo`; `cadencia remedio=nada motivo=otro_canal|otra_cadencia|salida|no_ts|reanclajes|sin_efecto`.
     - **App de pruebas:** `qa_pref 's:qa_cadence_remedy=nada'` lo apaga (`copia`, `ritmo`, `retemporiza` lo fuerzan).
 
 ## Decodificador × salida en TV MediaTek
