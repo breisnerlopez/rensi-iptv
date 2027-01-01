@@ -152,8 +152,9 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
   /// Entra en el detalle por donde se estuvo, o por la primera fila. Falso si
   /// no hay nada que enfocar.
   bool _enterDetail() {
-    if (_stale != null) {
+    if (_stale != null || (_rows?.currentState?.growing ?? false)) {
       _show();
+      _rows?.currentState?.finish();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _enterDetail();
       });
@@ -189,13 +190,22 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
   static const _settle = Duration(milliseconds: 150);
   Timer? _passing;
 
+  /// El último paso por el índice fue una repetición. La primera llega medio segundo
+  /// después de pulsar, con el plazo de [_settle] ya vencido, y tampoco debe montar.
+  bool _repeating = false;
+
+  /// Las filas del panel, que al cambiar de sección se montan por tandas. Una clave por
+  /// sección; nula en la primera, que se monta entera.
+  GlobalKey<GradualColumnState>? _rows;
+
   /// El panel que se queda puesto mientras tanto; nulo si ya es el de [_category].
   Widget? _stale;
   Widget? _pane;
 
   void _select(SettingsCategory c, {bool moving = false}) {
     if (c == _category) return;
-    final wait = moving && (_passing?.isActive ?? false);
+    final wait = moving && (_repeating || (_passing?.isActive ?? false));
+    if (_tv) _rows = GlobalKey();
     setState(() {
       _category = c;
       _focused = null;
@@ -230,6 +240,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
       !_isForward(key);
 
   KeyEventResult _onIndexKey(FocusNode _, KeyEvent event) {
+    _repeating = event is KeyRepeatEvent;
     if (!_isForward(event.logicalKey)) return KeyEventResult.ignored;
     if (event is KeyDownEvent) _enterDetail();
     return KeyEventResult.handled;
@@ -405,6 +416,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                         key: ValueKey(_category),
                         entries: entries,
                         store: _store,
+                        gradual: _rows,
                         slot: (e, child) => Focus(
                           focusNode: _slotNode(e.id),
                           canRequestFocus: false,

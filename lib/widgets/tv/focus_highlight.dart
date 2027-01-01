@@ -13,6 +13,9 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 /// y lo lleva a la vista. Las pantallas nuevas usan `RensiFocusable`
 /// (lib/design/), que además pone la placa en los elementos de texto.
 ///
+/// Es el ÚNICO borde de foco: al botón de Material que lleve dentro se le quita
+/// el suyo. Los dos a la vez dejaban cuatro rayitas sueltas junto al anillo.
+///
 /// No escala ni anima: un salto de foco solo repinta este anillo. En móvil no
 /// ocupa sitio ni pinta nada.
 class FocusHighlight extends StatefulWidget {
@@ -112,7 +115,13 @@ class _FocusHighlightState extends State<FocusHighlight> {
             // El sitio del anillo está siempre reservado: nada se mueve.
             padding: const EdgeInsets.all(RensiFocusSpec.ringWidth),
             // La carátula no se repinta cuando cambia el anillo.
-            child: RepaintBoundary(child: observer),
+            child: RepaintBoundary(
+              child: Theme(
+                data: AppThemes.insideRing(theme,
+                    tenFoot: ResponsiveHelper.isTenFoot(context)),
+                child: observer,
+              ),
+            ),
           ),
         ),
       ),

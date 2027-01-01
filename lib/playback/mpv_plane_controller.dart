@@ -496,8 +496,10 @@ class MpvPlaneController {
   ///  - imagen perdida: `audio-pts` avanza y la posición no, porque la lleva el
   ///    último fotograma. Si mpv llega a dar el vídeo por terminado, la posición
   ///    pasa a seguir al sonido y `avsync` queda en 0. Eso solo es un indicio: un
-  ///    vídeo sano también se lee «-0.000000» sin parar tras un salto (mpv redondea a
-  ///    seis decimales). Lo decide si cambia la imagen de la superficie
+  ///    vídeo sano da «-0.000000» en algunos fotogramas (mpv redondea a seis
+  ///    decimales), y un salto puede dejar todos los latidos cayendo en uno de ellos:
+  ///    2 s es también lo normal entre fotogramas clave. Lo decide si cambia la imagen
+  ///    de la superficie
   ///    ([_pictureStill]), con más margen porque hay escenas quietas.
   /// `estimated-frame-number` no sirve: mpv lo calcula a partir de la posición.
   Future<void> _beat() async {
@@ -641,7 +643,7 @@ class MpvPlaneController {
         !tracks.video.any((t) => real(t.id)) &&
             tracks.audio.any((t) => real(t.id))) {
       _watch?.cancel();
-      _logLevel('warn');
+      _logLevel('error');
       return;
     }
     final epoch = _epoch;
@@ -659,7 +661,7 @@ class MpvPlaneController {
         (state.playing ? state.position > Duration.zero : true)) {
       hasFrame.value = true;
       if (!_firstFrame.isCompleted) _firstFrame.complete();
-      _logLevel('warn');
+      _logLevel('error');
       // La superficie nueva no recuerda la cadencia que tenía la anterior.
       unawaited(_applyFrameRate());
     }

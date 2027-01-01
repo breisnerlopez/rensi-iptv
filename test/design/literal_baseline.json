@@ -21,7 +21,7 @@
  },
  "lib/redesign/rensi_widgets.dart": {
   "color": 8,
-  "radio": 8,
+  "radio": 6,
   "icono": 1
  },
  "lib/screens/category_detail_screen.dart": {
@@ -57,7 +57,7 @@
   "fontSize": 1
  },
  "lib/screens/tmdb_onboarding_screen.dart": {
-  "radio": 3,
+  "radio": 1,
   "icono": 2
  },
  "lib/screens/trakt/trakt_connect_screen.dart": {
@@ -72,8 +72,7 @@
   "icono": 5
  },
  "lib/screens/trakt/trakt_widgets.dart": {
-  "color": 2,
-  "radio": 4
+  "color": 2
  },
  "lib/screens/tv/tv_receiver_home.dart": {
   "color": 8,

@@ -96,6 +96,55 @@ class PreBufferMonitor {
   bool get isReady => phase == BufferPhase.ready;
 }
 
+/// Velocidad que se enseña mientras arranca. `cache-speed` llega tarde: mpv la
+/// recalcula una vez por segundo, la primera cuenta sale 0 y la segunda, a la
+/// mitad. Una apertura rápida termina antes, así que hasta entonces se mide lo
+/// que crece la caché entre dos lecturas.
+class StartupSpeedMeter {
+  /// Con menos tiempo entre lecturas, el cociente no dice nada.
+  static const Duration _minGap = Duration(milliseconds: 200);
+
+  Duration? _at;
+  int? _bytes;
+
+  /// 0 mientras no se haya medido.
+  double bytesPerSecond = 0;
+
+  /// [totalBytes] null = aún no hay demuxer. La primera lectura solo sirve de
+  /// punto de partida: trae lo que se leyó al sondear el archivo.
+  void add({required Duration at, int? totalBytes, double? mpvBps}) {
+    var grown = 0.0;
+    final (from, before) = (_at, _bytes);
+    if (totalBytes != null && from != null && before != null) {
+      final gap = at - from;
+      if (gap < _minGap) return;
+      // Puede encoger: mpv suelta lo ya visto.
+      grown = math.max(0, totalBytes - before) / (gap.inMilliseconds / 1000);
+    }
+    _at = totalBytes == null ? null : at;
+    _bytes = totalBytes;
+    bytesPerSecond = math.max(grown, mpvBps ?? 0);
+  }
+}
+
+/// Bytes en la caché según `demuxer-cache-state` (JSON), o null si no los da.
+int? cachedBytes(String state) {
+  final found = RegExp(r'"total-bytes"\s*:\s*(\d+)').firstMatch(state);
+  return found == null ? null : int.tryParse(found.group(1)!);
+}
+
+/// «1.25 MB/s», o null si no hay velocidad que enseñar.
+String? speedLabel(double bytesPerSecond) {
+  final text = (bytesPerSecond / (1024 * 1024)).toStringAsFixed(2);
+  return text == '0.00' ? null : '$text MB/s';
+}
+
+/// Segundos enteros de colchón, o null si aún no llega a uno.
+String? bufferedLabel(double secs) {
+  final text = secs.toStringAsFixed(0);
+  return text == '0' ? null : text;
+}
+
 /// Pure discriminator (FIX-1): between two pre-buffer ticks, decide whether the
 /// player is GENUINELY reproducing (video advancing on screen) versus paused,
 /// frozen, or seeking. Real playback advances the position by roughly the
