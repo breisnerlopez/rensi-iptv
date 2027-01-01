@@ -42,6 +42,9 @@ class AssistantAppHost implements AssistantHost {
   final TrailerService _trailers;
   bool _storeLoaded = false;
 
+  /// Hay una pregunta en pantalla: mientras, nada abre otra pantalla.
+  bool _asking = false;
+
   /// Lo que se deja una confirmación sin contestar.
   static const confirmTimeout = Duration(seconds: 60);
 
@@ -89,14 +92,23 @@ class AssistantAppHost implements AssistantHost {
   /// La pregunta la escribe la app; el foco nace en «Cancelar» y, sin
   /// respuesta, se cierra sola como un «no».
   Future<bool> _ask(BuildContext context, String question, String yes) async {
+    if (_asking) return false; // una pregunta cada vez
+    _asking = true;
     final loc = context.loc;
     final navigator = Navigator.of(context, rootNavigator: true);
-    var open = true;
-    final timer = Timer(confirmTimeout, () {
-      if (open && navigator.mounted) navigator.pop(false);
+    final answer = Completer<bool>();
+    Route<dynamic>? own, before;
+    Timer? timer;
+    navigator.popUntil((route) {
+      before = route;
+      return true;
     });
+    void grab() => navigator.popUntil((route) {
+          if (!identical(route, before)) own = route;
+          return true;
+        });
     try {
-      final ok = await showRensiDialog<bool>(
+      unawaited(showRensiDialog<bool>(
         context,
         title: loc.asi_confirm_title,
         message: question,
@@ -108,11 +120,31 @@ class AssistantAppHost implements AssistantHost {
             style: RensiButtonStyle.destructive,
           ),
         ],
-      );
-      return ok ?? false;
+      ).then((ok) {
+        if (!answer.isCompleted) answer.complete(ok ?? false);
+      }, onError: (Object _) {
+        if (!answer.isCompleted) answer.complete(false);
+      }));
+      // La ruta recién apilada es la de esta pregunta: al caducar se quita
+      // ESA, aunque para entonces haya otra pantalla encima.
+      grab();
+      if (own == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (own == null && !answer.isCompleted && navigator.mounted) grab();
+        });
+      }
+      timer = Timer(confirmTimeout, () {
+        if (answer.isCompleted) return;
+        answer.complete(false);
+        final route = own;
+        if (route != null && route.isActive && navigator.mounted) {
+          navigator.removeRoute(route);
+        }
+      });
+      return await answer.future;
     } finally {
-      open = false;
-      timer.cancel();
+      timer?.cancel();
+      _asking = false;
     }
   }
 
@@ -130,7 +162,7 @@ class AssistantAppHost implements AssistantHost {
   Future<HostResult> _launch(
       ContentItem content, Future<void> Function(BuildContext) go) async {
     final context = _live;
-    if (context == null) return HostResult.unavailable;
+    if (context == null || _asking) return HostResult.unavailable;
     if (!await parentalAllowsContent(context, content)) {
       return HostResult.blocked;
     }
@@ -231,6 +263,7 @@ class AssistantAppHost implements AssistantHost {
       AssistantPlace.settings => AppSection.settings,
       AssistantPlace.search || AssistantPlace.sources => null,
     };
+    if (_asking) return false;
     if (section != null) return AppNavigation.openSection(section);
     final navigator = appNavigatorKey.currentState;
     if (navigator == null) return false;

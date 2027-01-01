@@ -108,5 +108,6 @@
   "asi_confirm_watched": "¿Marcar «{title}» como vista?",
   "asi_confirm_unwatched": "¿Marcar «{title}» como no vista? Se borra su avance.",
   "asi_confirm_yes": "Sí, hacerlo",
-  "asi_confirm_fav_remove": "¿Quitar «{title}» de Mi lista?"
+  "asi_confirm_fav_remove": "¿Quitar «{title}» de Mi lista?",
+  "asi_confirm_history_one": "¿Quitar «{title}» del historial? No se puede deshacer."
 }

@@ -69,8 +69,10 @@ extension AssistantTexts on AppLocalizations {
 
   /// Pregunta y «sí» de un cambio suelto sobre [subject].
   (String question, String yes) assistantChange(
-          AssistantChange change, String subject) =>
-      switch (change) {
+          AssistantChange change, String raw) {
+    // Puede ser texto del proveedor: corto, en una línea y sin comillas.
+    final subject = AssistantToolbox.label(raw);
+    return switch (change) {
         AssistantChange.addFavorite =>
           (asi_confirm_fav_add(subject), asi_confirm_yes),
         AssistantChange.removeFavorite =>
@@ -82,6 +84,7 @@ extension AssistantTexts on AppLocalizations {
         AssistantChange.changeSetting =>
           (asi_confirm_setting(subject), asi_confirm_parental_yes),
       };
+  }
 
   /// Pregunta y botón de «sí» de una confirmación, compuestos desde la acción
   /// real: el verbo, el objeto y la cantidad.
@@ -89,6 +92,10 @@ extension AssistantTexts on AppLocalizations {
       {String? subject, int? count}) {
     final n = count ?? 0;
     return switch (what) {
+      AssistantConfirm.clearHistoryPart when subject != null && n <= 1 => (
+          asi_confirm_history_one(AssistantToolbox.label(subject)),
+          asi_confirm_delete_yes(1)
+        ),
       AssistantConfirm.clearHistory ||
       AssistantConfirm.clearHistoryPart =>
         (asi_confirm_history(n), asi_confirm_delete_yes(n)),
@@ -105,7 +112,7 @@ extension AssistantTexts on AppLocalizations {
           asi_confirm_disconnect_yes
         ),
       AssistantConfirm.parentalSetting => (
-          asi_confirm_parental(subject ?? ''),
+          asi_confirm_parental(AssistantToolbox.label(subject ?? '')),
           asi_confirm_parental_yes
         ),
     };

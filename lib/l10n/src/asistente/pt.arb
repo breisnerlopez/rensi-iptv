@@ -108,5 +108,6 @@
   "asi_confirm_watched": "Marcar “{title}” como assistido?",
   "asi_confirm_unwatched": "Marcar “{title}” como não assistido? O progresso é apagado.",
   "asi_confirm_yes": "Sim, fazer",
-  "asi_confirm_fav_remove": "Remover “{title}” de Minha lista?"
+  "asi_confirm_fav_remove": "Remover “{title}” de Minha lista?",
+  "asi_confirm_history_one": "Remover “{title}” do histórico? Não dá para desfazer."
 }

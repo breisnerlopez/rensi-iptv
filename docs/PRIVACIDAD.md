@@ -126,6 +126,18 @@ archivos siguen en tu Drive hasta que los borres.
 Si la búsqueda de subtítulos en línea está disponible y la usas, OpenSubtitles.com recibe
 el título o el identificador, la temporada, el episodio y los idiomas de subtítulos.
 
+### El asistente (opcional)
+
+Está apagado hasta que pones tu propia clave de DeepSeek o de ChatGPT (OpenAI) en
+Ajustes → Cuentas → Asistente. Cuando le pides algo, Rensi envía al servicio que elegiste
+tu petición y lo necesario para contestarla: títulos, géneros, años y notas de tu
+catálogo, y lo que has visto o guardado. No se envían la dirección de tu lista, tu
+usuario, tu contraseña, el nombre de la lista, las direcciones de los vídeos ni tu PIN.
+La clave se guarda solo en ese aparato, no va en las copias de seguridad ni en el
+diagnóstico, y puedes quitarla cuando quieras. El servicio cobra su uso aparte y trata
+lo recibido según su propia política:
+[DeepSeek](https://www.deepseek.com/privacy) u [OpenAI](https://openai.com/policies/privacy-policy).
+
 ### La red de tu casa
 
 - **Enviar a la TV**: el teléfono encuentra y maneja tu TV directamente por la red local,

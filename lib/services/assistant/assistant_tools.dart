@@ -15,6 +15,7 @@ import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -386,8 +387,11 @@ class AssistantToolbox {
   /// La persona ya dijo «no» en esta petición: no se le vuelve a preguntar.
   bool _refused = false;
 
-  /// En esta petición se leyó texto que escribe el proveedor.
+  /// En esta conversación se leyó texto que escribe el proveedor.
   bool _tainted = false;
+
+  /// No se dio el PIN en esta petición: no se vuelve a pedir.
+  bool _pinRefused = false;
 
   /// Las listas, para tapar sus datos antes de recortar nada.
   List<Playlist> _known = const [];
@@ -397,7 +401,26 @@ class AssistantToolbox {
     _changesLeft = freeChanges;
     _removals = 0;
     _refused = false;
+    _pinRefused = false;
+    // `_tainted` no se limpia: lo leído sigue en la conversación.
+  }
+
+  /// Conversación nueva: ya no queda nada leído a la vista del modelo.
+  void resetConversation() {
     _tainted = false;
+    beginRequest();
+    _changesLeft = null;
+  }
+
+  /// Un texto del proveedor (un título) para enseñarlo dentro de una
+  /// pregunta: una línea, corto y sin comillas con las que cerrar la frase
+  /// de la app y seguir escribiendo la suya.
+  static String label(String raw, {int max = 40}) {
+    final flat = raw
+        .replaceAll(RegExp('[«»"“”„‟‹›\u2018\u2019\'`<>]'), '')
+        .replaceAll(RegExp(r'[\s\u0000-\u001f\u2028\u2029]+'), ' ')
+        .trim();
+    return flat.length > max ? '${flat.substring(0, max).trimRight()}…' : flat;
   }
 
   Future<bool> _confirm(AssistantConfirm what,
@@ -412,6 +435,7 @@ class AssistantToolbox {
   /// demás. [change] null es quitar un título del historial.
   Future<bool> _changeAllowed(AssistantChange? change, String subject,
       {bool removal = false}) async {
+    subject = label(subject);
     final left = _changesLeft;
     final free = (left == null || left > 0) &&
         (!removal || _removals < looseRemovals) &&
@@ -447,8 +471,9 @@ class AssistantToolbox {
   /// Lo que el control parental exige antes de [name]: el PIN de Ajustes o de
   /// Listas, y que el título de la referencia siga a la vista.
   Future<ToolOutcome?> _gate(String name, Map<String, Object?> args) async {
-    // Con la app entera cerrada por PIN no contesta ninguna orden.
-    if (await _asks(ParentalScope.app) && !await host.verifyPin()) {
+    // Con la app entera cerrada por PIN no contesta ninguna orden: el PIN
+    // lo pide la pantalla de bloqueo, no el asistente.
+    if (AppLock.locked.value || await _asks(ParentalScope.app)) {
       return ToolOutcome.error('parental_lock');
     }
     final scope = _withSettings.contains(name)
@@ -456,8 +481,12 @@ class AssistantToolbox {
         : name == 'list_sources'
             ? ParentalScope.sources
             : null;
-    if (scope != null && await _asks(scope) && !await host.verifyPin()) {
-      return ToolOutcome.error('parental_lock');
+    if (scope != null && await _asks(scope)) {
+      if (_pinRefused || !await host.verifyPin()) {
+        _pinRefused = true;
+        return ToolOutcome.error('parental_lock',
+            const {'hint': 'the user did not enter the PIN; do not retry'});
+      }
     }
     final item = _itemOf(args);
     if (item != null && item.categoryId != null) {
@@ -1597,7 +1626,10 @@ class AssistantToolbox {
         ? RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(v.trim())
         : null;
     if (m == null) return null;
-    final d = DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+    final month = int.parse(m[2]!), day = int.parse(m[3]!);
+    final d = DateTime(int.parse(m[1]!), month, day);
+    // El 30 de febrero no es el 2 de marzo: no existe.
+    if (d.month != month || d.day != day) return null;
     return d.year < 2000 || d.year > 2100 ? null : d;
   }
 
@@ -1792,7 +1824,10 @@ class AssistantToolbox {
     final out = <String>{};
     void add(String? s) {
       final t = s?.trim() ?? '';
-      if (t.length >= 4) out.add(t);
+      // Una palabra corriente y corta («user», «demo», «true») no distingue
+      // a nadie y, tapada, destroza cualquier frase.
+      final plain = t.length < 6 && RegExp(r'^[a-z]+$').hasMatch(t);
+      if (t.length >= 4 && !plain) out.add(t);
     }
 
     for (final p in playlists) {
@@ -1829,8 +1864,10 @@ class AssistantToolbox {
   /// Lo que recibe el modelo de una orden: primero se tapa, luego se acota.
   static String forModel(
       Map<String, Object?> result, Iterable<Playlist> playlists) {
+    // Por valor de campo: sobre el JSON entero, una cuenta llamada «title»
+    // o «true» rompería lo que recibe el modelo.
     final clean = scrubDeep(result, playlists) as Map<Object?, Object?>;
-    return scrub(encode(clean.cast<String, Object?>()), playlists);
+    return encode(clean.cast<String, Object?>());
   }
 
   /// El resultado como texto para el modelo, acotado.

@@ -126,6 +126,17 @@ your Drive until you delete them.
 If online subtitle search is available and you use it, OpenSubtitles.com receives the
 title or identifier, season, episode and subtitle languages.
 
+### The assistant (optional)
+
+It is off until you enter your own DeepSeek or ChatGPT (OpenAI) key in Settings →
+Accounts → Assistant. When you ask it something, Rensi sends the service you chose your
+request and what is needed to answer it: titles, genres, years and ratings from your
+catalogue, and what you have watched or saved. Your playlist address, username, password,
+playlist name, video addresses and PIN are not sent. The key is stored only on that
+device, is not included in backups or diagnostics, and you can remove it at any time. The
+service bills its use separately and handles what it receives under its own policy:
+[DeepSeek](https://www.deepseek.com/privacy) or [OpenAI](https://openai.com/policies/privacy-policy).
+
 ### Your home network
 
 - **Casting**: your phone finds and controls your TV directly over your local

@@ -145,5 +145,7 @@
   "@asi_confirm_unwatched": {"placeholders": {"title": {"type": "String"}}},
   "asi_confirm_yes": "Yes, do it",
   "asi_confirm_fav_remove": "Remove “{title}” from My list?",
-  "@asi_confirm_fav_remove": {"placeholders": {"title": {"type": "String"}}}
+  "@asi_confirm_fav_remove": {"placeholders": {"title": {"type": "String"}}},
+  "asi_confirm_history_one": "Remove “{title}” from history? This cannot be undone.",
+  "@asi_confirm_history_one": {"placeholders": {"title": {"type": "String"}}}
 }

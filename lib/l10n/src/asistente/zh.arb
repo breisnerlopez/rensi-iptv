@@ -108,5 +108,6 @@
   "asi_confirm_watched": "将“{title}”标记为已看吗？",
   "asi_confirm_unwatched": "将“{title}”标记为未看吗？其进度会被删除。",
   "asi_confirm_yes": "是，执行",
-  "asi_confirm_fav_remove": "将“{title}”从我的列表中移除吗？"
+  "asi_confirm_fav_remove": "将“{title}”从我的列表中移除吗？",
+  "asi_confirm_history_one": "将“{title}”从历史记录中移除吗？此操作无法撤销。"
 }

@@ -27,9 +27,16 @@ class AssistantRuntime {
       isTv: ResponsiveHelper.isTelevisionDevice,
     ),
     providerFor: OpenAiCompatibleProvider.new,
-    onOrder: (order, done) => DiagnosticLog.instance.info(
-        'asistente', done == null ? order : '$order: ${done.name}'),
+    onOrder: logOrder,
   );
+
+  /// Solo nombres de órdenes que existen: uno inventado por el modelo es
+  /// texto libre y no se escribe.
+  static void logOrder(String order, AssistantDoneKind? done) {
+    final name = AssistantToolbox.levels.containsKey(order) ? order : '?';
+    DiagnosticLog.instance
+        .info('asistente', done == null ? name : '$name: ${done.name}');
+  }
 
   int _asked = 0;
   int _askedDay = 0;

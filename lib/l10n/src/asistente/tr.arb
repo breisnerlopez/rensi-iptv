@@ -108,5 +108,6 @@
   "asi_confirm_watched": "“{title}” izlendi olarak işaretlensin mi?",
   "asi_confirm_unwatched": "“{title}” izlenmedi olarak işaretlensin mi? İlerlemesi silinir.",
   "asi_confirm_yes": "Evet, yap",
-  "asi_confirm_fav_remove": "“{title}” Listem’den çıkarılsın mı?"
+  "asi_confirm_fav_remove": "“{title}” Listem’den çıkarılsın mı?",
+  "asi_confirm_history_one": "“{title}” geçmişten kaldırılsın mı? Bu geri alınamaz."
 }

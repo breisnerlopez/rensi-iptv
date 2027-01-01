@@ -62,6 +62,9 @@ class AssistantScreen extends StatefulWidget {
   /// Aviso de «tarda más de lo normal».
   static const slowAfter = Duration(seconds: 8);
 
+  /// Lo que dura «Deshacer» junto a lo hecho.
+  static const undoFor = Duration(seconds: 8);
+
   final String? initialRequest;
 
   /// Para las pruebas; si no, la conversación de la app.
@@ -94,6 +97,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
   bool _keyMissingHere = false;
   Timer? _slowTimer;
   bool _slow = false;
+
+  /// El rato que se ofrece deshacer cada cosa hecha, y las que ya pasaron.
+  final Map<AssistantDone, Timer> _undoTimers = {};
+  final Set<AssistantDone> _undoGone = {};
   TurnState? _lastState;
 
   bool get _tv => widget.tv ?? ResponsiveHelper.isTelevisionDevice;
@@ -102,6 +109,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
   void initState() {
     super.initState();
     if (widget.session == null) AssistantRuntime.instance.anchor = context;
+    // Lo hecho en una visita anterior ya no se ofrece deshacer.
+    for (final turn in _session.turns) {
+      _undoGone.addAll(turn.done);
+    }
     _session.addListener(_onSession);
     _settings.revision.addListener(_load);
     _load().then((_) {
@@ -113,6 +124,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
   @override
   void dispose() {
     _slowTimer?.cancel();
+    for (final t in _undoTimers.values) {
+      t.cancel();
+    }
     _session.removeListener(_onSession);
     _settings.revision.removeListener(_load);
     if (widget.session == null &&
@@ -139,8 +153,32 @@ class _AssistantScreenState extends State<AssistantScreen> {
     });
   }
 
+  /// «Deshacer» se ofrece un rato y se retira solo.
+  void _watchUndo() {
+    for (final turn in _session.turns) {
+      for (final d in turn.done) {
+        if (d.undo == null || _undoTimers.containsKey(d)) continue;
+        _undoTimers[d] = Timer(AssistantScreen.undoFor, () {
+          if (!mounted) return;
+          // Si el foco estaba en el botón que se va, vuelve a «Dictar».
+          final onUndo = FocusManager.instance.primaryFocus?.context
+                  ?.findAncestorWidgetOfExactType<RensiButton>()
+                  ?.key
+                  .toString()
+                  .contains('deshacer') ??
+              false;
+          setState(() => _undoGone.add(d));
+          if (onUndo && _tv) _ask.requestFocus();
+        });
+      }
+    }
+  }
+
+  bool _canUndo(AssistantDone d) => d.undo != null && !_undoGone.contains(d);
+
   void _onSession() {
     if (!mounted) return;
+    _watchUndo();
     final last = _session.turns.lastOrNull;
     final state = last?.state;
     if (state != _lastState) {
@@ -521,7 +559,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (d.undo != null && !undone) ...[
+          if (_canUndo(d) && !undone) ...[
             const SizedBox(width: RensiSpace.s3),
             RensiButton(
               key: ValueKey('f:asistente:deshacer-${turn.done.indexOf(d)}'),

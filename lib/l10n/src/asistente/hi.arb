@@ -108,5 +108,6 @@
   "asi_confirm_watched": "“{title}” को देखा हुआ चिह्नित करें?",
   "asi_confirm_unwatched": "“{title}” को न देखा हुआ चिह्नित करें? इसकी प्रगति मिट जाएगी।",
   "asi_confirm_yes": "हाँ, करें",
-  "asi_confirm_fav_remove": "“{title}” को मेरी सूची से हटाएँ?"
+  "asi_confirm_fav_remove": "“{title}” को मेरी सूची से हटाएँ?",
+  "asi_confirm_history_one": "“{title}” को इतिहास से हटाएँ? इसे वापस नहीं किया जा सकता।"
 }

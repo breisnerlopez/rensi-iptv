@@ -162,6 +162,7 @@ class AssistantSession extends ChangeNotifier {
     cancel();
     turns.clear();
     _messages.clear();
+    toolbox.resetConversation();
     _notify();
   }
 
@@ -197,17 +198,23 @@ class AssistantSession extends ChangeNotifier {
   /// Las llamadas tal como se guardan y se reenvían: el servicio rechaza la
   /// conversación entera por un nombre raro o un identificador repetido.
   static List<ToolCall> _tidy(List<ToolCall> calls, int round) {
+    // Primero los del modelo que valen; los de repuesto no pueden chocar
+    // con ninguno de ellos, vengan antes o después.
     final seen = <String>{};
+    final kept = [
+      for (final c in calls) _callId.hasMatch(c.id) && seen.add(c.id),
+    ];
+    String spare(int i) {
+      for (var n = 0;; n++) {
+        final id = 'call_r${round}_$i${n == 0 ? '' : '_$n'}';
+        if (seen.add(id)) return id;
+      }
+    }
+
     return [
       for (final (i, c) in calls.indexed)
         ToolCall(
-          id: _callId.hasMatch(c.id) && seen.add(c.id)
-              ? c.id
-              : () {
-                  final id = 'call_r${round}_$i';
-                  seen.add(id);
-                  return id;
-                }(),
+          id: kept[i] ? c.id : spare(i),
           name: _toolName.hasMatch(c.name) ? c.name : _badTool,
           arguments: c.arguments,
         ),
@@ -248,7 +255,8 @@ class AssistantSession extends ChangeNotifier {
       provider = providerFor(config);
       final playlists = await _playlists();
       final system = ChatMessage.system(
-          AssistantToolbox.scrub(systemPrompt(context()), playlists));
+          // Texto de la app: no lleva nada del proveedor que tapar.
+          systemPrompt(context()));
       toolbox.beginRequest();
       _messages.add(ChatMessage.user(turn.question));
       _trim();

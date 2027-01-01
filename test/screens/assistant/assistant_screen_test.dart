@@ -219,6 +219,11 @@ void main() {
     expect(tools.undone, 1);
     expect(find.textContaining('Deshecho'), findsOneWidget);
     expect(find.text('Deshacer'), findsOneWidget);
+    // A los 8 s el botón se retira solo; lo hecho sigue escrito.
+    await tester.pump(AssistantScreen.undoFor);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Deshacer'), findsNothing);
+    expect(find.text('Tamaño de los subtítulos: 40 → 50'), findsOneWidget);
   });
 
   testWidgets('cada fallo dice qué pasa y deja salir a Buscar a mano',

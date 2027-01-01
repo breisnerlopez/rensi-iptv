@@ -108,5 +108,6 @@
   "asi_confirm_watched": "„{title}“ als gesehen markieren?",
   "asi_confirm_unwatched": "„{title}“ als nicht gesehen markieren? Der Fortschritt wird gelöscht.",
   "asi_confirm_yes": "Ja, ausführen",
-  "asi_confirm_fav_remove": "„{title}“ aus Meine Liste entfernen?"
+  "asi_confirm_fav_remove": "„{title}“ aus Meine Liste entfernen?",
+  "asi_confirm_history_one": "„{title}“ aus dem Verlauf entfernen? Das lässt sich nicht rückgängig machen."
 }
