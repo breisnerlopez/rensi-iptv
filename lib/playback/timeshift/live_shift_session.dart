@@ -426,6 +426,13 @@ class LiveShiftSession {
     }
     final behind = Duration(milliseconds: (behindSecs * 1000).round());
 
+    // El margen del recorte sigue al colchón: el elegido o, si es mayor, el
+    // que de verdad lleva el motor (la ráfaga del proveedor).
+    trimmer.lead = Duration(
+        milliseconds: (math.max(LiveBuffer.current.toDouble(), base)
+                    .clamp(0.0, 180.0) *
+                1000)
+            .round());
     final from = trimmer.freedBytes;
     final cut = trimmer.mark(now, cache.fileBytes, behind: behind);
     if (cut != null) {
@@ -537,7 +544,11 @@ class LiveShiftSession {
     _holdUntil = _now().add(const Duration(seconds: 3));
     state.value = LiveShift(
         window: s.window, available: s.available, behind: target, liveAt: _now());
-    await engine.seek(end - base - target.inMilliseconds / 1000);
+    var pts = end - base - target.inMilliseconds / 1000;
+    // Nunca antes de lo que el motor dice tener.
+    final oldest = (_rangeStart ?? pts) + 1;
+    if (pts < oldest) pts = math.min(oldest, end - base);
+    await engine.seek(pts);
   }
 
   /// Vuelve al borde sin reabrir el canal, y sigue si estaba en pausa.

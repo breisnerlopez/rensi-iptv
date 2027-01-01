@@ -171,7 +171,15 @@ class LiveShiftTrimmer {
 
   /// Holgura entre lo que se enseña como disponible y lo que de verdad queda:
   /// los paquetes de audio y vídeo no se escriben en orden exacto de tiempo.
-  static const margin = Duration(seconds: 45);
+  static const slack = Duration(seconds: 30);
+
+  /// Lo que el motor lleva recibido por delante de la imagen (el colchón del
+  /// directo). El recorte va por la hora a la que se ESCRIBIÓ cada trozo, y lo
+  /// que se ve ahora se escribió ese rato antes: sin contarlo, el extremo de
+  /// la ventana caería en lo ya liberado.
+  Duration lead = const Duration(seconds: 15);
+
+  Duration get margin => slack + lead;
 
   final List<(DateTime at, int bytes)> _marks = [];
   DateTime? _startedAt;
