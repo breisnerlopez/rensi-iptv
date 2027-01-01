@@ -193,7 +193,13 @@ SyncObservation observeLocal({
   previous.records.forEach((key, r) {
     if (current.containsKey(key)) return;
     if (!r.isAlive) {
-      out[key] = r;
+      // Se volvió a añadir y se volvió a quitar sin sincronizar entre medias:
+      // el borrado es posterior al que constaba, y otro aparato puede tener
+      // una vuelta intermedia que este nunca vio.
+      final again = removed?.call(key);
+      out[key] = again == null || min(again, now) <= r.del
+          ? r
+          : r.copyWith(del: min(again, now));
       return;
     }
     final at = removed?.call(key);

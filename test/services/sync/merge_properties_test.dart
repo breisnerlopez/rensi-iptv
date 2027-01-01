@@ -1,0 +1,371 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/services/sync/merge_rules.dart';
+
+/// Propiedades de la fusión entre aparatos, con datos al azar (semilla fija):
+/// da igual el orden, repetir no cambia nada y no se pierde lo que nadie borró.
+
+String _show(SyncRecord r) => jsonEncode({
+      'at': r.at,
+      'data': r.data,
+      'del': r.del,
+      'rev': r.rev,
+    });
+
+String _showAll(SyncRecords all) => jsonEncode({
+      for (final k in all.keys.toList()..sort()) k: _show(all[k]!),
+    });
+
+SyncRecord _record(Random rnd) {
+  // Pocas fechas distintas: los empates tienen que salir a menudo.
+  int time() => rnd.nextInt(4) == 0 ? 0 : 1 + rnd.nextInt(6);
+  final hasData = rnd.nextInt(5) != 0;
+  final del = rnd.nextBool() ? time() : 0;
+  if (!hasData) {
+    return SyncRecord(del: del == 0 ? 1 + rnd.nextInt(6) : del);
+  }
+  return SyncRecord(
+    at: time(),
+    data: {'v': rnd.nextInt(3)},
+    del: del,
+    rev: rnd.nextInt(3) == 0 ? time() : 0,
+  );
+}
+
+SyncRecords _records(Random rnd) => {
+      for (var i = 0; i < 6; i++)
+        if (rnd.nextBool()) 'k$i': _record(rnd),
+    };
+
+/// Un aparato de mentira: lo que tiene, lo que recuerda y lo que publicó.
+class _Device {
+  Map<String, SyncLocalItem> current = {};
+  SyncMemory memory = const SyncMemory();
+  SyncRecords published = const {};
+  final journal = <String, int>{};
+
+  void set(String key, int value, int now) =>
+      current[key] = (data: {'v': value}, at: now);
+
+  void remove(String key, int now) {
+    if (current.remove(key) != null) journal[key] = now;
+  }
+
+  void sync(Iterable<_Device> others, int now) {
+    final seen = observeLocal(
+      previous: memory,
+      current: current,
+      now: now,
+      removed: (k) => journal[k],
+    );
+    final theirs = [for (final o in others) o.published];
+    final merged = withoutOldTombstones(
+        mergeRecords([seen.records, ...theirs]), theirs, now);
+    final changes =
+        changesToApply(merged: merged, local: seen, current: current);
+    changes.forEach((key, r) {
+      if (r.isAlive) {
+        current[key] = (data: r.data!, at: r.at);
+      } else {
+        current.remove(key);
+      }
+    });
+    memory = memoryAfter(
+      merged: merged,
+      local: seen,
+      changes: changes,
+      applied: changes.keys.toSet(),
+    );
+    published = memory.records;
+    journal.clear();
+  }
+}
+
+void main() {
+  group('fusión de un elemento', () {
+    test('conmutativa: da igual quién llega primero', () {
+      final rnd = Random(1);
+      for (var i = 0; i < 5000; i++) {
+        final a = _record(rnd), b = _record(rnd);
+        expect(_show(mergeRecord(a, b)), _show(mergeRecord(b, a)),
+            reason: '${_show(a)} · ${_show(b)}');
+      }
+    });
+
+    test('asociativa: da igual cómo se agrupen tres aparatos', () {
+      final rnd = Random(2);
+      for (var i = 0; i < 5000; i++) {
+        final a = _record(rnd), b = _record(rnd), c = _record(rnd);
+        expect(
+          _show(mergeRecord(mergeRecord(a, b), c)),
+          _show(mergeRecord(a, mergeRecord(b, c))),
+          reason: '${_show(a)} · ${_show(b)} · ${_show(c)}',
+        );
+      }
+    });
+
+    test('idempotente: repetir una fusión no cambia nada', () {
+      final rnd = Random(3);
+      for (var i = 0; i < 5000; i++) {
+        final a = _record(rnd), b = _record(rnd);
+        final ab = mergeRecord(a, b);
+        expect(_show(mergeRecord(a, a)), _show(a));
+        expect(_show(mergeRecord(ab, a)), _show(ab));
+        expect(_show(mergeRecord(ab, b)), _show(ab));
+        expect(_show(mergeRecord(ab, ab)), _show(ab));
+      }
+    });
+
+    test('sin pérdidas: ninguna fecha retrocede y el contenido sale de uno '
+        'de los dos', () {
+      final rnd = Random(4);
+      for (var i = 0; i < 5000; i++) {
+        final a = _record(rnd), b = _record(rnd);
+        final m = mergeRecord(a, b);
+        final why = '${_show(a)} · ${_show(b)} → ${_show(m)}';
+        expect(m.del, max(a.del, b.del), reason: why);
+        expect(m.rev, max(a.rev, b.rev), reason: why);
+        if (a.data == null && b.data == null) {
+          expect(m.data, isNull, reason: why);
+          continue;
+        }
+        // Si alguno trae contenido, el resultado lo trae, y es el más nuevo.
+        expect(m.data, isNotNull, reason: why);
+        final newest = [
+          if (a.data != null) a.at,
+          if (b.data != null) b.at,
+        ].reduce(max);
+        expect(m.at, newest, reason: why);
+        expect(
+          [
+            if (a.data != null && a.at == newest) jsonEncode(a.data),
+            if (b.data != null && b.at == newest) jsonEncode(b.data),
+          ],
+          contains(jsonEncode(m.data)),
+          reason: why,
+        );
+        // Solo un borrado posterior a todo lo demás lo deja sin vida.
+        expect(m.isAlive, max(newest, m.rev) >= m.del, reason: why);
+      }
+    });
+
+    test('un borrado nunca vence a un cambio o a una vuelta posteriores', () {
+      final rnd = Random(5);
+      for (var i = 0; i < 5000; i++) {
+        final a = _record(rnd), b = _record(rnd);
+        final m = mergeRecord(a, b);
+        for (final r in [a, b]) {
+          if (r.data != null && r.stamp >= max(a.del, b.del)) {
+            expect(m.isAlive, isTrue,
+                reason: '${_show(a)} · ${_show(b)} → ${_show(m)}');
+          }
+        }
+      }
+    });
+
+    test('lo que se escribe en el archivo se lee igual', () {
+      final rnd = Random(6);
+      for (var i = 0; i < 5000; i++) {
+        final r = _record(rnd);
+        final back =
+            SyncRecord.tryParse(jsonDecode(jsonEncode(r.toJson())));
+        expect(back, isNotNull, reason: _show(r));
+        expect(back!.isAlive, r.isAlive, reason: _show(r));
+        expect(back.del, r.del, reason: _show(r));
+        if (r.isAlive) expect(_show(back), _show(r));
+        // Lo borrado viaja sin su contenido.
+        if (!r.isAlive) expect(back.data, isNull, reason: _show(r));
+      }
+    });
+  });
+
+  group('fusión de varios aparatos', () {
+    test('cualquier orden, cualquier agrupación y con repeticiones: el mismo '
+        'resultado, sin perder claves', () {
+      final rnd = Random(7);
+      for (var i = 0; i < 1500; i++) {
+        final devices = [for (var d = 0; d < 2 + rnd.nextInt(4); d++) _records(rnd)];
+        final expected = _showAll(mergeRecords(devices));
+        final shuffled = [...devices, ...devices]..shuffle(rnd);
+        expect(_showAll(mergeRecords(shuffled)), expected);
+        final cut = rnd.nextInt(devices.length + 1);
+        expect(
+          _showAll(mergeRecords([
+            mergeRecords(devices.sublist(0, cut)),
+            mergeRecords(devices.sublist(cut)),
+          ])),
+          expected,
+        );
+        expect(
+          mergeRecords(devices).keys.toSet(),
+          {for (final d in devices) ...d.keys},
+        );
+      }
+    });
+
+    test('fusionar con lo ya fusionado no cambia nada', () {
+      final rnd = Random(8);
+      for (var i = 0; i < 1500; i++) {
+        final a = _records(rnd), b = _records(rnd);
+        final ab = mergeRecords([a, b]);
+        expect(_showAll(mergeRecords([ab, a, b, ab])), _showAll(ab));
+      }
+    });
+  });
+
+  group('aparatos simulados', () {
+    // El último gesto del usuario sobre cada elemento, en cualquier aparato,
+    // es lo que acaba en todos: ni se pierde un cambio ni vuelve un borrado.
+    // Única salvedad, a favor de no perder: si al borrar algo otro aparato
+    // tenía un cambio suyo aún sin sincronizar, ese cambio puede sobrevivir
+    // (la app no guarda cuándo se volvió a añadir, solo cuándo se sincronizó).
+    for (final devices in [2, 3, 4]) {
+      test('$devices aparatos, gestos y sincronizaciones al azar', () {
+        for (var seed = 0; seed < 150; seed++) {
+          final rnd = Random(seed * 31 + devices);
+          final all = [for (var i = 0; i < devices; i++) _Device()];
+          final truth = <String, int?>{};
+          // Valores puestos en cada aparato desde su última sincronización.
+          final unsynced = [for (var i = 0; i < devices; i++) <String, int>{}];
+          // Por elemento borrado: lo que podía sobrevivir a ese borrado.
+          final excused = <String, Set<int>>{};
+          var now = 1000000, value = 0;
+          String trace = '';
+          for (var step = 0; step < 60; step++) {
+            now += 5000 + rnd.nextInt(60000);
+            final d = all[rnd.nextInt(devices)];
+            final i = all.indexOf(d);
+            final key = 'k${rnd.nextInt(5)}';
+            switch (rnd.nextInt(5)) {
+              case 0 || 1:
+                d.set(key, ++value, now);
+                truth[key] = value;
+                unsynced[i][key] = value;
+                excused.remove(key);
+                trace += ' $i:set($key=$value)';
+              case 2:
+                // Solo se borra en los demás lo que este aparato ya había
+                // sincronizado alguna vez (ver el test de más abajo).
+                if (d.current.containsKey(key) &&
+                    d.memory.records.containsKey(key)) {
+                  d.remove(key, now);
+                  truth[key] = null;
+                  unsynced[i].remove(key);
+                  excused[key] = {
+                    for (final u in unsynced)
+                      if (u[key] case final v?) v,
+                  };
+                  trace += ' $i:del($key)';
+                }
+              default:
+                d.sync(all.where((o) => o != d), now);
+                unsynced[i].clear();
+                trace += ' $i:sync';
+            }
+          }
+          // Rondas hasta que nadie tenga nada que decir.
+          for (var round = 0; round < 4; round++) {
+            for (final d in [...all]..shuffle(rnd)) {
+              now += 5000;
+              d.sync(all.where((o) => o != d), now);
+            }
+          }
+          Map<String, Object?> contents(_Device d) => {
+                for (final k in d.current.keys.toList()..sort())
+                  k: d.current[k]!.data['v'],
+              };
+          for (final d in all) {
+            final why = 'semilla $seed, aparato ${all.indexOf(d)}:$trace';
+            expect(contents(d), contents(all.first),
+                reason: 'todos acaban igual · $why');
+            final has = contents(d);
+            truth.forEach((key, value) {
+              if (value != null) {
+                expect(has[key], value, reason: 'cambio perdido · $why');
+              } else if (has[key] != null) {
+                // Vuelve el elemento, con el contenido más reciente que haya.
+                expect(excused[key], isNotEmpty,
+                    reason: 'borrado que vuelve ($key) · $why');
+              }
+            });
+          }
+          // Y en reposo nadie publica nada distinto.
+          final before = [for (final d in all) _showAll(d.published)];
+          for (final d in all) {
+            now += 5000;
+            d.sync(all.where((o) => o != d), now);
+          }
+          expect([for (final d in all) _showAll(d.published)], before,
+              reason: 'semilla $seed:$trace');
+        }
+      });
+    }
+
+    test('quitar algo que este aparato nunca llegó a sincronizar se queda '
+        'en casa: no borra la copia que otro tenía', () {
+      final a = _Device(), b = _Device();
+      a.set('peli', 1, 10000);
+      a.sync([b], 20000);
+      b.set('peli', 2, 30000);
+      b.remove('peli', 40000);
+      b.sync([a], 50000);
+      a.sync([b], 60000);
+      expect(a.current['peli']!.data['v'], 1);
+      expect(b.current['peli']!.data['v'], 1);
+    });
+
+    test('añadir, quitar, volver a añadir y volver a quitar sin sincronizar '
+        'entre medias: el último borrado llega a los demás', () {
+      final a = _Device(), b = _Device();
+      a.set('peli', 1, 10000);
+      a.sync([b], 20000);
+      b.sync([a], 30000);
+      b.remove('peli', 40000);
+      b.sync([a], 50000);
+      // A aún no lo sabe y la vuelve a ver; su vuelta sube después.
+      a.set('peli', 2, 60000);
+      a.sync([b], 70000);
+      expect(a.current.containsKey('peli'), isTrue);
+      // B la vuelve a añadir y a quitar antes de sincronizar.
+      b.set('peli', 3, 80000);
+      b.remove('peli', 90000);
+      b.sync([a], 100000);
+      a.sync([b], 110000);
+      expect(a.current.containsKey('peli'), isFalse);
+      expect(b.current.containsKey('peli'), isFalse);
+    });
+
+    test('dos aparatos a la vez: cada uno lee lo viejo del otro y aun así '
+        'acaban igual', () {
+      final a = _Device(), b = _Device();
+      a.set('peli', 1, 10000);
+      b.set('serie', 2, 20000);
+      // Los dos leen antes de que el otro publique.
+      final emptyA = _Device(), emptyB = _Device();
+      a.sync([emptyB], 30000);
+      b.sync([emptyA], 30000);
+      a.sync([b], 40000);
+      b.sync([a], 40000);
+      expect(a.current.keys.toSet(), {'peli', 'serie'});
+      expect(b.current.keys.toSet(), {'peli', 'serie'});
+    });
+
+    test('reloj atrasado un día: su cambio posterior no se pierde si el otro '
+        'no tocó ese título', () {
+      final a = _Device(), b = _Device();
+      a.set('peli', 1, 100000000);
+      a.sync([b], 100000000);
+      b.sync([a], 100005000);
+      // B anota con su reloj atrasado; al sincronizar, la hora compartida lo
+      // acota por abajo con lo que ya se conocía.
+      b.set('peli', 2, 100005000 - 86400000);
+      b.sync([a], 100010000);
+      a.sync([b], 100015000);
+      expect(b.current['peli']!.data['v'], 1,
+          reason: 'una fecha anterior a lo conocido no pisa: se repone');
+      expect(a.current['peli']!.data['v'], 1);
+    });
+  });
+}
