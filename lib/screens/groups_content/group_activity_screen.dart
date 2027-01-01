@@ -185,14 +185,14 @@ class _GroupActivityViewState extends State<GroupActivityView> {
     }
     if (!mounted) return;
     setState(() => _loaded = true);
-    if (widget.syncOnOpen &&
-        GroupStatus.maySyncOnOpen(_service)) {
-      unawaited(_service.sync().catchError((Object _) => false));
-    }
+    unawaited(_count(force: true));
+    if (widget.syncOnOpen) GroupStatus.syncOnOpen(_service);
   }
 
   void _onService() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    unawaited(_count());
   }
 
   void _leave() {
@@ -229,14 +229,53 @@ class _GroupActivityViewState extends State<GroupActivityView> {
           ? loc.grp_act_paused_me
           : loc.grp_act_paused(groupNick(m.name));
     }
-    // Lo primero que NO sea de adultos: el resto se filtra al entrar.
-    final last = _service.activityOf(m.id, limit: 1).firstOrNull;
-    if (last == null) {
+    // Solo lo que se enseña al entrar: lo que el control parental de este
+    // aparato esconde no se cuenta.
+    final shown = _counts[m.id];
+    if (shown == null) return loc.grp_estado_updating;
+    if (shown == 0) {
       return m.isMe
           ? loc.grp_act_mine_empty_title
           : loc.grp_act_empty_title(groupNick(m.name));
     }
-    return loc.grp_act_count(_service.activityOf(m.id).length);
+    return loc.grp_act_count(shown);
+  }
+
+  /// Miembro → cuántos títulos suyos se pueden enseñar aquí.
+  final _counts = <String, int>{};
+  String _countedFor = '\u0000';
+  int _counting = 0;
+
+  Future<void> _count({bool force = false}) async {
+    final members = _service.hasGroup ? _service.members : const <GroupMember>[];
+    final all = {
+      for (final m in members)
+        if (m.share && m.state == GroupPeerState.ok) m.id: _service.activityOf(m.id),
+    };
+    final signature = [
+      for (final e in all.entries)
+        '${e.key}=${[for (final a in e.value) a.key].join(',')}',
+    ].join(';');
+    if (!force && signature == _countedFor) return;
+    _countedFor = signature;
+    final turn = ++_counting;
+    final catalog = widget.catalog ?? GroupCatalog(_service);
+    final next = <String, int>{};
+    for (final e in all.entries) {
+      try {
+        final cross = await catalog.crossActivity(e.value);
+        next[e.key] = e.value.where((a) => cross.shows(a.key)).length;
+      } catch (err) {
+        debugPrint('Grupo: resumen de actividad (${scrubCredentials(err)})');
+        next[e.key] = 0; // sin saber qué se puede enseñar, nada
+      }
+    }
+    if (!mounted || turn != _counting) return;
+    setState(() {
+      _counts
+        ..clear()
+        ..addAll(next);
+    });
   }
 
   @override
@@ -263,7 +302,7 @@ class _GroupActivityViewState extends State<GroupActivityView> {
     }
     final nobody = others.every((m) =>
         m.state == GroupPeerState.ok &&
-        (!m.share || _service.activityOf(m.id, limit: 1).isEmpty));
+        (!m.share || _counts[m.id] == 0));
     final m = RensiMetrics.of(context);
     final c = RensiColors.of(context);
     final t = RensiType.of(context);

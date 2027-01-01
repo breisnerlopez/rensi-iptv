@@ -142,20 +142,33 @@ class GroupThumb extends StatelessWidget {
   }
 }
 
-/// Texto que viene de otro miembro, listo para pintarse: sin caracteres de
-/// control ni marcas que cambien la dirección del texto, en una línea y con
-/// tope. Lo recibido se trata como hostil.
+/// Texto que viene de otro miembro (o que va a salir hacia ellos), listo para
+/// pintarse: en una línea, con tope, y sin nada que no se vea pero cambie lo
+/// que se ve. Lo recibido se trata como hostil.
+///
+/// Fuera: caracteres de control; marcas de dirección (U+061C, U+200E/F,
+/// U+202A–E, U+2066–9); los de ancho cero (U+200B–D, U+2060, U+FEFF); los
+/// «tag» (U+E0000–E007F); y las marcas combinadas apiladas (más de cuatro
+/// seguidas no las escribe ningún idioma: es texto para descuadrar filas).
+/// El corte es por grafemas: no parte un emoji ni una letra con su acento.
 String groupSafe(String raw, [int max = 120]) {
   final clean = raw
-      .replaceAll(
-          RegExp('[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E'
-              '\u2066-\u2069]'),
-          ' ')
+      .replaceAll(_unseen, ' ')
+      .replaceAll(_zeroWidth, '')
+      .replaceAllMapped(_stacked, (m) => m[1]!)
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  if (clean.runes.length <= max) return clean;
-  return '${String.fromCharCodes(clean.runes.take(max)).trim()}…';
+  final letters = clean.characters;
+  if (letters.length <= max) return clean;
+  return '${letters.take(max).toString().trim()}…';
 }
+
+final _unseen = RegExp(
+    '[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E'
+    '\u2066-\u2069\u2028\u2029]');
+final _zeroWidth =
+    RegExp('[\u200B-\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]', unicode: true);
+final _stacked = RegExp(r'(\p{M}{4})\p{M}+', unicode: true);
 
 /// Un apodo ajeno (tope de la app: 20; se aceptan hasta 24).
 String groupNick(String raw) => groupSafe(raw, 24);

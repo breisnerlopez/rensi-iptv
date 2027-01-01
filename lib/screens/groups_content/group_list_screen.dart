@@ -142,11 +142,9 @@ class _GroupListViewState extends State<GroupListView> {
     await _crossNow(force: true);
     _known ??= {for (final i in _service.list) i.key};
     if (!mounted || !widget.syncOnOpen) return;
-    if (GroupStatus.maySyncOnOpen(_service)) {
-      // Una sola vez al abrir. El motivo de un fallo queda en `error` y sale
-      // en la franja: aquí no hay «Reintentar».
-      unawaited(_service.sync().catchError((Object _) => false));
-    }
+    // Como mucho una al abrir, espaciada y dentro del presupuesto del día.
+    // Aquí no hay «Reintentar».
+    GroupStatus.syncOnOpen(_service);
   }
 
   void _onService() {
@@ -257,7 +255,10 @@ class _GroupListViewState extends State<GroupListView> {
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                 child: Text(
                   [
-                    if (target == null) loc.grp_lista_not_here_body,
+                    if (target == null)
+                      (_cross?.known ?? true)
+                          ? loc.grp_lista_not_here_body
+                          : loc.grp_lista_checking,
                     ..._who(loc, now),
                   ].join('\n'),
                   style: t.label.copyWith(color: c.text2),
@@ -385,7 +386,9 @@ class _GroupListViewState extends State<GroupListView> {
     final open = <GroupListItem>[], missing = <GroupListItem>[];
     for (final i in _service.list) {
       if (!cross.shows(i.key)) continue;
-      (cross.open.containsKey(i.key) ? open : missing).add(i);
+      // Con el catálogo aún sin cargar no se sabe qué falta: nada se pliega
+      // bajo «No está en tu proveedor».
+      (!cross.known || cross.open.containsKey(i.key) ? open : missing).add(i);
     }
     return (open: open, missing: missing);
   }
@@ -417,7 +420,7 @@ class _GroupListViewState extends State<GroupListView> {
           if (by.isNotEmpty) loc.grp_fila_by(by),
           if (i.year != null) '${i.year}',
           i.isShow ? loc.grp_lista_series : loc.grp_lista_movie,
-          if (target == null) loc.grp_lista_not_here,
+          if (target == null && (_cross?.known ?? true)) loc.grp_lista_not_here,
         ].join(' · '),
         if (who.isNotEmpty) who.join(' · '),
       ].join('\n'),
@@ -493,38 +496,60 @@ class _GroupListViewState extends State<GroupListView> {
     }
     final m = RensiMetrics.of(context);
     final cross = _cross!;
-    return ListView(
+    // Perezosa: la lista admite 500 títulos, cada uno con su carátula.
+    final fold = s.missing.isNotEmpty;
+    final gap = fold && s.open.isNotEmpty;
+    final head = cross.known ? 1 : 2;
+    final foldAt = head + s.open.length + (gap ? 1 : 0);
+    final count = !fold
+        ? head + s.open.length
+        : foldAt + 1 + (_expanded ? s.missing.length : 0);
+    Widget inset(Widget child) => Padding(
+        padding: EdgeInsets.symmetric(horizontal: m.marginH), child: child);
+    return ListView.builder(
       padding: EdgeInsets.only(bottom: m.marginV + 6),
-      children: [
-        GroupStatusBanner(service: _service),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: m.marginH),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (n, i) in s.open.indexed)
-                _row(i, cross.open[i.key], autofocus: n == 0),
-              if (s.missing.isNotEmpty) ...[
-                if (s.open.isNotEmpty) const SizedBox(height: RensiSpace.s4),
-                Semantics(
-                  expanded: _expanded,
-                  child: RensiListRow(
-                    key: const ValueKey('f:grp:lista:faltan'),
-                    title: loc.grp_fila_missing(s.missing.length),
-                    icon: _expanded
-                        ? RensiIcons.chevronUp
-                        : RensiIcons.chevronDown,
-                    autofocus: s.open.isEmpty,
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                  ),
-                ),
-                if (_expanded)
-                  for (final i in s.missing) _row(i, null),
-              ],
-            ],
-          ),
-        ),
-      ],
+      itemCount: count,
+      itemBuilder: (context, n) {
+        if (n == 0) return GroupStatusBanner(service: _service);
+        if (n == 1 && !cross.known) {
+          return Padding(
+            padding:
+                EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, RensiSpace.s3),
+            child: Semantics(
+              liveRegion: true,
+              container: true,
+              child: Text(
+                loc.grp_lista_checking,
+                key: const ValueKey('grp:lista:comprobando'),
+                style: RensiType.of(context)
+                    .body
+                    .copyWith(color: RensiColors.of(context).text2),
+              ),
+            ),
+          );
+        }
+        final at = n - head;
+        if (at < s.open.length) {
+          final i = s.open[at];
+          return inset(_row(i, cross.open[i.key], autofocus: at == 0));
+        }
+        if (gap && n == foldAt - 1) {
+          return const SizedBox(height: RensiSpace.s4);
+        }
+        if (n == foldAt) {
+          return inset(Semantics(
+            expanded: _expanded,
+            child: RensiListRow(
+              key: const ValueKey('f:grp:lista:faltan'),
+              title: loc.grp_fila_missing(s.missing.length),
+              icon: _expanded ? RensiIcons.chevronUp : RensiIcons.chevronDown,
+              autofocus: s.open.isEmpty,
+              onPressed: () => setState(() => _expanded = !_expanded),
+            ),
+          ));
+        }
+        return inset(_row(s.missing[n - foldAt - 1], null));
+      },
     );
   }
 }

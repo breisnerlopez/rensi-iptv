@@ -96,6 +96,19 @@ void main() {
     expect(focusedKey(), 'f:grp:miembro:${anaId()}');
   });
 
+  groupTest('el resumen no cuenta lo que el control parental de aquí esconde',
+      (tester) async {
+    await world(tester);
+    await tester.runAsync(() => UserPreferences.setHiddenCategories(['1']));
+    await show(tester);
+    // De los tres de Ana, Matrix está aquí en una categoría oculta.
+    expect(find.text('2 títulos compartidos'), findsOneWidget);
+    expect(find.text('3 títulos compartidos'), findsNothing);
+    await press(tester, kOk);
+    expect(find.text('Matrix'), findsNothing);
+    expect(find.text('Solo de Ana'), findsOneWidget);
+  });
+
   groupTest('TV: la actividad de Ana, con lo que tengo y lo que no',
       (tester) async {
     await world(tester);

@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiToast;
+import 'package:rensi_iptv/design/design.dart' show RensiListRow, RensiToast;
+import 'package:rensi_iptv/redesign/home_redesign.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/groups_content/group_activity_screen.dart';
 import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/widgets/groups/group_parts.dart';
+import 'package:rensi_iptv/widgets/groups/group_recommend.dart';
+import 'package:rensi_iptv/widgets/groups/group_scope.dart';
+import 'package:rensi_iptv/widgets/groups/group_shelf.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
 
 import '../../navigation/nav_harness.dart';
@@ -176,6 +181,70 @@ void main() {
           tester, GroupListScreen(service: beto.service, onOpen: (_) {}),
           locale: Locale(lang), size: phone390, keys: const []);
       expect(r.overflows, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final lang in ['de', 'ru', 'ar']) {
+    groupTest('Inicio: fila y tarjeta final · TV · $lang · ×1,3',
+        (tester) async {
+      await world(tester);
+      await tester.runAsync(() => UserPreferences.setSetupCardDismissed(true));
+      GroupScope.attach(beto.service);
+      final r = await walk(
+        tester,
+        Scaffold(
+          body: RedesignHome(
+            movieCategories: const [],
+            seriesCategories: const [],
+            onOpen: (_) {},
+            onPlay: (_) {},
+            onResume: (_) {},
+            onRemove: (_) {},
+          ),
+        ),
+        locale: Locale(lang),
+        keys: [kUp, kUp, kUp, kRight, kRight, kRight, kRight],
+      );
+      expect(find.byType(GroupShelfTile), findsOneWidget);
+      expect(r.overflows, isEmpty);
+      expect(r.mute, isEmpty, reason: 'un lector de pantalla no diría nada');
+      expect(focusedKey(), 'f:home:grupo:lista');
+      expect(tester.takeException(), isNull);
+    });
+
+    groupTest('panel de «Recomendar» · TV · $lang · ×1,3', (tester) async {
+      await world(tester);
+      final r = await walk(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: RensiListRow(
+                key: const ValueKey('f:prueba:recomendar'),
+                title: 'x',
+                autofocus: true,
+                onPressed: () => GroupRecommend.toggle(
+                  context,
+                  beto.service,
+                  const GroupPick(
+                      isShow: false,
+                      tmdb: 4242,
+                      title: 'Una película cualquiera',
+                      year: 2001),
+                  onOpenList: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+        locale: Locale(lang),
+        keys: [kOk, kDown, kDown, kDown],
+      );
+      expect(find.byKey(const ValueKey('f:grp:rec:listo')), findsOneWidget);
+      expect(focusedKey(), 'f:grp:rec:lista');
+      expect(r.overflows, isEmpty);
+      expect(r.mute, isEmpty, reason: 'un lector de pantalla no diría nada');
       expect(tester.takeException(), isNull);
     });
   }

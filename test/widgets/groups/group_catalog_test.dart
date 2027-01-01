@@ -1,3 +1,6 @@
+import 'package:rensi_iptv/widgets/groups/group_shelf.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -271,6 +274,128 @@ void main() {
       ]) {
         expect(GroupThumb.urlOf(bad), isNull, reason: bad);
       }
+    });
+  });
+
+  group('sin poder saber la categoría, no sale', () {
+    test('una ficha abierta sin su fila del catálogo la busca en la base; si '
+        'tampoco está, no se puede recomendar', () async {
+      await w.use(beto);
+      await seedMovie(beto.db, 'b-1', 'Normal', tmdb: 1, playlist: beto.playlist);
+      final bare = ContentItem('b-1', 'Normal', '', ContentType.vod,
+          overrideUrl: '');
+      expect(await GroupCatalog.canRecommend(bare, beto.playlist), isTrue);
+      await UserPreferences.setLockedCategories(['1']);
+      expect(await GroupCatalog.canRecommend(bare, beto.playlist), isFalse);
+      await UserPreferences.setLockedCategories([]);
+
+      final unknown = ContentItem('no-existe', 'Fantasma', '', ContentType.vod,
+          overrideUrl: '');
+      expect(await GroupCatalog.canRecommend(unknown, beto.playlist), isFalse);
+      final show = ContentItem('no-existe', 'Serie', '', ContentType.series);
+      expect(await GroupCatalog.canRecommend(show, beto.playlist), isFalse);
+    });
+  });
+
+  group('series de una lista M3U', () {
+    test('no llevan identidad: se abren si las até a mano, como serie',
+        () async {
+      await beto.db.into(beto.db.m3uSeries).insert(M3uSeriesCompanion.insert(
+          playlistId: beto.playlist,
+          seriesId: 'serie-m3u',
+          name: 'Tronos (lista)',
+          categoryId: const Value('grupo-series')));
+      await w.together(ana, [beto]);
+      await recommend([(true, 1399, 'Juego de tronos')]);
+      var cross = await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.open, isEmpty);
+      expect(cross.known, isTrue);
+
+      await UserPreferences.setTmdbMatch(
+          '${beto.playlist}|tv|serie-m3u', 1399);
+      cross = await GroupCatalog(beto.service).crossList(beto.service.list);
+      final t = cross.open['tv|1399']!;
+      expect(t.type, ContentType.series);
+      expect(t.id, 'serie-m3u');
+      expect(t.name, 'Tronos (lista)');
+      final item = t.item();
+      expect(item.id, 'serie-m3u');
+      expect(item.contentType, ContentType.series);
+
+      // Y su categoría oculta la esconde igual.
+      await UserPreferences.setHiddenCategories(['grupo-series']);
+      cross = await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.open, isEmpty);
+      expect(cross.shows('tv|1399'), isFalse);
+      await UserPreferences.setHiddenCategories([]);
+    });
+  });
+
+  group('catálogo sin cargar', () {
+    test('sin nada de cine ni series en la base, no se sabe qué falta',
+        () async {
+      await w.together(ana, [beto]);
+      await recommend([(false, 603, 'Matrix')]);
+      var cross = await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.known, isFalse);
+      await beto.movie('b-otra', 'Otra cosa', tmdb: 9);
+      cross = await GroupCatalog(beto.service).crossList(beto.service.list);
+      expect(cross.known, isTrue);
+      expect(cross.open, isEmpty);
+    });
+  });
+
+  group('la fila de Inicio avisa solo si cambia lo que pinta', () {
+    test('diez recargas sin cambios: un aviso; sin grupo: ninguno', () async {
+      await beto.movie('b-77', 'The Matrix', tmdb: 603);
+      await w.together(ana, [beto]);
+      await recommend([(false, 603, 'Matrix')]);
+      final shelf = GroupShelf(service: beto.service);
+      var told = 0;
+      shelf.addListener(() => told++);
+      for (var i = 0; i < 10; i++) {
+        await shelf.refresh();
+      }
+      expect(shelf.cards.single.item.key, 'movie|603');
+      expect(told, 1);
+      shelf.dispose();
+
+      // Quien no usa grupos: volver al Inicio no repinta nada.
+      final nobody = await w.device('Nadie');
+      await nobody.use();
+      final empty = GroupShelf(service: nobody.service);
+      var noise = 0;
+      empty.addListener(() => noise++);
+      for (var i = 0; i < 10; i++) {
+        await empty.refresh();
+      }
+      expect(empty.visible, isFalse);
+      expect(noise, 0);
+      empty.dispose();
+    });
+  });
+
+  group('texto hostil', () {
+    test('lo invisible se va: ancho cero, marcas árabes, «tags»', () {
+      expect(groupSafe('Ma\u200Btr\u200Cix\u200D'), 'Matrix');
+      expect(groupSafe('A\u061CB\u2060C\uFEFF'), 'A BC');
+      expect(groupSafe('Hola\u{E0041}\u{E0042}\u{E007F}'), 'Hola');
+    });
+    test('el corte no parte un emoji ni una letra con su acento', () {
+      final flags = '🇪🇸' * 10;
+      final cut = groupSafe(flags, 3);
+      expect(cut, '🇪🇸🇪🇸🇪🇸…');
+      expect(groupSafe('e\u0301' * 5, 2), 'e\u0301e\u0301…');
+    });
+    test('las marcas combinadas apiladas se limitan', () {
+      final zalgo = 'a${'\u0301' * 60}b';
+      final clean = groupSafe(zalgo);
+      expect(clean.runes.length, lessThanOrEqualTo(6));
+      expect(clean, startsWith('a'));
+      expect(clean, endsWith('b'));
+      // Un idioma de verdad no se toca.
+      expect(groupSafe('हिन्दी की फ़िल्में'), 'हिन्दी की फ़िल्में');
+      expect(groupSafe('Tiếng Việt'), 'Tiếng Việt');
     });
   });
 }

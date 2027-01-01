@@ -276,5 +276,7 @@
       }
     }
   },
-  "grp_act_manual_body": "You matched this by hand in your catalog: open it and pick where to continue."
+  "grp_act_manual_body": "You matched this by hand in your catalog: open it and pick where to continue.",
+  "grp_rec_blocked": "This title can’t be recommended from this device.",
+  "grp_lista_checking": "There are no movies or series from your provider on this device yet, so it isn’t known what you can open here."
 }

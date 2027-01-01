@@ -86,5 +86,7 @@
   "grp_act_pin_action": "PIN’i gir",
   "grp_act_count": "{n, plural, =1{1 paylaşılan başlık} other{{n} paylaşılan başlık}}",
   "grp_lista_new": "{name}, “{title}” başlığını öneriyor",
-  "grp_act_manual_body": "Bu başlığı kataloğunda elle eşleştirdin: aç ve nereden devam edeceğini seç."
+  "grp_act_manual_body": "Bu başlığı kataloğunda elle eşleştirdin: aç ve nereden devam edeceğini seç.",
+  "grp_rec_blocked": "Bu başlık bu cihazdan önerilemez.",
+  "grp_lista_checking": "Bu cihazda sağlayıcından henüz film veya dizi yok: burada neleri açabileceğin henüz bilinmiyor."
 }

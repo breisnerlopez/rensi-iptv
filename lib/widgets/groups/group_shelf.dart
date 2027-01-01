@@ -93,12 +93,10 @@ class GroupShelf extends ChangeNotifier {
   void _onService() {
     final s = service;
     final signature =
-        s == null ? '' : [for (final i in s.list) i.key].join(',');
-    if (signature != _loadedFor) {
-      unawaited(load());
-    } else if (!_disposed) {
-      notifyListeners(); // cambió quién está o el estado: se repinta
-    }
+        s == null ? '' : [for (final i in s.list) '${i.key}:${i.by}'].join(',');
+    // La fila solo depende de la lista y de si hay grupo: lo demás que cuenta
+    // el servicio (estado, quién está) no repinta el Inicio.
+    if (signature != _loadedFor || (s != null) != _hadGroup) unawaited(load());
   }
 
   /// Al volver al Inicio: el PIN o lo oculto pudieron cambiar.
@@ -117,13 +115,12 @@ class GroupShelf extends ChangeNotifier {
     if (active == null) {
       if (_disposed || turn != _turn) return;
       _loadedFor = '';
-      cards = const [];
-      missing = 0;
-      notifyListeners();
+      _hadGroup = false;
+      _publish(const [], 0);
       return;
     }
     final items = active.list;
-    final signature = [for (final i in items) i.key].join(',');
+    final signature = [for (final i in items) '${i.key}:${i.by}'].join(',');
     GroupCross cross;
     try {
       cross = await (_fixedCatalog ?? GroupCatalog(active)).crossList(items);
@@ -139,15 +136,36 @@ class GroupShelf extends ChangeNotifier {
       if (!cross.shows(i.key)) continue;
       final target = cross.open[i.key];
       if (target == null) {
-        out++;
+        // Con el catálogo sin cargar no se sabe si falta: no se cuenta.
+        if (cross.known) out++;
       } else if (open.length < limit) {
         open.add(GroupShelfCard(i, target));
       }
     }
     _loadedFor = signature;
+    _hadGroup = true;
     _ready = true;
-    cards = open;
+    _publish(open, out);
+  }
+
+  bool _hadGroup = false;
+  String _shown = 'false\u00010';
+
+  /// Avisa solo si cambia lo que se pinta: el Inicio entero se rehace con cada
+  /// aviso, y [refresh] se llama cada vez que se vuelve a él (también para
+  /// quien no usa grupos).
+  void _publish(List<GroupShelfCard> next, int out) {
+    final stamp = [
+      visible,
+      out,
+      for (final c in next)
+        '${c.key}|${c.by}|${c.target.playlistId}|${c.target.id}|'
+            '${c.content.name}|${c.content.imagePath}',
+    ].join('\u0001');
+    cards = next;
     missing = out;
+    if (stamp == _shown) return;
+    _shown = stamp;
     notifyListeners();
   }
 
