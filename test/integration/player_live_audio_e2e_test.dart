@@ -19,9 +19,21 @@ import 'player_e2e_support.dart';
 class _DosPistas extends DirectoDePrueba {
   _DosPistas(super.tester);
 
+  bool _fin = false;
+  int _abiertas = 0;
+
+  /// Antes de cerrar el reproductor: escribir en una conexión que mpv acaba de
+  /// soltar rompe la prueba desde dentro de `dart:io`.
+  Future<void> para() async {
+    _fin = true;
+    await hasta(() => _abiertas == 0, 5);
+  }
+
   @override
   Future<void> sirve(HttpRequest r, Uint8List _) async {
+    if (_fin) return r.response.close().catchError((_) {});
     peticiones++;
+    _abiertas++;
     final clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
     final segundo = clip.length ~/ 60;
     r.response.headers.contentType = ContentType('video', 'mp2t');
@@ -36,12 +48,20 @@ class _DosPistas extends DirectoDePrueba {
         await r.response.flush();
         // Fuera del reloj de la prueba.
         await Zone.root.run(
-            () => Future<void>.delayed(const Duration(seconds: 1)));
-        if (fuera) return;
+            () => Future<void>.delayed(const Duration(milliseconds: 250)));
+        if (fuera || _fin) break;
+        if (i % 4 != 0) {
+          i--;
+          continue;
+        }
         r.response
             .add(Uint8List.sublistView(clip, segundo * i, segundo * (i + 1)));
       }
-    } catch (_) {}
+      if (!fuera) await r.response.close();
+    } catch (_) {
+    } finally {
+      _abiertas--;
+    }
   }
 
   Future<String> lee(String propiedad) async =>
@@ -93,6 +113,7 @@ void main() {
     expect(await d.lee('mute'), 'no');
     expect(PlayerState.liveAudioOff.value, isFalse);
     expect(d.peticiones, n);
+    await d.para();
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
@@ -109,6 +130,7 @@ void main() {
     await d.hasta(() => false, 3);
     expect(d.posicion, greaterThan(antes + const Duration(seconds: 1)));
     expect(d.peticiones, 2);
+    await d.para();
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
@@ -122,6 +144,7 @@ void main() {
     expect(await d.lee('aid'), '2');
     expect(tarda, lessThan(4));
     expect(d.peticiones, 1);
+    await d.para();
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 90)));
 }
