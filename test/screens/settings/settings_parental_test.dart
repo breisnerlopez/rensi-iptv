@@ -291,6 +291,84 @@ void main() {
       await systemBack(tester);
     });
 
+    testWidgets('salir con Inicio mientras se guarda el PIN no la abre',
+        (tester) async {
+      await pumpTv(tester, const SettingsScreen());
+      await enterSection(tester, 'Control parental');
+      await ok(tester);
+      for (var i = 0; i < 2; i++) {
+        for (var d = 1; d <= 4; d++) {
+          await dpad(tester, LogicalKeyboardKey(0x30 + d));
+        }
+        await tester.tap(find.descendant(
+            of: find.byType(TvPinPad),
+            matching: find.bySemanticsLabel('Confirmar')));
+        await settle(tester);
+      }
+      expect(find.text('Guardando…'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      for (var i = 0; i < 80 && find.text('Activado').evaluate().isEmpty; i++) {
+        await letDataIn(tester);
+      }
+      expect(find.text('Activado'), findsOneWidget);
+      await toggle(tester, 'Entrar en Ajustes');
+      asks(true, 'quien vuelve puede ser otro');
+      await systemBack(tester);
+      expect(await parentalScopePref.read(), isEmpty);
+      await tester.pump(const Duration(seconds: 10)); // el aviso de guardado
+    });
+
+    test('terminada o bloqueada mientras se pedía el PIN, no se abre',
+        () async {
+      final visit = ParentalVisit();
+      var since = visit.stamp;
+      visit.end();
+      await visit.open(since);
+      expect(visit.use(), isFalse);
+
+      since = visit.stamp;
+      service.relock();
+      await visit.open(since);
+      expect(visit.use(), isFalse);
+
+      since = visit.stamp;
+      final opening = visit.open(since);
+      visit.end(); // mientras se lee el plazo
+      await opening;
+      expect(visit.use(), isFalse);
+
+      await visit.open(visit.stamp);
+      expect(visit.use(), isTrue);
+    });
+
+    testWidgets('acaba al ocultarse Ajustes detrás de otra sección',
+        (tester) async {
+      final shown = ValueNotifier(true);
+      addTearDown(shown.dispose);
+      await setPin(tester, '1234');
+      await pumpTv(
+          tester,
+          ValueListenableBuilder(
+            valueListenable: shown,
+            child: const SettingsScreen(),
+            builder: (_, on, child) => TickerMode(enabled: on, child: child!),
+          ));
+      await enterSection(tester, 'Control parental');
+      await toggle(tester, 'Entrar en Ajustes');
+      await typePin(tester, '1234');
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(false, 'misma visita');
+
+      shown.value = false;
+      await tester.pump();
+      shown.value = true;
+      await letDataIn(tester);
+      await toggle(tester, 'Cambiar listas o copias');
+      asks(true, 'se fue a otra sección');
+      await systemBack(tester);
+    });
+
     testWidgets('con «pedirlo siempre» no hay visita que valga',
         (tester) async {
       await tester.runAsync(() => parentalGraceMinutes.write(0));

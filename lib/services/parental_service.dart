@@ -37,6 +37,10 @@ class ParentalVisit {
   final _service = ParentalService.instance;
   DateTime? _until;
   int _locks = 0;
+  int _ends = 0;
+
+  /// Take it before asking for the PIN or saving it, and hand it to [open].
+  (int, int) get stamp => (_ends, _service.locks);
 
   /// Whether the PIN given still counts; asking extends it.
   bool use() {
@@ -51,15 +55,18 @@ class ParentalVisit {
     return true;
   }
 
-  /// The PIN has just been given or created.
-  Future<void> open() async {
-    final locks = _service.locks;
-    if (await parentalGraceMinutes.read() == 0) return;
-    _locks = locks;
+  /// The PIN has just been given or created. Does nothing if the stay ended, or
+  /// everything was locked, after [since]: whoever comes back may be another.
+  Future<void> open((int, int) since) async {
+    if (await parentalGraceMinutes.read() == 0 || since != stamp) return;
+    _locks = since.$2;
     _until = _service.clock().add(idle);
   }
 
-  void end() => _until = null;
+  void end() {
+    _ends++;
+    _until = null;
+  }
 }
 
 /// Parental control: a PIN (hashed, never stored in clear) that gates locked

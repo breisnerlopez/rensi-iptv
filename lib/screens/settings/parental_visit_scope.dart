@@ -16,8 +16,9 @@ class ParentalVisitScope extends StatefulWidget {
   static Future<bool> confirm(BuildContext context) async {
     final visit = of(context);
     if (visit?.use() ?? false) return true;
+    final since = visit?.stamp;
     if (!await confirmParentalPin(context)) return false;
-    await visit?.open();
+    if (since != null) await visit!.open(since);
     return true;
   }
 

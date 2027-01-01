@@ -372,8 +372,9 @@ Future<void> changePin(BuildContext context, SettingsStore store) async {
   if (!await confirmParentalPin(context) || !context.mounted) return;
   final pin = await showNewParentalPinDialog(context);
   if (pin == null) return;
+  final since = visit?.stamp;
   await store.savePin(pin);
-  if (context.mounted) await visit?.open();
+  if (since != null) await visit!.open(since);
   if (context.mounted) RensiToast.show(context, context.loc.aju_pin_saved);
 }
 
