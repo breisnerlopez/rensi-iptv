@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 
 import 'live_cut_support.dart';
 import 'live_burst_support.dart';
@@ -16,6 +17,8 @@ void main() {
   testWidgets('colchón del directo: a 1,00× siempre, cubre cortes y avisa '
       'solo al acabarse', (tester) async {
     await liveBufferSeconds.write(30);
+    // La velocidad recordada de una película no es cosa del directo.
+    await UserPreferences.setPlaybackSpeed(1.25);
     final d = ConRafaga(tester, rafaga: 26);
     addTearDown(d.proveedor.para);
     await d.abre();
@@ -44,6 +47,10 @@ void main() {
         '${despues.toStringAsFixed(1)} s en ${rato.toStringAsFixed(0)} s; '
         'ritmo medido ${(visto / rato).toStringAsFixed(3)} speed=$ritmos');
     expect(ritmos, {1.0}, reason: 'nadie toca `speed` en directo');
+    expect(d.sonido.motor!.state.rate, 1.0,
+        reason: 'un canal no hereda la velocidad de cine y series');
+    expect(await UserPreferences.getPlaybackSpeed(), 1.25,
+        reason: 'la de cine y series se conserva');
     expect(lineas('ritmo '), isEmpty, reason: 'no hay control de ritmo');
     expect(visto / rato, closeTo(1, 0.02));
     expect(despues, closeTo(antes, 1.5), reason: 'el de la ráfaga');

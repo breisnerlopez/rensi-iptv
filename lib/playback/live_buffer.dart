@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../diagnostics/live_events.dart';
 import '../services/mpv_properties.dart';
+import 'live_start.dart';
 
 /// El colchón de la TV en vivo: cuántos segundos de emisión se guardan por
 /// delante de lo que se ve, para que un corte corto no llegue a la pantalla.
@@ -33,7 +34,7 @@ abstract final class LiveBuffer {
   static const defaultSeconds = 60;
 
   /// Tras vaciarse el colchón, lo que se espera a tener antes de seguir.
-  static const refillSeconds = 2;
+  static const refillSeconds = LiveStart.refillSeconds;
 
   /// El valor de antes de existir el ajuste.
   static const legacySeconds = 15;
@@ -117,9 +118,10 @@ abstract final class LiveBuffer {
       'demuxer-donate-buffer': 'no',
       // Algo más que el tope: mpv deja de leer al llegar aquí.
       'demuxer-readahead-secs': '${seconds + readaheadMargin}',
-      // Con el colchón a cero, una pausa corta antes que ir a trompicones:
-      // se espera a tener [refillSeconds] de emisión y se sigue. Nunca hasta
-      // llenar el tope, y nunca al abrir.
+      // Con el colchón a cero, una parada antes que ir a trompicones: se
+      // espera a tener [refillSeconds] de emisión (o lo que [LiveStartGate]
+      // vea que hace falta con este proveedor) y se sigue. Nunca hasta llenar
+      // el tope, y nunca al abrir.
       'cache-pause': 'yes',
       'cache-pause-wait': '$refillSeconds',
       'cache-pause-initial': 'no',
