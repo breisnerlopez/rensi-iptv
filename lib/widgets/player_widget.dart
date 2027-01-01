@@ -332,6 +332,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _diagnosed = true;
     final known = _freshResponse();
     if (known != null) return _noteResponse(known);
+    // Ya se le preguntó en esta tanda y no contestó: no se insiste.
+    if (_asked) return;
+    _asked = true;
     if (!message.contains('Failed to open') &&
         !message.toLowerCase().contains('recognize')) {
       return;
