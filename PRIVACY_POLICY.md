@@ -97,7 +97,9 @@ Only if you connect your account. There are two separate permissions:
    in Google's own picker, or, if you prefer, `drive.readonly`, which lets Rensi read
    your whole Drive. Rensi uses it to list and play your videos and their subtitles.
    It never changes or deletes them, although Google's `drive.file` permission would
-   technically allow it for the items you pick.
+   technically allow it for the items you pick. Listing whole folders needs
+   the permission to read your entire Drive (`drive.readonly`), which is requested only
+   if you choose it.
 
 Rensi also reads the email address or name of the connected account to show you
 which one is in use.
@@ -151,11 +153,14 @@ title or identifier, season, episode and subtitle languages.
 - On Android TV, Rensi can publish titles and artwork from your playlists, and what you
   were watching, on the home screen. You can turn this off in Settings. Titles are also
   available to the system's search. Hidden and locked titles are left out.
-- Voice search asks for the microphone permission only when you start it; if you never
-  use it, it is never requested. Your device's speech service (usually Google's) listens
-  and turns your voice into text under its own policy, and may send the audio to its
-  servers. Rensi does not receive, record or store the audio: it receives only the text
-  and treats it like text you type in search.
+- Voice search asks for the microphone permission only when you start it; if you never use
+  it, it is never requested. Your device's speech service (usually Google's) listens and
+  turns your voice into text under its own policy, and may send the audio to its servers.
+  Rensi does not receive, record or store the audio: it receives only the text and treats
+  it like text you type in search.
+- When you press Trailer, Rensi asks YouTube (Google) whether the video still exists,
+  sending only the video's identifier, and then opens YouTube with that video or with a
+  search for the title and year.
 - When you open a trailer, share something or play in another app, that app receives
   what it needs; an external player receives the video address, which may contain your
   credentials.
