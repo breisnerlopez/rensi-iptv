@@ -20,29 +20,20 @@ void main() {
     expect(LiveReconnect.optionsFor('::no es una dirección'), '');
   });
 
-  test('lo que no trajo datos se recuerda: el canal, o su servidor entero si '
-      'ni llegó a verse', () {
-    LiveReconnect.givenUp('http://a/1.ts', neverPlayed: false);
-    expect(LiveReconnect.optionsFor('http://a/1.ts'), '');
-    expect(LiveReconnect.optionsFor('http://a/2.ts'), LiveReconnect.standard);
-    LiveReconnect.givenUp('http://b:81/u/p/1', neverPlayed: true);
-    expect(LiveReconnect.optionsFor('http://b:81/u/p/2'), '');
-    // Sus `.ts` sí son flujos continuos, y otro servidor es otro servidor.
-    expect(
-      LiveReconnect.optionsFor('http://b:81/2.ts'),
-      LiveReconnect.standard,
-    );
-    expect(
-      LiveReconnect.optionsFor('http://b:82/u/p/2'),
-      LiveReconnect.standard,
-    );
+  test('una lista se recuerda por canal, no por servidor', () {
+    LiveReconnect.givenUp('http://a/u/p/1');
+    expect(LiveReconnect.optionsFor('http://a/u/p/1'), '');
+    expect(LiveReconnect.optionsFor('http://a/u/p/2'), LiveReconnect.standard);
   });
 
   group('tope', () {
     test('repone y no entra nada en 10 s: avisa una sola vez', () {
       fakeAsync((a) {
         var avisos = 0;
-        final g = LiveReconnectGuard(marker: () => '', onStuck: () => avisos++);
+        final g = LiveReconnectGuard(
+          marker: () => '',
+          onStuck: (_) => avisos++,
+        );
         g.reconnected();
         a.elapse(const Duration(seconds: 9));
         g.reconnected();
@@ -54,21 +45,39 @@ void main() {
       });
     });
 
-    test('una ráfaga de reposiciones sin nada que ver (lista en bucle): avisa '
-        'ya, sin esperar al tope', () {
+    test('ocho reposiciones en el mismo punto (una lista en bucle): avisa ya, '
+        'también en pausa', () {
       fakeAsync((a) {
-        var avisos = 0;
-        final g = LiveReconnectGuard(
-          marker: () => '0',
-          onStuck: () => avisos++,
-        );
+        final avisos = <bool>[];
+        final g = LiveReconnectGuard(marker: () => null, onStuck: avisos.add);
         for (var i = 0; i < 7; i++) {
-          g.reconnected();
+          g.reconnected('421');
           a.elapse(const Duration(milliseconds: 200));
         }
-        expect(avisos, 0);
-        g.reconnected();
-        expect(avisos, 1);
+        expect(avisos, isEmpty);
+        g.reconnected('421');
+        expect(avisos, [true]);
+      });
+    });
+
+    test('un canal que se corta (cada vez en otro punto) o que se reabre entre '
+        'medias no es un bucle', () {
+      fakeAsync((a) {
+        final avisos = <bool>[];
+        var n = 0;
+        final g = LiveReconnectGuard(
+          marker: () => '${n++}',
+          onStuck: avisos.add,
+        );
+        for (var i = 0; i < 20; i++) {
+          g.reconnected('${1000 + i}');
+        }
+        for (var i = 0; i < 20; i++) {
+          g.reconnected('0');
+          if (i % 3 == 2) g.opened(); // reintentos de un canal caído
+        }
+        expect(avisos, isEmpty);
+        g.cancel();
       });
     });
 
@@ -80,7 +89,7 @@ void main() {
             lecturas++;
             return '${n++}';
           },
-          onStuck: () => avisos++,
+          onStuck: (_) => avisos++,
         );
         for (var i = 0; i < 5; i++) {
           g.reconnected();
@@ -101,7 +110,7 @@ void main() {
         String? marca;
         final g = LiveReconnectGuard(
           marker: () => marca,
-          onStuck: () => avisos++,
+          onStuck: (_) => avisos++,
         )..reconnected();
         a.elapse(const Duration(seconds: 30));
         expect(avisos, 0);
