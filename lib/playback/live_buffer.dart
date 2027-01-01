@@ -49,14 +49,34 @@ abstract final class LiveBuffer {
   static int current = defaultSeconds;
 
   /// LA función que decide la caché de mpv en directo. [rewind]: con el
-  /// retroceso en directo encendido manda su propia caché; quien lo implemente
-  /// sustituye esa rama.
+  /// retroceso en directo encendido, lo guardado va a un archivo y los topes
+  /// de memoria pasan a contar solo el índice ([LiveRewindCache]); lo demás
+  /// (pausa para rellenar, lectura por delante) sigue siendo lo del objetivo.
   static Map<String, String> cacheOptions({
     required int seconds,
     bool plane = false,
-    bool rewind = false,
+    LiveRewindCache? rewind,
   }) {
     current = seconds;
+    if (rewind != null) {
+      return {
+        ...cacheOptions(seconds: seconds, plane: plane),
+        'cache-on-disk': 'yes',
+        'demuxer-cache-dir': rewind.directory,
+        // mpv borra su archivo al cerrar el canal.
+        'demuxer-cache-unlink-files': 'whendone',
+        // Con la caché en disco estos topes cuentan solo el índice en memoria
+        // (~20 KB por segundo de vídeo).
+        'demuxer-max-bytes': '${rewind.indexBytes}',
+        'demuxer-max-back-bytes': '${4 * _mib}',
+        'demuxer-donate-buffer': 'yes',
+        // En pausa se sigue recibiendo hasta llenar la ventana; ahí mpv deja
+        // de leer solo.
+        'cache-secs': '${rewind.keepSeconds}',
+        // Un directo no deja saltar en origen: se salta dentro de lo guardado.
+        'demuxer-seekable-cache': 'yes',
+      };
+    }
     // De fábrica, EXACTAMENTE la caché de siempre: lo de abajo cambia el
     // directo y solo lo lleva quien elige 30 o 60 s.
     if (!paced(seconds)) {
@@ -78,8 +98,8 @@ abstract final class LiveBuffer {
       // Y mpv, de fábrica, le presta a lo ya visto lo que no se use por
       // delante: con 15 s de colchón en 128 MiB eran más de 100 MiB de emisión
       // ya vista (la memoria nativa subía 100 MB en 4–5 min, medido en TV).
-      'demuxer-max-back-bytes': rewind ? '32MiB' : '0',
-      'demuxer-donate-buffer': rewind ? 'yes' : 'no',
+      'demuxer-max-back-bytes': '0',
+      'demuxer-donate-buffer': 'no',
       // Algo más que el objetivo: mpv deja de leer al llegar aquí.
       'demuxer-readahead-secs': '${seconds + readaheadMargin}',
       // Con el colchón a cero, una pausa corta para rellenar antes que ir a
@@ -91,6 +111,25 @@ abstract final class LiveBuffer {
   }
 
   static const readaheadMargin = 5;
+}
+
+/// La caché del retroceso en directo: dónde se guarda y cuánto.
+@immutable
+class LiveRewindCache {
+  const LiveRewindCache({
+    required this.directory,
+    required this.keepSeconds,
+    required this.indexBytes,
+  });
+
+  /// Carpeta del archivo de caché (una por reproductor).
+  final String directory;
+
+  /// Segundos que mpv puede tener guardados por delante (la ventana).
+  final int keepSeconds;
+
+  /// Tope del índice en memoria.
+  final int indexBytes;
 }
 
 /// Lo que se le lee al motor en cada mirada.

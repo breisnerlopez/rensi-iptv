@@ -29,6 +29,7 @@ import 'nav_prefs.dart';
 import 'pref_key.dart';
 import 'qa_prefs.dart';
 import 'remapeo_prefs.dart';
+import 'retroceso_prefs.dart';
 import 'seguridad_prefs.dart';
 import 'trakt_prefs.dart';
 import 'vivo_prefs.dart';
@@ -69,6 +70,7 @@ abstract final class PrefsRegistry {
     navPrefs,
     qaPrefs,
     remapeoPrefs,
+    retrocesoPrefs,
     seguridadPrefs,
     traktPrefs,
     vivoPrefs,

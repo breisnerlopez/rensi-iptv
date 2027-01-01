@@ -6,8 +6,6 @@
   "dvr_recording": "Enregistrement…",
   "dvr_saved": "Enregistrement sauvegardé",
   "dvr_failed": "Impossible d'enregistrer ce flux",
-  "dvr_experimental": "DVR (expérimental)",
-  "dvr_experimental_hint": "Enregistrer une chaîne en direct pendant le visionnage. La fiabilité dépend du fournisseur.",
 
   "epg_catchup_play": "Regarder depuis le début",
   "epg_catchup_unavailable": "Le replay n'est pas disponible pour ce programme",

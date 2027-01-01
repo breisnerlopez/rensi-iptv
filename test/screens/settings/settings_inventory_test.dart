@@ -83,7 +83,7 @@ const _elsewhere = {
   'video_quality': 'reproductor',
   'hidden_categories': 'pantalla de categorías',
   'locked_categories': 'pantalla de categorías',
-  'dvr_experimental_enabled': 'Avanzado → Desarrollador',
+  'dvr_experimental_enabled': 'ya no se usa: grabar está siempre en el directo',
   'tv_home_publish_movies': 'tarjeta de Google TV',
   'tv_home_publish_series': 'tarjeta de Google TV',
   'tv_home_publish_live': 'tarjeta de Google TV',

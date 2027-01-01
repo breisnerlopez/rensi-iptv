@@ -6,8 +6,6 @@
   "dvr_recording": "جارٍ التسجيل…",
   "dvr_saved": "تم حفظ التسجيل",
   "dvr_failed": "تعذّر تسجيل هذا البث",
-  "dvr_experimental": "DVR (تجريبي)",
-  "dvr_experimental_hint": "سجّل قناة مباشرة أثناء المشاهدة. تعتمد الموثوقية على بث المزوّد.",
 
   "epg_catchup_play": "المشاهدة من البداية",
   "epg_catchup_unavailable": "إعادة المشاهدة غير متاحة لهذا البرنامج",

@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/repositories/prefs/bufer_prefs.dart';
@@ -460,6 +462,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // when the developer flag is on. _recording tracks an in-flight dump.
   bool _dvrEnabled = false;
   bool _recording = false;
+
+  /// Retroceso en directo de este reproductor (lib/playback/timeshift).
+  LiveShiftHost? _shift;
   // In-flight guard so a double-tap can't launch two concurrent start/stop
   // calls (which would race the post-await _recording flip and orphan a file).
   bool _dvrBusy = false;
@@ -623,6 +628,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       },
       canRecord: () => _dvrEnabled,
       isRecording: () => _recording,
+      recordingSince: () => DvrService.instance.since.value,
+      shift: _shift,
       onToggleRecording: () =>
           _toggleRecording().whenComplete(() => _tvDelegate?.refresh()),
       isCastReceiver: _isCastReceiver,
@@ -1732,6 +1739,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ),
     );
     if (widget.castReceiver) CastPlayerBridge.attach(_player);
+    _shift = LiveShiftHost(
+      player: _player,
+      isLive: isLiveStream,
+      onReopen: () => unawaited(_reopenWhenFree()),
+      onNotice: _onShiftNotice,
+    );
     _cinema = CinemaSession(
       _player,
       isLive: isLiveStream,
@@ -1746,16 +1759,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
       isRecording: () => DvrService.instance.isRecording,
     );
     PlayerState.liveAudioOff.value = false;
-    _tuning = _tuneForPerformance();
+    // El retroceso en directo, si está encendido, pone su caché DESPUÉS de los
+    // ajustes de siempre y antes de abrir.
+    _tuning = _tuneForPerformance().then((_) async => _shift?.prepare());
     unawaited(planeIsDefaultHere().then((v) => _softwareBroken = v));
     watchHistoryService = WatchHistoryService();
 
-    // Experimental DVR is opt-in and live-only; load the flag without blocking.
-    if (contentItem.contentType == ContentType.liveStream) {
-      UserPreferences.getDvrExperimental().then((on) {
-        if (mounted && on) setState(() => _dvrEnabled = true);
-      });
-    }
+    // Grabar: solo en directo y con el motor propio.
+    _dvrEnabled = isLiveStream &&
+        _player.platform is NativePlayer &&
+        DvrService.instance.engineCanRecord;
+    DvrService.instance.onStopped = _onRecordingStopped;
 
     super.initState();
     videoTrackSubscription = EventBus()
@@ -2088,6 +2102,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // _activePath. Without this, closing the player mid-record would leave the
     // file unfinalized and the singleton stuck, disabling recording for the rest
     // of the process. Best-effort — never let it block teardown.
+    unawaited(_shift?.dispose());
+    if (DvrService.instance.onStopped == _onRecordingStopped) {
+      DvrService.instance.onStopped = null;
+    }
     if (DvrService.instance.isRecording) {
       try {
         // Con límite: si mpv no responde, aún hay que soltar el decodificador.
@@ -4977,35 +4995,57 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
 
-  /// Toggle the experimental DVR dump of the live stream currently playing.
-  /// Best-effort: on start failure or an empty stop, tell the user plainly.
+  /// Empieza o para la grabación del canal que se ve. Con retroceso encendido
+  /// la grabación incluye lo ya guardado.
   Future<void> _toggleRecording() async {
     if (_dvrBusy) return; // ignore a re-tap while a start/stop is in flight
     _dvrBusy = true;
-    final messenger = ScaffoldMessenger.of(context);
     final loc = context.loc;
     try {
       if (_recording) {
         final path = await DvrService.instance.stop(_player);
         if (!mounted) return;
         setState(() => _recording = false);
-        messenger.showSnackBar(SnackBar(
-          content: Text(path != null ? loc.dvr_saved : loc.dvr_failed),
-        ));
+        _showNotice(path != null ? loc.ret_rec_saved : loc.dvr_failed);
       } else {
-        final path = await DvrService.instance
-            .start(_player, channelName: contentItem.name);
+        final shift = _shift;
+        final from = shift != null && shift.active ? shift.oldestPts : null;
+        final problem = await DvrService.instance.record(
+          _player,
+          channelName: contentItem.name,
+          fromPts: from,
+          kept: from == null ? Duration.zero : shift!.available,
+        );
         if (!mounted) return;
-        if (path == null) {
-          messenger.showSnackBar(SnackBar(content: Text(loc.dvr_failed)));
+        if (problem != null) {
+          _showNotice(problem == DvrProblem.noSpace
+              ? loc.ret_rec_no_space
+              : loc.dvr_failed);
           return;
         }
         setState(() => _recording = true);
-        messenger.showSnackBar(SnackBar(content: Text(loc.dvr_recording)));
+        _showNotice(loc.dvr_recording);
       }
     } finally {
       _dvrBusy = false;
     }
+  }
+
+  void _onRecordingStopped(DvrProblem problem, String? saved) {
+    if (!mounted) return;
+    setState(() => _recording = false);
+    _tvDelegate?.refresh();
+    _showNotice(context.loc.ret_rec_stopped_space);
+  }
+
+  void _onShiftNotice(LiveShiftNotice notice) {
+    if (!mounted) return;
+    final loc = context.loc;
+    _showNotice(switch (notice) {
+      LiveShiftNotice.noSpace => loc.ret_no_space,
+      LiveShiftNotice.pauseLimit => loc.ret_pause_limit,
+      LiveShiftNotice.restarted => loc.ret_restarted,
+    });
   }
 
   Widget _buildVideo(BuildContext context) {
@@ -6380,7 +6420,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             ),
 
           // Experimental DVR: record-while-watching a live channel (opt-in flag).
+          // En TV, grabar está en las opciones del mando (OK › Más).
           if (_dvrEnabled &&
+              !ResponsiveHelper.isTenFoot(context) &&
               contentItem.contentType == ContentType.liveStream)
             ValueListenableBuilder<bool>(
               valueListenable: TouchChrome.locked,

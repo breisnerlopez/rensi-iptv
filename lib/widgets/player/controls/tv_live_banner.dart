@@ -7,8 +7,12 @@ import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'player_controls_delegate.dart';
 import 'track_labels.dart';
 import 'tv_player_controller.dart';
+import 'tv_live_shift_bar.dart';
 import 'tv_player_parts.dart';
 import 'tv_transport.dart';
+
+/// El banner enseña el canal que se ve (y no uno al que se va con el zapping).
+bool current0(TvPlayerController c) => c.bannerIndex == c.snap.queueIndex;
 
 class TvLiveBanner extends StatelessWidget {
   const TvLiveBanner({super.key, required this.controller});
@@ -21,8 +25,12 @@ class TvLiveBanner extends StatelessWidget {
     final loc = c.loc;
     final index = c.bannerIndex;
     final entry = c.delegate.queueEntryAt(index);
-    final current = index == s.queueIndex;
-    final now = DateTime.now();
+    final current = current0(c);
+    final shift = current0(c) ? c.shift : null;
+    final behind = shift == null ? Duration.zero : c.shiftBehind;
+    final clock = DateTime.now();
+    // Viendo algo de hace un rato, el programa es el de entonces.
+    final now = clock.subtract(behind);
     final programmes = c.programmesOf(index) ?? const <PlayerProgramme>[];
     PlayerProgramme? live;
     PlayerProgramme? next;
@@ -83,8 +91,9 @@ class TvLiveBanner extends StatelessWidget {
                         size: 18, color: PlayerTokens.gold),
                   ],
                   const SizedBox(width: 12),
-                  TvBadge(s.paused && current ? loc.rep_paused : loc.rep_live,
-                      color: s.paused && current ? null : PlayerTokens.live),
+                  if (shift == null || s.paused || behind < liveShiftEdge)
+                    TvBadge(s.paused && current ? loc.rep_paused : loc.rep_live,
+                        color: s.paused && current ? null : PlayerTokens.live),
                   for (final b in badges) ...[
                     const SizedBox(width: 6),
                     TvBadge(b),
@@ -93,7 +102,8 @@ class TvLiveBanner extends StatelessWidget {
                 const SizedBox(height: 4),
                 // Con las fichas abiertas OK es de la ficha: ahí el directo tiene la suya.
                 if (s.paused && current && c.layer != TvPlayerLayer.options)
-                  Text(loc.rep_hint_back_to_live, style: PlayerTokens.body)
+                  Text(shift == null ? loc.rep_hint_back_to_live : loc.ret_hint_resume,
+                      style: PlayerTokens.body)
                 else if (live != null) ...[
                   Row(children: [
                     Flexible(
@@ -119,7 +129,18 @@ class TvLiveBanner extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (next != null) ...[
+                if (shift != null) ...[
+                  const SizedBox(height: 8),
+                  TvLiveShiftBar(
+                      shift: shift, behind: behind, liveLabel: loc.rep_live),
+                  if (c.layer != TvPlayerLayer.options) ...[
+                    const SizedBox(height: 4),
+                    Text(loc.ret_hint_keys,
+                        style: PlayerTokens.label
+                            .copyWith(color: PlayerTokens.text2)),
+                  ],
+                ],
+                if (next != null && shift == null) ...[
                   const SizedBox(height: 6),
                   Text(
                     '${loc.rep_next_programme}  ${clockLabel(context, next.start)}  ${next.title}',
@@ -132,7 +153,7 @@ class TvLiveBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 24),
-          Text(clockLabel(context, now), style: PlayerTokens.heading),
+          Text(clockLabel(context, clock), style: PlayerTokens.heading),
         ],
       ),
     );

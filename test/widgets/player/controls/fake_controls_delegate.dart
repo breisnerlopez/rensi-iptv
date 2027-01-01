@@ -106,6 +106,7 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   @override
   OnlineSubtitles? onlineSubtitles;
   bool incognito = false;
+  DateTime? recordingSince;
   String audioId = 'auto';
   String subsId = 'no';
   double speed = 1;
@@ -185,6 +186,8 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
       isFavorite: favorite,
       canFavorite: !episode || canFavoriteEpisode,
       sleepRemaining: sleep,
+      recordingSince: recordingSince,
+      recording: recordingSince != null,
       incognito: incognito,
       canOpenExternal: true,
       canExitAtEnd: _canExit,
@@ -306,6 +309,22 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   Future<bool> tryNextVideoMode() async {
     log.add('videoMode');
     return videoModesLeft;
+  }
+
+  @override
+  final ValueNotifier<LiveShift?> liveShift = ValueNotifier(null);
+
+  @override
+  void shiftTo(Duration behind) {
+    log.add('shiftTo:${behind.inSeconds}');
+    final s = liveShift.value;
+    if (s != null) {
+      liveShift.value = LiveShift(
+          window: s.window,
+          available: s.available,
+          behind: behind,
+          liveAt: s.liveAt);
+    }
   }
 
   @override

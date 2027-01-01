@@ -5,6 +5,10 @@
 // entera con un doble y sobrevive a la partición del reproductor o a un cambio
 // de motor. La implementación real vive en `media_kit_controls_delegate.dart`.
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
+
+export 'package:rensi_iptv/playback/timeshift/live_shift.dart'
+    show LiveShift, liveShiftEdge, liveShiftBehindLabel;
 
 enum PlayerContentKind { movie, episode, live }
 
@@ -243,6 +247,7 @@ class PlayerSnapshot {
     this.sleepRemaining,
     this.canRecord = false,
     this.recording = false,
+    this.recordingSince,
     this.incognito = false,
     this.canOpenExternal = false,
     this.canExitAtEnd = false,
@@ -314,6 +319,9 @@ class PlayerSnapshot {
   final Duration? sleepRemaining;
   final bool canRecord;
   final bool recording;
+
+  /// Cuándo empezó lo que se está grabando (para enseñar cuánto lleva).
+  final DateTime? recordingSince;
 
   /// Sesión que no escribe historial.
   final bool incognito;
@@ -458,6 +466,10 @@ abstract class PlayerControlsDelegate {
   ValueListenable<PlayerProgress> get progress;
   ValueListenable<PlayerControlsSettings> get settings;
 
+  /// Retroceso en directo: lo guardado del canal, o null si está apagado, no
+  /// cabe o aún no hay nada.
+  ValueListenable<LiveShift?> get liveShift;
+
   /// Qué hay ahora sobre el vídeo. Se lee en cada tecla y en cada cambio: no
   /// hace falta avisar.
   PlayerPhase get phase;
@@ -489,8 +501,11 @@ abstract class PlayerControlsDelegate {
   /// de conexión lenta.
   void startNow();
 
-  /// Reabre el directo en su borde.
+  /// Vuelve al borde del directo: con retroceso, sin reabrir el canal.
   void goLive();
+
+  /// Pone la imagen [behind] por detrás del directo, dentro de lo guardado.
+  void shiftTo(Duration behind);
 
   /// Falso: el reproductor se queda al final del elemento en vez de pasar solo
   /// al siguiente.

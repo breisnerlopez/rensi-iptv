@@ -6,8 +6,6 @@
   "dvr_recording": "Recording…",
   "dvr_saved": "Recording saved",
   "dvr_failed": "Couldn't record this stream",
-  "dvr_experimental": "DVR (experimental)",
-  "dvr_experimental_hint": "Record a live channel while watching. Reliability depends on the provider stream.",
 
   "epg_catchup_play": "Play from start",
   "epg_catchup_unavailable": "Catch-up isn't available for this programme",

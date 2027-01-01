@@ -366,6 +366,11 @@ class TvOptionsBar extends StatelessWidget {
     final tone = TvTone.of(context, focused: focused);
     final (icon, name, value) = switch (id) {
       'go_live' => (RensiIcons.liveOn, loc.rep_back_to_live, loc.rep_live),
+      'pause' => (
+          s.paused ? RensiIcons.play : RensiIcons.pause,
+          loc.ret_chip_pause,
+          s.paused ? loc.ret_chip_resume_do : loc.ret_chip_pause_do,
+        ),
       'audio' => (RensiIcons.audio, loc.rep_audio, audioValue(s, loc)),
       'subs' => (RensiIcons.subtitles, loc.rep_subtitles, subtitleValue(s, loc)),
       'speed' => (RensiIcons.speed, loc.rep_speed, speedLabel(s.speed, loc)),

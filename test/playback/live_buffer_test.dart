@@ -303,8 +303,26 @@ void main() {
     expect(o['cache-pause'], 'yes');
     expect(o['cache-pause-initial'], 'no');
     expect(o['cache-on-disk'], 'no');
-    expect(LiveBuffer.cacheOptions(seconds: 30, rewind: true)
-        ['demuxer-max-back-bytes'], '32MiB');
+    // Con el retroceso: a disco, y los topes de memoria son los del índice.
+    for (final seconds in LiveBuffer.choices) {
+      final r = LiveBuffer.cacheOptions(
+        seconds: seconds,
+        rewind: const LiveRewindCache(
+            directory: '/c/s1', keepSeconds: 960, indexBytes: 24 * 1024 * 900),
+      );
+      final off = LiveBuffer.cacheOptions(seconds: seconds);
+      expect(r['cache-on-disk'], 'yes');
+      expect(r['demuxer-cache-dir'], '/c/s1');
+      expect(r['demuxer-cache-unlink-files'], 'whendone');
+      expect(r['demuxer-seekable-cache'], 'yes');
+      expect(r['cache-secs'], '960');
+      expect(r['demuxer-max-bytes'], '${24 * 1024 * 900}');
+      expect(r['demuxer-max-back-bytes'], '${4 * 1024 * 1024}');
+      // Lo demás, lo del objetivo elegido.
+      expect(r['cache-pause'], off['cache-pause']);
+      expect(r['demuxer-readahead-secs'], off['demuxer-readahead-secs']);
+    }
+    LiveBuffer.cacheOptions(seconds: 30);
     const mib = 1024 * 1024;
     expect(LiveBuffer.forwardBytes(30, plane: true), 72 * mib);
     // 60 s a 20 Mbps serían 144 MiB: se limita por bytes.
