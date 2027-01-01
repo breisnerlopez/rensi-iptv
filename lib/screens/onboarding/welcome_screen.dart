@@ -165,7 +165,11 @@ class WelcomeScreen extends StatefulWidget {
 }
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
-  late _Step _step = widget.onlySource ? _Step.source : _Step.language;
+  /// Fijo desde que se abre: al volver de Ajustes la bienvenida ya consta como
+  /// vista, y cambiarlo rehacía la pantalla y perdía el foco.
+  late final bool _onlySource = widget.onlySource;
+
+  late _Step _step = _onlySource ? _Step.source : _Step.language;
 
   List<_Step> _steps(BuildContext context) => RensiFormFactor.of(context).isTv
       ? _Step.values
@@ -215,7 +219,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final first = widget.onlySource || _step == _Step.language;
+    final first = _onlySource || _step == _Step.language;
     final content = NoListMenu(
       onSettings: _settings,
       child: RensiScreen(
