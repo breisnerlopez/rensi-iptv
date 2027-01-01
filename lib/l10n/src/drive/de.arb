@@ -149,5 +149,6 @@
   "drv_err_catalogue": "Die Videoliste konnte auf diesem Gerät nicht gespeichert werden. Versuche es erneut.",
   "drv_need_all_title": "Um ganze Ordner zu zeigen, muss Rensi dein Drive lesen",
   "drv_need_all_body": "Mit der aktuellen Berechtigung sieht Rensi nur die einzeln markierten Dateien, nicht den Inhalt eines Ordners. Lass Rensi dein ganzes Drive lesen, dann zeigt es deine Ordner mit allen Unterordnern. Rensi ändert oder löscht deine Dateien nie.",
-  "drv_library_step_accept_all": "Tippe auf „Rensi mein ganzes Drive lesen lassen“ und stimme zu."
+  "drv_library_step_accept_all": "Tippe auf „Rensi mein ganzes Drive lesen lassen“ und stimme zu.",
+  "drv_loose_videos": "Einzelne, in Google gewählte Videos ({n})"
 }

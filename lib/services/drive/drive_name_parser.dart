@@ -16,13 +16,24 @@ class DriveVideoName {
 }
 
 final _brackets = RegExp(r'\[[^\]]*\]|\{[^}]*\}');
-final _release = RegExp(
-  r'\b(2160p|1080[pi]|720p|576p|480p|4k|uhd|hdr10?|hdr|dv|x26[45]|h ?26[45]|'
-  r'hevc|avc|blu-?ray|b[rd]-?rip|web-?rip|web-?dl|hd-?rip|dvd-?rip|hdtv|xvid|'
-  r'divx|aac|e?ac3|ddp?5|dts|truehd|atmos|remux|proper|repack|unrated|'
-  r'extended|castellano|latino|dual|vose|multi|10bit)\b',
+
+/// Lo que va entre corchetes se tira, salvo que sea el episodio: «[Cap.102]».
+final _bracketEpisode = RegExp(
+  r'^\W*(?:s\d{1,2}[ ._\-]*e\d{1,3}|\d{1,2}x\d{2,3}|'
+  r'(?:cap[ií]tulo|cap|episodio|episode|epis?|ep)[ ._\-]*\d{1,4})\W*$',
   caseSensitive: false,
 );
+final _release = RegExp(
+  r'\b(2160p|1080[pi]|720p|576p|480p|4k|uhd|fhd|full ?hd|micro ?hd|hd|hdr10?|'
+  r'hdr|dv|x26[45]|h ?26[45]|hevc|avc|av1|blu-?ray|b[rd]-?rip|bd-?remux|'
+  r'web-?rip|web-?dl|hd-?rip|dvd-?rip|dvd|hdtv|xvid|divx|aac|e?ac3|ddp?5|'
+  r'dts|truehd|atmos|flac|mp3|remux|proper|repack|unrated|extended|imax|'
+  r'screener|castellano|latino|dual|vose|subtitulado|subs?|esp|spa|eng|lat|'
+  r'multi|8bit|10bit)\b',
+  caseSensitive: false,
+);
+final _site = RegExp(r'^\s*www[. ]\S+?[. ](?:com|net|org|tv|to|cc|me)\b[ \-–]*',
+    caseSensitive: false);
 final _sxe = RegExp(
   r'\bs(\d{1,2})[ .\-_]*e(\d{1,3})(?!\d)',
   caseSensitive: false,
@@ -37,7 +48,22 @@ final _episodeWord = RegExp(
   r'\b(?:episode|episodio|episódio|cap[ií]tulo|cap|ep|folge|e)[ .\-_]*(\d{1,3})\b',
   caseSensitive: false,
 );
+
+/// Sin carpeta de temporada la palabra tiene que ser inequívoca: una «e» suelta
+/// no basta, «E05» sí. «Cap 102» es la temporada 1, capítulo 2.
+final _episodeAlone = RegExp(
+  r'\b(?:(episode|episodio|episódio|epis?|ep|folge)|(cap[ií]tulo|cap))[ .\-_#]*'
+  r'(\d{1,4})\b|\be(\d{2,3})\b',
+  caseSensitive: false,
+);
 final _leadingNumber = RegExp(r'^(\d{1,3})(?:\s*[-. ]\s*|$)');
+
+/// «Título - 01», «Título 01», «Título - 01 - El regreso».
+final _trailingNumber =
+    RegExp(r'^(.+?)(\s*[-–#]\s*|\s+)(\d{1,3})(?:\s+[-–]\s+.*)?$');
+
+/// «01 - Piloto», «1. Piloto», «03» (sobre el nombre sin normalizar).
+final _leadingRaw = RegExp(r'^\s*(\d{1,3})(?:\s*([-–.)_])\s*|\s+|$)(?!\d)');
 final _seasonFolder = RegExp(
   r'^(?:(.*?)[ \-]*)?\b(?:season|temporada|temp|saison|staffel|s|t)[ .\-_]*(\d{1,2})\b',
   caseSensitive: false,
@@ -47,6 +73,9 @@ final _yearBare = RegExp(r'(?<!\d)((?:19|20)\d{2})(?!\d)');
 
 /// Analiza [fileName]. [folders] son las carpetas que lo contienen, de la más
 /// cercana a la más lejana: «Serie/Temporada 2/03.mkv» se entiende así.
+///
+/// Para una carpeta entera, [parseDriveFolderVideos]: ve además lo que solo se
+/// nota comparando los archivos entre sí.
 DriveVideoName parseDriveVideoName(
   String fileName, [
   List<String> folders = const [],
@@ -71,20 +100,47 @@ DriveVideoName parseDriveVideoName(
   }
 
   // Dentro de una carpeta de temporada basta con el número del episodio.
-  if (folders.isNotEmpty) {
-    final seasonMatch = _seasonFolder.firstMatch(_normalize(folders.first));
-    if (seasonMatch != null) {
-      final ep = _episodeWord.firstMatch(text) ?? _leadingNumber.firstMatch(text);
-      final show = _showFromFolders(folders);
-      if (ep != null && show.$1.isNotEmpty) {
-        return DriveVideoName(
-          title: show.$1,
-          year: show.$2,
-          season: int.parse(seasonMatch.group(2)!),
-          episode: int.parse(ep.group(1)!),
-        );
-      }
+  final folderSeason = _seasonOf(folders);
+  if (folderSeason != null) {
+    final show = _showFromFolders(folders);
+    final episode = _episodeWord.firstMatch(text)?.group(1) ??
+        _leadingNumber.firstMatch(text)?.group(1) ??
+        _trailing(text)?.number;
+    if (episode != null && show.$1.isNotEmpty) {
+      return DriveVideoName(
+        title: show.$1,
+        year: show.$2,
+        season: folderSeason,
+        episode: int.parse('$episode'),
+      );
     }
+  }
+
+  // «Serie Cap 02», «Serie - Capítulo 2», «Serie E05», «Serie [Cap.102]».
+  final alone = _episodeAlone.firstMatch(text);
+  if (alone != null) {
+    final head = _title(text.substring(0, alone.start));
+    final show = head.$1.isNotEmpty ? head : _showFromFolders(folders);
+    var number = int.parse(alone.group(3) ?? alone.group(4)!);
+    var season = 1;
+    if (number >= 100 && alone.group(2) != null && number % 100 != 0) {
+      season = number ~/ 100;
+      number %= 100;
+    }
+    if (show.$1.isNotEmpty && number < 1000) {
+      return DriveVideoName(
+        title: show.$1,
+        year: show.$2,
+        season: season,
+        episode: number,
+      );
+    }
+  }
+
+  // «Título - 01»: con guion y cero delante no hay duda de que es un capítulo.
+  final numbered = _trailing(text);
+  if (numbered != null && numbered.dashed && numbered.padded) {
+    return numbered.asEpisode(1);
   }
 
   if (parens != null) {
@@ -99,6 +155,103 @@ DriveVideoName parseDriveVideoName(
   }
   final (title, year) = _title(text);
   return DriveVideoName(title: title.isEmpty ? raw.trim() : title, year: year);
+}
+
+/// Los vídeos de UNA carpeta, en el mismo orden que [fileNames]. Además de lo
+/// que dice cada nombre, reconoce como capítulos:
+///
+/// - varios con el mismo título y número distinto («Serie 01», «Serie 02»), si
+///   alguno lleva guion o cero delante: «Rocky 2» y «Rocky 3» siguen siendo
+///   películas;
+/// - varios numerados al principio («01 - Piloto», «02 - Otro») dentro de una
+///   carpeta con nombre, que es el de la serie.
+List<DriveVideoName> parseDriveFolderVideos(
+  List<String> fileNames, [
+  List<String> folders = const [],
+]) {
+  final out = [for (final n in fileNames) parseDriveVideoName(n, folders)];
+  final season = _seasonOf(folders) ?? 1;
+
+  final byTitle = <String, List<(int, _Numbered)>>{};
+  for (final (i, name) in fileNames.indexed) {
+    if (out[i].isEpisode) continue;
+    final n = _trailing(_normalize(_stripExtension(name)));
+    if (n != null) (byTitle[driveTitleKey(n.title)] ??= []).add((i, n));
+  }
+  for (final group in byTitle.values) {
+    final numbers = {for (final (_, n) in group) n.number};
+    if (numbers.length < 2 || numbers.length != group.length) continue;
+    if (!group.any((g) => g.$2.dashed || g.$2.padded)) continue;
+    for (final (i, n) in group) {
+      out[i] = n.asEpisode(season);
+    }
+  }
+
+  final show = _showFromFolders(folders);
+  if (show.$1.isEmpty) return out;
+  final leading = <(int, int)>[];
+  for (final (i, name) in fileNames.indexed) {
+    if (out[i].isEpisode) continue;
+    final m = _leadingRaw.firstMatch(_stripExtension(name).replaceAll(_brackets, ''));
+    if (m == null) continue;
+    final digits = m.group(1)!;
+    final clear = m.group(2) != null ||
+        m.end == m.input.length ||
+        (digits.length > 1 && digits.startsWith('0'));
+    if (clear) leading.add((i, int.parse(digits)));
+  }
+  final numbers = {for (final (_, n) in leading) n};
+  if (numbers.length >= 2 && numbers.length == leading.length) {
+    for (final (i, n) in leading) {
+      out[i] = DriveVideoName(
+          title: show.$1, year: show.$2, season: season, episode: n);
+    }
+  }
+  return out;
+}
+
+class _Numbered {
+  const _Numbered(this.title, this.year, this.number,
+      {required this.dashed, required this.padded});
+  final String title;
+  final int? year;
+  final int number;
+
+  /// Separado del título con un guion.
+  final bool dashed;
+
+  /// Con cero delante: «01».
+  final bool padded;
+
+  DriveVideoName asEpisode(int season) => DriveVideoName(
+      title: title, year: year, season: season, episode: number);
+}
+
+/// El número con el que acaba el nombre (quitadas las marcas de calidad).
+_Numbered? _trailing(String text) {
+  var s = text;
+  final tag = _release.firstMatch(s);
+  if (tag != null && tag.start > 0) s = s.substring(0, tag.start);
+  s = s.replaceAll(RegExp(r'[\s\-–(\[]+$'), '');
+  final m = _trailingNumber.firstMatch(s);
+  if (m == null) return null;
+  final (title, year) = _title(m.group(1)!);
+  if (title.isEmpty) return null;
+  final digits = m.group(3)!;
+  return _Numbered(
+    title,
+    year,
+    int.parse(digits),
+    dashed: m.group(2)!.trim().isNotEmpty,
+    padded: digits.length > 1 && digits.startsWith('0'),
+  );
+}
+
+/// La temporada que dice la carpeta más cercana, o null.
+int? _seasonOf(List<String> folders) {
+  if (folders.isEmpty) return null;
+  final m = _seasonFolder.firstMatch(_normalize(folders.first));
+  return m == null ? null : int.parse(m.group(2)!);
 }
 
 /// La carpeta que mejor agrupa a [n] en el catálogo: la más cercana que no sea
@@ -161,7 +314,11 @@ String _stripExtension(String name) {
 }
 
 String _normalize(String s) => s
-    .replaceAll(_brackets, ' ')
+    .replaceAllMapped(_brackets, (m) {
+      final inner = m[0]!.substring(1, m[0]!.length - 1);
+      return _bracketEpisode.hasMatch(inner) ? ' $inner ' : ' ';
+    })
+    .replaceFirst(_site, '')
     .replaceAll(RegExp('[._]+'), ' ')
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();

@@ -149,5 +149,6 @@
   "drv_err_catalogue": "Video listesi bu cihaza kaydedilemedi. Tekrar dene.",
   "drv_need_all_title": "Klasörleri bütün olarak göstermek için Rensi’nin Drive’ını okuması gerekir",
   "drv_need_all_body": "Mevcut izinle Rensi yalnızca tek tek işaretlediğin dosyaları görür, bir klasörün içindekileri görmez. Tüm Drive’ını okumasına izin ver; klasörlerini alt klasörleriyle birlikte gösterir. Rensi dosyalarını asla değiştirmez veya silmez.",
-  "drv_library_step_accept_all": "“Tüm Drive’ımı okumasına izin ver”e dokun ve kabul et."
+  "drv_library_step_accept_all": "“Tüm Drive’ımı okumasına izin ver”e dokun ve kabul et.",
+  "drv_loose_videos": "Google'da tek tek seçilen videolar ({n})"
 }

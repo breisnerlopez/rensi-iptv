@@ -149,5 +149,6 @@
   "drv_err_catalogue": "No se pudo guardar la lista de vídeos en este aparato. Inténtalo de nuevo.",
   "drv_need_all_title": "Para ver carpetas enteras, Rensi necesita leer tu Drive",
   "drv_need_all_body": "Con el permiso actual Rensi solo ve los archivos que marcaste uno a uno, no lo que hay dentro de una carpeta. Dale lectura de todo tu Drive y verá tus carpetas con sus subcarpetas. Rensi nunca cambia ni borra tus archivos.",
-  "drv_library_step_accept_all": "Pulsa «Dar lectura de todo mi Drive» y acepta."
+  "drv_library_step_accept_all": "Pulsa «Dar lectura de todo mi Drive» y acepta.",
+  "drv_loose_videos": "Vídeos sueltos elegidos en Google ({n})"
 }

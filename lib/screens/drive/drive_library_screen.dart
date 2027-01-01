@@ -149,11 +149,18 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
   Future<void> _chooseFolders() async {
     // Con el permiso mínimo se elige en Google, no aquí.
     if (!_service.libraryConnected || _service.picksFiles) return _connect();
-    final chosen = await Navigator.of(context)
-        .push<List<DriveFolderRef>>(MaterialPageRoute(
+    // Con lectura de todo el Drive ya no vale «lo elegido en Google»: antes de
+    // enseñar el explorador se cambia por lo que había detrás.
+    await _library.dropPicked();
+    if (!mounted) return;
+    final chosen =
+        await Navigator.of(context).push<DriveFolderChoice>(MaterialPageRoute(
       builder: (_) => DriveFolderScreen(service: _service, pick: true),
     ));
-    if (chosen != null) await _library.setFolders(chosen);
+    if (chosen != null) {
+      await _library.chooseFolders(chosen.folders,
+          keepLooseFiles: chosen.keepLoose);
+    }
   }
 
   /// Fuera de aquí Drive es una lista más: Inicio, Películas, Series y búsqueda.
@@ -231,9 +238,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
     }
     if (_library.videos.isEmpty && _resume.isEmpty) {
       final p = _library.progress;
-      if (p != null) {
-        return DriveBusy(label: l.drv_indexing(p.folders, p.videos));
-      }
+      if (p != null) return DriveBusy(label: _indexingText(context, p));
       final error = _library.error;
       if (error != null) {
         return RensiStateView.error(
@@ -322,8 +327,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
     };
 
     final status = _library.isIndexing
-        ? l.drv_indexing(
-            _library.progress!.folders, _library.progress!.videos)
+        ? _indexingText(context, _library.progress!)
         : _library.error != null
             ? driveErrorText(l, _library.error!.error)
             : _needsAll
@@ -468,6 +472,13 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
             () => unawaited(_addLink())
           ),
       ];
+
+  /// Antes de la primera respuesta de Google no hay nada que contar: «0
+  /// carpetas, 0 vídeos» parecería el resultado.
+  static String _indexingText(BuildContext context, DriveIndexProgress p) =>
+      p.folders == 0 && p.videos == 0
+          ? context.loc.drv_opening
+          : context.loc.drv_indexing(p.folders, p.videos);
 
   /// Qué carpetas elegidas ya no existen, o null.
   String? _missingText(BuildContext context) {

@@ -149,5 +149,6 @@
   "drv_err_catalogue": "Não foi possível salvar a lista de vídeos neste aparelho. Tente de novo.",
   "drv_need_all_title": "Para mostrar pastas inteiras, o Rensi precisa ler o seu Drive",
   "drv_need_all_body": "Com a permissão atual, o Rensi só vê os arquivos que você marcou um a um, não o que há dentro de uma pasta. Deixe-o ler todo o seu Drive e ele mostrará suas pastas com as subpastas. O Rensi nunca altera nem apaga seus arquivos.",
-  "drv_library_step_accept_all": "Toque em “Permitir ler todo o meu Drive” e aceite."
+  "drv_library_step_accept_all": "Toque em “Permitir ler todo o meu Drive” e aceite.",
+  "drv_loose_videos": "Vídeos avulsos escolhidos no Google ({n})"
 }

@@ -799,6 +799,62 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('TV · de vídeos sueltos a carpetas: el contador coincide con '
+        'lo marcado, los sueltos siguen y al reabrir se ve lo elegido',
+        (tester) async {
+      bool marked(String id) => tester
+          .widget<RensiListRow>(find.byKey(ValueKey('f:drive-explorar:$id')))
+          .selected;
+      Future<void> tap(String k) async {
+        await tester.tap(find.byKey(ValueKey(k)));
+        await settle(tester);
+        await settle(tester);
+      }
+
+      await picked(['suelto']);
+      await consent();
+      await service.refresh();
+      expect(service.picksFiles, isFalse);
+      await show(tester, library(), tvSurface);
+
+      await tap('f:drive:carpetas');
+      // Lo único elegido son los sueltos, y se ve: una fila marcada, cuenta 1.
+      expect(find.text('Usar las elegidas (1)'), findsOneWidget);
+      expect(find.text('Vídeos sueltos elegidos en Google (1)'), findsOneWidget);
+      expect(marked('sueltos'), isTrue);
+      expect(marked('root'), isFalse);
+
+      // Se añade una carpeta: suma.
+      await key(tester, _right); // entra en «Mi unidad»
+      await tap('f:drive-explorar:pelis');
+      expect(find.text('Usar las elegidas (2)'), findsOneWidget);
+      await tap('f:drive-carpetas:guardar');
+      expect({for (final v in service.library.videos) v.id},
+          {'suelto', 'a1', 'p1'});
+
+      // Al reabrir, lo mismo que se eligió.
+      await tap('f:drive:carpetas');
+      expect(find.text('Usar las elegidas (2)'), findsOneWidget);
+      expect(marked('sueltos'), isTrue);
+      expect(marked('root'), isFalse);
+      await key(tester, _right);
+      await settle(tester);
+      expect(marked('pelis'), isTrue);
+      await back(tester);
+
+      // «Mi unidad» entera: queda marcada ella, no sus subcarpetas una a una.
+      await tap('f:drive-explorar:root');
+      await tap('f:drive-carpetas:guardar');
+      await tap('f:drive:carpetas');
+      expect(marked('root'), isTrue);
+      expect(service.library.folders.map((f) => f.id), ['pelis', 'root']);
+      expect(service.library.pickedFolders, isEmpty);
+      // El suelto está en «Mi unidad»: ya no hace falta su fila aparte.
+      expect(find.byKey(const ValueKey('f:drive-explorar:sueltos')), findsNothing);
+      expect(find.text('Usar las elegidas (2)'), findsOneWidget);
+      await finish(tester);
+    });
+
     testWidgets('teléfono · un paso: solo se ofrece la lectura completa',
         (tester) async {
       await show(
@@ -871,6 +927,8 @@ void main() {
       await show(tester, library(), tvSurface);
       await key(tester, _ok); // «Elegir carpetas»
       expect(focused(), 'f:drive-explorar:root');
+      expect(find.text('Usar las elegidas (0)'), findsOneWidget,
+          reason: 'sin nada marcado, el contador está a cero');
       await key(tester, _right);
       expect(focused(), 'f:drive-explorar:cine');
       await key(tester, _ok);

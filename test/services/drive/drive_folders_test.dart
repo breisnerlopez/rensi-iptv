@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
+import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
@@ -184,5 +185,147 @@ void main() {
     await lib.setFolders(const [DriveFolderRef.picked]);
     expect(lib.pickedFolders, isEmpty);
     expect(lib.videos.single.id, 'suelto');
+  });
+
+  group('la selección se suma, no se pisa', () {
+    Set<String> ids() => {for (final v in lib.videos) v.id};
+
+    test('sueltos elegidos en Google + lectura completa + carpetas: siguen '
+        'los sueltos, con su subtítulo', () async {
+      drive.add(FakeFile(id: 'sueltos', name: 'Cumpleaños.srt', parents: ['root']));
+      await consent(pick: true, picks: ['suelto', 'sueltos', 'no']);
+      await lib.load();
+      await lib.setFolders(const [DriveFolderRef.picked]);
+      expect(ids(), {'suelto', 'no'});
+
+      // Da lectura de todo: no había carpetas marcadas, se eligen en la TV.
+      await consent();
+      expect(await lib.adoptPickedFolders(), isFalse);
+      expect(lib.folders.any((f) => f.isPicked), isFalse);
+      expect({for (final f in lib.looseFiles) f.id}, {'suelto', 'no'});
+      // Nada del resto del Drive entra por haber dado la lectura.
+      expect(ids(), {'suelto', 'no'});
+
+      await lib.chooseFolders(const [DriveFolderRef('accion', 'Acción')]);
+      expect(ids(), {'suelto', 'no', 'a1', 'c1'});
+      expect(lib.byId('suelto')!.subtitles.single.id, 'sueltos');
+
+      // Cambiar de carpetas tampoco los quita.
+      await lib.chooseFolders(const [DriveFolderRef('vacia', 'Vacía')]);
+      expect(ids(), {'suelto', 'no'});
+
+      // Y se recuerda al cerrar la app.
+      final again =
+          DriveLibrary(auth: auth, store: DriveIndexStore(directory: dir));
+      await again.load();
+      expect({for (final f in again.looseFiles) f.id}, {'suelto', 'no'});
+      expect({for (final v in again.videos) v.id}, {'suelto', 'no'});
+    });
+
+    test('sueltos + carpeta marcada en Google: al dar lectura salen los dos',
+        () async {
+      await consent(pick: true, picks: ['suelto', 'pelis']);
+      await lib.load();
+      await lib.setFolders(const [DriveFolderRef.picked]);
+      expect(ids(), {'suelto'});
+      await consent();
+      expect(await lib.adoptPickedFolders(), isTrue);
+      expect(ids(), {'suelto', 'a1', 'c1', 'p1'});
+    });
+
+    test('quitar los sueltos es cosa de quien elige, y un suelto borrado en '
+        'Drive se olvida solo', () async {
+      await consent(pick: true, picks: ['suelto', 'no']);
+      await lib.load();
+      await lib.setFolders(const [DriveFolderRef.picked]);
+      await consent();
+      await lib.adoptPickedFolders();
+      drive.files.remove('no');
+      await lib.reindex();
+      expect(lib.error, isNull);
+      expect(ids(), {'suelto'});
+      expect(lib.looseFiles.single.id, 'suelto');
+
+      await lib.chooseFolders(const [DriveFolderRef('accion', 'Acción')],
+          keepLooseFiles: false);
+      expect(lib.looseFiles, isEmpty);
+      expect(ids(), {'a1', 'c1'});
+    });
+
+    test('un suelto que ya sale por una carpeta elegida no se cuenta aparte',
+        () async {
+      await consent(pick: true, picks: ['a1', 'suelto']);
+      await lib.load();
+      await lib.setFolders(const [DriveFolderRef.picked]);
+      await consent();
+      await lib.adoptPickedFolders();
+      await lib.chooseFolders(const [DriveFolderRef('accion', 'Acción')]);
+      expect(lib.looseFiles.single.id, 'suelto');
+      expect(ids(), {'a1', 'c1', 'suelto'});
+      // El de la carpeta conserva su carpeta.
+      expect(lib.byId('a1')!.subtitles.single.id, 'a1s');
+    });
+
+    test('los enlaces compartidos no se pierden al elegir carpetas', () async {
+      const link = 'carpeta-publica-1';
+      drive
+        ..addFolder(link, 'De un amigo')
+        ..add(FakeFile(id: 'pub', name: 'Faro (2020).mkv', parents: const [link]))
+        ..byLink.add(link);
+      await consent();
+      await lib.load();
+      await lib.setFolders(const [
+        DriveFolderRef('pelis', 'Películas'),
+        DriveFolderRef(link, 'De un amigo', byLink: true),
+      ]);
+      await lib.chooseFolders(const [DriveFolderRef('vacia', 'Vacía')]);
+      expect(lib.folders.map((f) => f.id), ['vacia', link]);
+      expect(lib.videos.single.id, 'pub');
+    });
+  });
+
+  group('con lectura completa, «lo elegido en Google» no pisa lo elegido aquí',
+      () {
+    test('«Mi unidad» sigue siendo «Mi unidad» al volver a indexar', () async {
+      await consent(pick: true, picks: ['suelto']);
+      await lib.load();
+      await lib.setFolders(const [DriveFolderRef.picked]);
+      await consent();
+      await lib.adoptPickedFolders();
+      await lib.chooseFolders(const [DriveFolderRef('root', 'Mi unidad')]);
+      await lib.reindex();
+      expect(lib.folders.where((f) => !f.file).map((f) => f.id), ['root']);
+      expect(lib.pickedFolders, isEmpty);
+      expect(lib.videos, hasLength(5));
+    });
+
+    test('un aparato que quedó con el estado antiguo se arregla solo',
+        () async {
+      // Lo que dejaba la versión anterior: «lo elegido» junto a «Mi unidad».
+      await consent();
+      await lib.load();
+      await lib.setFolders(const [
+        DriveFolderRef.picked,
+        DriveFolderRef('pelis', 'Películas'),
+      ]);
+      expect(lib.folders.map((f) => f.id), ['pelis']);
+      expect(lib.pickedFolders, isEmpty);
+      expect({for (final v in lib.videos) v.id}, {'a1', 'c1', 'p1'});
+    });
+  });
+
+  test('lo que era «película» y ahora es capítulo vuelve a buscar su ficha',
+      () async {
+    const movie = DriveVideo(
+        id: 'x', fileName: 'Puerto Gris - 01.mkv', title: 'Otra obra',
+        tmdbId: 7, poster: 'p', matched: true, nameKey: 'puerto gris 01');
+    final now = DriveVideo.fromFile(
+        const DriveFile(id: 'x', name: 'Puerto Gris - 01.mkv'));
+    expect(now.kind, DriveVideoKind.episode);
+    final kept = now.keepingMatch(movie);
+    expect((kept.title, kept.tmdbId, kept.matched), ('Puerto Gris', null, false));
+    // Si se entiende igual que antes, la ficha se conserva.
+    final same = now.keepingMatch(now.withTmdb(null));
+    expect(same.matched, isTrue);
   });
 }
