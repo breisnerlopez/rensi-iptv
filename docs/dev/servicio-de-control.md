@@ -228,6 +228,12 @@ emisión de avisos.
 - **`item.open` de una en una** por cualquier puerta (`busy`) y **10 por
   minuto entre todos** (`rate`): abrir puede hacer que la TV consulte a su
   proveedor.
+- **Un solo paso hacia el proveedor** (`lib/services/commands/provider_gate.dart`,
+  `ProviderGate.series`): lo que alguien de fuera haga consultar a la TV (los
+  episodios de una serie que aún no abrió) sale por ahí, lo pida `item.open`
+  o la búsqueda de la cara app: una consulta en vuelo por serie, lo contestado
+  (también «no hay» y el fallo) vale 10 minutos, 6 por minuto entre todos y 2
+  por quien pregunta, y nunca se fuerza a repetir. Pasado el tope, `rate`.
 - **El origen solo suelta cuando el destino YA reproduce**: `push()` de la
   extensión del relevo no contesta `opened` hasta ver `st: playing` en
   `player.now`; si no llega en 20 s pide `player.release` al destino y contesta
@@ -270,8 +276,6 @@ emisión de avisos.
   hasta «Olvidar». La pantalla las agrupa por `deviceId` SOLO al pintar.
   Retirar el viejo con una prueba de posesión dentro de la conexión ya
   autenticada queda pendiente; la 2.24.1 no podría darla.
-- Abrir una serie que la TV no conoce consulta a su proveedor: está frenado
-  (10 aperturas por minuto) pero aún no guarda caché de esas consultas.
 - El código de 6 cifras de la TV (canal cifrado) se frena por conexión y
   vale hasta el siguiente emparejado. El de la puerta HTTP: 5 fallos lo
   queman, 6 intentos por minuto y dirección y 20 por minuto entre todas.
