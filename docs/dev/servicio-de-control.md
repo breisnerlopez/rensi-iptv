@@ -27,8 +27,8 @@ Dos reglas que no se negocian:
 |---|---|---|
 | B1 | Registro de órdenes `AppCommands`; órdenes del relevo | **hecho, API congelada** |
 | B2 | Puerta cifrada genérica (`cmd` / `cmd_result` / `event`) y `HubClient` | **hecho, API congelada** |
-| B3 | Registro de sesiones: papel, cara, permisos, caducidad | pendiente |
-| B4 | Suscripción «player» común (reproductor local) | pendiente |
+| B3 | Registro de sesiones `HubSessions`: papel, cara, caducidad, «Olvidar» | núcleo hecho; permisos por pase, avisos y QR, pendientes |
+| B4 | Avisos `HubEvents` y suscripción «player» | hecho por la puerta cifrada |
 | B5 | `LanListener`: una sola pieza abre puertos; guarda de `HttpServer.bind` | pendiente |
 | B6 | Puerta HTTP versionada para el navegador | pendiente |
 | B7 | Batería de contrato por las dos puertas | pendiente |
@@ -149,6 +149,100 @@ El relevo añade encima, como extensión (`lib/services/cast/handoff_client.dart
 El descubrimiento no está en el cliente: lo da `PhoneSenderService.discover()`
 (mDNS `_rensi-cast._tcp`), y sirve igual en TV y en móvil.
 
+## Añadidos tras congelar (todos aditivos)
+
+- **`player.now` dice si ya se ve**: campo `st` = `opening` | `playing`
+  (`HandoffReply.state`, `reallyPlaying`). `playing` = primera imagen o primer
+  avance real y sin cargar. `item.open` sigue contestando `opened` al abrir la
+  pantalla: quien envía pregunta `player.now` (o se suscribe a `player`) y
+  **solo suelta lo suyo con `st: playing`**. Un aparato anterior no manda
+  `st`: se da por bueno, como hasta ahora.
+- **Avisos del relevo con presentador**: `AppHandoffHost.notices`
+  (`HandoffNotices`: `received`, `movedAway`, `pinAsked`). Null = la tarjeta de
+  siempre.
+- **Áreas de otras caras**: `CommandArea(names, build)` y
+  `CastReceiverRuntime.areas.add(...)` antes de arrancar el receptor; el
+  runtime hace `AppCommands.install(area)` en cada arranque.
+- **Interruptor «Conectar el móvil»**: preferencia `companion_control` (nace
+  apagada; viaja en la copia) y `CastReceiverRuntime.companionOn`. La TV
+  anuncia `cmd` si está encendido este o `cast_handoff`. Cada orden sigue
+  mirando SU interruptor (`enabled:`), así que encender uno no abre el otro.
+- **Avisos**: `AppCommands.instance.events` (`HubEvents`):
+  `publish(tema, (contexto) => datos)`; temas `player`, `state`, `notice`,
+  `text` (`HubTopic`). Órdenes `events.subscribe {topics}` y
+  `events.unsubscribe` (todos menos invitado; 8 conexiones suscritas como
+  mucho). Llegan por `HubClient.events` como `{ev, d}`. «player» se alimenta
+  solo, una vez por segundo y solo si alguien escucha, con lo mismo que
+  `player.now` más `dur`, `playing`, `buffering`, `rate`; no repite lo que no
+  cambió.
+- **Cara `tv`**: quien pide dice en su saludo la capacidad `tv`
+  (`HubIdentity.tv`) y el contexto lleva `CommandFace.tv`. Es informativo (lo
+  declara él): los permisos van por el PAPEL, que sale del pase guardado.
+- **Sesiones** (`lib/services/local_hub/hub_sessions.dart`): `HubSession
+  {token, pairedAt, name, deviceId, role, face, lastSeen}`; `HubSessions.add /
+  identify / touch / revoke / revokeAll / prune`. Aparatos con la app: sin
+  caducidad, hasta «Olvidar». Navegador: 30 días sin uso. Visita: 12 h. Tope
+  de 6 pases ligeros. `CastReceiverRuntime.sessions` y `trustedPhones` leen de
+  ahí; `forget` corta la conexión abierta en el acto.
+- **Copia de seguridad**: los pases NO viajan. Los que guarda quien envía
+  (`CastTrustStore`) y los que emite la TV (`cast.tv.tokens`), igual que el
+  certificado y el id de la TV, están en el almacén cifrado del sistema, no en
+  las preferencias: no hay clave que excluir.
+
+## Página local de un solo uso (propuesta; nace con B6)
+
+Para lo que hoy abre su propio servidor a fin de recibir UN dato desde el
+teléfono: unirse a un grupo, la clave del asistente, el código de Trakt o de
+Drive. Nadie más abre puertos: se publica una página en la puerta HTTP.
+
+```dart
+// lib/services/local_hub/one_time_page.dart
+class OneTimePage {
+  const OneTimePage({required String html,       // página completa, sin red externa
+      Map<String, int> fields = const {},        // campo → largo máximo aceptado
+      int maxBytes = 4096});
+}
+
+class OneTimeReply {
+  const OneTimeReply.done([String html]);        // se acabó: la página se retira
+  const OneTimeReply.retry(String code);         // cuenta como intento fallido
+}
+
+abstract class OneTimeSession {
+  Uri get address;                               // http://<ip-local>:<puerto>/o/<ruta>
+  DateTime get expires;
+  Future<void> get closed;                       // usada, caducada, agotada o cerrada
+  Future<void> close();
+}
+
+// En LocalHub (B5/B6). null si no hay red local o el servicio está apagado.
+Future<OneTimeSession?> publishOnce({
+  required OneTimePage page,
+  required Future<OneTimeReply> Function(Map<String, String> fields) onSubmit,
+  Duration life = const Duration(minutes: 10),   // tope: 30 min
+  int maxTries = 5,
+});
+```
+
+Garantías, con su prueba en la batería de B7:
+
+- Ruta de 128 bits al azar por publicación; cualquier otra ruta, método o
+  ruta ya retirada contesta lo mismo (404 sin cuerpo), sin distinguir.
+- Solo desde la red local (`lanOnly`) y con `Host` propio; el POST exige
+  `Origin` de la misma dirección y el tipo de formulario.
+- Un uso: el primer `done` retira la página. `retry` gasta uno de
+  `maxTries`; agotados, se retira. Al caducar, se retira sola.
+- Solo se aceptan los campos declarados, con su largo; lo demás se descarta.
+- Lo enviado no se escribe en registros ni en errores, ni vuelve en la
+  respuesta; cabeceras `no-store`, `no-referrer` y CSP sin orígenes externos.
+- Como mucho 4 páginas publicadas a la vez. No da pase ni sesión: no toca
+  `HubSessions` ni las órdenes.
+
+Quién se apoya: `GroupJoinPage` (`feat/grupos-pantallas`) se implementa con
+`publishOnce` (`publish(texts, onRequest, life)` → arma el HTML con sus textos
+y traduce campos ↔ `GroupJoinRequest`); `assistant_key_relay.dart` y el relevo
+de Trakt/Drive se migran a lo mismo en el tramo de migración.
+
 ## Puerta cifrada (la de hoy, ampliada)
 
 El mismo WebSocket del envío teléfono → TV, con su emparejamiento y sus pases
@@ -202,6 +296,15 @@ para B3.
   aparatos» una las dos caras del mismo aparato.
 - **Huella de lista**: una sola función, `castSourceKey(url, username)`
   (`cast_protocol_v2.dart`). `SyncSources.sourceKey` debe delegar en ella.
+- **Listas sin dirección** (cargadas de un archivo): `castSourceKey` devuelve
+  `''` y no hay forma de que otro aparato sepa que tiene «la misma lista», así
+  que NO se envían ni se traen. No es un fallo mudo:
+  `handoffBlockerOf(item)` (`handoff_host.dart`) devuelve
+  `listWithoutSource` y la pantalla lo dice con su texto («Esta lista se añadió
+  desde un archivo: para enviar a otro aparato, añádela por su dirección»). La
+  sincronía por Drive conserva para ellas su huella antigua
+  (`SyncSources.legacySourceKey`); la red local no la usa, a propósito: dos
+  archivos con el mismo nombre no son la misma lista.
 - **Restauración**: la identidad y los pases no viajan en la copia; tras
   restaurar se vuelve a conectar una vez.
 

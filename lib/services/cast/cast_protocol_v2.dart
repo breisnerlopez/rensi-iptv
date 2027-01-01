@@ -42,6 +42,9 @@ class CastCap {
   static const remote = 'remote';
   static const config = 'config';
 
+  /// Lo dice quien PIDE en su saludo: es una TV, no un teléfono.
+  static const isTv = 'tv';
+
   /// Atiende órdenes del servicio de control (lib/services/commands/).
   static const commands = 'cmd';
 }

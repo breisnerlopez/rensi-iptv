@@ -9,6 +9,8 @@
 // Dart puro (sin Flutter). Contrato: docs/dev/servicio-de-control.md
 import 'dart:async';
 
+import '../local_hub/hub_events.dart';
+
 /// Quién pide. No es una escala: cada orden enumera los papeles que admite.
 enum CommandRole {
   /// El propio aparato (mando, pruebas).
@@ -85,6 +87,8 @@ class CommandContext {
     this.deviceId = '',
     this.deviceName = '',
     this.urlKey,
+    this.connection,
+    this.send,
   });
 
   final CommandRole role;
@@ -95,6 +99,13 @@ class CommandContext {
   /// Huella de una dirección con la clave de la conexión cifrada por la que
   /// llega la orden. Null por una puerta sin cifrar: ahí no hay huellas.
   final String Function(String url)? urlKey;
+
+  /// La conexión por la que llega, si se queda abierta: identifica al
+  /// suscrito a los avisos. Null en una petición suelta.
+  final Object? connection;
+
+  /// Cómo mandarle un aviso por esa conexión (ya autenticado por su puerta).
+  final Future<void> Function(String event, Map<String, dynamic> data)? send;
 
   static const local = CommandContext(role: CommandRole.owner);
 }
@@ -174,6 +185,13 @@ class AppCommand {
   final CommandRun run;
 }
 
+/// Las órdenes de un área, para apuntarlas de una vez al arrancar.
+class CommandArea {
+  const CommandArea(this.names, this.build);
+  final List<String> names;
+  final List<AppCommand> Function() build;
+}
+
 class AppCommands {
   AppCommands();
 
@@ -181,6 +199,17 @@ class AppCommands {
   static final AppCommands instance = AppCommands();
 
   final Map<String, AppCommand> _all = {};
+
+  /// Por dónde avisa un área a quien está suscrito
+  /// (`events.publish(HubTopic.text, (c) => {...})`). Lo pone quien sirve las
+  /// puertas; sin nadie sirviendo, publicar no hace nada.
+  HubEvents events = HubEvents();
+
+  /// Apunta (o vuelve a apuntar) las órdenes de un área entera.
+  void install(CommandArea area) {
+    unregister(area.names);
+    registerAll(area.build());
+  }
 
   /// Apunta [command]. Repetir un nombre o no decir quién puede usarla es un
   /// error de programación, y se ve al arrancar.
