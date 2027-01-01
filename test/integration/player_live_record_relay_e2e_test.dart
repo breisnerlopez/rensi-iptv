@@ -130,15 +130,17 @@ void main() {
     expect(reached, duration, reason: 'se reproduce entero');
     expect(problems, isEmpty);
 
-    // Salir grabando cierra el archivo.
+    // Salir grabando no la corta: se para aparte, sin reproductor.
     await t.runAsync(() => state().debugToggleRecording() as Future<void>);
     await t.pump();
     expect(dvr.isRecording, isTrue);
     final second = dvr.activePath!;
     await d.hasta(() => false, 4);
-    await d.para();
     await disposePlayerCleanly(t);
-    expect(dvr.isRecording, isFalse, reason: 'salir cierra la grabación');
+    expect(dvr.isRecording, isTrue, reason: 'salir ya no cierra la grabación');
+    expect(await t.runAsync(() => dvr.stop(null)), second);
+    await d.para();
+    expect(dvr.isRecording, isFalse);
     expect(File(second).existsSync(), isTrue);
     expect(File(second).lengthSync() % 188, 0);
     final shown = (await t.runAsync(dvr.list))!;

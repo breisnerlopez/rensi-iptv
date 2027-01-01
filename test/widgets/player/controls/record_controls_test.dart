@@ -74,6 +74,33 @@ void main() {
     await h.close();
   });
 
+  testWidgets('mientras se guarda la anterior la ficha dice «Guardando…» y '
+      'OK no para ni empieza nada: pide esperar', (t) async {
+    final d = FakeControlsDelegate.live()
+      ..canRecord = true
+      ..recordSaving = true
+      ..push();
+    final h = await ControlsHarness.pump(t, d);
+    await send(t, [ok]);
+    await goTo(t, h, 'record');
+    expect(find.descendant(of: chip, matching: find.text('Guardando…')),
+        findsOneWidget);
+    d.log.clear();
+    await send(t, [ok]);
+    await t.pump();
+    expect(d.log.where((l) => l == 'record'), isEmpty);
+    expect(find.textContaining('se está guardando la grabación anterior'),
+        findsOneWidget);
+    // Acaba de guardar: vuelve «Empezar».
+    d.recordSaving = false;
+    d.push();
+    await t.pump();
+    expect(find.descendant(of: chip, matching: find.text('Empezar')),
+        findsOneWidget);
+    await t.pump(const Duration(seconds: 8));
+    await h.close();
+  });
+
   testWidgets('OK abre las fichas; DERECHA llega a «Grabar»; OK empieza y '
       'sale la marca REC con su duración; OK otra vez para', (t) async {
     final d = FakeControlsDelegate.live()

@@ -376,4 +376,77 @@ void main() {
     expect('${list.single.path} ${list.single.name} ${list.single.channel}',
         isNot(contains('SECRET')));
   });
+
+  test('«Guardando…»: parar tarda lo que el relevo tarde en soltar; un 0 con '
+      'el relevo aún ocupado no es «nada que guardar»; mientras, no se empieza '
+      'otra', () async {
+    var busy = false;
+    final realBusy = dvr.relayBusy, realPoll = dvr.savingPoll;
+    addTearDown(() => dvr
+      ..relayBusy = realBusy
+      ..savingPoll = realPoll);
+    dvr
+      ..savingPoll = const Duration(milliseconds: 20)
+      ..relayBusy = ((_) => busy)
+      // No contesta a tiempo: devuelve 0 y sigue cerrando.
+      ..relayStop = (u) async {
+        stopped.add(u);
+        busy = true;
+        return 0;
+      };
+    expect(await dvr.record(player, channelName: 'Canal', relayUrl: url), isNull);
+    final path = dvr.activePath!;
+    final seen = <bool>[];
+    dvr.saving.addListener(() => seen.add(dvr.saving.value));
+    final stopping = dvr.stop(null);
+    await wait(80);
+    expect(dvr.saving.value, isTrue);
+    expect(dvr.isRecording, isFalse);
+    expect(await dvr.record(player, channelName: 'Otro', relayUrl: url),
+        DvrProblem.saving);
+    expect(started, hasLength(1), reason: 'ni lo intenta');
+    // El relevo acaba de escribir y suelta.
+    File(path).writeAsBytesSync(List.filled(1880, 0x47));
+    busy = false;
+    expect(await stopping, path, reason: 'guardada, no «nada que guardar»');
+    expect(dvr.saving.value, isFalse);
+    expect(seen, [true, false]);
+    expect((await dvr.list()).single.bytes, 1880);
+    expect(RecordingCard.read(path)!.end, RecordingEnd.stopped);
+    // Ya libre: se puede grabar otra.
+    dvr.relayStop = (u) async => 0;
+    expect(await dvr.record(player, channelName: 'Otro', relayUrl: url), isNull);
+    await dvr.stop(null);
+  });
+
+  test('el proveedor deja de dar el canal: se reintenta (se enseña) y, si no '
+      'vuelve, se cierra guardada con ese motivo', () async {
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    final path = dvr.activePath!;
+    File(path).writeAsBytesSync(List.filled(1880, 0x47));
+    dvr.relayEvent('grabación espera', {'ms': 4000, 'url': url, 'path': path});
+    expect(dvr.retrying.value, isTrue);
+    dvr.relayEvent('grabación vuelve', {'url': url, 'path': path});
+    expect(dvr.retrying.value, isFalse);
+    dvr.relayEvent('grabación espera', {'ms': 4000, 'url': 'http://otro/9.ts'});
+    expect(dvr.retrying.value, isFalse, reason: 'no es de esta');
+    dvr.relayEvent('grabación espera', {'ms': 4000, 'url': url, 'path': path});
+    dvr.relayEvent('grabación fin',
+        {'motivo': 'proveedor', 'url': url, 'path': path, 'bytes': 1880});
+    await wait(100);
+    expect(dvr.isRecording, isFalse);
+    expect(dvr.retrying.value, isFalse);
+    expect(told.single.$1, DvrProblem.provider);
+    expect(told.single.$2, path);
+    expect(RecordingCard.read(path)!.end, RecordingEnd.provider);
+  });
+
+  test('con el relevo se puede parar sin reproductor (ya no hay quien mire)',
+      () async {
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    final path = dvr.activePath!;
+    expect(await dvr.stop(null, why: DvrProblem.channelClosed), path);
+    expect(stopped, [url]);
+    expect(RecordingCard.read(path)!.end, RecordingEnd.channel);
+  });
 }

@@ -1567,7 +1567,10 @@ class TvPlayerController extends ChangeNotifier {
           _lastChannel();
         }
       case 'record':
-        if (_snap.canRecord) {
+        if (_snap.recordSaving) {
+          // Cerrando la anterior: ni se para otra vez ni se empieza otra.
+          showToast(loc.ret_rec_wait_saving);
+        } else if (_snap.canRecord) {
           delegate.toggleRecording();
         } else {
           // Apagada: dice por qué, y las fichas siguen.

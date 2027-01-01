@@ -37,7 +37,10 @@ enum RecordingEnd {
   paused,
 
   /// El archivo llegó al tope de la unidad (4 GB en FAT32).
-  fileLimit;
+  fileLimit,
+
+  /// El proveedor dejó de dar el canal y no volvió.
+  provider;
 
   static RecordingEnd? parse(Object? name) {
     for (final v in values) {

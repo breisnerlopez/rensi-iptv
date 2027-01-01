@@ -80,5 +80,20 @@
   "ret_rec_stopped_filesize": "录制已达到此存储设备的单文件上限（4 GB），已保存。",
   "ret_rec_end_filesize": "已达到存储设备的单文件上限（4 GB）",
   "ret_rec_open_failed": "无法打开录制。",
-  "ret_rec_need_play": "要录制，请先取消暂停。"
+  "ret_rec_need_play": "要录制，请先取消暂停。",
+  "ret_rec_saving": "正在保存…",
+  "ret_rec_wait_saving": "请稍候：正在保存上一个录制。",
+  "ret_rec_stopped_provider": "录制已停止：提供商不再发送该频道。已录制的内容已保存。",
+  "ret_rec_end_provider": "已停止：提供商不再发送该频道",
+  "ret_rec_switch_title": "正在录制 {channel}。",
+  "ret_rec_switch_stop": "停止并切换",
+  "ret_rec_switch_keep": "继续录制（占用 {max} 个连接中的 {n} 个）",
+  "ret_rec_switch_stay": "留在这里",
+  "ret_rec_switch_unknown": "你的列表没有说明可用的连接数：要切换，必须停止录制。",
+  "ret_rec_switch_full": "你的账户没有空闲连接了（最多 {max} 个）：要切换，必须停止录制。",
+  "ret_rec_continues": "仍在录制 {channel}。要停止，请打开“录制”。",
+  "ret_rec_now": "正在录制",
+  "ret_rec_stop_confirm": "停止录制 {channel}？",
+  "ret_rec_stop_confirm_body": "已录制的内容会保留。",
+  "ret_rec_keep_going": "继续录制"
 }

@@ -58,8 +58,15 @@ DownloadFit downloadFits({
 /// Se deja siempre una libre para ver: pasarse un instante del límite es lo que
 /// lleva a muchos proveedores a cortar o bloquear. Con una sola conexión se
 /// descarga mientras no se ve nada.
-int downloadSlots({required int limit, required bool playing}) =>
-    limit <= 1 ? (playing ? 0 : 1) : limit - 1;
+///
+/// [recording]: además se está grabando un canal de esa cuenta por detrás
+/// (otra conexión, que no es la de ver): una descarga menos.
+int downloadSlots(
+    {required int limit, required bool playing, bool recording = false}) {
+  if (limit <= 1) return playing || recording ? 0 : 1;
+  final slots = limit - 1 - (recording ? 1 : 0);
+  return slots < 0 ? 0 : slots;
+}
 
 class DownloadPolicy {
   const DownloadPolicy({

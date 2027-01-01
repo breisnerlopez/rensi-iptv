@@ -26,6 +26,8 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/utils/recording_text.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_recording_mark.dart';
+import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
 
 export 'package:rensi_iptv/utils/recording_text.dart';
 
@@ -40,6 +42,7 @@ String? recordingEndText(RecordingEnd? end, AppLocalizations loc) =>
       RecordingEnd.killed => loc.ret_rec_end_killed,
       RecordingEnd.paused => loc.ret_rec_end_pause,
       RecordingEnd.fileLimit => loc.ret_rec_end_filesize,
+      RecordingEnd.provider => loc.ret_rec_end_provider,
       RecordingEnd.stopped || null => null,
     };
 
@@ -94,11 +97,61 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
   @override
   void initState() {
     super.initState();
+    DvrService.instance.since.addListener(_onRecordingChanged);
+    _onRecordingChanged(reload: false);
     _load();
+  }
+
+  /// Segundero de la fila «Grabando ahora» (solo mientras se graba).
+  Timer? _nowTick;
+
+  /// Empieza o acaba una grabación con esta pantalla abierta: la fila de
+  /// arriba aparece o se va, y la que acaba pasa a la lista.
+  void _onRecordingChanged({bool reload = true}) {
+    final on = DvrService.instance.since.value != null;
+    if (on) {
+      _nowTick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      _nowTick?.cancel();
+      _nowTick = null;
+    }
+    if (reload && mounted) unawaited(_load());
+  }
+
+  /// La fila de lo que se está grabando: OK pregunta si se para.
+  Widget _nowRow(BuildContext context) {
+    final loc = context.loc;
+    final dvr = DvrService.instance;
+    final since = dvr.since.value ?? DvrService.instance.clock();
+    final elapsed = recordingElapsed(DvrService.instance.clock().difference(since));
+    var bytes = 0;
+    try {
+      final path = dvr.activePath;
+      if (path != null) bytes = File(path).lengthSync();
+    } catch (_) {}
+    final saving = dvr.saving.value;
+    return RensiListRow(
+      key: const ValueKey('recordings:now'),
+      icon: RensiIcons.record,
+      title: dvr.recordingChannel.isEmpty ? loc.ret_rec_now : dvr.recordingChannel,
+      subtitle: saving ? loc.ret_rec_saving : '${loc.ret_rec_now} · $elapsed',
+      value: saving ? null : loc.dvr_stop,
+      semanticValue: '${loc.ret_rec_sr_recording(DvrService.instance.clock().difference(since).inMinutes)}, '
+          '${recordingSize(bytes, loc)}',
+      autofocus: true,
+      enabled: !saving,
+      onPressed: () async {
+        if (await askStopRecording(context) && mounted) await _load();
+      },
+    );
   }
 
   @override
   void dispose() {
+    DvrService.instance.since.removeListener(_onRecordingChanged);
+    _nowTick?.cancel();
     unawaited(_server.close());
     for (final n in _nodes.values) {
       n.dispose();
@@ -390,6 +443,8 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     final loc = context.loc;
     final items = _items;
     final picked = _picked;
+    final recordingNow = DvrService.instance.since.value != null ||
+        DvrService.instance.saving.value;
     return PopScope(
       // ATRÁS mientras se eligen: deja de elegir, no sale.
       canPop: picked == null,
@@ -400,12 +455,13 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
         appBar: AppBar(title: Text(loc.ret_recordings)),
         body: items == null
             ? const Center(child: CircularProgressIndicator())
-            : items.isEmpty
+            : items.isEmpty && !recordingNow
                 ? _empty(context)
                 : ListView(
                     padding: const EdgeInsets.only(bottom: 24),
                     children: [
                       _summary(context, items),
+                      if (recordingNow && picked == null) _nowRow(context),
                       if (picked == null && items.length > 1)
                         RensiListRow(
                           key: const ValueKey('recordings:manage'),
@@ -480,7 +536,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
             ),
       selected: chosen,
       semanticValue: [facts, ?state, size].join(', '),
-      autofocus: i == 0,
+      autofocus: i == 0 && DvrService.instance.since.value == null,
       chevron: picked == null,
       onPressed: () => picked == null ? _open(r) : _toggle(r.path),
     );

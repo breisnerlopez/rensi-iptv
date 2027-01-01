@@ -236,5 +236,58 @@
   "ret_rec_stopped_filesize": "The recording reached this drive's maximum file size (4 GB). It has been saved.",
   "ret_rec_end_filesize": "Reached the drive's maximum file size (4 GB)",
   "ret_rec_open_failed": "The recording could not be opened.",
-  "ret_rec_need_play": "To record, resume the channel first."
+  "ret_rec_need_play": "To record, resume the channel first.",
+  "ret_rec_saving": "Saving…",
+  "ret_rec_wait_saving": "Wait a moment: the previous recording is being saved.",
+  "ret_rec_stopped_provider": "The recording stopped: the provider stopped sending the channel. What was recorded has been saved.",
+  "ret_rec_end_provider": "Stopped: the provider stopped sending the channel",
+  "ret_rec_switch_title": "You are recording {channel}.",
+  "@ret_rec_switch_title": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_switch_stop": "Stop and switch",
+  "ret_rec_switch_keep": "Keep recording (uses {n} of your {max} connections)",
+  "@ret_rec_switch_keep": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_switch_stay": "Stay here",
+  "ret_rec_switch_unknown": "Your playlist does not say how many connections you have: to switch, the recording has to stop.",
+  "ret_rec_switch_full": "There is no free connection left on your account (maximum: {max}): to switch, the recording has to stop.",
+  "@ret_rec_switch_full": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_continues": "Still recording {channel}. To stop it, open Recordings.",
+  "@ret_rec_continues": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_now": "Recording now",
+  "ret_rec_stop_confirm": "Stop recording {channel}?",
+  "@ret_rec_stop_confirm": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_stop_confirm_body": "What has been recorded so far is kept.",
+  "ret_rec_keep_going": "Keep recording"
 }

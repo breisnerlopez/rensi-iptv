@@ -392,7 +392,7 @@ class TvOptionsBar extends StatelessWidget {
     final focused = c.focusId == id;
     // «Grabar» en un canal que no se puede: apagada (pero con foco y OK, que
     // dice por qué).
-    final off = id == 'record' && !s.canRecord;
+    final off = id == 'record' && (!s.canRecord || s.recordSaving);
     final tone = TvTone.of(context, focused: focused, enabled: !off || focused);
     final (icon, name, value) = switch (id) {
       'go_live' => (RensiIcons.liveOn, loc.rep_back_to_live, loc.rep_live),
@@ -415,9 +415,11 @@ class TvOptionsBar extends StatelessWidget {
       'record' => (
           RensiIcons.record,
           loc.dvr_record,
-          !s.canRecord
-              ? loc.ret_rec_chip_off
-              : s.recording
+          s.recordSaving
+              ? loc.ret_rec_saving
+              : !s.canRecord
+                  ? loc.ret_rec_chip_off
+                  : s.recording
                   ? loc.ret_rec_chip_stop
                   : loc.ret_rec_chip_start,
         ),

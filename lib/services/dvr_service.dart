@@ -151,6 +151,13 @@ enum DvrProblem {
   maxDuration,
   paused,
   fileTooBig,
+
+  /// El proveedor dejó de dar el canal y no volvió.
+  provider,
+
+  /// Aún se está cerrando la grabación anterior (el relevo tarda en soltar
+  /// el archivo y la conexión): no se empieza otra hasta que acabe.
+  saving,
 }
 
 /// Quién escribe el archivo.
@@ -215,10 +222,36 @@ class DvrService {
   /// En pruebas, un relevo de mentira.
   @visibleForTesting
   Future<bool> Function(String url, String path, int reserveBytes)
-      relayStart = (url, path, reserve) =>
-          LiveRelay.startRecording(url, path, reserveBytes: reserve);
+      relayStart = (url, path, reserve) => LiveRelay.startRecording(url, path,
+          reserveBytes: reserve,
+          // La grabación no depende del reproductor: ni una pausa ni que
+          // se vaya la cierran. La cierra quien la lleva (este servicio).
+          keepAlive: true);
   @visibleForTesting
   Future<int> Function(String url) relayStop = LiveRelay.stopRecording;
+
+  /// El relevo aún tiene abierto el archivo (y la conexión) de ese canal.
+  @visibleForTesting
+  bool Function(String url) relayBusy = LiveRelay.isRecording;
+
+  /// Se está cerrando una grabación: el relevo puede tardar hasta un minuto
+  /// en soltar el archivo y la conexión. Mientras, se enseña «Guardando…» y
+  /// no se empieza otra.
+  final ValueNotifier<bool> saving = ValueNotifier(false);
+
+  /// En pruebas, cada cuánto se mira si el relevo ya soltó, y hasta cuándo.
+  @visibleForTesting
+  Duration savingPoll = const Duration(milliseconds: 250);
+  @visibleForTesting
+  Duration savingPatience = const Duration(seconds: 90);
+
+  /// Espera a que el relevo suelte de verdad el archivo de [url].
+  Future<void> _untilReleased(String url) async {
+    final clock = Stopwatch()..start();
+    while (relayBusy(url) && clock.elapsed < savingPatience) {
+      await Future<void>.delayed(savingPoll);
+    }
+  }
 
   static bool _probeMuxer() {
     for (final open in <DynamicLibrary Function()>[
@@ -254,10 +287,13 @@ class DvrService {
   String? _relayUrl;
 
   /// La grabación en marcha sigue aunque el reproductor deje de leer (pausa,
-  /// INICIO). Hoy ninguna: el relevo copia al entregar, y sin lectura no hay
-  /// copia. Pasa a ser cierto con el relevo R1 (`keepAlive`: la grabación no
-  /// depende del oyente); entonces pausar deja de cerrarla.
-  bool get survivesPause => _engine != DvrEngine.relay;
+  /// INICIO): mpv con muxers graba lo que llega, y el relevo (`keepAlive`)
+  /// no depende de quien mira.
+  bool get survivesPause => true;
+
+  /// El relevo graba con `keepAlive`: ni la pausa ni el cierre del
+  /// reproductor cortan la copia.
+  static const relayKeepsAlive = true;
 
   /// Con qué se está grabando; null si no se graba.
   DvrEngine? get engine => _engine;
@@ -271,6 +307,60 @@ class DvrService {
   /// La grabación se paró sola (sin sitio, disco lento, fallo, canal
   /// cerrado): la pantalla lo cuenta. [savedPath]: lo que quedó guardado.
   void Function(DvrProblem problem, String? savedPath)? onStopped;
+
+  /// Lo mismo, cuando no hay reproductor que lo cuente (se graba por detrás):
+  /// lo dice la marca global de la app.
+  void Function(DvrProblem problem, String? savedPath)? onStoppedApart;
+
+  void _tell(DvrProblem problem, String? saved) =>
+      (onStopped ?? onStoppedApart)?.call(problem, saved);
+
+  /// El canal que se graba por el relevo (su dirección de siempre), o null.
+  /// Abrir ESE canal no pide otra conexión; cualquier otra cosa, sí.
+  String? get recordingUrl => _engine == DvrEngine.relay ? _relayUrl : null;
+
+  /// Qué canal se graba, con la identidad que usa quien lo abrió (lista +
+  /// id): para saber si lo que se va a abrir es ese mismo. '' si no se graba.
+  String get recordingKey => isRecording ? _pendingKey : '';
+
+  /// La lista (la cuenta) del canal que se graba; null si no se sabe.
+  String? get recordingPlaylistId {
+    final key = recordingKey;
+    final cut = key.indexOf('\u0001');
+    return cut <= 0 ? null : key.substring(0, cut);
+  }
+  String _pendingKey = '';
+
+  /// Cómo se llama el canal que se graba (para decirlo), o ''.
+  String get recordingChannel => isRecording ? _card.channel : '';
+
+  /// ¿Sigue la grabación sin reproductor? Solo la que lleva el relevo.
+  bool get outlivesPlayer => isRecording && _engine == DvrEngine.relay;
+
+  /// Quien está enseñando la grabación en pantalla (el reproductor del canal
+  /// que se graba). Sin nadie, la enseña la marca global.
+  final ValueNotifier<Object?> presenter = ValueNotifier(null);
+
+  /// Para las pruebas de pantalla: deja el servicio como si el relevo
+  /// estuviera grabando [channel] en [path] desde [begun] (sin reproductor).
+  @visibleForTesting
+  void debugRecording(String path,
+      {required String channel, String key = '', DateTime? begun}) {
+    _activePath = path;
+    _engine = DvrEngine.relay;
+    _relayUrl = 'http://prueba.invalid/$channel';
+    _pendingKey = key;
+    _card = RecordingCard(channel: channel);
+    _startedAt = begun ?? clock();
+    since.value = _startedAt;
+  }
+
+  /// El reproductor se va y la grabación sigue: ya no hay a quién pedirle
+  /// nada ni quien la enseñe.
+  void detach(Object who) {
+    if (presenter.value == who) presenter.value = null;
+    _player = null;
+  }
 
   Future<Directory> _internalDir() async {
     if (internalDirectory case final d?) return d();
@@ -481,12 +571,15 @@ class DvrService {
   Future<DvrProblem?> record(
     Player player, {
     required String channelName,
+    String channelKey = '',
     String programName = '',
     String? relayUrl,
     double? fromPts,
     Duration kept = Duration.zero,
   }) async {
     if (_activePath != null || _starting) return DvrProblem.failed;
+    _pendingKey = channelKey;
+    if (saving.value) return DvrProblem.saving;
     final platform = player.platform;
     if (platform is! NativePlayer) return DvrProblem.failed;
     final DvrEngine engine;
@@ -569,6 +662,9 @@ class DvrService {
     _relayUrl = relayUrl;
     _activePath = path;
     _player = player;
+    if (engine == DvrEngine.relay && LiveRelay.onRecording != relayEvent) {
+      LiveRelay.onRecording = relayEvent;
+    }
     _mark(path);
     _card = RecordingCard(channel: channelName.trim(), program: programName.trim())
       ..write(path);
@@ -609,10 +705,11 @@ class DvrService {
         DvrProblem.failed => RecordingEnd.error,
         DvrProblem.paused => RecordingEnd.paused,
         DvrProblem.fileTooBig => RecordingEnd.fileLimit,
+        DvrProblem.provider => RecordingEnd.provider,
+        DvrProblem.saving => RecordingEnd.error,
       };
 
   /// En pruebas, otro reloj.
-  @visibleForTesting
   DateTime Function() clock = DateTime.now;
   DateTime? _startedAt;
   Duration? _maxDuration;
@@ -621,24 +718,32 @@ class DvrService {
   Future<void> _checkLimits() async {
     final path = _activePath;
     final player = _player;
-    if (path == null || player == null) return;
+    if (path == null) return;
+    // Con el relevo la grabación puede seguir sin reproductor.
+    if (player == null && _engine != DvrEngine.relay) return;
     final limit = _maxDuration;
     final started = _startedAt;
     if (limit != null && started != null && clock().difference(started) >= limit) {
       final saved = await stop(player, why: DvrProblem.maxDuration);
-      onStopped?.call(DvrProblem.maxDuration, saved);
+      _tell(DvrProblem.maxDuration, saved);
       return;
     }
     final free = await freeSpace(File(path).parent.path);
     if (_activePath != path) return;
     if (free != null && free >= dvrReserveFor(internal: _internal)) return;
     final saved = await stop(player, why: DvrProblem.noSpace);
-    onStopped?.call(DvrProblem.noSpace, saved);
+    _tell(DvrProblem.noSpace, saved);
   }
 
   /// Lo que cuenta el relevo ([LiveRelay.onEvent]). Con `grabación fin` el
   /// archivo ya está cerrado: paró solo, y aquí se avisa del motivo.
   void relayEvent(String event, Map<String, Object?> data) {
+    if (_engine == DvrEngine.relay &&
+        (data['url'] == null || data['url'] == _relayUrl)) {
+      // Sin proveedor, el relevo reintenta: se enseña, y al volver se quita.
+      if (event == 'grabación espera') retrying.value = true;
+      if (event == 'grabación vuelve') retrying.value = false;
+    }
     if (event != 'grabación fin' || _engine != DvrEngine.relay) return;
     final path = _activePath;
     if (path == null) return;
@@ -652,6 +757,7 @@ class DvrService {
       'espacio' => DvrProblem.noSpace,
       'lento' => DvrProblem.slow,
       'canal' => DvrProblem.channelClosed,
+      'proveedor' => DvrProblem.provider,
       _ => DvrProblem.failed,
     };
     final kept = _keep(path);
@@ -663,18 +769,23 @@ class DvrService {
     if (kept == null) {
       _unmark(path);
       _finish(path, null, _endOf(problem));
-      return onStopped?.call(problem, null);
+      return _tell(problem, null);
     }
     _closing.add(path);
     unawaited(tidyTsHead(kept).whenComplete(() {
       _finish(path, kept, _endOf(problem));
       _unmark(path);
       _closing.remove(path);
-      onStopped?.call(problem, kept);
+      _tell(problem, kept);
     }));
   }
 
+  /// Grabando, el proveedor no da datos y el relevo está reintentando.
+  final ValueNotifier<bool> retrying = ValueNotifier(false);
+
   void _clear() {
+    retrying.value = false;
+    presenter.value = null;
     _activePath = null;
     _engine = null;
     _relayUrl = null;
@@ -720,7 +831,10 @@ class DvrService {
   ///
   /// [why]: si no la para el usuario (zapear o salir: [DvrProblem
   /// .channelClosed]); queda apuntado en la ficha de la grabación.
-  Future<String?> stop(Player player, {DvrProblem? why}) async {
+  ///
+  /// [player]: solo hace falta si graba mpv (con el relevo no hay reproductor
+  /// que valga: puede no haberlo).
+  Future<String?> stop(Player? player, {DvrProblem? why}) async {
     final path = _activePath;
     final engine = _engine;
     final relayUrl = _relayUrl;
@@ -738,19 +852,26 @@ class DvrService {
   }
 
   Future<String?> _close(
-      Player player, String path, DvrEngine? engine, String? relayUrl) async {
+      Player? player, String path, DvrEngine? engine, String? relayUrl) async {
     if (engine == DvrEngine.relay) {
       // Espera a que lo que estaba en cola quede escrito y el archivo cerrado.
+      // Un 0 con el relevo aún ocupado no es «nada que guardar»: se está
+      // cerrando; el archivo se mira cuando lo suelte.
+      saving.value = true;
       try {
         await relayStop(relayUrl!);
-      } catch (_) {}
+        await _untilReleased(relayUrl);
+      } catch (_) {
+      } finally {
+        saving.value = false;
+      }
       final kept = _keep(path);
       // El relevo empieza a copiar en cualquier paquete: que el archivo
       // arranque en una imagen completa.
       if (kept != null) await tidyTsHead(kept);
       return kept;
     }
-    final platform = player.platform;
+    final platform = player?.platform;
     if (platform is NativePlayer && !platform.disposed) {
       try {
         if (engine == DvrEngine.cache) {
@@ -759,7 +880,7 @@ class DvrService {
               .command(['dump-cache', '0', '0', ''])
               .timeout(const Duration(seconds: 3), onTimeout: () {});
         } else {
-          await MpvProperties.write(player, 'stream-record', '');
+          await MpvProperties.write(player!, 'stream-record', '');
         }
       } catch (_) {
         // Even if the property clear fails, fall through to inspect the file.

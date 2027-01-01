@@ -30,8 +30,17 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
   cabe más o menos («Caben unas 2 h 10 min aquí»).
 - Se graba el directo del canal desde que lo pides (aunque hayas retrocedido: lo que se guarda es lo que
   se emite en ese momento, no lo que tienes en pantalla).
-- Al cambiar de canal, salir o **poner el canal en pausa**, la grabación se cierra y queda guardada (la app
-  te lo dice, y la fila de la grabación recuerda por qué terminó).
+- **Pausar no corta la grabación**, y **salir del canal tampoco**: sigue grabando por detrás (por la misma
+  conexión) mientras miras el menú, una película o la guía. En cualquier pantalla se ve **REC** con el tiempo
+  que lleva. Para pararla: la ficha «Grabar» del canal, o **Grabaciones**, donde sale arriba como
+  «Grabando ahora» (OK y «Parar»). En el teléfono también vale tocar la marca REC.
+- **Al cambiar de canal grabando, la app pregunta**: «Parar y cambiar», «Seguir grabando» o «Quedarme aquí».
+  Ver otro canal mientras se graba usa **dos conexiones** de tu cuenta; «Seguir grabando» solo se ofrece si
+  tu proveedor dice cuántas tienes y caben (con una lista M3U no se sabe: para cambiar hay que parar). Lo mismo
+  al abrir una película o enviar algo a la tele. Solo se graba un canal a la vez.
+- Al parar, la ficha dice «Guardando…» unos instantes: hasta que termina no se puede empezar otra.
+- Si el proveedor deja de enviar el canal, la app reintenta; si no vuelve, la grabación se cierra guardada y
+  la fila recuerda por qué terminó.
 - Para sola si queda poco espacio (siempre se deja 1 GB libre en la memoria del aparato) o al llegar a la
   duración máxima: 3 horas, o lo que pongas en Ajustes › Reproducción › Duración máxima al grabar.
 - **Grabaciones** (TV en vivo › Opciones, o Ajustes › Reproducción): la lista con el nombre del programa (si el canal tiene guía),

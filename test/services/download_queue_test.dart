@@ -150,6 +150,23 @@ void main() {
       expect(downloadSlots(limit: 4, playing: true), 3);
     });
 
+    test('grabando por detrás, una menos: ver + grabar + descargas nunca '
+        'pasan del tope', () {
+      // Cuenta de 3: ver (1) + grabar (1) + 1 descarga.
+      expect(downloadSlots(limit: 3, playing: true, recording: true), 1);
+      expect(downloadSlots(limit: 3, playing: false, recording: true), 1);
+      // Cuenta de 2: ver + grabar la llenan.
+      expect(downloadSlots(limit: 2, playing: true, recording: true), 0);
+      // Cuenta de 1: la grabación es la conexión.
+      expect(downloadSlots(limit: 1, playing: false, recording: true), 0);
+      for (var limit = 1; limit <= 6; limit++) {
+        final slots =
+            downloadSlots(limit: limit, playing: true, recording: true);
+        expect(slots, greaterThanOrEqualTo(0));
+        if (limit >= 2) expect(slots + 2, lessThanOrEqualTo(limit));
+      }
+    });
+
     test('cuenta desconocida: de una en una', () async {
       await h.service.enqueueAll([h.movie('1'), h.movie('2')]);
       await h.settle();

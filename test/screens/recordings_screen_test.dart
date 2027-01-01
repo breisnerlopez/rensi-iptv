@@ -436,6 +436,88 @@ void main() {
     });
   }
 
+  testWidgets('fila «Grabando ahora»: arriba, con el foco, con lo que lleva; '
+      'OK pregunta; «Parar» la cierra y pasa a la lista', (t) async {
+    rec('Canal_Dos', 20, card: const RecordingCard(end: RecordingEnd.stopped));
+    final path = file('La_1', 21);
+    File(path).writeAsBytesSync(List.filled(188 * 6000, 0x47));
+    final begun = DateTime(2027, 1, 1, 21);
+    var now = begun.add(const Duration(minutes: 12, seconds: 3));
+    final realClock = dvr.clock, realStop = dvr.relayStop, realBusy = dvr.relayBusy;
+    final stopped = <String>[];
+    dvr
+      ..clock = (() => now)
+      ..relayStop = (u) async {
+        stopped.add(u);
+        return 188 * 6000;
+      }
+      ..relayBusy = (_) => false;
+    addTearDown(() async {
+      if (dvr.isRecording) await dvr.stop(null);
+      dvr
+        ..clock = realClock
+        ..relayStop = realStop
+        ..relayBusy = realBusy;
+    });
+    dvr.debugRecording(path, channel: 'La 1 HD', begun: begun);
+    await pump(t);
+
+    final row = find.byKey(const ValueKey('recordings:now'));
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('La 1 HD')),
+        findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('Grabando ahora · 12:03')),
+        findsOneWidget);
+    expect(onFocus('La 1 HD'), isTrue, reason: 'el foco empieza en ella');
+    // Va por encima de las ya grabadas.
+    expect(t.getTopLeft(row).dy, lessThan(t.getTopLeft(find.text('Canal Dos')).dy));
+    // El segundero.
+    now = now.add(const Duration(seconds: 5));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Grabando ahora · 12:08'), findsOneWidget);
+
+    // OK: pregunta. «Seguir grabando» no toca nada.
+    await press(t, LogicalKeyboardKey.select);
+    expect(find.text('¿Parar la grabación de La 1 HD?'), findsOneWidget);
+    expect(onFocus('Parar'), isTrue);
+    await t.tap(find.text('Seguir grabando'));
+    await t.pumpAndSettle();
+    expect(dvr.isRecording, isTrue);
+    expect(stopped, isEmpty);
+
+    // OK, OK: parada, a dos pulsaciones.
+    await press(t, LogicalKeyboardKey.select);
+    await t.sendKeyEvent(LogicalKeyboardKey.select);
+    await settle(t);
+    expect(stopped, hasLength(1));
+    expect(dvr.isRecording, isFalse);
+    expect(row, findsNothing);
+    expect(find.textContaining('Grabación guardada'), findsOneWidget);
+    // Ya es una grabación más de la lista.
+    expect(find.byKey(ValueKey('recording:$path')), findsOneWidget);
+    await t.pump(const Duration(seconds: 12));
+  });
+
+  testWidgets('grabando la primera: no dice «aún no hay grabaciones»',
+      (t) async {
+    final path = file('La_1', 21);
+    File(path).writeAsBytesSync(List.filled(188 * 100, 0x47));
+    final realStop = dvr.relayStop, realBusy = dvr.relayBusy;
+    dvr
+      ..relayStop = ((_) async => 18800)
+      ..relayBusy = (_) => false;
+    addTearDown(() async {
+      if (dvr.isRecording) await dvr.stop(null);
+      dvr
+        ..relayStop = realStop
+        ..relayBusy = realBusy;
+    });
+    dvr.debugRecording(path, channel: 'La 1 HD');
+    await pump(t);
+    expect(find.byKey(const ValueKey('recordings:now')), findsOneWidget);
+    expect(find.byKey(const ValueKey('recordings:go_live')), findsNothing);
+  });
+
   testWidgets('vacía: dice cómo grabar', (t) async {
     await pump(t);
     expect(find.text('Aún no hay grabaciones. Abre un canal y pulsa «Grabar».'),

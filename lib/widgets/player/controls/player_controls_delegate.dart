@@ -247,6 +247,7 @@ class PlayerSnapshot {
     this.sleepRemaining,
     this.canRecord = false,
     this.recordBlocked = false,
+    this.recordSaving = false,
     this.recording = false,
     this.recordingSince,
     this.incognito = false,
@@ -323,6 +324,9 @@ class PlayerSnapshot {
   /// La app graba, pero este canal no se puede: la ficha sale apagada y dice
   /// por qué.
   final bool recordBlocked;
+
+  /// Se está cerrando una grabación (el relevo tarda en soltarla): «Guardando…».
+  final bool recordSaving;
   final bool recording;
 
   /// Cuándo empezó lo que se está grabando (para enseñar cuánto lleva).

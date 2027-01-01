@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 
@@ -21,10 +22,15 @@ abstract final class LiveConnections {
     }
   }
 
-  /// Conexiones que esta app tiene abiertas ahora: el reproductor y las
-  /// descargas en curso.
+  /// ¿Hay una grabación en marcha? (Las pruebas ponen la suya.)
+  static bool Function() recording = () => DvrService.instance.isRecording;
+
+  /// Conexiones que esta app tiene abiertas ahora: el reproductor, las
+  /// descargas en curso y la grabación que sigue sin reproductor delante.
   static Future<int> inUse() async {
     var n = PlayerState.isPlayerActive || PlayerState.replacing ? 1 : 0;
+    final dvr = DvrService.instance;
+    if (dvr.outlivesPlayer && dvr.presenter.value == null) n++;
     try {
       final db = getIt<AppDatabase>();
       final count = countAll();
@@ -40,7 +46,11 @@ abstract final class LiveConnections {
   /// ¿Cabe la vista previa? Con una sola conexión (o sin saberlo), solo si la
   /// app no está usando ninguna; y quien la abra debe cerrarla del todo antes
   /// de sintonizar (`EpgPreviewController.release`).
+  ///
+  /// Grabando, nunca: la vista previa sería una segunda conexión abierta sin
+  /// preguntar.
   static Future<bool> mayPreview(Playlist playlist) async =>
+      !recording() &&
       !PlayerState.isPlayerActive &&
       !PlayerState.replacing &&
       await inUse() < (await max(playlist) ?? 1);

@@ -80,5 +80,20 @@
   "ret_rec_stopped_filesize": "L'enregistrement a atteint la taille maximale de fichier de ce support (4 Go). Il est enregistré.",
   "ret_rec_end_filesize": "A atteint la taille maximale de fichier du support (4 Go)",
   "ret_rec_open_failed": "Impossible d'ouvrir l'enregistrement.",
-  "ret_rec_need_play": "Pour enregistrer, reprenez d'abord la lecture."
+  "ret_rec_need_play": "Pour enregistrer, reprenez d'abord la lecture.",
+  "ret_rec_saving": "Enregistrement…",
+  "ret_rec_wait_saving": "Un instant : l'enregistrement précédent est en cours de sauvegarde.",
+  "ret_rec_stopped_provider": "L'enregistrement s'est arrêté : le fournisseur a cessé d'envoyer la chaîne. Ce qui a été enregistré est sauvegardé.",
+  "ret_rec_end_provider": "Arrêté : le fournisseur a cessé d'envoyer la chaîne",
+  "ret_rec_switch_title": "Vous enregistrez {channel}.",
+  "ret_rec_switch_stop": "Arrêter et changer",
+  "ret_rec_switch_keep": "Continuer l'enregistrement ({n} de vos {max} connexions utilisées)",
+  "ret_rec_switch_stay": "Rester ici",
+  "ret_rec_switch_unknown": "Votre liste n'indique pas le nombre de connexions dont vous disposez : pour changer, il faut arrêter l'enregistrement.",
+  "ret_rec_switch_full": "Il ne reste aucune connexion libre sur votre compte (maximum : {max}) : pour changer, il faut arrêter l'enregistrement.",
+  "ret_rec_continues": "L'enregistrement de {channel} continue. Pour l'arrêter, ouvrez Enregistrements.",
+  "ret_rec_now": "Enregistrement en cours",
+  "ret_rec_stop_confirm": "Arrêter l'enregistrement de {channel} ?",
+  "ret_rec_stop_confirm_body": "Ce qui a été enregistré jusqu'ici est conservé.",
+  "ret_rec_keep_going": "Continuer l'enregistrement"
 }

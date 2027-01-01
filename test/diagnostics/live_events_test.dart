@@ -124,12 +124,18 @@ void main() {
     log.attach(dir);
     log.note('descartes', {'vo': '+2'});
     log.note('dec respaldo error=fallo en http://usuario:clave@servidor/c.ts');
+    // Una dirección con espacios: ni su cola se apunta.
+    log.note('abre', {'url': 'http://servidor/usuario/CLAVE SECRETA/1', 'n': 2});
+    log.note('falla http://servidor/usuario/OTRA CLAVE/1 al abrir');
     monitor.dispose();
     final saved = File('${dir.path}/directo.0.log').readAsStringSync();
     expect(saved, contains(' descartes vo=+2\n'));
     expect(saved, contains('canal cerrado'));
     expect(saved, matches(RegExp(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} ')));
     expect(saved, isNot(contains('servidor')));
+    expect(saved, isNot(contains('SECRETA')));
+    expect(saved, isNot(contains('CLAVE')));
+    expect(saved, contains(' abre url=<url> n=2\n'));
     expect(saved, contains('<url>'));
     expect(log.export(), saved.trim());
 

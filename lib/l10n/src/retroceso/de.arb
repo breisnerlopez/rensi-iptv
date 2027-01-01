@@ -80,5 +80,20 @@
   "ret_rec_stopped_filesize": "Die Aufnahme hat die maximale Dateigröße dieses Laufwerks erreicht (4 GB). Sie ist gespeichert.",
   "ret_rec_end_filesize": "Maximale Dateigröße des Laufwerks erreicht (4 GB)",
   "ret_rec_open_failed": "Die Aufnahme konnte nicht geöffnet werden.",
-  "ret_rec_need_play": "Zum Aufnehmen zuerst die Pause beenden."
+  "ret_rec_need_play": "Zum Aufnehmen zuerst die Pause beenden.",
+  "ret_rec_saving": "Speichern…",
+  "ret_rec_wait_saving": "Einen Moment: Die vorherige Aufnahme wird gespeichert.",
+  "ret_rec_stopped_provider": "Die Aufnahme wurde gestoppt: Der Anbieter sendet den Kanal nicht mehr. Das Aufgenommene ist gespeichert.",
+  "ret_rec_end_provider": "Gestoppt: Der Anbieter sendet den Kanal nicht mehr",
+  "ret_rec_switch_title": "Du nimmst {channel} auf.",
+  "ret_rec_switch_stop": "Stoppen und wechseln",
+  "ret_rec_switch_keep": "Weiter aufnehmen (nutzt {n} deiner {max} Verbindungen)",
+  "ret_rec_switch_stay": "Hier bleiben",
+  "ret_rec_switch_unknown": "Deine Liste gibt nicht an, wie viele Verbindungen du hast: Zum Wechseln muss die Aufnahme gestoppt werden.",
+  "ret_rec_switch_full": "In deinem Konto ist keine Verbindung mehr frei (Maximum: {max}): Zum Wechseln muss die Aufnahme gestoppt werden.",
+  "ret_rec_continues": "{channel} wird weiter aufgenommen. Zum Stoppen öffne Aufnahmen.",
+  "ret_rec_now": "Wird gerade aufgenommen",
+  "ret_rec_stop_confirm": "Aufnahme von {channel} stoppen?",
+  "ret_rec_stop_confirm_body": "Das bisher Aufgenommene bleibt gespeichert.",
+  "ret_rec_keep_going": "Weiter aufnehmen"
 }

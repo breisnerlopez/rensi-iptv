@@ -80,5 +80,20 @@
   "ret_rec_stopped_filesize": "La grabación llegó al tamaño máximo de archivo de esta unidad (4 GB). Está guardada.",
   "ret_rec_end_filesize": "Llegó al tamaño máximo de archivo de la unidad (4 GB)",
   "ret_rec_open_failed": "No se pudo abrir la grabación.",
-  "ret_rec_need_play": "Para grabar, quita antes la pausa."
+  "ret_rec_need_play": "Para grabar, quita antes la pausa.",
+  "ret_rec_saving": "Guardando…",
+  "ret_rec_wait_saving": "Espera un momento: se está guardando la grabación anterior.",
+  "ret_rec_stopped_provider": "La grabación se paró: el proveedor dejó de enviar el canal. Lo grabado está guardado.",
+  "ret_rec_end_provider": "Se paró: el proveedor dejó de enviar el canal",
+  "ret_rec_switch_title": "Estás grabando {channel}.",
+  "ret_rec_switch_stop": "Parar y cambiar",
+  "ret_rec_switch_keep": "Seguir grabando (usa {n} de tus {max} conexiones)",
+  "ret_rec_switch_stay": "Quedarme aquí",
+  "ret_rec_switch_unknown": "Tu lista no dice cuántas conexiones tienes: para cambiar hay que parar la grabación.",
+  "ret_rec_switch_full": "No queda ninguna conexión libre en tu cuenta (máximo: {max}): para cambiar hay que parar la grabación.",
+  "ret_rec_continues": "Sigue grabando {channel}. Para pararla, entra en «Grabaciones».",
+  "ret_rec_now": "Grabando ahora",
+  "ret_rec_stop_confirm": "¿Parar la grabación de {channel}?",
+  "ret_rec_stop_confirm_body": "Lo grabado hasta ahora queda guardado.",
+  "ret_rec_keep_going": "Seguir grabando"
 }

@@ -41,15 +41,22 @@ class LiveEvents {
     _unsaved.clear();
   }
 
+  /// Sin la dirección que traiga, ni lo que la siga: una con espacios se
+  /// escaparía a medias de un recorte «hasta el primer espacio».
+  static String _clean(String text) {
+    final found = _url.firstMatch(text);
+    return found == null ? text : '${text.substring(0, found.start)}<url>';
+  }
+
   void note(String event, [Map<String, Object?> data = const {}]) {
     if (!active) return;
     final t = clock();
     String two(int n) => n.toString().padLeft(2, '0');
     final line = StringBuffer(
       '${two(t.hour)}:${two(t.minute)}:${two(t.second)}'
-      '.${t.millisecond.toString().padLeft(3, '0')} $event',
+      '.${t.millisecond.toString().padLeft(3, '0')} ${_clean(event)}',
     );
-    data.forEach((k, v) => line.write(' $k=$v'));
+    data.forEach((k, v) => line.write(' $k=${_clean('$v')}'));
     // Por si algún aviso del motor trae una dirección: nunca se apunta.
     final text = '$line'.replaceAll(_url, '<url>').replaceAll('\n', ' ');
     _ring.addLast(text);

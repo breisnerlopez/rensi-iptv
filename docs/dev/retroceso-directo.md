@@ -229,20 +229,11 @@ llega a crear su contexto gráfico.
 
 ## Sin hacer
 
-- **La grabación debe SEGUIR al pausar, cambiar de canal o salir** (alcance de producción). Hoy se cierra
-  (guardada, con aviso y motivo): es el estado honesto mientras el relevo copie al entregar. Con el relevo R1
-  (`LiveRelay.startRecording(..., keepAlive: true)`) `DvrService.survivesPause` pasa a ser cierto para el
-  motor `relay` y `_stopRecordingForPause` deja de actuar; el aviso y el motivo `paused` quedan solo para
-  cuando no hay relevo R1. Lo mismo para zapear y salir (tramo B).
-
 - **Grabar incluyendo lo ya visto en Android** («grabar desde hace N min»): no es viable hoy. Lo ya visto lo
   guarda mpv en su caché del retroceso, en un formato propio que solo él sabe volcar (`dump-cache`), y el libmpv
   de Android no tiene muxers; el relevo no guarda lo ya enviado (`backlog` aún no hace nada). Harían falta o un
   libmpv con `--enable-muxer=mpegts`, o que el relevo guardase en disco los últimos minutos del TS (duplicando
   lo que ya escribe el retroceso). Con el libmpv de escritorio sí se incluye (motor `cache`).
-- **Seguir grabando al salir del reproductor** (misma conexión, sin imagen): pide al relevo mantener la sesión
-  sin cliente.
-
 - **Subida a Google Drive** (diseño): al terminar una grabación, subirla con el permiso `drive.file` que ya usa
   la copia de seguridad, a una carpeta «Rensi/Grabaciones» creada por la app. Subida reanudable de Drive
   (`uploadType=resumable`) en trozos de 8 MB, guardando la URL de sesión y el desplazamiento en una tabla para
@@ -252,23 +243,40 @@ llega a crear su contexto gráfico.
 - Retroceso en el reproductor táctil (móvil): hoy solo tiene mando la interfaz de TV.
 - Medir en la TV real la escritura y la liberación de espacio (f2fs).
 
-## Tramo B (grabar sin reproductor): lista de lo que la app tiene que cerrar
+## Tramo B (grabar sin reproductor): cómo queda
 
-Al pasar a la firma R1 del relevo (`keepAlive`), además de lo evidente (`DvrService` sin `Player`, REC global,
-pregunta al cambiar de canal), estos son los caminos por los que la app abriría una SEGUNDA conexión al
-proveedor mientras se graba, cada uno con su test:
+Con el relevo R1 (`startRecording(..., keepAlive: true)`) la grabación es una sesión del relevo con 0 o 1
+oyente; `DvrService` la lleva sin `Player`:
 
-- `PlayerLinks.httpStatus` (pregunta directa al proveedor cuando un canal falla; la llaman `_diagnose`,
-  `_liveFailedOnce`, `_onWaitError`, `_askFailure`, `_giveUp`): la guarda va DENTRO de `httpStatus`, un solo
-  sitio: si el relevo graba ese canal (`LiveRelay.isRecording(url)`, y también mientras un
-  `startRecording(open: true)` está pendiente) no se pregunta y se contesta «temporal».
-- La cura de extensión (`swapUrlExtension`) cambia `contentItem.url`; el relevo casa el canal por cadena
-  exacta: grabando no se cambia la dirección (o se compara por `LiveRelay.channelKey`).
-- «Enviar a la tele» (`_recastToTv`): el receptor abre su propia conexión con la misma cuenta. Grabando se
-  avisa («Se está grabando aquí: la otra TV usará otra conexión») o se impide si se llega al límite.
-- `directo` se compara por `data['canal'] == LiveRelay.channelKey(url)` (cierra el aviso tardío de otro canal).
-- `DvrService.survivesPause` pasa a cierto para el motor `relay`: pausar e INICIO dejan de cerrar la grabación.
-- FAT32: `rotateRecording(url, nextPath)` antes de 4 GB (evento `grabación parte`), tramo C.
+- **Pausa, INICIO, salir del reproductor**: no la cierran (`DvrService.survivesPause`, `outlivesPlayer`). Al
+  cerrarse el reproductor llama a `DvrService.detach` y avisa «Sigue grabando {canal}…».
+- **Quién la enseña**: `DvrService.presenter` es el reproductor del canal que se graba (su marca y su ficha
+  «Parar»). Sin él, la enseña `RecordingBridge` (`lib/widgets/recording/recording_bridge.dart`), puesto en el
+  `builder` de la app: marca «REC mm:ss» sobre cualquier pantalla, y el aviso si se para sola
+  (`onStoppedApart`). En TV la marca no se enfoca; se para desde «Grabaciones» (fila «Grabando ahora», OK,
+  OK) o desde la ficha «Grabar» de cualquier canal (pregunta «¿Parar la grabación de {canal}?»).
+- **Segunda conexión: nunca sin preguntar.** `_mayOpenWhileRecording` (al entrar al reproductor y al zapear)
+  y `_mayCastWhileRecording` (enviar a la tele) enseñan `askRecordingSwitch`: «Parar y cambiar» (foco) ·
+  «Seguir grabando (usa 2 de tus N conexiones)» · «Quedarme aquí» (= ATRÁS). «Seguir» solo se ofrece si
+  `RecordingSwitchPlan.canKeep`: tope conocido (`LiveConnections.max`, solo Xtream) y grabar + ver +
+  descargas en curso caben. No se recuerda la respuesta. Abrir el MISMO canal que se graba no pregunta: el
+  relevo lo engancha sin conexión nueva (se casa por `PlayerLinks.recallKey`, lista + id, no por dirección).
+  Lo local (descargas, «Ver» una grabación: lista `__offline__`) no cuenta.
+- **Vista previa de la guía**: `LiveConnections.mayPreview` es falso mientras se graba, e `inUse()` cuenta la
+  grabación que va por detrás.
+- **Pregunta de diagnóstico** (`PlayerLinks.httpStatus`): si el relevo graba ese canal
+  (`LiveRelay.isRecording(url)`) no se hace y se contesta null («temporal»): 0 conexiones de más.
+- **«Guardando…»**: `stopRecording` puede tardar hasta 60 s; `DvrService.saving` es cierto hasta que
+  `LiveRelay.isRecording(url)` es falso. Mientras, `record()` devuelve `DvrProblem.saving` y un 0 del relevo
+  no se toma por «nada que guardar» (se mira el archivo al soltar).
+- **Proveedor**: `grabación espera`/`vuelve` → `DvrService.retrying`; `fin {motivo: proveedor}` →
+  `DvrProblem.provider`, ficha `RecordingEnd.provider`.
+- `directo` se compara por `data['canal'] == LiveRelay.channelKey(url)`.
+
+Pendiente de este tramo: el servicio en primer plano de Android (`RecordingKeepAlive`, otra rama) para que el
+sistema no mate la app con la pantalla apagada; partes para FAT32 (`maxPartBytes`, tramo C); «desde hace N
+min» (`backlog`, tramo D); las descargas que EMPIEZAN mientras se graba no preguntan (sí cuentan para ofrecer
+o no «Seguir grabando»).
 
 ## Cambios que harían falta en el relevo (propuesta, sin hacer)
 
@@ -364,11 +372,179 @@ unas 40–50 h en total en vez de 46–61. Primero (1): es lo que más se nota (
   devuelve; al quedarse sin sitio vuelve a `cacheOptions(seconds)` con el tope de memoria del plano (96 MiB).
 - El relevo local no cambia nada aquí: mpv abre `127.0.0.1` y guarda en disco lo que el relevo le entrega ya
   empalmado; un corte del proveedor no reabre el canal, así que lo guardado se conserva.
-- El colchón de 30/60 s sigue ganando a 0,96×: con la caché en disco, `fw-bytes` y `demuxer-max-bytes` cuentan los
-  dos solo el índice, así que no se da por lleno antes de tiempo.
+- El directo va siempre a 1,00×: el ajuste «Búfer» (30/60 s) es el tope de lo que se guarda por delante, no un
+  objetivo que se persiga. Con la caché en disco, `fw-bytes` y `demuxer-max-bytes` cuentan los dos solo el índice.
 - Sin sitio, la vigilancia mira al motor (`file-cache-bytes`), no a la carpeta: mientras mpv siga con un archivo de
   caché abierto, se insiste en reabrir, aunque el archivo ya esté borrado.
 - El recorte va por la hora a la que se escribió cada trozo, y lo que se ve se escribió «colchón» segundos antes:
   el margen del recortador es 30 s + el colchón (el elegido o, si es mayor, lo que el motor lleve de verdad por
   delante). Con un margen fijo de 45 s y colchón de 60 s, el extremo de la ventana caía en lo ya liberado (medido
   con libmpv: el salto acababa ~15 s más adelante).
+
+## Relevo R1: grabar sin reproductor — firma congelada
+
+Lo que la app puede dar por fijo del relevo (`lib/playback/live_relay/live_relay.dart`) para «seguir grabando
+al salir del reproductor». El comportamiento del directo sin grabar no cambia.
+
+```dart
+/// false si no hay nada que grabar: el canal no está abierto en el relevo (y
+/// `open` es false), el proveedor no da vídeo (con `open`), no se pudo crear
+/// el archivo, o YA hay otra grabación (una a la vez).
+static Future<bool> startRecording(String url, String path,
+    {required int reserveBytes,
+    Duration backlog = Duration.zero, // empezar por lo ya visto (con keepBack)
+    bool keepAlive = false, // true: no muere con el reproductor
+    bool open = false, // true: si el canal no está abierto, lo abre el relevo
+    Duration giveUpAfter = const Duration(minutes: 10), // sola y sin proveedor
+    int maxPartBytes = 0, // tope de cada archivo (0: sin tope); parte solo
+    @visibleForTesting int? freeBytes});
+
+/// Cierra el archivo y devuelve los bytes. Sin reproductor enganchado, cierra
+/// también la conexión con el proveedor. Con la grabación aún arrancando, la
+/// cancela (y aquel `startRecording` devuelve false).
+static Future<int> stopRecording(String url);
+
+/// Sigue grabando en `nextPath` sin cerrar la conexión ni perder nada: el
+/// cambio cae en la siguiente imagen completa y el archivo nuevo empieza por
+/// las tablas. false si ese canal no se graba. Cuando se ha hecho: `grabación
+/// parte`.
+static Future<bool> rotateRecording(String url, String nextPath);
+
+/// Guarda en disco lo último entregado de cada canal que se abra desde ahora
+/// (Duration.zero: apagado, de fábrica). `directory`: una carpeta de caché
+/// solo para esto; el relevo borra de ahí los restos de otras ejecuciones.
+static void keepBack(Duration window,
+    {required String directory, required int maxBytes, required int reserveBytes});
+
+/// Cuánto hay guardado de ese canal ahora mismo.
+static Future<Duration> kept(String url);
+
+/// Identificador del canal que se puede apuntar: su número de orden en esta
+/// ejecución (`c1`, `c2`…). No se saca de la dirección ni vale en otra.
+static String channelKey(String url);
+
+/// El relevo graba ese canal (sin preguntar al aislado): tiene su conexión
+/// abierta y nadie más debe abrir otra con el proveedor.
+static bool isRecording(String url);
+
+/// Lo que el relevo graba ahora mismo (se lo pregunta a su aislado), o null.
+static Future<LiveRecording?> recording();
+
+typedef LiveRecording = ({
+  String url,
+  String path,
+  int bytes,
+  int ms,
+  bool keepAlive,
+  bool listening, // hay un reproductor enganchado
+  bool retrying, // sin proveedor, reintentando
+});
+
+/// Avisos de la grabación. Aparte de `onEvent`, que es del reproductor y se
+/// pisa en cada apertura: este lo oye quien lleve la grabación, sin reproductor.
+static void Function(String event, Map<String, Object> data)? onRecording;
+```
+
+- **`keepAlive`.** El canal pasa a tener cero o un oyente. Al irse el reproductor (cierre, `closeAll()`,
+  `closeOwner()`, zapeo, pausa larga) el canal NO se cierra: sigue con su única conexión, grabando solo.
+  `closeAll()` y `closeOwner(owner)` solo sueltan al oyente de un canal con grabación `keepAlive` viva; lo
+  cierran `stopRecording(url)` y el fin de la grabación.
+- **Volver al mismo canal.** Pedir `urlFor(url)` del canal que se graba engancha al reproductor al canal vivo:
+  ninguna conexión nueva con el proveedor. Empieza por PAT/PMT y la siguiente imagen completa. Si quien vuelve
+  es otro reproductor (otro `owner`), el canal pasa a ser suyo: `onFields` y `closeOwner` van con el `owner`
+  nuevo.
+- **Ver OTRO canal mientras se graba.** Funciona con normalidad: dos canales vivos, cada uno con su única
+  conexión (son dos conexiones de la cuenta; lo decide la app). Nunca dos conexiones por el mismo canal.
+  Si ese otro canal falla, su `fin` lleva `grabando: 1`: solo informa de que había una grabación viva, para
+  poder decir «para ver otro canal hay que parar la grabación».
+- **`open`.** Para una grabación programada, que arranca sin reproductor: el relevo abre él la conexión, con
+  el mismo agente que el reproductor (`LiveRelay.agent`), y el canal nace solo (`keepAlive` implícito).
+- **Sin proveedor.** Grabando sola insiste con espera creciente (1, 2, 4, 8, 15, 30 s y cada 30 s) hasta
+  `giveUpAfter` seguidos sin datos; no hay más tope que ese (lo fija la app). Si no vuelve, cierra con
+  `proveedor`. Un 401/403/404 cierra ya, con `proveedor` y `estado`. Con reproductor enganchado, donde hoy el
+  relevo se rendiría solo se suelta al oyente: sus reaperturas se reenganchan sin gastar conexiones.
+- **El reproductor no frena la grabación.** Grabando (con o sin `keepAlive`), lo que va al reproductor espera
+  en una cola acotada (16 MiB) y el relevo sigue leyendo del proveedor; si el reproductor no lee (pausa larga)
+  se le suelta (`grabación sola`, `motivo: pausa`) y la grabación sigue: al reanudar reabre el canal y se
+  engancha sin conexión nueva. Sin `keepAlive`, la grabación sigue muriendo cuando el reproductor CIERRA o
+  cambia de canal. Sin grabar, el camino de hoy.
+- **Archivo.** Empieza siempre en una imagen completa, con PAT y PMT por delante (si el flujo no las marca,
+  a los 2 s en el primer inicio de imagen). Si `startRecording` falla después de crear el archivo, lo borra:
+  no queda uno de 0 bytes.
+- **Un `false` o un `stopRecording` son firmes.** Si `startRecording` devuelve false (también porque la
+  respuesta no llegó a tiempo: 10 s, 30 s con `open`) o se llama a `stopRecording` mientras arranca, no queda
+  grabación, ni conexión abierta por ella, ni archivo.
+- **Lo ya visto (anillo).** Con `keepBack` el relevo guarda lo entregado en trozos (unos 4 MiB o 10 s) que
+  empiezan en una imagen completa con PAT y PMT; borra lo que sale de la ventana o pasa de `maxBytes`. Con
+  `backlog`, `startRecording` llena el archivo COPIANDO del anillo desde el trozo que empieza justo antes de
+  «ahora − backlog» (precisión: un trozo; si hay menos guardado, desde lo más antiguo) hasta alcanzar lo que se
+  está entregando, y desde ese punto exacto sigue con lo nuevo: un solo TS seguido. Mientras copia, lo nuevo
+  espera en el anillo (en disco), no en memoria. Mientras se graba NO se guarda aparte (no se escribe dos
+  veces): al acabar la grabación el anillo empieza de cero. Se apaga solo, con `anillo` (`motivo`: `espacio`,
+  `lento`, `error`), y el canal sigue igual. Al cerrarse el canal se borra lo suyo. Sin `keepBack`, nada de
+  esto existe y el directo no escribe en disco. `keepBack(Duration.zero)` deja de guardar también en el canal
+  abierto.
+- **Qué toca el anillo en disco.** Solo su subcarpeta `directory/rensi-relevo-anillo/`, que crea y marca él
+  (`.rensi-relevo-anillo`). Los restos de otra ejecución se borran solo ahí, solo si está la marca, solo
+  carpetas con nombre de anillo (`r-<proceso>-<momento>-<n>`), y nunca una con dueño: viva en este proceso,
+  con el cerrojo de otro proceso (`propietario`) o creada hace menos de un minuto. Aunque la app dé mal la
+  carpeta, nada del usuario se toca.
+- **Unidades sin cerrojos** (FAT32, NTFS o FUSE pueden no tenerlos): el anillo funciona igual, sin cerrojo.
+  Ahí el barrido no puede preguntar si un resto es de otro proceso, así que decide la edad: se respeta
+  mientras se haya escrito en él hace menos de 24 h (un anillo vivo escribe sin parar) y los restos de un
+  cierre forzado se barren pasado ese día, no nunca. La edad es la del archivo más reciente de la carpeta.
+- **Dos aislados del relevo en el mismo proceso** (tramo B) no se ven por el cerrojo (`fcntl` es por proceso)
+  ni por la lista de vivos (es de cada aislado): solo los separa el minuto de gracia. Hoy hay un único
+  aislado; quien añada otro debe compartir la lista de vivos o no barrer desde el segundo.
+- **`stopRecording` espera hasta 60 s** (la copia de lo ya visto puede tardar 30 s, más 5 s de cola y el
+  cierre) y devuelve el tamaño real. Si aun así no llega respuesta devuelve 0, pero `isRecording(url)` sigue
+  siendo verdadero hasta que el relevo suelta de verdad el archivo y la conexión: un 0 con `isRecording`
+  aún verdadero NO es «nada que guardar» (el archivo se está cerrando); hay que mirar el archivo cuando
+  `isRecording` pase a falso.
+- **Parar a media copia** de lo ya visto acaba de copiar lo que había hasta ese momento (como mucho 30 s)
+  antes de cerrar; si no llega, `grabación aviso` (`motivo: copia_incompleta`). Si el anillo se apaga a media
+  copia, al archivo le falta un trozo en medio: `grabación aviso` (`motivo: salto`).
+- **`ms`** (en `recording()`, `grabación fin` y `grabación parte`) cuenta también lo de antes (`backlog`).
+- **Empezar a grabar con el reproductor ya en pausa**: se le esperan 2 s y se le suelta (`sola`, `pausa`).
+- **Partes (FAT32).** Con `maxPartBytes` el relevo parte solo: antes de que un archivo llegue al tope sigue
+  en otro, sin cerrar la conexión, cortando en una imagen completa (guarda de margen un octavo del tope, 32 MiB
+  como mucho). El tope es duro: si la imagen completa no llega a tiempo, corta en límite de paquete antes de
+  pasarse. Un tope menor que `LiveRelay.minPartBytes` (64 MiB) se sube a ese mínimo. Las partes se llaman como `path` con `.partNNN` antes de la extensión (`a.ts`, `a.part002.ts`…)
+  y cada cambio se dice con `grabación parte`. El relevo no sabe de sistemas de archivos: el tope lo da la app
+  (p. ej. 3,9 GB en FAT32). `rotateRecording` hace lo mismo a petición. `recording().path` y `stopRecording`
+  hablan de la parte en curso.
+- **Rechazos al reconectar.** Grabando, un 401/403/404 pasajero no acaba la grabación: hacen falta 3 seguidos
+  en los intentos espaciados (tras los tres rápidos; unos 10 s rechazando). Al ABRIR (`open`), el primero
+  basta.
+- **Pedir grabar con el canal abriéndose** espera a que abra (o a que falle) en vez de devolver false. Si
+  mientras tanto se llama a `stopRecording` o la respuesta no llega a tiempo, no arranca después.
+- **`rotateRecording`** devuelve true cuando se acepta; el cambio real lo dice `grabación parte`.
+- **`isRecording(url)`** es cierto desde que se pide una grabación con `open` (la conexión ya es del relevo).
+- Parar antes de que haya pasado la primera imagen completa no deja archivo.
+- **Sitio libre.** Se mide con `df` al empezar y cada 8 MiB. Si no se puede medir, `reserveBytes` no se puede
+  aplicar y se dice una vez: `grabación aviso` (`motivo: espacio_desconocido`).
+- **Si el relevo se muere** grabando, sale `grabación fin` con `motivo: error` (y los bytes que tenga el
+  archivo).
+
+Eventos por `onRecording`. Todos llevan `url` y `path` (para descartar los tardíos de otra grabación). Salen
+también por `onEvent`, sin `url` ni `path` (el reproductor los apunta en el registro; ahí nunca va una
+dirección):
+
+| Evento | Datos | Cuándo |
+|---|---|---|
+| `grabación fin` | `motivo`, `bytes`, `ms` (+ `estado`) | Paró sola. `motivo`: `espacio`, `error`, `lento`, `canal` (solo sin `keepAlive`), `proveedor` |
+| `grabación sola` | `motivo` | Se quedó sin reproductor. `motivo`: `cierre` (se fue), `pausa` (no leía), `espera` (sin datos que darle) |
+| `grabación enganche` | — | Un reproductor se enganchó al canal vivo |
+| `grabación espera` | `ms` | Sin proveedor, reintentando |
+| `grabación vuelve` | — | Vuelven los datos |
+| `grabación parte` | `path` (la que se cierra), `bytes`, `ms`, `siguiente` | Se siguió en otro archivo |
+| `grabación aviso` | `motivo`: `espacio_desconocido`, `copia_incompleta`, `salto` | No se puede medir el sitio libre; o falta algo de lo ya visto |
+| `anillo aviso` | `motivo: espacio_desconocido` (sin `path`) | El anillo no puede medir el sitio libre |
+| `anillo` | `motivo`: `espacio`, `lento`, `error` (sin `path`) | Lo ya visto deja de guardarse |
+
+Un `grabación fin` con `bytes: 0` después de un `grabación parte` quiere decir que esa última parte no
+existe: no llegó a tener nada y se borró.
+
+Por `onEvent`, `directo` (el canal no es un flujo continuo y no pasa por el relevo: no se puede grabar aquí)
+lleva `canal` además de `motivo`: el identificador `LiveRelay.channelKey(url)`, no la dirección.
+

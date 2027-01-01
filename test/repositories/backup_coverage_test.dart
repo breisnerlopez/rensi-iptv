@@ -478,6 +478,8 @@ const _files = {
       'escribir cada vez',
   'lib/playback/live_relay/live_relay.dart':
       'la grabación de un canal: un vídeo de este aparato, no un ajuste',
+  'lib/playback/live_relay/ts_ring.dart':
+      'lo ya visto de un canal: caché que se borra sola, no un ajuste',
   'lib/services/dvr/recording_card.dart':
       'la ficha de una grabación (programa, motivo de fin, por dónde se dejó): '
       'va junto al vídeo, que tampoco viaja',

@@ -80,5 +80,20 @@
   "ret_rec_stopped_filesize": "بلغ التسجيل الحد الأقصى لحجم الملف في هذه الوحدة (4 غيغابايت). تم حفظه.",
   "ret_rec_end_filesize": "بلغ الحد الأقصى لحجم الملف في الوحدة (4 غيغابايت)",
   "ret_rec_open_failed": "تعذّر فتح التسجيل.",
-  "ret_rec_need_play": "للتسجيل، ألغِ الإيقاف المؤقت أولًا."
+  "ret_rec_need_play": "للتسجيل، ألغِ الإيقاف المؤقت أولًا.",
+  "ret_rec_saving": "جارٍ الحفظ…",
+  "ret_rec_wait_saving": "انتظر لحظة: يجري حفظ التسجيل السابق.",
+  "ret_rec_stopped_provider": "توقف التسجيل: توقف المزوّد عن إرسال القناة. ما تم تسجيله محفوظ.",
+  "ret_rec_end_provider": "توقف: توقف المزوّد عن إرسال القناة",
+  "ret_rec_switch_title": "أنت تسجّل {channel}.",
+  "ret_rec_switch_stop": "إيقاف وتبديل",
+  "ret_rec_switch_keep": "متابعة التسجيل (يستخدم {n} من اتصالاتك الـ {max})",
+  "ret_rec_switch_stay": "البقاء هنا",
+  "ret_rec_switch_unknown": "قائمتك لا تذكر عدد الاتصالات المتاحة لك: للتبديل يجب إيقاف التسجيل.",
+  "ret_rec_switch_full": "لم يبقَ أي اتصال متاح في حسابك (الحد الأقصى: {max}): للتبديل يجب إيقاف التسجيل.",
+  "ret_rec_continues": "يستمر تسجيل {channel}. لإيقافه افتح التسجيلات.",
+  "ret_rec_now": "يجري التسجيل الآن",
+  "ret_rec_stop_confirm": "هل تريد إيقاف تسجيل {channel}؟",
+  "ret_rec_stop_confirm_body": "ما تم تسجيله حتى الآن يبقى محفوظًا.",
+  "ret_rec_keep_going": "متابعة التسجيل"
 }

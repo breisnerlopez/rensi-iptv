@@ -10,6 +10,7 @@ import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -249,6 +250,8 @@ class MyApp extends StatelessWidget {
               // el estado del CastSenderController (mantiene viva la conexión en
               // segundo plano + notificación con controles).
               const CastForegroundBridge(),
+              // «REC» sobre cualquier pantalla mientras se graba por detrás.
+              const RecordingBridge(),
             ]);
         if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(app);
         // Las pantallas antiguas pasan por un puente que lleva sus tamaños a la

@@ -3,6 +3,7 @@ import 'dart:io' show File;
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+import 'package:rensi_iptv/playback/live_start.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
@@ -21,6 +22,11 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/channel_number_buffer.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/screens/downloads/play_download.dart'
+    show offlinePlaylistId;
+import 'package:rensi_iptv/services/dvr/recording_switch.dart';
+import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
+import 'package:rensi_iptv/widgets/recording/recording_switch_dialog.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
@@ -284,14 +290,29 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _noteResponse(ProviderResponse? response) {
     if (response == null || !mounted || _playerDisposed) return;
     _response = response;
-    if (hasError || _waiting) setState(() {});
+    setState(() {});
   }
 
+  /// El proveedor ha contestado otra cosa en vez del canal y se sigue
+  /// probando: eso es lo que hay que leer, no «Preparando…» ni «El servidor
+  /// está tardando», que lo taparían.
+  bool get _providerNotice =>
+      _response != null &&
+      !hasError &&
+      contentItem.contentType == ContentType.liveStream;
+
+  /// Hay algo del proveedor que decir (esperando o ya en la pantalla de
+  /// error): ningún cartel de apertura se pone delante.
+  bool get _providerSpeaks => _response != null && (_providerNotice || hasError);
+
   void _forgetResponse() {
+    final shown = _response != null;
     _response = null;
     _diagnosed = false;
     // Lo que contestó antes ya no vale para lo que se abra ahora.
     ProviderResponses.instance.forget(contentItem.url);
+    // El aviso estaba pintado: se quita ya, no cuando toque repintar.
+    if (shown && mounted && !_playerDisposed) setState(() {});
   }
 
   /// La última respuesta apuntada de lo que se está viendo, si es de ahora.
@@ -312,6 +333,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       what = loc.res_missing;
     } else if (r.status >= 500) {
       what = loc.res_server_fails(r.status);
+    } else if (r.kind == ResponseKind.empty) {
+      what = r.live ? loc.res_empty_live : loc.res_empty;
     } else {
       what = loc.res_not_serving(
           r.status,
@@ -757,6 +780,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       },
       canRecord: () => _canRecord,
       recordBlocked: () => _recordBlocked,
+      recordSaving: () => DvrService.instance.saving.value,
       isRecording: () => _recording,
       recordingSince: () => DvrService.instance.since.value,
       shift: _shift,
@@ -1440,7 +1464,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 CircularProgressIndicator(color: c.accent),
                 const SizedBox(height: 18),
                 Text(
-                  context.loc.vivo_conn_lost,
+                  switch (_response?.times ?? 0) {
+                    > 1 && final n => context.loc.vivo_conn_lost_n(n),
+                    _ => context.loc.vivo_conn_lost,
+                  },
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       color: c.text,
@@ -1512,6 +1539,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   Widget _buildPreBuffer(BuildContext context) {
     if (!_preBuffering || _preBuffer == null) return const SizedBox.shrink();
+    // Lo que dice el proveedor va delante de cualquier cartel de apertura.
+    if (_providerSpeaks) return const SizedBox.shrink();
     final loc = context.loc;
     if (_preBufferTooSlow) {
       return Positioned.fill(
@@ -1640,6 +1669,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _recastToTv(CastSenderController cast) async {
     final url = contentItem.url;
     final isLocalFile = !url.startsWith('http');
+    if (!isLocalFile && !await _mayCastWhileRecording()) {
+      // «Quedarme aquí»: ni se envía ni se abre; se vuelve a donde se estaba.
+      if (!mounted) return;
+      _player.stop();
+      _popAfterCastHandoff();
+      return;
+    }
+    if (!mounted) return;
     // Solo un stream normal lleva ficha TMDb; el archivo local no. Resolver
     // (acotado) antes del re-LOAD para que el meta viaje si está disponible.
     if (!isLocalFile) {
@@ -1713,6 +1750,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   Future<void> _onGateSendToTv() async {
+    // Grabando aquí, la tele sería una segunda conexión: se pregunta antes.
+    // «Quedarme aquí» deja la elección como estaba (aún se puede ver aquí).
+    // Mientras se contesta, la cuenta atrás (que abriría aquí) no corre.
+    _castGateTimer?.cancel();
+    if (!await _mayCastWhileRecording()) {
+      if (mounted && _castGateActive) _startCastGateCountdown();
+      return;
+    }
+    if (!mounted) return;
     // Comprometer el envío a la TV: mata la cuenta atrás y bloquea cualquier
     // resolución a reproducción local mientras se descubre/empareja.
     _castCommitted = true;
@@ -1911,6 +1957,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Grabar: solo en directo; con qué, lo decide [_canRecord] en cada canal.
     _dvrEnabled = isLiveStream && _player.platform is NativePlayer;
     DvrService.instance.onStopped = _onRecordingStopped;
+    DvrService.instance.saving.addListener(_onSavingChanged);
 
     super.initState();
     videoTrackSubscription = EventBus()
@@ -2024,6 +2071,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _playbackSpeedSubscription = EventBus()
         .on<double>('playback_speed_changed')
         .listen((rate) async {
+          // En directo no hay velocidad que elegir.
+          if (contentItem.contentType == ContentType.liveStream) return;
           await _player.setRate(rate);
           await UserPreferences.setPlaybackSpeed(rate);
         });
@@ -2128,6 +2177,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
     _liveBuffer?.dispose();
+    _liveStart?.dispose();
     // Solo lo suyo: si otro reproductor ya abrió su canal, ese sigue.
     LiveRelay.closeOwner(_relayOwner);
     _stallTimer?.cancel();
@@ -2247,7 +2297,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (DvrService.instance.onStopped == _onRecordingStopped) {
       DvrService.instance.onStopped = null;
     }
-    if (DvrService.instance.isRecording) {
+    DvrService.instance.saving.removeListener(_onSavingChanged);
+    if (DvrService.instance.outlivesPlayer) {
+      // La lleva el relevo: sigue sin esta pantalla, por la misma conexión.
+      // Se dice (si era lo que se veía), y desde ahora la enseña la marca
+      // global de la app.
+      final dvr = DvrService.instance;
+      final shown = dvr.presenter.value == this;
+      dvr.detach(this);
+      final where = appNavigatorKey.currentState?.overlay;
+      if (shown && where != null && where.mounted) {
+        RensiToast.show(where.context,
+            where.context.loc.ret_rec_continues(dvr.recordingChannel));
+      }
+    } else if (DvrService.instance.isRecording) {
       try {
         // Con límite: si mpv no responde, aún hay que soltar el decodificador.
         // El relevo necesita algo más para escribir lo que tenía en cola.
@@ -2620,6 +2683,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   int _emptySamples = 0;
 
   Future<void> _autoReopen() {
+    // Un reintento que vence con el reproductor ya cerrado.
+    if (!mounted || _playerDisposed) return Future<void>.value();
     _seen = Duration.zero;
     _lossTries++;
     _bufferHudTick.value++;
@@ -3147,6 +3212,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // anterior, y este puede no pasar por él.
     _relayWaiting = false;
     LiveRelay.closeAll();
+    // «Empezar cuando haya N s»: se pide antes de cada apertura.
+    await _liveStart?.arm();
   }
 
   late final int _relayOwner = LiveRelay.newOwner();
@@ -4090,6 +4157,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   Future<void> _initializePlayer() async {
     if (!mounted) return;
+    // Se está grabando otro canal: abrir esto sería una segunda conexión con
+    // el proveedor. Antes de abrir nada, se pregunta.
+    if (!_recordingGatePassed) {
+      if (!await _mayOpenWhileRecording(contentItem)) {
+        if (mounted) {
+          final nav = Navigator.of(context);
+          if (nav.canPop()) nav.pop();
+        }
+        return;
+      }
+      _recordingGatePassed = true;
+      if (!mounted) return;
+    }
+    _syncRecording();
 
     // Arranca el watchdog de carga: refresca el indicador cada segundo mientras
     // dure "Preparando…", para mostrar el tiempo transcurrido y, pasado un
@@ -4511,9 +4592,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         await _player.setSubtitleTrack(kept ?? initial);
       }
 
-      // Apply the remembered playback speed.
-      final rate = await UserPreferences.getPlaybackSpeed();
-      if (rate > 0) await _player.setRate(rate);
+      // La velocidad recordada es de cine y series. Un canal en directo va
+      // SIEMPRE a 1,00× (ni tiene menú de velocidad).
+      if (contentItem.contentType != ContentType.liveStream) {
+        final rate = await UserPreferences.getPlaybackSpeed();
+        if (rate > 0) await _player.setRate(rate);
+      } else if (_player.state.rate != 1) {
+        await _player.setRate(1);
+      }
     }));
 
     _player.stream.track.listen((event) => _unlessDisposed(() async {
@@ -4994,11 +5080,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 return;
               }
             }
+            // Grabando este canal (u otro): el nuevo sería otra conexión.
+            if (!await _mayOpenWhileRecording(item, zapping: true)) {
+              if (mounted) _tvControls?.channelRefused();
+              return;
+            }
+            if (!mounted) return;
             // Capture the channel we're leaving (by ID, before reassignment) for
             // "last channel" recall — robust to the queue changing underneath.
             _previousChannelKey = recallIdAfterSwitch(_previousChannelKey,
                 PlayerLinks.recallKey(contentItem), PlayerLinks.recallKey(item));
             contentItem = item;
+            // Lo que contestara el proveedor era del canal que se deja: su
+            // aviso se va con él, y el nuevo empieza sin nada apuntado.
+            _forgetResponse();
             _externalSubtitle = false;
             _queue = updatedQueue; // Queue'yu güncelle
 
@@ -5009,15 +5104,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             _currentItemIndex = index;
             // -------------------------------------------
 
-            // A live channel switch finalizes any in-flight DVR recording: it
-            // belongs to the channel being left, and leaving stream-record set
-            // would splice the new channel into the same file.
-            if (DvrService.instance.isRecording) {
-              final saved = await DvrService.instance
-                  .stop(_player, why: DvrProblem.channelClosed);
-              if (mounted) setState(() => _recording = false);
-              _tellRecordingClosed(saved);
-            }
+            // La grabación que siga (por el relevo, de otro canal) ya no es
+            // de lo que se ve; y si se vuelve a su canal, vuelve a serlo.
+            _syncRecording();
 
             // Salir de un canal caído quita su pantalla de error.
             if (hasError && mounted) {
@@ -5330,6 +5419,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         setState(() => _recording = false);
         _tellRecording(path != null ? loc.ret_rec_saved : loc.dvr_failed,
             isError: path == null);
+      } else if (DvrService.instance.isRecording) {
+        // Se graba otro canal (solo una a la vez): se ofrece pararla.
+        await askStopRecording(context);
       } else {
         final shift = _shift;
         final from = shift != null && shift.active ? shift.oldestPts : null;
@@ -5344,6 +5436,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final problem = await DvrService.instance.record(
           _player,
           channelName: contentItem.name,
+          channelKey: PlayerLinks.recallKey(contentItem),
           programName: program,
           relayUrl: _relayedUrl,
           fromPts: from,
@@ -5352,13 +5445,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (!mounted) return;
         if (problem != null) {
           _tellRecording(
-              problem == DvrProblem.noSpace
-                  ? loc.ret_rec_no_space
-                  : loc.dvr_failed,
-              isError: true);
+              switch (problem) {
+                DvrProblem.noSpace => loc.ret_rec_no_space,
+                DvrProblem.saving => loc.ret_rec_wait_saving,
+                _ => loc.dvr_failed,
+              },
+              isError: problem != DvrProblem.saving);
           return;
         }
         setState(() => _recording = true);
+        DvrService.instance.presenter.value = this;
         // Se pausó mientras arrancaba: igual que pausar grabando.
         if (!_player.state.playing) {
           await _stopRecordingForPause(confirm: false);
@@ -5396,31 +5492,136 @@ class _PlayerWidgetState extends State<PlayerWidget>
     setState(() => _recording = false);
     _tvDelegate?.refresh();
     final loc = context.loc;
-    _tellRecording(
-        switch (problem) {
-          DvrProblem.noSpace => loc.ret_rec_stopped_space,
-          DvrProblem.slow => loc.ret_rec_stopped_slow,
-          DvrProblem.channelClosed =>
-            saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
-          DvrProblem.failed => loc.ret_rec_stopped_error,
-          DvrProblem.maxDuration => loc.ret_rec_stopped_limit,
-          // Pausado antes de que llegara a guardarse nada: no es un fallo.
-          DvrProblem.paused =>
-            saved == null ? loc.ret_rec_need_play : loc.ret_rec_stopped_pause,
-          DvrProblem.fileTooBig => loc.ret_rec_stopped_filesize,
-        },
-        isError: saved == null ||
-            (problem != DvrProblem.channelClosed &&
-                problem != DvrProblem.maxDuration &&
-                problem != DvrProblem.paused));
+    _tellRecording(recordingStopText(loc, problem, saved),
+        isError: recordingStopIsError(problem, saved));
   }
 
   bool _stoppingForPause = false;
 
+  /// Ya se contestó «Estás grabando…» al abrir esta pantalla (un reintento
+  /// de la apertura no vuelve a preguntar).
+  bool _recordingGatePassed = false;
+
+  /// ¿Gasta una conexión del proveedor? Un archivo del aparato (una descarga,
+  /// o una grabación que se ve por el servidor propio), no.
+  static bool _usesProvider(ContentItem item) {
+    if (PlayerLinks.keyOf(item).$1 == offlinePlaylistId) return false;
+    return Uri.tryParse(item.url)?.scheme.startsWith('http') ?? false;
+  }
+
+  /// Se va a abrir [next] (al entrar, o zapeando). Si se está grabando OTRO
+  /// canal, eso es una segunda conexión: se pregunta siempre, y «Seguir
+  /// grabando» solo se ofrece si se sabe que cabe en la cuenta. Falso: no se
+  /// abre (se queda donde estaba).
+  Future<bool> _mayOpenWhileRecording(ContentItem next,
+      {bool zapping = false}) async {
+    final dvr = DvrService.instance;
+    if (!dvr.isRecording) return true;
+    // El mismo canal que se graba: el relevo lo da sin conexión nueva.
+    if (dvr.recordingKey == PlayerLinks.recallKey(next)) return true;
+    if (!dvr.outlivesPlayer) {
+      // La graba el propio reproductor: el archivo es del canal que se deja.
+      if (!zapping) return true;
+      final saved = await dvr.stop(_player, why: DvrProblem.channelClosed);
+      if (mounted) setState(() => _recording = false);
+      _tellRecordingClosed(saved);
+      return true;
+    }
+    if (!_usesProvider(next)) return true;
+    return _askAboutRecording(overVideo: zapping);
+  }
+
+  /// «Estás grabando {canal}.» Verdadero: se puede abrir la otra conexión
+  /// (porque se paró la grabación, o porque cabe y se eligió seguir).
+  Future<bool> _askAboutRecording({required bool overVideo}) async {
+    final dvr = DvrService.instance;
+    if (_askingCategory || !mounted) return false;
+    _askingCategory = true;
+    final RecordingSwitchChoice choice;
+    try {
+      final plan = await RecordingSwitchPlan.of(AppState.currentPlaylist);
+      if (!mounted) return false;
+      // Pudo pararse sola mientras se contaba: ya no hay nada que preguntar.
+      if (!dvr.outlivesPlayer) return true;
+      choice = await askRecordingSwitch(context,
+          channel: dvr.recordingChannel, plan: plan, overVideo: overVideo);
+    } finally {
+      _askingCategory = false;
+    }
+    switch (choice) {
+      case RecordingSwitchChoice.stay:
+        return false;
+      case RecordingSwitchChoice.keep:
+        _recordingAsked = true;
+        return true;
+      case RecordingSwitchChoice.stop:
+        _recordingAsked = true;
+        if (dvr.isRecording) {
+          final saved = await dvr.stop(_player);
+          if (mounted) setState(() => _recording = false);
+          _tellRecordingSaved(saved);
+        }
+        return true;
+    }
+  }
+
+  /// Ya se preguntó (y se contestó seguir o parar) al abrir esto: enviarlo a
+  /// la tele no vuelve a preguntar.
+  bool _recordingAsked = false;
+
+  /// Enviar a la tele mientras se graba aquí: la tele abre SU conexión con la
+  /// misma cuenta (aunque sea el mismo canal). Es la segunda: se pregunta.
+  Future<bool> _mayCastWhileRecording() async {
+    if (_recordingAsked || !DvrService.instance.outlivesPlayer) return true;
+    return _askAboutRecording(overVideo: false);
+  }
+
+  /// ¿Lo que se graba es lo que enseña esta pantalla? Entonces la marca y el
+  /// «Parar» son los de aquí; si no, los lleva la marca global de la app.
+  void _syncRecording() {
+    final dvr = DvrService.instance;
+    final mine = dvr.isRecording &&
+        (!dvr.outlivesPlayer ||
+            dvr.recordingKey == PlayerLinks.recallKey(contentItem));
+    if (mine) {
+      dvr.presenter.value = this;
+    } else if (dvr.presenter.value == this) {
+      dvr.presenter.value = null;
+    }
+    if (_recording != mine && mounted && !_playerDisposed) {
+      setState(() => _recording = mine);
+      _tvDelegate?.refresh();
+    }
+  }
+
+  void _tellRecordingSaved(String? saved) {
+    final where = _anywhere();
+    if (where == null) return;
+    RensiToast.show(
+        where, saved == null ? where.loc.dvr_failed : where.loc.ret_rec_saved,
+        isError: saved == null);
+  }
+
+  /// Un sitio donde avisar, aunque esta pantalla ya no esté.
+  BuildContext? _anywhere() {
+    if (mounted) return context;
+    final overlay = appNavigatorKey.currentState?.overlay;
+    return overlay != null && overlay.mounted ? overlay.context : null;
+  }
+
+  /// «Guardando…» aparece y se va: las fichas lo enseñan.
+  void _onSavingChanged() {
+    if (!mounted) return;
+    _tvDelegate?.refresh();
+    setState(() {});
+  }
+
   /// Con lo que grabaría este canal, pausar corta la copia: hay que estar
   /// reproduciendo para empezar. (Con muxers en mpv, o con el relevo R1, no.)
   bool get _recordNeedsPlaying =>
-      !DvrService.instance.engineCanRecord && _relayedUrl != null;
+      !DvrService.instance.engineCanRecord &&
+      _relayedUrl != null &&
+      !DvrService.relayKeepsAlive;
 
   /// Lo que llega del canal ahora, en bytes por segundo; null si no se sabe.
   Future<int?> _inputRate() async {
@@ -5536,8 +5737,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   void _onRelayEvent(String event, Map<String, Object> data) {
     if (event == 'respuesta') {
-      // Ya apuntada (enmascarada) por quien la recibió.
-      _noteResponse(ProviderResponses.instance.recent.lastOrNull);
+      // Ya apuntada (enmascarada) por quien la recibió. Solo cuenta la
+      // de ESTE canal: la de otro (el que se acaba de dejar) no es de
+      // lo que se ve. Y si aún queda colchón, la imagen sigue: se dirá
+      // cuando falte (el relevo la repite en cada intento).
+      if (_wasPlaying && (_liveBuffer?.covers ?? false)) return;
+      _noteResponse(ProviderResponses.instance.of(contentItem.url));
       return;
     }
     LiveEvents.instance.note('relevo $event', data);
@@ -5556,10 +5761,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     // Este canal no va por el relevo: aquí no se puede grabar. Un aviso que
     // llega tarde, de un canal que ya se dejó, no es de este.
-    final about = data['url'];
+    final about = data['canal'];
     final mine = about is! String ||
-        about == contentItem.url ||
-        about == LiveRelay.original(contentItem.url);
+        about == LiveRelay.channelKey(LiveRelay.original(contentItem.url));
     if (event == 'directo' &&
         mine &&
         !_relayBypassed &&
@@ -5569,7 +5773,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       _tvDelegate?.refresh();
       setState(() {});
     }
-    DvrService.instance.relayEvent(event, data);
+    // Los avisos de la grabación no pasan por aquí: los oye `DvrService`
+    // por `LiveRelay.onRecording`, haya reproductor o no.
   }
 
   void _onShiftNotice(LiveShiftNotice notice) {
@@ -5607,8 +5812,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
         resumeOnReturn: resumeOnReturn);
   }
 
-  /// El colchón del directo: ritmo y aviso de conexión ([LiveBuffer]).
+  /// El colchón del directo: el aviso de conexión ([LiveBuffer]).
   LiveBufferDriver? _liveBuffer;
+
+  /// «Empezar cuando haya N s» y la parada para rellenar ([LiveStart]).
+  LiveStartGate? _liveStart;
 
   void _startLiveBuffer(int seconds) {
     _liveBuffer?.dispose();
@@ -5654,11 +5862,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
           sent.add(MpvProperties.write(_player, name, value));
       try {
         if (isLive) {
-          // El directo: lo decide [LiveBuffer] (objetivo elegido en Ajustes).
+          // El directo: lo decide [LiveBuffer] (tope elegido en Ajustes).
           final seconds =
               LiveBuffer.nearest(await liveBufferSeconds.read());
           LiveBuffer.cacheOptions(seconds: seconds).forEach(set);
           if (LiveBuffer.paced(seconds)) _startLiveBuffer(seconds);
+          _liveStart?.dispose();
+          _liveStart = LiveStartGate(
+            _player,
+            seconds: 0,
+            paced: LiveBuffer.paced(seconds),
+            limit: seconds,
+          );
         } else {
           set('cache', 'yes');
           // Root cause of the stutter on TV boxes: media_kit defaults to
@@ -6677,7 +6892,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         child: Stack(
           fit: StackFit.passthrough,
           children: [
-            isLoading ? _buildLoadingIndicator(context) : _buildPlayerContent(),
+            isLoading && !_providerSpeaks
+                ? _buildLoadingIndicator(context)
+                : _buildPlayerContent(),
             // Gate de casting por encima (también durante la carga), para poder
             // enviar a la TV sin esperar a que cargue el stream.
             _buildCastGate(context),
@@ -6687,7 +6904,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               builder: (_, __, ___) => _buildPreBuffer(context),
             ),
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
-            if (_stuckBuffering && !isLoading && !hasError)
+            if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
           ],
         ),
@@ -6699,7 +6916,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         child: Stack(
           fit: StackFit.passthrough,
           children: [
-            isLoading ? _buildLoadingIndicator(context) : _buildPlayerContent(),
+            isLoading && !_providerSpeaks
+                ? _buildLoadingIndicator(context)
+                : _buildPlayerContent(),
             // Gate de casting por encima (también durante la carga), para poder
             // enviar a la TV sin esperar a que cargue el stream.
             _buildCastGate(context),
@@ -6709,7 +6928,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               builder: (_, __, ___) => _buildPreBuffer(context),
             ),
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
-            if (_stuckBuffering && !isLoading && !hasError)
+            if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
           ],
         ),
@@ -7065,7 +7284,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
               sentMeta: widget.castMeta,
             ),
 
-          if (_waiting) Positioned.fill(child: _buildWaiting(context)),
+          if (_waiting || _providerNotice)
+            Positioned.fill(child: _buildWaiting(context)),
 
           // Transient seek progress bar (D-pad ±10s feedback).
           _buildSeekOverlay(),
@@ -7095,12 +7315,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
           ValueListenableBuilder<int>(
             valueListenable: _bufferHudTick,
             builder: (context, __, ___) => PlayerBufferingIndicator(
-              visible: _waitingForData ||
+              visible: !_providerSpeaks &&
+                  (_waitingForData ||
                   starved ||
                   ((_lossTries > 0 ||
                           _relayWaiting ||
                           (_liveBuffer?.notice ?? false)) &&
-                      _lossLabel(context.loc) != null),
+                      _lossLabel(context.loc) != null)),
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,
               label: _lossLabel(context.loc) ??

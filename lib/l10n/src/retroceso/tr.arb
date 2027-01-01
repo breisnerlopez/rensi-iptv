@@ -80,5 +80,20 @@
   "ret_rec_stopped_filesize": "Kayıt bu sürücünün en büyük dosya boyutuna ulaştı (4 GB). Kaydedildi.",
   "ret_rec_end_filesize": "Sürücünün en büyük dosya boyutuna ulaştı (4 GB)",
   "ret_rec_open_failed": "Kayıt açılamadı.",
-  "ret_rec_need_play": "Kaydetmek için önce duraklatmayı kaldır."
+  "ret_rec_need_play": "Kaydetmek için önce duraklatmayı kaldır.",
+  "ret_rec_saving": "Kaydediliyor…",
+  "ret_rec_wait_saving": "Bir saniye: önceki kayıt kaydediliyor.",
+  "ret_rec_stopped_provider": "Kayıt durdu: sağlayıcı kanalı göndermeyi bıraktı. Kaydedilen bölüm saklandı.",
+  "ret_rec_end_provider": "Durdu: sağlayıcı kanalı göndermeyi bıraktı",
+  "ret_rec_switch_title": "{channel} kaydediliyor.",
+  "ret_rec_switch_stop": "Durdur ve değiştir",
+  "ret_rec_switch_keep": "Kaydetmeye devam et ({max} bağlantınızdan {n} tanesini kullanır)",
+  "ret_rec_switch_stay": "Burada kal",
+  "ret_rec_switch_unknown": "Listeniz kaç bağlantınız olduğunu belirtmiyor: değiştirmek için kaydın durdurulması gerekir.",
+  "ret_rec_switch_full": "Hesabınızda boş bağlantı kalmadı (en fazla: {max}): değiştirmek için kaydın durdurulması gerekir.",
+  "ret_rec_continues": "{channel} kaydı sürüyor. Durdurmak için Kayıtlar'ı açın.",
+  "ret_rec_now": "Şimdi kaydediliyor",
+  "ret_rec_stop_confirm": "{channel} kaydı durdurulsun mu?",
+  "ret_rec_stop_confirm_body": "Şimdiye kadar kaydedilen bölüm saklanır.",
+  "ret_rec_keep_going": "Kaydetmeye devam et"
 }
