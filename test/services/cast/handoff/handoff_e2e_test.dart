@@ -16,7 +16,9 @@ import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/cast/cast_tls.dart';
 import 'package:rensi_iptv/services/cast/handoff_client.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/handoff_commands.dart';
+import 'package:rensi_iptv/services/local_hub/hub_events.dart';
 
 const _url = 'http://proveedor.example:8080';
 const _user = 'usuario-secreto';
@@ -121,15 +123,22 @@ class _Device {
           : () => CastHello(
               name: name, deviceId: id, caps: {if (on) CastCap.commands}),
     );
-    commands.registerAll(handoffCommands(this.host, enabled: () => on));
+    commands
+      ..registerAll(handoffCommands(this.host, enabled: () => on))
+      ..registerAll(eventCommands(events));
+    feed = PlayerFeed(events, (_) => this.host.playing?.toJson(),
+        interval: const Duration(milliseconds: 40));
+    server.onPeerGone.listen(events.unsubscribe);
     server.onCall.listen((e) async {
       requests.add(e.name);
       await e.reply((await commands.dispatch(
               CommandContext(
-                  role: CommandRole.device,
+                  role: role,
                   face: CommandFace.tv,
                   deviceName: e.peer.name,
-                  urlKey: e.urlKey),
+                  urlKey: e.urlKey,
+                  connection: e.peer.socket,
+                  send: (ev, d) => server.sendEvent(e.peer.socket, ev, d)),
               e.name,
               e.args))
           .toJson());
@@ -142,6 +151,11 @@ class _Device {
   final issued = <String>[];
   final requests = <String>[];
   final commands = AppCommands();
+  final events = HubEvents();
+  late final PlayerFeed feed;
+
+  /// El papel del pase de quien llama.
+  CommandRole role = CommandRole.device;
   late final CastReceiverServer server;
 
   /// «Enviar y traer entre aparatos» encendido.
@@ -194,6 +208,7 @@ class _Device {
       );
 
   Future<void> stop() async {
+    feed.dispose();
     await server.stop();
     server.dispose();
   }
@@ -597,6 +612,61 @@ void main() {
       expect(c.outcome!.code, HandoffCode.opened);
       expect(seguro.host.opened.single.from, 'Dormitorio');
       c.dispose();
+    });
+  });
+
+  group('avisos en tiempo real', () {
+    Future<void> until(bool Function() ok) async {
+      for (var i = 0; i < 200 && !ok(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(ok(), isTrue);
+    }
+
+    test('quien se suscribe a «player» recibe lo que se ve y sus cambios, '
+        'autenticado; al irse deja de alimentarse', () async {
+      final client = dormitorio.client();
+      expect(await client.connect(salon.asDevice), HubLink.needsPin);
+      expect(await client.pair('111111'), HubLink.ready);
+      final got = <Map<String, dynamic>>[];
+      client.events.listen(got.add);
+      expect(salon.events.hasSubscribers(HubTopic.player), isFalse);
+      final r = await client.call(
+          EventCommands.subscribe, {'topics': [HubTopic.player, 'inventado']});
+      expect(r['ok'], isTrue);
+      expect((r['r'] as Map)['topics'], [HubTopic.player]);
+
+      await until(() => got.isNotEmpty);
+      expect(got.single['ev'], HubTopic.player);
+      expect(got.single['d'], isEmpty, reason: 'nada sonando');
+
+      salon.host.playing =
+          HandoffReply(HandoffCode.playing, ref: _movie('9'), posMs: 1000);
+      await until(() => got.length == 2);
+      final d = got.last['d'] as Map;
+      expect(d['code'], HandoffCode.playing);
+      expect((d['ref'] as Map)['id'], '9');
+      expect(d['pos'], 1000);
+
+      // Sin cambios no se repite.
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(got, hasLength(2));
+
+      await client.close();
+      await until(() => !salon.events.hasSubscribers(HubTopic.player));
+    });
+
+    test('una visita no puede suscribirse', () async {
+      salon.role = CommandRole.guest;
+      final client = dormitorio.client();
+      await client.connect(salon.asDevice);
+      await client.pair('111111');
+      final r = await client
+          .call(EventCommands.subscribe, {'topics': [HubTopic.player]});
+      expect(r['ok'], isFalse);
+      expect(r['e'], CommandError.forbidden);
+      expect(salon.events.hasSubscribers(HubTopic.player), isFalse);
+      await client.close();
     });
   });
 

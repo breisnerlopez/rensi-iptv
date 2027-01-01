@@ -22,6 +22,7 @@ import '../../services/cast/cast_trust_store.dart';
 import '../../services/cast/handoff_client.dart';
 import '../../services/cast/phone_sender_service.dart';
 import '../../services/player_state.dart';
+import '../../utils/responsive_helper.dart';
 import '../tv/tv_pin_pad.dart';
 import 'cast_flow.dart' show CastPinField;
 import 'cast_receiver_runtime.dart';
@@ -130,6 +131,7 @@ Future<HandoffIdentity> handoffIdentity() async {
     name: name,
     deviceId: await UserPreferences.getCastDeviceId(),
     source: handoffSourceOf(AppState.currentPlaylist),
+    tv: ResponsiveHelper.isTelevisionDevice,
   );
 }
 

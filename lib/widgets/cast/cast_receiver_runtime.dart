@@ -29,6 +29,9 @@ import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_events.dart';
 import '../../services/cast/cast_handoff.dart';
 import '../../services/commands/app_commands.dart';
+import '../../services/commands/areas/event_commands.dart';
+import '../../services/local_hub/hub_events.dart';
+import '../../services/local_hub/hub_sessions.dart';
 import '../../services/commands/areas/handoff_commands.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../l10n/app_localizations.dart';
@@ -98,36 +101,8 @@ Future<void> maybePersistStandaloneCreds(CastLoadRequest req) async {
   );
 }
 
-/// Un teléfono emparejado con esta TV.
-class TrustedPhone {
-  final String token;
-  final DateTime pairedAt;
-  final String name;
-  final String deviceId;
-  const TrustedPhone(
-      {required this.token,
-      required this.pairedAt,
-      this.name = '',
-      this.deviceId = ''});
-
-  Map<String, dynamic> toJson() => {
-        't': token,
-        'iat': pairedAt.millisecondsSinceEpoch,
-        if (name.isNotEmpty) 'name': name,
-        if (deviceId.isNotEmpty) 'did': deviceId,
-      };
-
-  static TrustedPhone? fromJson(Map<String, dynamic> j) {
-    final t = wireString(j['t']);
-    if (t.isEmpty) return null;
-    return TrustedPhone(
-      token: t,
-      pairedAt: DateTime.fromMillisecondsSinceEpoch(wireInt(j['iat'])),
-      name: wireString(j['name']),
-      deviceId: wireString(j['did']),
-    );
-  }
-}
+/// Un aparato con pase en esta TV (teléfono, otra TV, navegador).
+typedef TrustedPhone = HubSession;
 
 class CastReceiverRuntime extends ChangeNotifier {
   CastReceiverRuntime({
@@ -158,6 +133,29 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   final AppCommands _commands;
 
+  /// Avisos en tiempo real a quien se suscribe, por la puerta que sea.
+  HubEvents get _events => _commands.events;
+  HubEvents get events => _events;
+  PlayerFeed? _feed;
+
+  /// Lo que se ve ahora, contado para [c]: lo mismo que `player.now` más el
+  /// estado del motor. Vacío si no hay nada que contar.
+  Future<Map<String, dynamic>?> _playerSnapshot(CommandContext c) async {
+    if (!handoffOn) return null;
+    final now = await _handoffHost.nowPlaying(c.urlKey ?? (_) => '');
+    if (now == null) return null;
+    final state = PlayerState.activePlayer?.state;
+    return {
+      ...now.toJson(),
+      if (state != null) ...{
+        'dur': state.duration.inMilliseconds,
+        'playing': state.playing,
+        'buffering': state.buffering,
+        'rate': state.rate,
+      },
+    };
+  }
+
   /// Qué hace este aparato con un relevo de otro (handoff_host.dart).
   final HandoffHost? _handoffHostOverride;
   late final HandoffHost _handoffHost = _handoffHostOverride ??
@@ -175,6 +173,14 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// sin reiniciar nada.
   SharedPreferences? _prefs;
   bool get handoffOn => _prefs?.getBool('cast_handoff') ?? false;
+
+  /// «Conectar el móvil»: la app del teléfono maneja esta TV. Nace apagado.
+  bool get companionOn => _prefs?.getBool('companion_control') ?? false;
+
+  /// Áreas de órdenes que se apuntan al arrancar el receptor, además de las de
+  /// la base. Cada cara añade la suya antes de `ensureStarted`:
+  /// `CastReceiverRuntime.areas.add(CommandArea(names, () => [...]))`.
+  static final List<CommandArea> areas = [];
   final CastReceiverBackground background;
 
   /// Direcciones de la red local en las que escuchar; vacío = no hay red. Sin
@@ -201,7 +207,12 @@ class CastReceiverRuntime extends ChangeNotifier {
   PlayerWidgetCastPort? _port;
   CastReceiverSession? _session;
   final List<StreamSubscription<Object?>> _subs = [];
-  final List<TrustedPhone> _trusted = [];
+  /// Los pases de este aparato: una sola lista para todas las caras.
+  late final HubSessions _sessions = HubSessions(
+    onChanged: _saveTrusted,
+    onRevoked: (token) => _service?.revokeToken(token),
+  );
+  HubSessions get sessions => _sessions;
   List<Playlist> _playlists = const [];
 
   ReceiverStatus _status = ReceiverStatus.error;
@@ -224,7 +235,7 @@ class CastReceiverRuntime extends ChangeNotifier {
   String get pin => _service?.pin ?? '';
   int get port => _service?.port ?? 0;
   CastReceiverSession? get session => _session;
-  List<TrustedPhone> get trustedPhones => List.unmodifiable(_trusted);
+  List<TrustedPhone> get trustedPhones => _sessions.all;
 
   void _setStatus(ReceiverStatus s) {
     _status = s;
@@ -291,7 +302,7 @@ class CastReceiverRuntime extends ChangeNotifier {
         tokensLoadedOk = true;
       } catch (_) {/* sin confianza guardada: se pedirá el código */}
       if (shouldWipeStandaloneOnBoot(
-          tokensLoadedOk: tokensLoadedOk, tokensEmpty: _trusted.isEmpty)) {
+          tokensLoadedOk: tokensLoadedOk, tokensEmpty: _sessions.isEmpty)) {
         unawaited(_wipeStandaloneCreds());
       }
       await _reloadPlaylists();
@@ -310,10 +321,9 @@ class CastReceiverRuntime extends ChangeNotifier {
         deviceName: _name,
         tls: tls,
         tvId: tvId,
-        knownTokens: [for (final p in _trusted) p.token],
+        knownTokens: _sessions.tokens.toList(),
         onIssueToken: (token) {
-          _trusted.add(TrustedPhone(token: token, pairedAt: DateTime.now()));
-          _saveTrusted();
+          _sessions.add(token);
           _syncBackground();
         },
         onPeerIdentified: _onIdentified,
@@ -322,7 +332,10 @@ class CastReceiverRuntime extends ChangeNotifier {
           name: _name,
           deviceId: tvId,
           // Apagado no se anuncia: el otro aparato ni lo intenta.
-          caps: {...port.caps, if (handoffOn) CastCap.commands},
+          caps: {
+            ...port.caps,
+            if (handoffOn || companionOn) CastCap.commands,
+          },
           trakt: CastTrakt.connected,
           session: session.info,
         ),
@@ -352,9 +365,13 @@ class CastReceiverRuntime extends ChangeNotifier {
             true,
       );
       _commands
-        ..unregister(HandoffCommands.names)
+        ..unregister([...HandoffCommands.names, ...EventCommands.names])
         ..registerAll(handoffCommands(_handoffHost,
-            enabled: () => handoffOn, unknownDevice: _unknownDevice));
+            enabled: () => handoffOn, unknownDevice: _unknownDevice))
+        ..registerAll(eventCommands(_events));
+      areas.forEach(_commands.install);
+      _feed?.dispose();
+      _feed = PlayerFeed(_events, _playerSnapshot);
       _port = port;
       _session = session;
       PlayerState.incognito.addListener(session.incognitoChanged);
@@ -448,7 +465,7 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// El servicio solo sirve a los teléfonos ya emparejados: sin ninguno, o con
   /// la recepción apagada, no lo hay. Para emparejar se abre Rensi en la TV.
   void _syncBackground() => unawaited(
-      _service != null && _trusted.isNotEmpty ? _keepAlive() : background.release());
+      _service != null && !_sessions.isEmpty ? _keepAlive() : background.release());
 
   /// Con otra app delante, Android congela las que no tienen un servicio así, y
   /// la TV dejaría de aparecer en los teléfonos.
@@ -506,6 +523,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       service.onHistorySync.listen(_onHistorySync),
       service.onConfig.listen(_onConfig),
       service.onCall.listen(_onCall),
+      service.onPeerGone.listen(_events.unsubscribe),
       session.onAsking.listen((asking) {
         final nav = _navigator();
         asking && nav != null
@@ -532,6 +550,8 @@ class CastReceiverRuntime extends ChangeNotifier {
       await s.cancel();
     }
     _subs.clear();
+    _feed?.dispose();
+    _feed = null;
     final session = _session, service = _service, port = _port;
     _session = null;
     _service = null;
@@ -606,19 +626,19 @@ class CastReceiverRuntime extends ChangeNotifier {
   Future<void> _loadTrusted() async {
     final raw = await _store.read(key: 'cast.tv.tokens');
     final list = raw == null ? const [] : jsonDecode(raw) as List;
-    _trusted
-      ..clear()
-      ..addAll([
-        for (final e in list.whereType<Map>())
-          if (TrustedPhone.fromJson(Map<String, dynamic>.from(e))
-              case final TrustedPhone p)
-            p
-      ]);
+    final saved = [
+      for (final e in list.whereType<Map>())
+        if (HubSession.fromJson(Map<String, dynamic>.from(e))
+            case final HubSession p)
+          p
+    ];
     // Versiones anteriores daban siete días de confianza. Lo que ya había
     // caducado no debe revivir ahora que dura hasta «Olvidar».
-    if (await _store.read(key: _trustVersionKey) != null) return;
+    if (await _store.read(key: _trustVersionKey) != null) {
+      return _sessions.load(saved);
+    }
     final limit = DateTime.now().subtract(const Duration(days: 7));
-    _trusted.removeWhere((p) => p.pairedAt.isBefore(limit));
+    _sessions.load(saved.where((p) => !p.pairedAt.isBefore(limit)));
     await _store.write(key: _trustVersionKey, value: '2');
     _saveTrusted();
   }
@@ -629,45 +649,18 @@ class CastReceiverRuntime extends ChangeNotifier {
     unawaited(_store
         .write(
             key: 'cast.tv.tokens',
-            value: jsonEncode([for (final p in _trusted) p.toJson()]))
+            value: jsonEncode([for (final p in _sessions.all) p.toJson()]))
         .catchError((_) {}));
     notifyListeners();
   }
 
-  void _onIdentified(String token, CastHello hello) {
-    final i = _trusted.indexWhere((p) => p.token == token);
-    if (i < 0) return;
-    final p = _trusted[i];
-    // Un teléfono que volvió a emparejarse deja atrás su token anterior.
-    // Solo al estrenar el suyo: el id lo declara él, y uno ya emparejado podría
-    // dar el de otro para echarlo.
-    final retired = p.deviceId.isNotEmpty
-        ? const <TrustedPhone>[]
-        : [
-            for (final o in _trusted)
-              if (o.token != token &&
-                  o.deviceId.isNotEmpty &&
-                  o.deviceId == hello.deviceId)
-                o
-          ];
-    for (final o in retired) {
-      _trusted.remove(o);
-      _service?.revokeToken(o.token);
-    }
-    _trusted[_trusted.indexOf(p)] = TrustedPhone(
-        token: token,
-        pairedAt: p.pairedAt,
-        name: hello.name,
-        deviceId: hello.deviceId);
-    _saveTrusted();
-  }
+  void _onIdentified(String token, CastHello hello) =>
+      _sessions.identify(token, name: hello.name, deviceId: hello.deviceId);
 
   Future<void> forget(TrustedPhone phone) async {
-    _trusted.removeWhere((p) => p.token == phone.token);
-    _service?.revokeToken(phone.token);
-    _saveTrusted();
+    _sessions.revoke(phone.token);
     _syncBackground();
-    if (_trusted.isEmpty) await _wipeStandaloneCreds();
+    if (_sessions.isEmpty) await _wipeStandaloneCreds();
   }
 
   Future<void> forgetAll() async {
@@ -712,7 +705,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       _pin = CastPinPresenter()
         ..show(nav, code,
             compact: compact,
-            onManage: _trusted.isEmpty
+            onManage: _sessions.isEmpty
                 ? null
                 : () => openCastReceiverScreen(nav, this),
             onClosed: () {
@@ -798,6 +791,11 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// Un aparato emparejado pide una orden por el canal cifrado. Ya viene
   /// autenticada (cast_receiver_server.dart); aquí se decide con qué papel.
   Future<void> _onCall(CastCallEvent e) async {
+    // El papel lo da el pase con el que entró, no lo que diga el mensaje.
+    final session = _sessions.find(e.peer.token);
+    if (session == null || !_sessions.touch(session.token)) {
+      return e.reply(const CommandResult.error(CommandError.forbidden).toJson());
+    }
     // De una en una las que abren: dos a la vez dejarían dos reproductores.
     final opens = e.name == HandoffCommands.open;
     if (opens && (_opening || _askingConfig)) {
@@ -810,11 +808,16 @@ class CastReceiverRuntime extends ChangeNotifier {
     try {
       final result = await _commands.dispatch(
         CommandContext(
-          role: CommandRole.device,
-          face: CommandFace.app,
+          role: session.role,
+          face: (e.peer.hello?.caps.contains(CastCap.isTv) ?? false)
+              ? CommandFace.tv
+              : session.face,
           deviceId: e.peer.hello?.deviceId ?? '',
           deviceName: e.peer.name,
           urlKey: e.urlKey,
+          connection: e.peer.socket,
+          send: (event, data) async =>
+              _service?.sendEvent(e.peer.socket, event, data),
         ),
         e.name,
         e.args,

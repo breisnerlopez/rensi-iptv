@@ -41,6 +41,33 @@ String _typeOf(ContentType t) => switch (t) {
 String handoffSourceOf(Playlist? playlist) =>
     castSourceKey(url: playlist?.url, username: playlist?.username);
 
+/// Por qué [item] no se puede enviar a otro aparato, para decirlo en vez de
+/// esconder la acción o fallar en silencio.
+enum HandoffBlocker {
+  /// Se puede.
+  none,
+
+  /// La lista se cargó de un archivo: no tiene un origen que otro aparato
+  /// pueda reconocer como «la misma lista».
+  listWithoutSource,
+
+  /// Solo existe aquí: grabación, descarga, archivo de Drive o repetición.
+  localOnly,
+}
+
+HandoffBlocker handoffBlockerOf(ContentItem item, {Playlist? playlist}) {
+  final list = playlist ?? AppState.currentPlaylist;
+  if (item.isCatchup || item.overrideUrl != null) {
+    return HandoffBlocker.localOnly;
+  }
+  if (list == null || handoffSourceOf(list).isEmpty) {
+    return HandoffBlocker.listWithoutSource;
+  }
+  return handoffDraftOf(item, playlist: list) == null
+      ? HandoffBlocker.localOnly
+      : HandoffBlocker.none;
+}
+
 /// [item] como referencia para otro aparato, o null si no se puede enviar: una
 /// grabación, una descarga, un archivo de Drive o una repetición, que solo
 /// existen aquí, o una lista sin origen que el otro pueda reconocer.
@@ -266,6 +293,31 @@ Future<HandoffResolved> resolveHandoff(
   }
 }
 
+/// Quién pinta los avisos del relevo. Lo implementan las pantallas
+/// (`lib/widgets/cast/handoff_notice.dart`) y se asigna en
+/// [AppHandoffHost.notices]; sin él, la tarjeta de siempre.
+abstract class HandoffNotices {
+  /// Se abrió aquí algo enviado por [from]. [undo] lo cierra y vuelve a lo
+  /// que había.
+  void received({
+    required String from,
+    required String title,
+    required bool live,
+    required Future<void> Function() undo,
+  });
+
+  /// Lo de aquí lo sigue [to] y aquí se ha cerrado. [keepHere] lo reabre aquí
+  /// donde iba.
+  void movedAway({
+    required String to,
+    required String title,
+    required Future<void> Function() keepHere,
+  });
+
+  /// [from] envió algo protegido: se está pidiendo el PIN parental aquí.
+  void pinAsked({required String from, required String title});
+}
+
 class AppHandoffHost implements HandoffHost {
   AppHandoffHost({
     NavigatorState? Function()? navigator,
@@ -275,6 +327,9 @@ class AppHandoffHost implements HandoffHost {
   }) : _navigator = navigator ?? (() => appNavigatorKey.currentState);
 
   static AppHandoffHost instance = AppHandoffHost();
+
+  /// Presentador de avisos de las pantallas. Null = la tarjeta de siempre.
+  static HandoffNotices? notices;
 
   final NavigatorState? Function() _navigator;
   final HandoffCatalog catalog;
@@ -345,6 +400,7 @@ class AppHandoffHost implements HandoffHost {
   Future<void> _openAfterPin(NavigatorState nav, HandoffResolved r, int posMs,
       String from, _Snapshot? before) async {
     final item = r.item!;
+    if (from.isNotEmpty) notices?.pinAsked(from: from, title: item.name);
     if (!await parentalAllowsCategory(nav.context, r.categoryId)) return;
     if (!nav.mounted ||
         !await parentalAllowsChannel(nav.context, r.playlistId, item)) {
@@ -422,15 +478,44 @@ class AppHandoffHost implements HandoffHost {
     )) {
       return null;
     }
-    return HandoffReply(HandoffCode.playing, ref: ref, posMs: _position());
+    return HandoffReply(HandoffCode.playing,
+        ref: ref, posMs: _position(), state: _playState());
+  }
+
+  /// «Abriendo» hasta la primera imagen o el primer avance de verdad: quien
+  /// envía no suelta su conexión antes.
+  String _playState() {
+    final state = PlayerState.activePlayer?.state;
+    if (state == null) return HandoffReply.opening;
+    final started = (state.width ?? 0) > 0 || state.position > Duration.zero;
+    return started && !state.buffering
+        ? HandoffReply.nowPlaying
+        : HandoffReply.opening;
   }
 
   @override
   Future<void> release({String to = ''}) async {
     if (!PlayerState.isPlayerActive) return;
+    final before = await _snapshot();
     await _closePlayer();
     final context = _navigator()?.context;
     if (to.isEmpty || context == null || !context.mounted) return;
+    final shown = notices;
+    if (shown != null) {
+      return shown.movedAway(
+        to: to,
+        title: before?.item.name ?? '',
+        keepHere: () async {
+          final nav = _navigator();
+          if (before == null || nav == null || !nav.mounted) return;
+          _push(
+              nav,
+              HandoffResolved(HandoffCode.opened,
+                  item: before.item, queue: before.queue),
+              before.posMs);
+        },
+      );
+    }
     RensiToast.show(context, context.loc.env_moved_to(to),
         icon: RensiIcons.castOn);
   }
@@ -471,6 +556,25 @@ class AppHandoffHost implements HandoffHost {
   /// cierra lo recibido y vuelve a lo que había. Se va solo.
   void _notice(
       NavigatorState nav, String from, String title, _Snapshot? before) {
+    Future<void> undoIt() async {
+      await _closePlayer();
+      if (before == null || !nav.mounted) return;
+      _push(
+          nav,
+          HandoffResolved(HandoffCode.opened,
+              item: before.item, queue: before.queue),
+          before.posMs);
+    }
+
+    final shown = notices;
+    if (shown != null) {
+      return shown.received(
+        from: from,
+        title: title,
+        live: PlayerState.currentContent?.contentType == ContentType.liveStream,
+        undo: undoIt,
+      );
+    }
     _hideNotice();
     // Tras el fotograma en que entra el reproductor, para quedar encima.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -489,14 +593,7 @@ class AppHandoffHost implements HandoffHost {
           _noticeRoute = null;
           _noticeTimer?.cancel();
         }
-        if (undo != true) return;
-        await _closePlayer();
-        if (before == null || !nav.mounted) return;
-        _push(
-            nav,
-            HandoffResolved(HandoffCode.opened,
-                item: before.item, queue: before.queue),
-            before.posMs);
+        if (undo == true) await undoIt();
       }));
     });
     WidgetsBinding.instance.scheduleFrame();

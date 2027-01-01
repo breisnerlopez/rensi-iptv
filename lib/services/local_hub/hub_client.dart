@@ -19,8 +19,14 @@ class HubIdentity {
 
   /// Huella de la lista activa ([castSourceKey]).
   final String source;
+
+  /// Es una TV (y no un teléfono o una tableta).
+  final bool tv;
   const HubIdentity(
-      {required this.name, required this.deviceId, this.source = ''});
+      {required this.name,
+      required this.deviceId,
+      this.source = '',
+      this.tv = false});
 }
 
 /// Los tokens de los aparatos emparejados (CastTrustStore en la app).
@@ -90,6 +96,7 @@ class HubClient {
           name: identity.name,
           deviceId: identity.deviceId,
           source: identity.source,
+          caps: {if (identity.tv) CastCap.isTv},
         );
       try {
         final hosts = await castNumericHosts(device.hosts);
