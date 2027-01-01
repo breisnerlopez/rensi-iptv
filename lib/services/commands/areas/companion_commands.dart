@@ -25,6 +25,7 @@ export 'nav_commands.dart';
 export 'playback_commands.dart';
 export 'search_commands.dart';
 export 'text_commands.dart';
+export 'tv_only_screens.dart';
 
 /// Códigos propios del compañero (además de los de [CommandError]).
 abstract final class CompanionCode {
@@ -106,6 +107,7 @@ List<AppCommand> guarded(
           // Todo lo del compañero es «manejar»: un pase al que el dueño solo
           // dejó enviar o traer no escribe, ni busca, ni mueve nada.
           permission: c.permission ?? companionPermission,
+          yieldsToPrompts: c.yieldsToPrompts,
           enabled: enabled,
           run: (context, args) {
             if (locked?.call() ?? false) {

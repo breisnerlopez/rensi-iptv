@@ -14,7 +14,12 @@ import 'dart:async';
 import '../../cast/cast_handoff.dart' show HandoffCode;
 import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
+import '../tv_only_prompts.dart';
+import 'tv_only_screens.dart';
 import 'companion_commands.dart' show CompanionCode;
+
+export '../tv_only_prompts.dart';
+export 'tv_only_screens.dart';
 
 /// Qué teclado conviene en el móvil.
 enum RemoteTextKind { text, search, number, url }
@@ -95,83 +100,6 @@ class RemoteTextOffer {
   /// Lo enviado, para enseñarlo en la pregunta. Vacío si el campo es de una
   /// clave: una clave no se pinta ni para confirmarla.
   final String preview;
-}
-
-/// Preguntas que solo se contestan delante de la TV, con su mando («¿Recibir
-/// la configuración?», «¿Pegar lo enviado?», el PIN parental, un código).
-/// Mientras haya una, nadie de fuera pulsa teclas ni escribe: `busy`.
-///
-/// Dos maneras de declararla: [enter]/[leave] alrededor de la pregunta, o una
-/// comprobación en [checks] (la app añade «hay un diálogo encima»).
-abstract final class TvOnlyPrompts {
-  static final Map<Object, ({String reason, bool screen, bool allowsText})>
-      _open = {};
-
-  /// Comprobaciones de la app: true = hay una pregunta en pantalla.
-  static final List<bool Function()> checks = [];
-
-  /// Las ventanas emergentes que SÍ se recorren desde fuera (las apunta
-  /// `RemoteNavigable`): paneles que ni conceden ni destruyen nada. Todo lo
-  /// emergente que no esté aquí es una pregunta.
-  static final Set<Object> navigable = {};
-
-  /// Empieza una pregunta ([reason], para el registro). Devuelve el asa con
-  /// la que cerrarla.
-  static Object enter(String reason) {
-    final handle = Object();
-    _open[handle] = (reason: reason, screen: false, allowsText: false);
-    return handle;
-  }
-
-  /// Una PANTALLA que solo se maneja delante de la TV (conectar el móvil,
-  /// control parental, alta de listas): mientras esté puesta, de fuera no
-  /// llega ninguna tecla salvo «atrás», que solo sirve para salir de ella.
-  /// [allowsText]: se puede escribir desde fuera en el campo que enfocó quien
-  /// está delante (un formulario), pero no enviarlo.
-  static Object enterScreen(String reason, {bool allowsText = false}) {
-    final handle = Object();
-    _open[handle] = (reason: reason, screen: true, allowsText: allowsText);
-    return handle;
-  }
-
-  static void leave(Object handle) => _open.remove(handle);
-
-  static bool get _checked {
-    for (final check in checks.toList()) {
-      try {
-        if (check()) return true;
-      } catch (_) {
-        // Si no se puede saber, se supone que sí: mejor negar una tecla.
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /// Hay una pregunta abierta o una pantalla solo de la TV puesta.
-  static bool get active => _open.isNotEmpty || _checked;
-
-  /// Una tecla de fuera no pasa. [back]: es «atrás», lo único que se deja
-  /// pasar en una pantalla solo de la TV (nunca en una pregunta).
-  static bool blocksKey({required bool back}) {
-    if (!back) return active;
-    return _open.values.any((e) => !e.screen) || _checked;
-  }
-
-  /// No se puede escribir desde fuera.
-  static bool get blocksText =>
-      _open.values.any((e) => !e.allowsText) || _checked;
-
-  /// Por qué está cerrado ahora (para pruebas y registro).
-  static List<String> get reasons =>
-      [for (final e in _open.values) e.reason];
-
-  /// Solo para pruebas.
-  static void reset() {
-    _open.clear();
-    checks.clear();
-    navigable.clear();
-  }
 }
 
 /// Los campos apuntados por las pantallas de la TV. Manda el último apuntado.
@@ -319,6 +247,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
       AppCommand(
         name: TextCommands.offer,
         roles: CommandRoles.everyone,
+        yieldsToPrompts: true,
         args: const {
           'value': CommandArg(ArgType.string, required: true),
         },
@@ -336,7 +265,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
             return const CommandResult.error(CommandError.bad);
           }
           // En un formulario solo de la TV sí: lo acepta quien está delante.
-          if (offering || TvOnlyPrompts.blocksText) {
+          if (offering || TvOnlyScreens.blocksText) {
             return const CommandResult.error(HandoffCode.busy);
           }
           offering = true;
@@ -384,6 +313,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
       AppCommand(
         name: TextCommands.set,
         roles: CommandRoles.everyone,
+        yieldsToPrompts: true,
         args: const {
           'value': CommandArg(ArgType.string, required: true),
         },
@@ -392,7 +322,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           if (t == null) {
             return const CommandResult.error(CompanionCode.noField);
           }
-          if (TvOnlyPrompts.blocksText) {
+          if (TvOnlyScreens.blocksText) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (t.secret && !_mayWriteSecret(c)) {
@@ -409,13 +339,14 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
       AppCommand(
         name: TextCommands.submit,
         roles: CommandRoles.everyone,
+        yieldsToPrompts: true,
         run: (c, _) {
           final t = current();
           final submit = t?.submit;
           if (t == null || submit == null) {
             return const CommandResult.error(CompanionCode.noField);
           }
-          if (TvOnlyPrompts.active) {
+          if (TvOnlyScreens.active) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (t.secret && !_mayWriteSecret(c)) {

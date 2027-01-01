@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/controllers/companion_tv_host.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/widgets/cast/handoff_host.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
@@ -475,6 +476,7 @@ void main() {
     });
     tearDown(() {
       TvOnlyPrompts.reset();
+      TvOnlyScreens.reset();
       RemoteTextTargets.reset();
     });
 
@@ -628,11 +630,19 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('una hoja de opciones no es una pregunta: se recorre',
-        (tester) async {
+    testWidgets('una hoja sin marcar también es una pregunta; marcada con '
+        '`remoteNavigable`, se recorre', (tester) async {
       await home(tester);
       unawaited(showModalBottomSheet<void>(
           context: nav.context, builder: (_) => const Text('opciones')));
+      await tester.pumpAndSettle();
+      await refuses(tester, 'hoja sin marcar');
+      nav.pop();
+      await tester.pumpAndSettle();
+      unawaited(remoteNavigable(
+          nav.context,
+          () => showModalBottomSheet<void>(
+              context: nav.context, builder: (_) => const Text('ordenar'))));
       await tester.pumpAndSettle();
       expect(tvDialogOnTop(nav), isFalse);
       expect(
@@ -641,6 +651,7 @@ void main() {
           isNot(HandoffCode.busy));
       nav.pop();
       await tester.pumpAndSettle();
+      expect(TvOnlyScreens.navigable, isEmpty);
     });
   });
 
@@ -767,9 +778,8 @@ void main() {
       expect(await shared.episodes(ShowKey('comun', source), session: 'movil'),
           anyOf(isNull, isEmpty));
       expect(counted, ['comun']);
-      // Diez aparatos por cada puerta, todas series distintas: 6 por minuto
-      // entre las dos áreas, no 6 cada una.
-      var limited = 0;
+      // Diez aparatos por el relevo, todas series distintas: el tope entre
+      // todos (6 por minuto) se gasta ahí…
       final codes = <String>[];
       for (var i = 0; i < 10; i++) {
         codes.add(await relay.open(
@@ -781,16 +791,16 @@ void main() {
             posMs: 0,
             urlKey: key,
             from: 'tele-$i'));
-        try {
-          await shared.episodes(ShowKey('buscar-$i', source),
-              session: 'movil-$i');
-        } on ProviderLimited {
-          limited++;
-        }
       }
       expect(counted, hasLength(6));
-      expect(limited, greaterThanOrEqualTo(7));
       expect(codes, contains(CommandError.rate));
+      // …y la búsqueda de la cara app, que es OTRA área y otro aparato, ya no
+      // puede hacer preguntar: son 6 de la TV entera, no 6 cada una.
+      await expectLater(
+          shared.episodes(ShowKey('series_1_series_1', source),
+              session: 'movil-nuevo'),
+          throwsA(isA<ProviderLimited>()));
+      expect(counted, hasLength(6));
     });
 
     testWidgets('abrir fichas desde fuera: con tope, sin apilar y sin tapar '
@@ -810,15 +820,8 @@ void main() {
       Future<String> detail(CatalogKey k, {String session = 'web:'}) async =>
           (await tester.runAsync(
               () => host.showDetail(k, key, session: session)))!;
-      int depth() {
-        var n = 0;
-        nav.popUntil((r) {
-          n++;
-          return true;
-        });
-        // popUntil con true solo mira la de arriba: se cuenta por canPop.
-        return nav.canPop() ? 2 : 1;
-      }
+      // Una ruta encima de la de inicio, o ninguna.
+      int depth() => nav.canPop() ? 2 : 1;
 
       final source = (await tester.runAsync(() => search.search('breaking',
               type: CatalogEntry.show, offset: 0, limit: 1, urlKey: key)))!
@@ -862,6 +865,18 @@ void main() {
       expect(await detail(CatalogKey.ref(movie.ref!)), HandoffCode.busy);
       nav.pop();
       await tester.pump(const Duration(seconds: 1));
+      // Sin apilar: la segunda ficha abierta desde fuera sustituye a la
+      // primera si sigue encima.
+      for (var i = 0; i < 2; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 1600)));
+        expect(await detail(CatalogKey.ref(movie.ref!)), SearchCommands.opened);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(depth(), 2);
+      }
+      nav.pop();
+      await tester.pump(const Duration(seconds: 1));
+      expect(depth(), 1, reason: 'había una sola ficha, no dos apiladas');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });

@@ -9,7 +9,6 @@
 import '../../cast/cast_handoff.dart';
 import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
-import '../provider_gate.dart';
 import 'companion_commands.dart';
 
 export '../provider_gate.dart';
@@ -175,12 +174,13 @@ List<AppCommand> searchCommands(SearchHost host) {
       AppCommand(
         name: SearchCommands.detail,
         roles: CommandRoles.members,
+        yieldsToPrompts: true,
         args: CatalogKey.args,
         run: (c, a) async {
           final key = CatalogKey.fromArgs(a);
           if (key == null) return const CommandResult.error(CommandError.bad);
           // Lo que la TV pregunta al que está delante no se tapa con una ficha.
-          if (TvOnlyPrompts.active) {
+          if (TvOnlyScreens.active) {
             return const CommandResult.error(HandoffCode.busy);
           }
           final code = await host.showDetail(key, urlKeyOf(c),

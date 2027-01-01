@@ -28,6 +28,7 @@ void main() {
   tearDown(() {
     RemoteTextTargets.reset();
     TvOnlyPrompts.reset();
+    TvOnlyScreens.reset();
   });
 
   Future<CommandResult> call(String name,
@@ -341,7 +342,7 @@ void main() {
 
       test('pantalla solo de la TV: ninguna tecla salvo «atrás», ni texto',
           () async {
-        final screen = TvOnlyPrompts.enterScreen('conectar-movil');
+        final screen = TvOnlyScreens.enter('conectar-movil');
         for (final key in NavCommands.keys.difference({NavCommands.back})) {
           expect((await call(NavCommands.key, {'key': key})).error,
               HandoffCode.busy,
@@ -367,13 +368,13 @@ void main() {
         expect((await call(NavCommands.key, {'key': 'back'})).error,
             HandoffCode.busy);
         TvOnlyPrompts.leave(asking);
-        TvOnlyPrompts.leave(screen);
+        TvOnlyScreens.leave(screen);
         expect((await call(NavCommands.key, {'key': 'ok'})).ok, isTrue);
       });
 
       test('formulario de lista: se escribe en el campo enfocado, pero ni '
           'moverse ni enviarlo', () async {
-        final form = TvOnlyPrompts.enterScreen('listas:alta', allowsText: true);
+        final form = TvOnlyScreens.enter('listas:alta', allowsText: true);
         expect((await call(TextCommands.set, {'value': 'mi lista'})).ok, isTrue);
         expect(tv.field!.value, 'mi lista');
         expect((await call(TextCommands.submit)).error, HandoffCode.busy);
@@ -384,15 +385,15 @@ void main() {
               reason: key);
         }
         // Otra pantalla solo de la TV encima (sin texto) manda.
-        final other = TvOnlyPrompts.enterScreen('parental');
+        final other = TvOnlyScreens.enter('parental');
         expect((await call(TextCommands.set, {'value': 'x'})).error,
             HandoffCode.busy);
-        TvOnlyPrompts.leave(other);
+        TvOnlyScreens.leave(other);
         // Y una comprobación de la app (un diálogo) también.
         TvOnlyPrompts.checks.add(() => true);
         expect((await call(TextCommands.set, {'value': 'x'})).error,
             HandoffCode.busy);
-        TvOnlyPrompts.leave(form);
+        TvOnlyScreens.leave(form);
       });
 
       test('una comprobación de la app vale igual, y si falla se niega',

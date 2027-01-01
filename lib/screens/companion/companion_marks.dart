@@ -14,16 +14,22 @@
 // `test/screens/companion/remote_popups_guard_test.dart` enumera todas las
 // ventanas emergentes de `lib/` y exige una decisión para cada una.
 //
-// El registro es uno solo: `TvOnlyPrompts` (`text_commands.dart`).
+// El registro es `TvOnlyScreens` (`tv_only_screens.dart`); el de las preguntas,
+// `TvOnlyPrompts`, es de la base.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../services/commands/areas/text_commands.dart' show TvOnlyPrompts;
+import '../../services/commands/areas/tv_only_screens.dart';
 
-/// Pantalla que solo se maneja delante de la TV. Mientras esté montada (y
-/// también con lo que se abra encima desde ella), las teclas de fuera
+/// Pantalla que solo se maneja delante de la TV. Mientras SE VEA (también con
+/// un diálogo o un panel abierto encima desde ella), las teclas de fuera
 /// contestan `busy`, salvo «atrás», que solo sirve para salir.
+///
+/// Cuenta lo que se ve, no lo montado: una sección que el armazón deja
+/// montada pero oculta, o una pantalla tapada por otra página, no cierra
+/// nada (se sabe por `Visibility`, lo oculto por el armazón, y por
+/// `TickerMode`, apagado bajo una página opaca y encendido bajo un emergente).
 class TvOnlyScreen extends StatefulWidget {
   const TvOnlyScreen({
     super.key,
@@ -62,14 +68,19 @@ class _TvOnlyScreenState extends State<TvOnlyScreen> {
   /// contando hasta que esta pantalla vuelva a ser la de arriba.
   bool _held = false;
 
+  /// Se ve: ni oculta por el armazón ni tapada por otra página.
+  bool _shown = true;
+
+  void _sync() => _set(widget.whileFocused ? _focused || _held : true);
+
   void _set(bool on) {
-    on = on && widget.enabled;
+    on = on && widget.enabled && _shown;
     if (on == (_handle != null)) return;
     if (on) {
-      _handle = TvOnlyPrompts.enterScreen(widget.reason,
+      _handle = TvOnlyScreens.enter(widget.reason,
           allowsText: widget.allowsText);
     } else {
-      TvOnlyPrompts.leave(_handle!);
+      TvOnlyScreens.leave(_handle!);
       _handle = null;
     }
   }
@@ -84,15 +95,10 @@ class _TvOnlyScreenState extends State<TvOnlyScreen> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    if (!widget.whileFocused) _set(true);
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!widget.whileFocused) return;
+    _shown = TickerMode.of(context) && Visibility.of(context);
+    if (!widget.whileFocused) return _sync();
     if (_covered) {
       // Algo se abre encima con el foco dentro: se retiene desde ya, sin
       // esperar a que el foco salte a lo nuevo.
@@ -109,12 +115,12 @@ class _TvOnlyScreenState extends State<TvOnlyScreen> {
     if (old.reason != widget.reason || old.allowsText != widget.allowsText) {
       _set(false);
     }
-    _set(widget.whileFocused ? _focused || _held : true);
+    _sync();
   }
 
   @override
   void dispose() {
-    if (_handle != null) TvOnlyPrompts.leave(_handle!);
+    if (_handle != null) TvOnlyScreens.leave(_handle!);
     _handle = null;
     super.dispose();
   }
@@ -163,7 +169,7 @@ Future<T> remoteNavigable<T>(BuildContext context, Future<T> Function() open) {
     final top = _topOf(nav);
     if (top is PopupRoute && !identical(top, before)) {
       marked = top;
-      TvOnlyPrompts.navigable.add(top);
+      TvOnlyScreens.navigable.add(top);
     }
   }
 
@@ -173,7 +179,7 @@ Future<T> remoteNavigable<T>(BuildContext context, Future<T> Function() open) {
   void forget() {
     closed = true;
     final route = marked;
-    if (route != null) TvOnlyPrompts.navigable.remove(route);
+    if (route != null) TvOnlyScreens.navigable.remove(route);
   }
 
   unawaited(future.then<void>((_) => forget(), onError: (_) => forget()));
@@ -201,12 +207,12 @@ class _RemoteNavigableState extends State<RemoteNavigable> {
     if (identical(route, _route)) return;
     _forget();
     _route = route;
-    if (route != null) TvOnlyPrompts.navigable.add(route);
+    if (route != null) TvOnlyScreens.navigable.add(route);
   }
 
   void _forget() {
     final route = _route;
-    if (route != null) TvOnlyPrompts.navigable.remove(route);
+    if (route != null) TvOnlyScreens.navigable.remove(route);
     _route = null;
   }
 

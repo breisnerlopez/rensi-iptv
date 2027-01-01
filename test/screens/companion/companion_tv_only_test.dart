@@ -13,7 +13,6 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/screens/playlist_access_gate.dart';
 import 'package:rensi_iptv/screens/playlist_type_screen.dart';
-import 'package:rensi_iptv/screens/settings/registry/settings_category.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
 import 'package:rensi_iptv/screens/settings/tv/tv_settings_screen.dart';
 import 'package:rensi_iptv/services/commands/areas/text_commands.dart';
@@ -25,16 +24,24 @@ NavigatorState navOf(WidgetTester tester) =>
 
 /// Lo que contestaría una tecla de fuera ahora mismo (true = `busy`).
 bool keyBlocked(WidgetTester tester, {bool back = false}) =>
-    TvOnlyPrompts.blocksKey(back: back);
+    TvOnlyPrompts.active || TvOnlyScreens.blocksKey(back: back);
+
+/// Hay una pregunta o una pantalla solo de la TV: ni enviar ni abrir fichas.
+bool get closed => TvOnlyPrompts.active || TvOnlyScreens.active;
+
+/// `text.set` contestaría `busy`.
+bool get textBlocked => TvOnlyPrompts.active || TvOnlyScreens.blocksText;
 
 void main() {
   setUpAll(loadFonts);
   setUp(() async {
     await setUpHarness();
     TvOnlyPrompts.reset();
+    TvOnlyScreens.reset();
   });
   tearDown(() async {
     TvOnlyPrompts.reset();
+    TvOnlyScreens.reset();
     await tearDownHarness();
   });
 
@@ -48,13 +55,13 @@ void main() {
         (tester) async {
       await pumpTv(tester, const PlaylistTypeScreen());
       watchPopups(tester);
-      expect(TvOnlyPrompts.reasons, ['listas:alta']);
+      expect(TvOnlyScreens.reasons, ['listas:alta']);
       expect(keyBlocked(tester), isTrue);
       expect(keyBlocked(tester, back: true), isFalse);
-      expect(TvOnlyPrompts.blocksText, isFalse);
-      expect(TvOnlyPrompts.active, isTrue, reason: 'ni enviar ni abrir fichas');
+      expect(textBlocked, isFalse);
+      expect(closed, isTrue, reason: 'ni enviar ni abrir fichas');
       await tester.pumpWidget(const SizedBox());
-      expect(TvOnlyPrompts.reasons, isEmpty, reason: 'al salir se suelta');
+      expect(TvOnlyScreens.reasons, isEmpty, reason: 'al salir se suelta');
     });
 
     for (final type in [PlaylistType.xtream, PlaylistType.m3u]) {
@@ -70,13 +77,13 @@ void main() {
         );
         await pumpTv(tester, playlistEditor(list));
         watchPopups(tester);
-        expect(TvOnlyPrompts.reasons, ['listas:editar']);
+        expect(TvOnlyScreens.reasons, ['listas:editar']);
         expect(keyBlocked(tester), isTrue);
         expect(keyBlocked(tester, back: true), isFalse);
-        expect(TvOnlyPrompts.blocksText, isFalse);
+        expect(textBlocked, isFalse);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 1));
-        expect(TvOnlyPrompts.reasons, isEmpty);
+        expect(TvOnlyScreens.reasons, isEmpty);
       });
     }
 
@@ -90,17 +97,17 @@ void main() {
         // En el índice, pasando por encima del apartado: aún se recorre.
         await up(tester, times: 14);
         await downTo(tester, category.title(loc));
-        expect(TvOnlyPrompts.active, isFalse,
+        expect(closed, isFalse,
             reason: 'pasar por el índice no atrapa');
         await right(tester);
-        expect(TvOnlyPrompts.reasons, ['ajustes:${category.name}']);
+        expect(TvOnlyScreens.reasons, ['ajustes:${category.name}']);
         expect(keyBlocked(tester), isTrue);
         expect(keyBlocked(tester, back: true), isFalse);
-        expect(TvOnlyPrompts.blocksText, isTrue,
+        expect(textBlocked, isTrue,
             reason: 'aquí tampoco se escribe desde fuera');
         // De vuelta al índice se suelta.
         await left(tester);
-        expect(TvOnlyPrompts.active, isFalse);
+        expect(closed, isFalse);
       });
     }
 
@@ -110,7 +117,55 @@ void main() {
       await pumpTv(tester, const SettingsScreen());
       watchPopups(tester);
       await enterSection(tester, SettingsCategory.playback.title(loc));
-      expect(TvOnlyPrompts.active, isFalse);
+      expect(closed, isFalse);
+    });
+
+    testWidgets('cuenta lo que se ve, no lo montado: oculta por el armazón '
+        'o tapada por otra página no cierra nada; bajo un diálogo, sí',
+        (tester) async {
+      final tab = ValueNotifier(0);
+      addTearDown(tab.dispose);
+      await pumpScreen(
+          tester,
+          ValueListenableBuilder<int>(
+            valueListenable: tab,
+            builder: (_, i, __) => IndexedStack(index: i, children: const [
+              TvOnlyScreen(
+                  reason: 'conectar-movil',
+                  child: Scaffold(body: Text('conectar'))),
+              Scaffold(body: Text('inicio')),
+            ]),
+          ));
+      watchPopups(tester);
+      expect(TvOnlyScreens.reasons, ['conectar-movil']);
+      // El armazón cambia de sección y la deja montada.
+      tab.value = 1;
+      await tester.pump();
+      expect(find.text('conectar', skipOffstage: false), findsOneWidget);
+      expect(closed, isFalse, reason: 'montada pero oculta: no cierra la app');
+      tab.value = 0;
+      await tester.pump();
+      expect(TvOnlyScreens.reasons, ['conectar-movil']);
+      // Un diálogo abierto desde ella: sigue siendo solo de la TV.
+      final context = tester.element(find.text('conectar'));
+      unawaited(showRensiDialog<bool>(context,
+          title: '¿Olvidar este teléfono?',
+          actions: const [RensiDialogAction(label: 'Olvidar', value: true)]));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(TvOnlyScreens.reasons, ['conectar-movil']);
+      expect(keyBlocked(tester, back: true), isTrue);
+      navOf(tester).pop();
+      await tester.pump(const Duration(seconds: 1));
+      // Otra página encima (el reproductor, una ficha): ya no se ve.
+      unawaited(navOf(tester).push(MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('otra página')))));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(closed, isFalse, reason: 'tapada por otra página');
+      navOf(tester).pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(TvOnlyScreens.reasons, ['conectar-movil']);
     });
 
     testWidgets('marca con foco: sigue contando mientras hay algo abierto '
@@ -138,10 +193,10 @@ void main() {
           ));
       outside.requestFocus();
       await tester.pump();
-      expect(TvOnlyPrompts.active, isFalse);
+      expect(closed, isFalse);
       inside.requestFocus();
       await tester.pump();
-      expect(TvOnlyPrompts.reasons, ['parental']);
+      expect(TvOnlyScreens.reasons, ['parental']);
       // Quien está delante abre un selector (de los que sí se recorren).
       final context = tester.element(find.text('dentro'));
       unawaited(remoteNavigable(
@@ -151,14 +206,14 @@ void main() {
               options: const [(1, 'Siempre'), (2, 'Nunca')],
               current: 1)));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(TvOnlyPrompts.reasons, ['parental'],
+      expect(TvOnlyScreens.reasons, ['parental'],
           reason: 'el selector de un apartado solo-TV no se maneja desde fuera');
       navOf(tester).pop();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(TvOnlyPrompts.reasons, ['parental']);
+      expect(TvOnlyScreens.reasons, ['parental']);
       outside.requestFocus();
       await tester.pump();
-      expect(TvOnlyPrompts.active, isFalse);
+      expect(closed, isFalse);
     });
   });
 
@@ -175,8 +230,8 @@ void main() {
     Future<void> close(WidgetTester tester) async {
       navOf(tester).pop();
       await tester.pump(const Duration(seconds: 1));
-      expect(TvOnlyPrompts.navigable, isEmpty, reason: 'al cerrar se olvida');
-      expect(TvOnlyPrompts.active, isFalse);
+      expect(TvOnlyScreens.navigable, isEmpty, reason: 'al cerrar se olvida');
+      expect(closed, isFalse);
     }
 
     const options = [(1, 'Hoy'), (2, 'Mañana')];
@@ -213,7 +268,7 @@ void main() {
 
         unawaited(remoteNavigable(context, open));
         await tester.pump(const Duration(milliseconds: 600));
-        expect(TvOnlyPrompts.navigable, hasLength(1));
+        expect(TvOnlyScreens.navigable, hasLength(1));
         expect(keyBlocked(tester), isFalse, reason: 'marcada');
         await close(tester);
       });

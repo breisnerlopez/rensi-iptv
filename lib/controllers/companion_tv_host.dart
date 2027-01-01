@@ -22,7 +22,6 @@ import '../repositories/favorites_repository.dart';
 import '../repositories/search_repository.dart';
 import '../services/app_lock.dart';
 import '../services/app_navigator.dart';
-import '../services/app_state.dart';
 import '../services/cast/cast_handoff.dart';
 import '../services/cast/cast_privacy.dart';
 import '../services/commands/app_commands.dart';
@@ -229,7 +228,7 @@ bool tvDialogOnTop([NavigatorState? navigator]) {
     top = r;
     return true;
   });
-  return top is PopupRoute && !TvOnlyPrompts.navigable.contains(top);
+  return top is PopupRoute && !TvOnlyScreens.navigable.contains(top);
 }
 
 // ── Teclas ──────────────────────────────────────────────────────────────────
@@ -493,6 +492,9 @@ class AppSearchHost implements SearchHost {
 
   /// La ficha que se abrió desde fuera la última vez, mientras siga encima.
   Route<Object?>? _remoteDetail;
+
+  /// La apertura en curso (hasta que su ficha se cierre).
+  Object? _opening;
   DateTime _lastDetail = DateTime.fromMillisecondsSinceEpoch(0);
 
   static Route<Object?>? _top(NavigatorState nav) {
@@ -550,12 +552,28 @@ class AppSearchHost implements SearchHost {
     }
     _remoteDetail = null;
     final under = _top(nav);
+    final opening = _opening = Object();
     // Si pide el PIN, se escribe aquí, delante de la TV; el móvil no espera.
-    unawaited(navigateByContentType(nav.context, item));
-    final opened = _top(nav);
-    if (!identical(opened, under) && opened is! PopupRoute) {
-      _remoteDetail = opened;
+    // El futuro acaba cuando la ficha se cierra.
+    unawaited(navigateByContentType(nav.context, item).whenComplete(() {
+      if (!identical(_opening, opening)) return;
+      _opening = null;
+      _remoteDetail = null;
+    }).catchError((Object _) {}));
+    // La ficha entra un instante después (o tras el PIN): se apunta cuando
+    // aparece, para poder sustituirla.
+    var tries = 0;
+    void capture() {
+      if (!identical(_opening, opening) || !nav.mounted) return;
+      final top = _top(nav);
+      if (!identical(top, under) && top is PageRoute) {
+        _remoteDetail = top;
+        return;
+      }
+      if (++tries < 240) Timer(const Duration(milliseconds: 250), capture);
     }
+
+    scheduleMicrotask(capture);
     return asks ? CompanionCode.parental : SearchCommands.opened;
   }
 }
