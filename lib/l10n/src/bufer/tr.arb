@@ -1,5 +1,5 @@
 {
   "buf_live_title": "Canlı TV arabelleği",
-  "buf_live_hint": "Kanalları en fazla bu kadar gecikmeyle izlersiniz; karşılığında bağlantı kesintilerinde görüntü kaybolmaz. 30 veya 60 sn seçildiğinde, her kanal değişiminden sonra bu pay dolana kadar %4 daha yavaş oynatılır (60 sn için yaklaşık 20 dk).",
+  "buf_live_hint": "Duraklattığınızda veya geri sardığınızda ileride en fazla ne kadar yayın saklanacağı. Canlı izlerken pay, sağlayıcınızın kanal açılırken verdiği kadardır.",
   "buf_live_seconds": "{n} sn"
 }

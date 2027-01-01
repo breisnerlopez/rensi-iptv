@@ -13,6 +13,8 @@
   "res_save_hint": "When content won't open, saves and shows the first lines of what the provider answers, without user name, password or server.",
   "res_section": "Provider responses",
   "res_none": "No abnormal responses in this session",
+  "res_empty_live": "The provider answered with no content (channel not available right now).",
+  "res_empty": "The provider answered with no content (not available right now).",
   "@res_not_serving": {
     "placeholders": {
       "code": {

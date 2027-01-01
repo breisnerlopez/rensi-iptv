@@ -1,5 +1,5 @@
 {
   "buf_live_title": "Tampon de la TV en direct",
-  "buf_live_hint": "Les chaînes ont au plus ce retard ; en échange, les coupures de connexion ne font pas perdre l’image. Avec 30 ou 60 s, après chaque changement de chaîne la lecture ralentit de 4 % pour gagner cette marge (environ 20 min avec 60 s).",
+  "buf_live_hint": "Durée de direct gardée en avance quand vous mettez en pause ou revenez en arrière. En direct, la marge est celle que donne votre fournisseur à l’ouverture de la chaîne.",
   "buf_live_seconds": "{n} s"
 }

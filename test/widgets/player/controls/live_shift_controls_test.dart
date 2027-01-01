@@ -1,5 +1,6 @@
 // Retroceso en directo con el mando: cruceta, OK y ATRÁS.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/screens/help/remote_hints.dart';
@@ -239,33 +240,110 @@ void main() {
     await h.close();
   });
 
+  Future<void> focusChip(WidgetTester t, ControlsHarness h, String id) async {
+    for (var i = 0; i < h.c.optionIds.length && h.c.focusId != id; i++) {
+      await send(t, [right]);
+    }
+    expect(h.c.focusId, id);
+  }
+
   testWidgets('«Último canal» pasa a las fichas de OK (junto a «Canales»): '
-      'DERECHA ya no lo hace', (t) async {
+      'sin canal anterior lo dice y no cierra; con él, va y vuelve',
+      (t) async {
     final d = FakeControlsDelegate.live()..liveShift.value = shift();
     final h = await ControlsHarness.pump(t, d);
     final ids = h.c.optionIds;
     expect(ids.indexOf('last_channel'), ids.indexOf('channels') + 1);
+    final chip = find.byKey(const ValueKey('f:player:opt:last_channel'));
     await send(t, [ok]);
-    expect(find.text('Último canal'), findsOneWidget);
-    // Con la cruceta hasta la ficha, y OK.
-    for (var i = 0; i < ids.length && h.c.focusId != 'last_channel'; i++) {
-      await send(t, [right]);
-    }
+    // Rótulo corto y, debajo, a dónde vuelve: aún a ningún sitio.
+    expect(find.descendant(of: chip, matching: find.text('Anterior')),
+        findsOneWidget);
+    expect(find.descendant(of: chip, matching: find.text('—')), findsOneWidget);
+    await focusChip(t, h, 'last_channel');
+    d.log.clear();
+    await send(t, [ok]);
+    await t.pump();
+    expect(find.text('Aún no has visto otro canal'), findsOneWidget);
+    expect(h.c.layer, TvPlayerLayer.options, reason: 'las fichas siguen');
+    expect(d.log.where((l) => l.startsWith('index')), isEmpty);
+    await t.pump(s(4));
+
+    // Ya se vio otro canal: la ficha dice cuál y OK va a él, a la primera.
+    final from = d.snapshot.value.queueIndex;
+    final to = from == 2 ? 3 : 2;
+    d.previousIndex = to;
+    d.push();
+    await t.pump();
+    final title = d.queueEntryAt(to)!.title;
+    expect(find.descendant(of: chip, matching: find.textContaining(title.substring(0, 5))),
+        findsOneWidget);
     expect(h.c.focusId, 'last_channel');
     d.log.clear();
     await send(t, [ok]);
     await t.pump(s(1));
+    expect(d.log, contains('index $to'));
     expect(h.c.layer, isNot(TvPlayerLayer.options));
-    // Aún no se ha visto otro canal: lo dice; con uno visto, va a él.
-    expect(find.text('Aún no has visto otro canal'), findsOneWidget);
-    await t.pump(s(4));
+    expect(d.snapshot.value.queueIndex, to);
+    // Y de vuelta, otra vez a la primera.
+    d.previousIndex = from;
+    d.push();
+    await t.pump(s(8));
+    await send(t, [ok]);
+    await focusChip(t, h, 'last_channel');
+    d.log.clear();
+    await send(t, [ok]);
+    await t.pump(s(1));
+    expect(d.log, contains('index $from'));
     // Una tecla con «último canal» puesto a mano en «Mando» sigue yendo.
+    d.previousIndex = to;
+    d.push();
+    await t.pump(s(8));
+    d.log.clear();
     h.c.run(PlayerAction.lastChannel);
-    await t.pump();
-    expect(find.text('Aún no has visto otro canal'), findsOneWidget);
-    await t.pump(s(4));
+    await t.pump(s(1));
+    expect(d.log, contains('index $to'));
+    await t.pump(s(8));
     await h.close();
   });
+
+  for (final lang in ['es', 'en', 'fr', 'de', 'pt', 'ru', 'tr', 'ar', 'hi', 'zh']) {
+    testWidgets('las ocho fichas del directo caben sin cortar su rótulo ($lang, '
+        '960 dp)', (t) async {
+      final d = FakeControlsDelegate.live()..liveShift.value = shift();
+      final h = await ControlsHarness.pump(t, d, locale: Locale(lang));
+      await send(t, [ok]);
+      expect(h.c.layer, TvPlayerLayer.options);
+      expect(h.c.optionIds, hasLength(8));
+      expect(h.c.optionIds, contains('last_channel'));
+      expect(t.takeException(), isNull);
+      final cut = <String>[];
+      for (final id in h.c.optionIds) {
+        final chip = find.byKey(ValueKey('f:player:opt:$id'));
+        expect(chip, findsOneWidget);
+        // Entera dentro de la pantalla.
+        final r = t.getRect(chip);
+        expect(r.left >= 0 && r.right <= 960, isTrue, reason: '$id en $lang: $r');
+        for (final e in find
+            .descendant(of: chip, matching: find.byType(RichText))
+            .evaluate()) {
+          final p = e.renderObject! as RenderParagraph;
+          if (p.didExceedMaxLines) cut.add('$id: ${p.text.toPlainText()}');
+        }
+        // El rótulo puede encoger para caber, pero sigue siendo legible.
+        final name = find.byKey(ValueKey('f:player:opt:$id:name'));
+        final box = t.getSize(name);
+        final text = t.getSize(
+            find.descendant(of: name, matching: find.byType(RichText)));
+        // (getSize del hijo es su tamaño sin escalar.)
+        if (text.width > 0 && box.width / text.width < 0.75) {
+          cut.add('$id: encoge a ${(box.width / text.width).toStringAsFixed(2)}');
+        }
+      }
+      expect(cut, isEmpty, reason: 'rótulos cortados en $lang');
+      await h.close();
+    });
+  }
 
   run('apagado: no hay ficha «Último canal» (DERECHA lo sigue haciendo)', null,
       (t, h, d) async {

@@ -33,5 +33,6 @@
   "ret_rec_missing": "O arquivo não está mais lá: a unidade pode estar desconectada.",
   "ret_limit_space": "Este aparelho está com pouco espaço agora: só é possível retroceder o último minuto. Libere espaço para guardar mais.",
   "ret_limit_storage": "O armazenamento deste aparelho não permite guardar mais: só é possível retroceder o último minuto.",
-  "ret_hint_first": "OK abre a lista (Canais) e Último canal. VOLTAR retorna ao vivo."
+  "ret_hint_first": "OK abre a lista (Canais) e Último canal. VOLTAR retorna ao vivo.",
+  "ret_chip_last": "Anterior"
 }

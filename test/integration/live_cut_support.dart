@@ -240,6 +240,10 @@ class Proveedor extends DirectoDePrueba {
   /// nuevas contestan 200 y nada más.
   bool muerto = false;
 
+  /// El proveedor deja de servir el canal: corta lo abierto y a cada petición
+  /// contesta 200 con esta página.
+  String? pagina;
+
   /// La primera conexión, a los [enmudece] s, deja de mandar y se queda
   /// abierta 20 s (o hasta que la cierren).
   int enmudece = 0;
@@ -269,6 +273,11 @@ class Proveedor extends DirectoDePrueba {
     peticiones++;
     if (estado != HttpStatus.ok) {
       r.response.statusCode = estado;
+      return r.response.close().catchError((_) {});
+    }
+    if (pagina case final html?) {
+      r.response.headers.contentType = ContentType.html;
+      r.response.write(html);
       return r.response.close().catchError((_) {});
     }
     aLaVez++;
@@ -301,7 +310,10 @@ class Proveedor extends DirectoDePrueba {
     // Empieza en lo que se emitía hace [rafaga] s.
     var enviado = byte(_reloj.elapsedMilliseconds);
     try {
-      while ((abierta.elapsed.inSeconds < corte || muerto) && !fuera && !_fin) {
+      while ((abierta.elapsed.inSeconds < corte || muerto) &&
+          !fuera &&
+          !_fin &&
+          pagina == null) {
         if (muerto ||
             (pulso > 0 && (abierta.elapsed.inSeconds ~/ pulso).isOdd) ||
             (!primera && abierta.elapsed.inSeconds < primerByte)) {
