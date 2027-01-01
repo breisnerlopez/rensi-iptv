@@ -86,7 +86,6 @@
   "grp_act_pin_action": "Introducir el PIN",
   "grp_act_count": "{n, plural, =1{1 título compartido} other{{n} títulos compartidos}}",
   "grp_lista_new": "{name} recomienda «{title}»",
-  "grp_act_manual_body": "En tu catálogo lo emparejaste a mano: ábrelo y elige por dónde seguir.",
   "grp_rec_blocked": "Este título no se puede recomendar desde este aparato.",
   "grp_lista_checking": "Aún no hay películas ni series de tu proveedor en este aparato: todavía no se sabe qué puedes abrir aquí."
 }

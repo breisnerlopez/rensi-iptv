@@ -53,15 +53,15 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
   bool _groupAllowed = false;
   VoidCallback? _groupWatch;
 
-  void _refreshGroup() {
-    groupAllows(detailItem).then((ok) {
-      if (mounted && ok != _groupAllowed) setState(() => _groupAllowed = ok);
-    });
+  Future<bool> _refreshGroup() async {
+    final ok = await groupAllows(detailItem);
+    if (mounted && ok != _groupAllowed) setState(() => _groupAllowed = ok);
+    return ok;
   }
 
   void initDetailActions() {
     _refreshFavorite();
-    _refreshGroup();
+    unawaited(_refreshGroup());
     _groupWatch = watchGroupAllows(_refreshGroup);
     _favoritesSub = EventBus()
         .on<dynamic>('favorites_changed')
@@ -219,10 +219,10 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     TmdbDetailResult? tmdb,
   }) {
     // Para la próxima vez que se abra el menú: un bloqueo pudo cambiar.
-    _refreshGroup();
+    unawaited(_refreshGroup());
     return groupMenuItems(
     context,
-    item: detailItem,
+    recheck: _refreshGroup,
     allowed: _groupAllowed,
     series: series,
     tmdbId: tmdbId,

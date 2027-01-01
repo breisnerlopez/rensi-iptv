@@ -65,7 +65,7 @@ VoidCallback watchGroupAllows(VoidCallback onChange) {
 /// etiquetas). Del póster, la RUTA en TMDb: nunca la carátula del proveedor.
 List<DetailMenuItem> groupMenuItems(
   BuildContext context, {
-  required ContentItem item,
+  required Future<bool> Function() recheck,
   required bool allowed,
   required bool series,
   required int? tmdbId,
@@ -96,7 +96,7 @@ List<DetailMenuItem> groupMenuItems(
         context,
         service,
         pick,
-        stillAllowed: () => groupAllows(item),
+        stillAllowed: recheck,
         onOpenList: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
               builder: (_) => GroupListScreen(service: service)),

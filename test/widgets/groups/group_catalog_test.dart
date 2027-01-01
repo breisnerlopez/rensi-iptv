@@ -211,7 +211,7 @@ void main() {
     });
 
     test('en la actividad, el episodio de una serie atada a mano se abre por '
-        'su serie, pero no se ofrece seguir', () async {
+        'su serie', () async {
       await ana.series('a-s', 'Tronos', tmdb: 1399);
       await beto.series('b-s', 'GoT (Latino)');
       await w.together(ana, [beto]);
@@ -227,7 +227,7 @@ void main() {
       cross = await GroupCatalog(beto.service).crossActivity(items);
       final t = cross.open['e:1399:1:2']!;
       expect(t.id, 'b-s');
-      expect(t.followable, isFalse);
+      expect(t.type, ContentType.series);
     });
   });
 

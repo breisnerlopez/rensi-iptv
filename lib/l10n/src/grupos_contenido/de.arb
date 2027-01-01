@@ -86,7 +86,6 @@
   "grp_act_pin_action": "PIN eingeben",
   "grp_act_count": "{n, plural, =1{1 geteilter Titel} other{{n} geteilte Titel}}",
   "grp_lista_new": "{name} empfiehlt „{title}“",
-  "grp_act_manual_body": "Du hast diesen Titel in deinem Katalog von Hand zugeordnet: Öffne ihn und wähle, wo du weiterschaust.",
   "grp_rec_blocked": "Dieser Titel kann von diesem Gerät aus nicht empfohlen werden.",
   "grp_lista_checking": "Auf diesem Gerät sind noch keine Filme oder Serien deines Anbieters: Noch ist nicht bekannt, was du hier öffnen kannst."
 }

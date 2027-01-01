@@ -44,11 +44,11 @@ GroupPinGate(child: GroupActivityView(service: service))   // la actividad pide 
 - **Control parental.** Lo de una categoría oculta, bloqueada o de adultos no se puede recomendar (la entrada
   ni aparece, se haya dado el PIN o no) y, si llega de otro, no asoma en lista, fila ni actividad, ni cuenta
   en «No está en tu proveedor (n)».
-- **Lo emparejado a mano manda.** `GroupCatalog` lee las correcciones de «Corregir coincidencia» de las fichas
-  (`tmdb.matches`): una serie o película sin identidad en el catálogo que el usuario ató a un título se abre
-  como ese título, y una que el catálogo ata mal y el usuario corrigió deja de serlo. En la actividad, lo que
-  solo se tiene por una corrección a mano se abre pero no ofrece «Seguir donde lo dejó…» (el motor localiza
-  el episodio por la identidad del catálogo).
+- **Lo emparejado a mano manda.** Las correcciones de «Corregir coincidencia» de las fichas (`tmdb.matches`)
+  cuentan en los dos sentidos: un título sin identidad que el usuario ató se abre (y se sigue) como ese
+  título, y uno que el catálogo ata mal y el usuario corrigió deja de serlo. En la actividad lo resuelve el
+  motor (`GroupProgress.locate`); en la lista y la fila, `GroupCatalog` (también para series de listas M3U,
+  que no tienen otra identidad).
 - **Lo recibido es hostil.** Apodos y títulos se sanean (`groupSafe`); de un póster solo se acepta una ruta de
   TMDb bien formada.
 - **Gasto.** Las pantallas no sincronizan tras recomendar o marcar (lo hace `GroupScheduler`, con su calma);

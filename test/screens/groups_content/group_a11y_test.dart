@@ -204,7 +204,8 @@ void main() {
           ),
         ),
         locale: Locale(lang),
-        keys: [kUp, kUp, kUp, kRight, kRight, kRight, kRight],
+        // «Hacia el final de la fila»: en árabe, a la izquierda.
+        keys: [kUp, kUp, kUp, for (var i = 0; i < 4; i++) lang == 'ar' ? kLeft : kRight],
       );
       expect(find.byType(GroupShelfTile), findsOneWidget);
       expect(r.overflows, isEmpty);

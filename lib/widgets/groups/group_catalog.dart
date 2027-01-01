@@ -18,7 +18,6 @@ import 'package:rensi_iptv/services/parental_categories.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/trakt/trakt_library.dart';
-import 'package:rensi_iptv/services/trakt/trakt_models.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,23 +30,11 @@ class GroupTarget {
       {this.movie,
       this.series,
       this.file,
-      this.listSeries,
-      this.followable = true});
-
-  GroupTarget _manual() => GroupTarget._(playlistId, type,
-      movie: movie,
-      series: series,
-      file: file,
-      listSeries: listSeries,
-      followable: false);
+      this.listSeries});
 
   /// Una serie de una lista M3U: allí las series no tienen más que esto.
   final ({String id, String name, String cover, String? categoryId})?
       listSeries;
-
-  /// Falso si lo tengo solo porque lo emparejé a mano en su ficha: se puede
-  /// abrir, pero «Seguir donde lo dejó…» no sabe encontrar el episodio.
-  final bool followable;
 
   final String playlistId;
   final ContentType type;
@@ -181,7 +168,7 @@ class GroupCatalog {
             series: SeriesStream.fromDriftSeriesStream(r));
       }
     }
-    await _applyManual(open, wanted, followable: true);
+    await _applyManual(open, wanted);
     return _filtered(open, hidden, filter);
   }
 
@@ -193,16 +180,9 @@ class GroupCatalog {
       for (final a in items)
         if (isAdultTitle(a.title)) a.key,
     };
+    // El motor ya respeta lo emparejado a mano en las fichas al localizar.
     final open = await _targets(
         await service.progress.locate([for (final a in items) a.key]));
-    final wanted = <(bool, int), List<String>>{};
-    for (final a in items) {
-      final ref = TraktRef.fromKey(a.key);
-      final tmdb = ref?.tmdb;
-      if (ref == null || tmdb == null || tmdb <= 0) continue;
-      (wanted[(ref.kind != TraktKind.movie, tmdb)] ??= []).add(a.key);
-    }
-    await _applyManual(open, wanted, followable: false);
     return _filtered(open, hidden, filter);
   }
 
@@ -214,9 +194,8 @@ class GroupCatalog {
   /// [wanted]: (es serie, id de TMDb) → las claves del grupo que lo piden.
   Future<void> _applyManual(
     Map<String, GroupTarget> open,
-    Map<(bool, int), List<String>> wanted, {
-    required bool followable,
-  }) async {
+    Map<(bool, int), List<String>> wanted,
+  ) async {
     if (wanted.isEmpty) return;
     final manual = await _manualMatches();
     if (manual.isEmpty) return;
@@ -251,9 +230,7 @@ class GroupCatalog {
     if (add.isEmpty) return;
     // Solo lo que sigue existiendo en el catálogo: una corrección de un título
     // que el proveedor ya retiró no abre nada.
-    for (final e in (await _targets(add)).entries) {
-      open[e.key] = followable ? e.value : e.value._manual();
-    }
+    open.addAll(await _targets(add));
   }
 
   /// (lista, es serie, id en el catálogo) → id de TMDb elegido a mano; 0 =

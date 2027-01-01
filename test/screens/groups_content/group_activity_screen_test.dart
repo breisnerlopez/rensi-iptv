@@ -135,8 +135,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  groupTest('TV: lo que tengo por haberlo emparejado a mano se abre, y dice '
-      'por qué no se ofrece seguir', (tester) async {
+  groupTest('TV: lo que tengo por haberlo emparejado a mano también se '
+      'sigue donde lo dejó', (tester) async {
     await world(tester);
     await tester.runAsync(() async {
       await beto.movie('b-mano', 'Cosa sin identificar');
@@ -145,13 +145,11 @@ void main() {
     await show(tester);
     await press(tester, kOk);
     expect(focusedKey(), 'f:grp:act:m:77');
+    expect(find.textContaining('No está en tu proveedor'), findsNothing);
     await press(tester, kOk);
-    expect(find.textContaining('lo emparejaste a mano'), findsOneWidget);
-    expect(find.textContaining('Seguir donde lo dejó'), findsNothing);
-    expect(find.textContaining('aquí no se puede seguir'), findsNothing);
-    expect(focusedKey(), 'f:grp:act:abrir');
+    expect(focusedKey(), 'f:grp:act:seguir');
     await press(tester, kOk);
-    expect(opened.single.id, 'b-mano');
+    expect(await tester.runAsync(() => beto.positionOf('b-mano')), isNotNull);
     expect(tester.takeException(), isNull);
   });
 

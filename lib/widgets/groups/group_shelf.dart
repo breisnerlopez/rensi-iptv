@@ -122,12 +122,15 @@ class GroupShelf extends ChangeNotifier {
     final items = active.list;
     final signature = [for (final i in items) '${i.key}:${i.by}'].join(',');
     GroupCross cross;
+    var failed = false;
     try {
       cross = await (_fixedCatalog ?? GroupCatalog(active)).crossList(items);
     } catch (e) {
       debugPrint('Grupo: fila de Inicio (${scrubCredentials(e)})');
-      // Sin saber qué se puede enseñar, nada.
+      // Sin saber qué se puede enseñar, nada; y se vuelve a intentar con el
+      // siguiente aviso del servicio o del catálogo.
       cross = GroupCross(hidden: {for (final i in items) i.key});
+      failed = true;
     }
     if (_disposed || turn != _turn) return;
     final open = <GroupShelfCard>[];
@@ -142,7 +145,7 @@ class GroupShelf extends ChangeNotifier {
         open.add(GroupShelfCard(i, target));
       }
     }
-    _loadedFor = signature;
+    _loadedFor = failed ? '\u0000' : signature;
     _hadGroup = true;
     _ready = true;
     _publish(open, out);

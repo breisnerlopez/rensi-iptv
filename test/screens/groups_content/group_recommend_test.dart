@@ -271,10 +271,16 @@ void main() {
 
   groupTest('sale del grupo con la ficha abierta: la entrada desaparece',
       (tester) async {
-    await world(tester, tv: false);
+    await world(tester, tv: false, group: false);
+    await tester.runAsync(() async {
+      final olga = await w.device('Olga');
+      await w.together(olga, [ana]);
+      await ana.use();
+    });
     await openDetail(tester, MovieScreen(contentItem: movieItem()),
         dp: phoneDp);
     await wait(tester);
+    expect(GroupScope.active, isNotNull);
     await tester.runAsync(() => ana.service.leave());
     await wait(tester);
     await openMore(tester);

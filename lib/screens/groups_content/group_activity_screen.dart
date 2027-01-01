@@ -584,8 +584,6 @@ class _GroupMemberActivityScreenState
         final notes = [
           ?groupProgressText(loc, a),
           if (target == null) loc.grp_act_not_here_body,
-          if (target != null && !target.followable && !mine)
-            loc.grp_act_manual_body,
           if (followed != null) loc.grp_act_from(groupNick(followed.from)),
         ];
         return ListView(
@@ -598,7 +596,7 @@ class _GroupMemberActivityScreenState
                 child: Text(notes.join('\n'),
                     style: t.label.copyWith(color: c.text2)),
               ),
-            if (target != null && target.followable && !mine)
+            if (target != null && !mine)
               RensiListRow(
                 key: const ValueKey('f:grp:act:seguir'),
                 title: loc.grp_act_follow(_name),
@@ -612,7 +610,7 @@ class _GroupMemberActivityScreenState
                 key: const ValueKey('f:grp:act:abrir'),
                 title: loc.grp_act_open,
                 icon: RensiIcons.info,
-                autofocus: mine || !target.followable,
+                autofocus: mine,
                 chevron: true,
                 onPressed: () => Navigator.of(context).pop(_Do.open),
               ),
