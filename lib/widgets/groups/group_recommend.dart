@@ -3,6 +3,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
+import 'package:rensi_iptv/widgets/groups/group_parts.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
 
 /// Lo que la ficha sabe del título que se recomienda. Solo la identidad común:
@@ -10,6 +11,9 @@ import 'package:rensi_iptv/widgets/groups/group_status.dart';
 /// proveedor (ni su carátula, ni su id, ni su nombre del título).
 @immutable
 class GroupPick {
+  /// Tope del título que viaja.
+  static const maxTitle = 200;
+
   const GroupPick({
     required this.isShow,
     required this.tmdb,
@@ -53,6 +57,7 @@ abstract final class GroupRecommend {
     BuildContext context,
     GroupService service,
     GroupPick pick, {
+    Future<bool> Function()? stillAllowed,
     VoidCallback? onOpenList,
   }) async {
     final loc = context.loc;
@@ -71,6 +76,13 @@ abstract final class GroupRecommend {
       }
       return;
     }
+    // La entrada se pintó al abrir la ficha; desde entonces la categoría pudo
+    // ocultarse o bloquearse. Se comprueba en el momento de enviar.
+    if (stillAllowed != null && !await stillAllowed()) {
+      if (context.mounted) _toast(context, loc.grp_rec_blocked, error: true);
+      return;
+    }
+    if (!context.mounted) return;
     if (service.list.length >= GroupService.maxList) {
       _toast(context, loc.grp_rec_full(GroupService.maxList), error: true);
       return;
@@ -79,7 +91,8 @@ abstract final class GroupRecommend {
       await service.addToList(
         isShow: pick.isShow,
         tmdb: pick.tmdb!,
-        title: pick.title,
+        // Ni un título de 5.000 caracteres ni nada invisible sale de aquí.
+        title: groupSafe(pick.title, GroupPick.maxTitle),
         year: pick.year,
         poster: pick.poster.startsWith('/') ? pick.poster : '',
       );
@@ -108,7 +121,7 @@ abstract final class GroupRecommend {
     }
     // En la TV un aviso no admite botón: «Deshacer» va en un panel corto, con
     // el foco en «Listo» para que un segundo OK no deshaga nada.
-    final group = service.membership?.name ?? '';
+    final group = groupSafe(service.membership?.name ?? '', 30);
     final next = await showRensiPanel<_After>(
       context,
       title: said,

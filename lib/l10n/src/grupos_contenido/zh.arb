@@ -85,5 +85,7 @@
   "grp_act_pin_body": "群组动态受家长控制 PIN 保护。",
   "grp_act_pin_action": "输入 PIN",
   "grp_act_count": "{n, plural, other{已分享 {n} 部}}",
-  "grp_lista_new": "{name} 推荐了“{title}”"
+  "grp_lista_new": "{name} 推荐了“{title}”",
+  "grp_rec_blocked": "无法从这台设备推荐这个标题。",
+  "grp_lista_checking": "这台设备上还没有你的提供商的电影或剧集：暂时还不知道这里能打开哪些内容。"
 }

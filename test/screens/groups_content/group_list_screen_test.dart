@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart' show RensiToast;
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
+import 'package:rensi_iptv/widgets/groups/group_parts.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
 
 import '../../navigation/nav_harness.dart';
@@ -347,6 +349,114 @@ void main() {
             body: GroupStatusBanner(service: beto.service, now: beto.now)),
         tv960);
     expect(find.text('Sin conexión · datos de hace 2 h'), findsOneWidget);
+  });
+
+  groupTest('abrir la lista diez veces seguidas gasta una sola consulta; '
+      'pasados tres minutos, otra', (tester) async {
+    await world(tester);
+    GroupStatus.debugNow = () => w.clock.now;
+    addTearDown(() => GroupStatus.debugNow = null);
+    Future<void> reopen() async {
+      await tester.pumpWidget(const SizedBox());
+      await show(tester);
+    }
+
+    // Recién sincronizado (por el planificador o por otra pantalla): nada.
+    final before = w.server.reads;
+    await show(tester);
+    expect(w.server.reads, before);
+
+    w.clock.advance(const Duration(minutes: 4));
+    await reopen();
+    final once = w.server.reads;
+    expect(once, greaterThan(before));
+    for (var i = 0; i < 10; i++) {
+      w.clock.advance(const Duration(seconds: 5));
+      await reopen();
+    }
+    expect(w.server.reads, once, reason: 'abrir y cerrar no gasta');
+
+    w.clock.advance(const Duration(minutes: 4));
+    await reopen();
+    expect(w.server.reads, greaterThan(once));
+    expect(find.text('Matrix'), findsOneWidget);
+  });
+
+  groupTest('la consulta al abrir cuenta en el presupuesto del día: agotado, '
+      'no sale', (tester) async {
+    await world(tester);
+    GroupStatus.debugNow = () => w.clock.now;
+    addTearDown(() => GroupStatus.debugNow = null);
+    // Se gasta el presupuesto de hoy con consultas «de la app».
+    await tester.runAsync(() async {
+      for (var i = 0; i < 80; i++) {
+        w.clock.advance(const Duration(seconds: 61));
+        if (!await beto.sync(auto: true)) break;
+      }
+    });
+    expect(beto.service.budget.allowsAuto(beto.service.usage), isFalse);
+    w.clock.advance(const Duration(minutes: 4));
+    final reads = w.server.reads;
+    await show(tester);
+    expect(w.server.reads, reads);
+    expect(find.text('Matrix'), findsOneWidget);
+  });
+
+  groupTest('una lista de 300 títulos solo construye las filas que se ven',
+      (tester) async {
+    await world(tester, recommend: false);
+    await tester.runAsync(() async {
+      for (var n = 0; n < 300; n++) {
+        await beto.movie('b-m$n', 'Película $n', tmdb: 5000 + n);
+        await beto.service.addToList(
+            isShow: false, tmdb: 5000 + n, title: 'Película $n', year: 2001);
+      }
+    });
+    await show(tester);
+    expect(beto.service.list, hasLength(300));
+    final built = find.byType(GroupThumb).evaluate().length;
+    expect(built, greaterThan(3));
+    expect(built, lessThan(40));
+    // Y con el mando se sigue bajando sin perder el foco.
+    await press(tester, kDown, times: 12);
+    expect(focusedKey(), startsWith('f:grp:lista:movie|'));
+    expect(tester.takeException(), isNull);
+  });
+
+  groupTest('con el catálogo aún sin cargar no dice «No está en tu '
+      'proveedor»: dice que todavía no se sabe', (tester) async {
+    await setUpHarness(tv: true);
+    opened.clear();
+    await tester.runAsync(() async {
+      w = GroupWorld();
+      ana = await w.device('Ana');
+      beto = await w.device('Beto'); // recién instalada: sin catálogo
+      await w.together(ana, [beto]);
+      await w.use(ana);
+      await ana.service
+          .addToList(isShow: false, tmdb: 603, title: 'Matrix', year: 1999);
+      await w.settle();
+      await w.use(beto);
+    });
+    await show(tester);
+    expect(find.byKey(const ValueKey('grp:lista:comprobando')), findsOneWidget);
+    expect(find.text('Matrix'), findsOneWidget);
+    expect(find.textContaining('No está en tu proveedor'), findsNothing);
+    expect(focusedKey(), 'f:grp:lista:movie|603');
+    await press(tester, kOk);
+    expect(find.textContaining('todavía no se sabe'), findsWidgets);
+    expect(find.textContaining('Tu proveedor no tiene'), findsNothing);
+    await androidBack(tester);
+    await wait(tester);
+
+    // Llega el catálogo: la fila se recoloca sola.
+    await tester.runAsync(() async {
+      await beto.movie('b-77', 'The Matrix', tmdb: 603);
+      EventBus().emit('catalogue_changed', null);
+    });
+    await wait(tester);
+    expect(find.byKey(const ValueKey('grp:lista:comprobando')), findsNothing);
+    expect(find.textContaining('No está en tu proveedor'), findsNothing);
   });
 
   groupTest('teléfono: tocar un título abre sus acciones', (tester) async {

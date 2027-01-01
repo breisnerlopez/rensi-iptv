@@ -85,5 +85,7 @@
   "grp_act_pin_body": "L’activité du groupe est protégée par le code parental.",
   "grp_act_pin_action": "Saisir le code",
   "grp_act_count": "{n, plural, =1{1 titre partagé} other{{n} titres partagés}}",
-  "grp_lista_new": "{name} recommande « {title} »"
+  "grp_lista_new": "{name} recommande « {title} »",
+  "grp_rec_blocked": "Ce titre ne peut pas être recommandé depuis cet appareil.",
+  "grp_lista_checking": "Il n’y a pas encore de films ni de séries de ton fournisseur sur cet appareil : on ne sait pas encore ce que tu peux ouvrir ici."
 }

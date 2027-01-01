@@ -85,5 +85,7 @@
   "grp_act_pin_body": "La actividad del grupo está protegida por el PIN parental.",
   "grp_act_pin_action": "Introducir el PIN",
   "grp_act_count": "{n, plural, =1{1 título compartido} other{{n} títulos compartidos}}",
-  "grp_lista_new": "{name} recomienda «{title}»"
+  "grp_lista_new": "{name} recomienda «{title}»",
+  "grp_rec_blocked": "Este título no se puede recomendar desde este aparato.",
+  "grp_lista_checking": "Aún no hay películas ni series de tu proveedor en este aparato: todavía no se sabe qué puedes abrir aquí."
 }

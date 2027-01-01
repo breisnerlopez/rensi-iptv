@@ -96,6 +96,19 @@ void main() {
     expect(focusedKey(), 'f:grp:miembro:${anaId()}');
   });
 
+  groupTest('el resumen no cuenta lo que el control parental de aquí esconde',
+      (tester) async {
+    await world(tester);
+    await tester.runAsync(() => UserPreferences.setHiddenCategories(['1']));
+    await show(tester);
+    // De los tres de Ana, Matrix está aquí en una categoría oculta.
+    expect(find.text('2 títulos compartidos'), findsOneWidget);
+    expect(find.text('3 títulos compartidos'), findsNothing);
+    await press(tester, kOk);
+    expect(find.text('Matrix'), findsNothing);
+    expect(find.text('Solo de Ana'), findsOneWidget);
+  });
+
   groupTest('TV: la actividad de Ana, con lo que tengo y lo que no',
       (tester) async {
     await world(tester);
@@ -119,6 +132,24 @@ void main() {
     await androidBack(tester);
     await wait(tester);
     expect(focusedKey(), 'f:grp:act:m:77');
+    expect(tester.takeException(), isNull);
+  });
+
+  groupTest('TV: lo que tengo por haberlo emparejado a mano también se '
+      'sigue donde lo dejó', (tester) async {
+    await world(tester);
+    await tester.runAsync(() async {
+      await beto.movie('b-mano', 'Cosa sin identificar');
+      await UserPreferences.setTmdbMatch('${beto.playlist}|movie|b-mano', 77);
+    });
+    await show(tester);
+    await press(tester, kOk);
+    expect(focusedKey(), 'f:grp:act:m:77');
+    expect(find.textContaining('No está en tu proveedor'), findsNothing);
+    await press(tester, kOk);
+    expect(focusedKey(), 'f:grp:act:seguir');
+    await press(tester, kOk);
+    expect(await tester.runAsync(() => beto.positionOf('b-mano')), isNotNull);
     expect(tester.takeException(), isNull);
   });
 

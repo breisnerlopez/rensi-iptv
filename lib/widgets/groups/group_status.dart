@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -25,10 +27,40 @@ abstract final class GroupStatus {
         _ => false,
       };
 
-  /// Se puede pedir la sincronización de «al abrir la pantalla»: hay grupo y
-  /// la cuota del servicio no está agotada.
-  static bool maySyncOnOpen(GroupService s) =>
-      s.isConfigured && s.hasGroup && s.quotaUntil == null;
+  /// Entre dos consultas «al abrir la pantalla» pasa al menos esto: entrar y
+  /// salir de la lista diez veces seguidas no gasta diez veces.
+  static const openGap = Duration(minutes: 3);
+
+  /// Para pruebas: la hora con la que se mide [openGap].
+  @visibleForTesting
+  static DateTime Function()? debugNow;
+
+  static final _opened = Expando<DateTime>('grupo: última consulta al abrir');
+
+  /// Se puede pedir la sincronización de «al abrir la pantalla»: hay grupo,
+  /// la cuota del servicio no está agotada y la última consulta (de una
+  /// pantalla o del planificador) no es de hace menos de [openGap].
+  static bool maySyncOnOpen(GroupService s) {
+    if (!s.isConfigured || !s.hasGroup || s.quotaUntil != null) return false;
+    final now = (debugNow ?? clock.now)();
+    for (final last in [_opened[s], s.lastAt]) {
+      if (last == null) continue;
+      final since = now.difference(last);
+      if (!since.isNegative && since < openGap) return false;
+    }
+    return true;
+  }
+
+  /// La consulta de «al abrir Lista o Actividad». Es de las que la app hace
+  /// sola (`auto`): cuenta en el presupuesto del día y, agotado, no sale; así
+  /// abrir pantallas nunca deja sin lecturas a lo que llega en segundo plano.
+  /// Lo mío pendiente lo sube el planificador con su calma, no esto. El
+  /// motivo de un fallo queda en `error` y sale en la franja.
+  static void syncOnOpen(GroupService s) {
+    if (!maySyncOnOpen(s)) return;
+    _opened[s] = (debugNow ?? clock.now)();
+    unawaited(s.sync(auto: true).catchError((Object _) => false));
+  }
 
   /// «hace 2 h».
   static String ago(AppLocalizations loc, Duration d) {

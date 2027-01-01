@@ -484,7 +484,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
         ),
         ...groupItem(
           series: false,
-          tmdbId: _match == 0 ? null : _movie.tmdbId,
+          tmdbId: _match == 0 ? null : _match ?? _movie.tmdbId,
           year: _movie.year,
           tmdb: _tmdb,
         ),

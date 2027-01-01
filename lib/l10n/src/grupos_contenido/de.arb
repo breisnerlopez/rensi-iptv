@@ -85,5 +85,7 @@
   "grp_act_pin_body": "Die Aktivität der Gruppe ist durch die Kindersicherungs-PIN geschützt.",
   "grp_act_pin_action": "PIN eingeben",
   "grp_act_count": "{n, plural, =1{1 geteilter Titel} other{{n} geteilte Titel}}",
-  "grp_lista_new": "{name} empfiehlt „{title}“"
+  "grp_lista_new": "{name} empfiehlt „{title}“",
+  "grp_rec_blocked": "Dieser Titel kann von diesem Gerät aus nicht empfohlen werden.",
+  "grp_lista_checking": "Auf diesem Gerät sind noch keine Filme oder Serien deines Anbieters: Noch ist nicht bekannt, was du hier öffnen kannst."
 }

@@ -51,12 +51,18 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
 
   /// «Mi grupo»: este título puede recomendarse (hay grupo y no es privado).
   bool _groupAllowed = false;
+  VoidCallback? _groupWatch;
+
+  Future<bool> _refreshGroup() async {
+    final ok = await groupAllows(detailItem);
+    if (mounted && ok != _groupAllowed) setState(() => _groupAllowed = ok);
+    return ok;
+  }
 
   void initDetailActions() {
     _refreshFavorite();
-    groupAllows(detailItem).then((ok) {
-      if (mounted && ok) setState(() => _groupAllowed = true);
-    });
+    unawaited(_refreshGroup());
+    _groupWatch = watchGroupAllows(_refreshGroup);
     _favoritesSub = EventBus()
         .on<dynamic>('favorites_changed')
         .listen((_) => _refreshFavorite());
@@ -64,6 +70,7 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
 
   void disposeDetailActions() {
     _favoritesSub?.cancel();
+    _groupWatch?.call();
     RensiToast.hide();
   }
 
@@ -210,8 +217,12 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     required int? tmdbId,
     required int? year,
     TmdbDetailResult? tmdb,
-  }) => groupMenuItems(
+  }) {
+    // Para la próxima vez que se abra el menú: un bloqueo pudo cambiar.
+    unawaited(_refreshGroup());
+    return groupMenuItems(
     context,
+    recheck: _refreshGroup,
     allowed: _groupAllowed,
     series: series,
     tmdbId: tmdbId,
@@ -219,6 +230,7 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
     fallbackTitle: detailTitle,
     tmdb: tmdb,
   );
+  }
 
   void openActor(TmdbCredit c) => Navigator.of(context).push(
     MaterialPageRoute(

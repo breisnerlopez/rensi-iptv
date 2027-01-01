@@ -145,6 +145,11 @@ void main() {
     expect(focusedKey(), 'f:home:grupo:lista');
     await press(tester, kOk);
     expect(find.byType(GroupListScreen), findsOneWidget);
+    // Atrás devuelve el foco a la tarjeta desde la que se entró.
+    await androidBack(tester);
+    await wait(tester);
+    expect(find.byType(GroupListScreen), findsNothing);
+    expect(focusedKey(), 'f:home:grupo:lista');
     expect(tester.takeException(), isNull);
   });
 

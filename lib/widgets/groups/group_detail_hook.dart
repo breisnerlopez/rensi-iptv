@@ -3,11 +3,10 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
-import 'package:rensi_iptv/screens/detail/detail_services.dart';
 import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
-import 'package:rensi_iptv/utils/get_playlist_type.dart';
+import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/widgets/groups/group_catalog.dart';
 import 'package:rensi_iptv/widgets/groups/group_recommend.dart';
@@ -24,16 +23,39 @@ Future<bool> groupAllows(ContentItem item) async {
   if (item.contentType == ContentType.liveStream) return false;
   await GroupScope.ensure();
   if (GroupScope.active == null) return false;
-  String? category;
-  try {
-    if (isM3u && item.contentType == ContentType.series) {
-      category = await DetailServices.instance.m3uSeriesCategory(item.id);
-    }
-  } catch (_) {
-    return false;
+  return GroupCatalog.canRecommend(item, AppState.currentPlaylist?.id);
+}
+
+/// Avisa cuando puede haber cambiado [groupAllows]: se entra o se sale de un
+/// grupo, o se enciende la función. (Los cambios del control parental no
+/// avisan a nadie: por eso la ficha vuelve a preguntar cada vez que abre su
+/// menú, y [GroupRecommend.toggle] lo comprueba otra vez al enviar.)
+VoidCallback watchGroupAllows(VoidCallback onChange) {
+  GroupService? bound;
+  var had = GroupScope.active != null;
+  void check() {
+    final has = GroupScope.active != null;
+    if (has == had) return;
+    had = has;
+    onChange();
   }
-  return GroupCatalog.canRecommend(item, AppState.currentPlaylist?.id,
-      category: category);
+
+  void rebind() {
+    final next = GroupScope.listenable.value;
+    if (!identical(next, bound)) {
+      bound?.removeListener(check);
+      bound = next;
+      next?.addListener(check);
+    }
+    check();
+  }
+
+  GroupScope.listenable.addListener(rebind);
+  rebind();
+  return () {
+    GroupScope.listenable.removeListener(rebind);
+    bound?.removeListener(check);
+  };
 }
 
 /// «Recomendar al grupo» (o «Quitar del grupo» si ya está en la lista).
@@ -43,6 +65,7 @@ Future<bool> groupAllows(ContentItem item) async {
 /// etiquetas). Del póster, la RUTA en TMDb: nunca la carátula del proveedor.
 List<DetailMenuItem> groupMenuItems(
   BuildContext context, {
+  required Future<bool> Function() recheck,
   required bool allowed,
   required bool series,
   required int? tmdbId,
@@ -73,6 +96,7 @@ List<DetailMenuItem> groupMenuItems(
         context,
         service,
         pick,
+        stillAllowed: recheck,
         onOpenList: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
               builder: (_) => GroupListScreen(service: service)),
