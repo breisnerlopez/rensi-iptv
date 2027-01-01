@@ -301,6 +301,13 @@ class LiveBufferController {
     _goal = target.toDouble();
     _gainTicks = 0;
     _announced = _settled = false;
+    // Cada canal empieza a 1,00×: aún no se sabe por dónde sale su sonido
+    // (podría ser passthrough) ni cuánto colchón trae.
+    if (rate != 1) {
+      rate = 1;
+      _why = 'apertura';
+      _log('ritmo 1.00', {'motivo': 'apertura'});
+    }
   }
 
   void _picture(LiveBufferSample s) {
@@ -468,6 +475,7 @@ class LiveBufferDriver {
       // Sin canal abierto (o reabriendo) no hay nada que decidir.
       if (buffer == null || position == null) {
         controller.reopened();
+        await _apply(p['speed']!);
         return;
       }
       final format = p['audio-out-params/format']!;
@@ -487,18 +495,23 @@ class LiveBufferDriver {
         reason: user ? 'usuario' : 'passthrough',
         audioKnown: format.isNotEmpty || p['aid'] == 'no',
       ));
-      // El ritmo que eligió el usuario es suyo: no se toca.
-      final now = double.tryParse(p['speed']!);
-      if (!user && now != null && (now - controller.rate).abs() > 0.001) {
-        await MpvProperties.write(
-            player, 'speed', controller.rate.toStringAsFixed(2));
-      }
+      await _apply(p['speed']!);
       if (before != (controller.notice, controller.covers)) onChange?.call();
     } catch (_) {
       // Sin muestra: la siguiente.
     } finally {
       _busy = false;
     }
+  }
+
+  /// Deja el motor al ritmo que dice el controlador. El que eligió el usuario
+  /// es suyo: no se toca.
+  Future<void> _apply(String speed) async {
+    final now = double.tryParse(speed);
+    if (player.state.rate != 1 || now == null) return;
+    if ((now - controller.rate).abs() <= 0.001) return;
+    await MpvProperties.write(
+        player, 'speed', controller.rate.toStringAsFixed(2));
   }
 
   void dispose() {

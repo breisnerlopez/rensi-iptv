@@ -337,6 +337,48 @@ void main() {
     expect(malo.bufer, closeTo(30, 0.3));
   });
 
+  test('zapeo: cada canal empieza a 1,00× y vuelve a 0,96× solo cuando se sabe '
+      'su sonido; con passthrough o velocidad del usuario, nunca', () {
+    final canal = _Canal(objetivo: 60, bufer: 14)..pasa(60);
+    expect(canal.c.rate, 0.96);
+    // Otro canal, aún sin saber por dónde sale el sonido.
+    canal
+      ..posicion = 9000
+      ..bufer = 12
+      ..sonido = false;
+    canal.pasa(2);
+    expect(canal.c.rate, 1, reason: 'no se hereda el 0,96× del canal anterior');
+    canal.pasa(10);
+    expect(canal.c.rate, 1);
+    canal
+      ..sonido = true
+      ..pasa(6);
+    expect(canal.c.rate, 0.96);
+    // Vuelta al primero, y sale por passthrough: a 1,00× y ahí se queda.
+    canal
+      ..posicion = 200
+      ..bufer = 12
+      ..fijo = true;
+    canal.pasa(120);
+    expect(canal.c.rate, 1);
+    expect(canal.maximo, 1);
+    expect(_con('ritmo'), [
+      'ritmo 0.96 motivo=ganar bufer=14.0',
+      'ritmo 1.00 motivo=apertura',
+      startsWith('ritmo 0.96 motivo=ganar'),
+      'ritmo 1.00 motivo=apertura',
+      startsWith('ritmo 1.00 motivo=usuario'),
+    ]);
+    // El mismo canal otra vez, ya con sonido normal: un solo cambio de ritmo.
+    canal
+      ..posicion = 260
+      ..bufer = 12
+      ..fijo = false;
+    canal.pasa(60);
+    expect(canal.c.rate, 0.96);
+    expect(_con('ritmo'), hasLength(6));
+  });
+
   test('hasta saber por dónde sale el sonido no se baja el ritmo', () {
     final canal = _Canal(objetivo: 30, bufer: 14)
       ..sonido = false
