@@ -389,12 +389,17 @@ class CastReceiverServer {
   final int maxCallsPerSecond;
   final int maxCallsPerMinute;
 
-  /// Dirección, usuario y clave de la lista de ESTE aparato con esa huella
-  /// ([castSourceKey]), o null si no la tiene. Con ella se atiende un LOAD que
-  /// llega sin credenciales (el que manda un aparato que vio la huella en
-  /// nuestro saludo).
+  /// La lista de ESTE aparato que casa con la prueba de un LOAD sin
+  /// credenciales, o null. [matches] dice si una lista (dirección, usuario,
+  /// clave) es la que probó tener quien envía: solo casa si él tiene también la
+  /// clave, así que no gana nada que no pudiera mandar él mismo.
   final Future<({String url, String username, String password})?> Function(
-      String source)? sourceResolver;
+          bool Function(String url, String username, String password) matches)?
+      sourceResolver;
+
+  /// Pruebas falladas que se le aguantan a una conexión antes de no mirar más:
+  /// la respuesta «casa / no casa» no puede servir para probar claves.
+  static const maxFailedProofs = 5;
 
   /// Avisa a [socket] de [event], en la caja de su conexión. Sin efecto si no
   /// está emparejado o ya se fue.
@@ -693,6 +698,7 @@ class CastReceiverServer {
     var handoffSeen = 0;
     var handoffSent = 0;
     final handoffTimes = <DateTime>[];
+    var failedProofs = 0;
     List<int>? keyBytes;
     Future<void> sealed(String type, Map<String, dynamic> body) async {
       final key = sessionKey;
@@ -937,22 +943,35 @@ class CastReceiverServer {
             var creds = await CastCrypto.decryptJson(
                 sessionKey!, msg['creds'] as Map<String, dynamic>);
             final ct = (msg['ct'] as String?) ?? 'live';
-            // Sin credenciales y con la huella de una lista: son las de aquí.
-            // Si este aparato no la tiene (se borró tras el saludo), el LOAD no
-            // se puede atender y sigue su camino de siempre: «ilegible».
-            final loadSource = wireString(msg['src']);
+            // Sin credenciales y con una prueba: si casa con una lista de aquí
+            // (quien envía tiene su dirección, su usuario Y su clave), se usan
+            // las de aquí. Si no casa, que lo mande con ellas, como siempre.
+            final proof = wireString(msg['sp']);
             if ((creds['url'] as String? ?? '').isEmpty &&
                 (creds['user'] as String? ?? '').isEmpty &&
                 ct != 'file' &&
-                loadSource.isNotEmpty) {
-              final own = await sourceResolver?.call(loadSource);
-              if (own != null) {
-                creds = {
-                  'url': own.url,
-                  'user': own.username,
-                  'pass': own.password,
-                };
+                proof.isNotEmpty) {
+              final bytes = keyBytes ??= await sessionKey!.extractBytes();
+              final own = failedProofs >= maxFailedProofs
+                  ? null
+                  : await sourceResolver?.call((url, username, password) =>
+                      _sameText(
+                          proof,
+                          loadSourceProof(bytes,
+                              url: url,
+                              username: username,
+                              password: password)));
+              if (own == null) {
+                failedProofs++;
+                sendMessageTo(ws, MsgType.error,
+                    {'e': 'load', 'code': CastErrorCode.needCreds});
+                return;
               }
+              creds = {
+                'url': own.url,
+                'user': own.username,
+                'pass': own.password,
+              };
             }
             final rawUrl = creds['url'] as String;
             final url = castUrlAllowed(rawUrl) ? rawUrl : '';
@@ -1173,4 +1192,13 @@ class _PinAttemptGuard {
 
   /// Instante hasta el que el peer está bloqueado (null = no bloqueado).
   DateTime? lockedUntil;
+}
+
+/// Comparación que tarda lo mismo acierte o no.
+bool _sameText(String a, String b) {
+  var diff = a.length ^ b.length;
+  for (var i = 0; i < a.length && i < b.length; i++) {
+    diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+  }
+  return diff == 0;
 }

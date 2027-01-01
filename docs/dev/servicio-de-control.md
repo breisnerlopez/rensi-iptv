@@ -189,8 +189,9 @@ El descubrimiento no está en el cliente: lo da `PhoneSenderService.discover()`
   `lastUsedAt`; `HubSessions.forget(id)`, `setAllowed(id, permisos)`,
   `notices` (`HubNotice.connected | forgotten | refused | typing`, con nombre);
   `CastReceiverRuntime.isConnected(sesión)`. Cada orden declara el permiso
-  que necesita (`AppCommand.permission`); sin él → `forbidden`. `typing` está
-  declarado pero aún no lo emite nadie.
+  que necesita (`AppCommand.permission`); sin él → `forbidden`. `typing` sale
+  cuando llega al canal cifrado alguien sin emparejar (sin nombre: aún no se
+  sabe quién es); la puerta HTTP no lo emite.
 - **Copia de seguridad**: los pases NO viajan. Los que guarda quien envía
   (`CastTrustStore`) y los que emite la TV (`cast.tv.tokens`), igual que el
   certificado y el id de la TV, están en el almacén cifrado del sistema, no en
@@ -246,6 +247,47 @@ emisión de avisos.
 - **Guarda de puertos**: cuenta cada mención de una clase que abre puertos
   (también tear-offs, alias y sockets crudos), por archivo y con tope.
 
+### Traspasos que aún no reproducen
+
+`lib/services/cast/handoff_pending.dart`. Un envío puede quedarse «a medias»
+en el destino: esperando su PIN parental, o con la pantalla abierta sin llegar
+a sonar porque la app estaba en segundo plano. Eso **caduca solo a los 75 s**
+(quien envía espera 90) y se puede retirar:
+
+- `item.open` → error `parental` con `r: {id, ttl}` (`HandoffReply.pendingId`,
+  `pendingSeconds`).
+- `handoff.cancel {id}` (permiso `send`): retira ESA espera: quita la pregunta
+  del PIN o la pantalla sin sonar. No toca lo que el destino esté viendo por
+  su cuenta (no es `player.release`). Sin esa espera: error `nothing`.
+- `player.release` con nada sonando retira también lo que esté esperando.
+- Caducada o retirada, un PIN puesto después NO arranca nada.
+- Para la cuenta atrás: `AppHandoffHost.pending` (`ValueListenable` con
+  `{id, from, title, deadline, asksPin}`). La base no la pinta: es de las
+  pantallas de TV.
+
+### Decidido y aún sin hacer
+
+- **Dos envíos cruzados** (A→B y B→A a la vez) deben acabar en UN flujo: gana
+  el aparato de identificador menor: rechaza el envío entrante con `busy` y
+  sigue con el suyo; el de id mayor acepta el entrante y abandona el suyo.
+  No está hecho: hoy quien pide se identifica con su `deviceId` y el destino
+  se conoce por su `tvId`, que son espacios distintos, así que un aparato no
+  puede saber que «quien me envía es a quien yo estoy enviando». Hace falta
+  que el saludo del receptor lleve también su `deviceId` (anotado desde B3).
+- **Enviar mientras el origen graba**: el envío no suma conexiones al
+  terminar (el origen suelta la suya), pero mientras el destino abre hay una
+  de más. Regla: si grabaciones en curso + 2 supera el tope de la cuenta (3),
+  el envío se rechaza en el origen con el motivo `connections`, antes de
+  pedir nada. Lo tiene que aplicar quien conoce las grabaciones (el
+  controlador de envío, con la rama de grabación): la base no las ve.
+
+### Pases de una versión anterior
+
+Un pase guardado sin lista de permisos (`can`) es de la versión publicada,
+cuando solo existía enviar. Al cargarlo queda con `send` y `bring`, SIN
+`control`, hasta que el dueño se lo conceda en la TV (`setAllowed`). Los pases
+nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
+
 ### Decisiones con las caras
 
 - **Una orden, un interruptor.** `item.open` / `player.now` / `player.release`
@@ -283,16 +325,27 @@ emisión de avisos.
   puerto: otra página servida desde la MISMA IP en otro puerto la recibiría.
 - Los 7 servidores antiguos siguen escuchando en todas las interfaces
   (pendiente en `feat/servicio-control-migracion`).
-- **LOAD teléfono → TV**: la TV anuncia en su saludo las listas que tiene
-  (`src:<huella>` por cada una, como capacidad). Si lo que se envía es de una
-  de ellas, el LOAD va SIN dirección, usuario ni clave y la TV usa los suyos
-  (`CastReceiverServer.sourceResolver`). Siguen viajando, cifrados en el
-  canal, en tres casos, porque sin ellos la TV no podría reproducir: la TV no
-  tiene esa lista (es el uso de siempre: enviar a una tele sin listas), la TV
-  es anterior (2.24.1: no anuncia nada) o el LOAD es el v1 antiguo. Un
-  teléfono anterior manda sus credenciales a una TV nueva y valen las que
-  manda. Prueba de los cuatro sentidos:
-  `test/services/cast/v2/load_without_credentials_test.dart`.
+- **LOAD teléfono → TV sin credenciales, con prueba**: a una TV que anuncia
+  `load_proof`, el teléfono manda el LOAD sin dirección, usuario ni clave y
+  con `sp` = HMAC-SHA256(clave de ESTA conexión, dirección + usuario + CLAVE
+  de la lista) (`loadSourceProof`). La TV lo compara con sus listas Xtream:
+  si casa, usa las suyas; si no, contesta `need_creds` y el teléfono repite
+  el LOAD con credenciales, como siempre. La TV NO anuncia qué listas tiene.
+  Por qué no abre nada nuevo: la prueba solo casa si quien envía tiene también
+  la clave de esa lista, es decir, si podría mandar ese mismo LOAD con
+  credenciales; no vale en otra conexión ni permite reconocer la lista en otra
+  casa; y tras 5 pruebas falladas esa conexión ya no casa con nada (no sirve
+  para probar claves). Con una TV anterior (2.24.1) las credenciales viajan
+  directamente; un teléfono anterior manda las suyas y valen.
+  Lo que sigue igual que en la versión publicada, y queda por decidir: un
+  LOAD del teléfono (con credenciales o con prueba) NO pasa por las reglas
+  parentales de la TV; las de `item.open`, sí.
+- **La huella `castSourceKey`** (saludo y LOAD, del protocolo publicado) es un
+  SHA-256 sin sal de dirección y usuario: igual en todas las casas y
+  comprobable por quien los adivine. No es anónima. Se mantiene por
+  compatibilidad con la 2.24.1 (sincronía de historial) y nada nuevo decide
+  con ella; sustituirla por una derivada de la clave del emparejamiento
+  rompe esa compatibilidad y queda pendiente de decisión.
 
 ## Puerta HTTP (navegadores)
 

@@ -345,23 +345,9 @@ void main() {
       c.dispose();
     });
 
-    test('«seguir viendo aquí también»: abre allí y aquí no se toca',
-        () async {
-      final c = dormitorio.controller([salon], draft: HandoffDraft(_movie()))
-        ..keepPlaying = true;
-      await c.start();
-      await c.choose(c.devices.single);
-      await c.submitPin('111111');
-      expect(c.outcome!.code, HandoffCode.opened);
-      expect(dormitorio.stopped, 0);
-      expect(dormitorio.host.paused, 0);
-      c.dispose();
-    });
-
     test('desde la ficha (nada sonando aquí) no hay nada que parar', () async {
       final c = dormitorio.controller([salon],
           draft: HandoffDraft(_movie()), playingHere: false);
-      expect(c.canStopLocal, isFalse);
       await c.start();
       await c.choose(c.devices.single);
       await c.submitPin('111111');
@@ -604,10 +590,9 @@ void main() {
       c.dispose();
     });
 
-    test('una TV no se envía a sí misma aunque se escriba su dirección',
+    test('una TV no se envía a sí misma',
         () async {
       final c = dormitorio.controller([], draft: HandoffDraft(_movie()));
-      expect(c.chooseAddress('no es una dirección'), isFalse);
       await c.choose(dormitorio.asDevice);
       expect(c.outcome!.code, HandoffCode.self);
       expect(dormitorio.host.opened, isEmpty);

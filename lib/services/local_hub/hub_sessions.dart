@@ -25,6 +25,9 @@ abstract final class HubPermission {
   static const control = 'control';
 
   static const all = {send, bring, control};
+
+  /// Lo que conserva un pase emitido por una versión anterior.
+  static const inherited = {send, bring};
 }
 
 /// Algo que pasó con un pase y que la pantalla puede contar.
@@ -123,10 +126,12 @@ class HubSession {
     final rawFace = wireString(j['face']);
     final can = j['can'];
     return HubSession(
-      // Lo que no se entiende no concede nada.
+      // Lo que no se entiende no concede nada. Y un pase SIN lista es de una
+      // versión anterior, cuando solo existía enviar: se queda con enviar y
+      // traer, sin «manejar» hasta que el dueño se lo dé en la TV.
       allowed: can is List
           ? can.whereType<String>().where(HubPermission.all.contains).toSet()
-          : null,
+          : (can == null ? HubPermission.inherited : const <String>{}),
       token: t,
       pairedAt: DateTime.fromMillisecondsSinceEpoch(wireInt(j['iat'])),
       name: wireString(j['name']),
@@ -233,9 +238,13 @@ class HubSessions {
     CommandFace face = CommandFace.app,
     String name = '',
     String deviceId = '',
+    Set<String>? allowed,
   }) {
     assert(role != CommandRole.owner, 'el dueño no entra por la red');
     final session = HubSession(
+      // Siempre con su lista escrita: así un pase sin lista en el almacén solo
+      // puede ser heredado.
+      allowed: allowed ?? HubPermission.all,
       token: token,
       pairedAt: _now(),
       name: name,

@@ -3,6 +3,7 @@
 // móvil y la página; lo que hacen de verdad está en [HandoffHost].
 import '../../cast/cast_handoff.dart';
 import '../../cast/cast_protocol_v2.dart';
+import '../../cast/handoff_pending.dart';
 import '../app_commands.dart';
 
 abstract final class HandoffCommands {
@@ -15,7 +16,11 @@ abstract final class HandoffCommands {
   /// Deja de reproducir: lo sigue quien lo pide.
   static const release = 'player.release';
 
-  static const names = [open, now, release];
+  /// Retira un traspaso que aún espera en este aparato (su pregunta de PIN o
+  /// su pantalla sin sonar): `{id}`. No toca lo que se esté viendo aquí.
+  static const cancel = 'handoff.cancel';
+
+  static const names = [open, now, release, cancel];
 
   /// Aperturas por minuto, sumando a todos los que piden.
   static const maxOpensPerMinute = 10;
@@ -44,6 +49,8 @@ List<AppCommand> handoffCommands(
   // De una en una, venga por la puerta que venga: dos a la vez dejarían dos
   // reproductores y dos preguntas de PIN apiladas.
   var opening = false;
+  final Object anyHost = host;
+  final pendingHost = anyHost is HandoffPendingHost ? anyHost : null;
   // Abrir puede hacer que ESTE aparato pregunte a su proveedor (una serie que
   // aún no conoce): pocas por minuto, entre todos.
   final opens = <DateTime>[];
@@ -72,7 +79,19 @@ List<AppCommand> handoffCommands(
         opens.add(now);
         opening = true;
         try {
-          return await _open(host, ref, a, c, who(c));
+          final result = await _open(host, ref, a, c, who(c));
+          // Espera el PIN de aquí: con este id se puede retirar la pregunta.
+          final waiting = pendingHost?.pendingHandoff;
+          if (result.error == HandoffCode.parental && waiting != null) {
+            return CommandResult.error(HandoffCode.parental, {
+              'id': waiting.id,
+              'ttl': waiting.deadline
+                  .difference(DateTime.now())
+                  .inSeconds
+                  .clamp(0, 600),
+            });
+          }
+          return result;
         } finally {
           opening = false;
         }
@@ -86,6 +105,20 @@ List<AppCommand> handoffCommands(
       enabled: enabled,
       run: (c, _) async => _result(await host.nowPlaying(_urlKeyOf(c)) ??
           const HandoffReply(HandoffCode.nothing)),
+    ),
+    AppCommand(
+      name: HandoffCommands.cancel,
+      roles: CommandRoles.everyone,
+      permission: 'send',
+      enabled: enabled,
+      args: const {'id': CommandArg(ArgType.string, required: true, max: 64)},
+      run: (c, a) async {
+        final done =
+            await pendingHost?.cancelPending(a['id'] as String) ?? false;
+        return done
+            ? const CommandResult.ok({'code': HandoffCode.released})
+            : const CommandResult.error(HandoffCode.nothing);
+      },
     ),
     AppCommand(
       name: HandoffCommands.release,

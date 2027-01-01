@@ -45,7 +45,26 @@ void main() {
         {'t': 'viejo', 'iat': 1000, 'name': 'Pixel', 'did': 'movil'})!;
     expect(old.role, CommandRole.device);
     expect(old.name, 'Pixel');
-    expect(old.toJson(), {'t': 'viejo', 'iat': 1000, 'name': 'Pixel', 'did': 'movil'});
+    // Migración: un pase de la versión publicada no trae lista de permisos.
+    // Conserva enviar y traer; «manejar» lo tiene que dar el dueño en la TV.
+    expect(old.allowed, {HubPermission.send, HubPermission.bring});
+    expect(old.allowed, isNot(contains(HubPermission.control)));
+    expect(old.toJson(), {
+      't': 'viejo',
+      'iat': 1000,
+      'name': 'Pixel',
+      'did': 'movil',
+      'can': ['bring', 'send'],
+    });
+    // Y una vez guardado con su lista, ya no vuelve a migrarse: si el dueño le
+    // da «manejar», lo conserva al reiniciar.
+    s.load([old]);
+    s.setAllowed(old.id, HubPermission.all);
+    expect(HubSession.fromJson(s.find('viejo')!.toJson())!.allowed,
+        HubPermission.all);
+    // Un pase nuevo nace con todo lo de su papel, escrito.
+    final fresh = s.add('nuevo');
+    expect(HubSession.fromJson(fresh.toJson())!.allowed, HubPermission.all);
     final web = HubSession.fromJson(HubSession(
             token: 'w',
             pairedAt: now,
@@ -134,12 +153,13 @@ void main() {
   test('permisos por pase: se guardan, se leen y lo que no se entiende no '
       'concede nada', () {
     final a = s.add('a');
-    expect(a.allowed, isNull, reason: 'por defecto, todo lo de su papel');
+    expect(a.allowed, HubPermission.all,
+        reason: 'por defecto, todo lo de su papel, y escrito');
     expect(s.setAllowed(a.id, {HubPermission.send, 'ser-dueño'}), isTrue);
     final back = HubSession.fromJson(s.find('a')!.toJson())!;
     expect(back.allowed, {HubPermission.send});
     expect(
-        HubSession.fromJson({'t': 'x', 'iat': 1, 'can': 'todo'})!.allowed, isNull);
+        HubSession.fromJson({'t': 'x', 'iat': 1, 'can': 'todo'})!.allowed, isEmpty);
     expect(HubSession.fromJson({'t': 'x', 'iat': 1, 'can': ['root', 7]})!.allowed,
         isEmpty);
     expect(s.setAllowed('no-existe', {}), isFalse);

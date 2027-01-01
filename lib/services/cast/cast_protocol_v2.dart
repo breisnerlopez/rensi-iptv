@@ -45,11 +45,10 @@ class CastCap {
   /// Lo dice quien PIDE en su saludo: es una TV, no un teléfono.
   static const isTv = 'tv';
 
-  /// «Tengo esta lista»: `src:<huella>` por cada lista del aparato
-  /// ([castSourceKey]). A una TV que anuncia la huella de la lista de lo que
-  /// se envía, el LOAD va SIN dirección, usuario ni clave: usa los suyos.
-  static const sourcePrefix = 'src:';
-  static String hasSource(String sourceKey) => '$sourcePrefix$sourceKey';
+  /// Acepta un LOAD sin dirección, usuario ni clave si quien lo manda PRUEBA
+  /// que tiene esa misma lista (`sp`, ver [loadSourceProof]): entonces usa los
+  /// suyos. No anuncia qué listas tiene.
+  static const loadProof = 'load_proof';
 
   /// Atiende órdenes del servicio de control (lib/services/commands/).
   static const commands = 'cmd';
@@ -64,6 +63,9 @@ class CastErrorCode {
   static const timeout = 'timeout'; // no arrancó a tiempo
   static const tvClosed = 'tv_closed'; // en segundo plano y sin permiso
   static const badLoad = 'bad_load'; // LOAD ilegible
+  /// LOAD sin credenciales cuya prueba no casa con ninguna lista de la TV:
+  /// quien envía lo repite con ellas, como siempre.
+  static const needCreds = 'need_creds';
   static const unknown = 'unknown';
 
   /// Clasifica el texto de error del motor (libmpv/ffmpeg) o de HTTP.
@@ -567,7 +569,14 @@ bool castIsCompleted(int posMs, int durMs) =>
     durMs > 0 && posMs >= durMs * 0.9;
 
 /// Huella de una fuente: dos aparatos con la misma cuenta la calculan igual
-/// aunque su id local de lista sea distinto. No revela servidor ni usuario.
+/// aunque su id local de lista sea distinto.
+///
+/// OJO: es un SHA-256 sin sal de dirección y usuario, igual en todas las
+/// casas: quien conozca (o adivine) la dirección y el usuario puede comprobar
+/// que son esos, así que no es un secreto ni debe tratarse como anónima. Viene
+/// del protocolo publicado (saludo y LOAD de la 2.24.1) y se mantiene por
+/// compatibilidad; lo nuevo no se apoya en ella para decidir nada: ver
+/// [loadSourceProof].
 String castSourceKey({String? url, String? username}) {
   var u = (url ?? '').trim().toLowerCase();
   if (u.isEmpty) return '';
@@ -576,4 +585,19 @@ String castSourceKey({String? url, String? username}) {
   }
   final digest = crypto.sha256.convert(utf8.encode('$u|${username ?? ''}'));
   return digest.toString().substring(0, 32);
+}
+
+/// Prueba de que quien envía tiene la lista entera —dirección, usuario Y
+/// clave—, atada a ESTA conexión: HMAC-SHA256 con la clave de la sesión. No
+/// se puede calcular sin la clave de la lista, no sirve en otra conexión y no
+/// permite reconocer la misma lista en otra casa.
+String loadSourceProof(List<int> sessionKeyBytes,
+    {required String url, required String username, required String password}) {
+  var u = url.trim().toLowerCase();
+  while (u.endsWith('/')) {
+    u = u.substring(0, u.length - 1);
+  }
+  final mac = crypto.Hmac(crypto.sha256, sessionKeyBytes)
+      .convert(utf8.encode('rensi-load-src\n$u\n$username\n$password'));
+  return base64Url.encode(mac.bytes).replaceAll('=', '');
 }

@@ -108,8 +108,10 @@ void main() {
 
     test('a cada papel se le cuentan solo sus órdenes, y solo las encendidas',
         () {
-      expect(commands.namesFor(CommandRole.device), HandoffCommands.names);
-      expect(commands.namesFor(CommandRole.guest), [HandoffCommands.open]);
+      expect(commands.namesFor(CommandRole.device),
+          unorderedEquals(HandoffCommands.names));
+      expect(commands.namesFor(CommandRole.guest),
+          [HandoffCommands.cancel, HandoffCommands.open]);
       on = false;
       expect(commands.namesFor(CommandRole.device), isEmpty);
     });
@@ -255,7 +257,7 @@ void main() {
       for (final name in HandoffCommands.names) {
         expect(
             (await commands.dispatch(
-                    _as(CommandRole.device), name, {'ref': _ref()}))
+                    _as(CommandRole.device), name, {'ref': _ref(), 'id': 'x'}))
                 .error,
             CommandError.locked,
             reason: name);
@@ -477,6 +479,7 @@ void main() {
       host.playing = HandoffReply(HandoffCode.playing,
           ref: HandoffRef.fromJson(_ref()), posMs: 5);
       for (final name in HandoffCommands.names) {
+        if (name == HandoffCommands.cancel) continue; // no devuelve datos
         final r = await commands.dispatch(
             _as(CommandRole.device), name, {'ref': _ref()});
         expect(r.ok, isTrue, reason: name);

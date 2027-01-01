@@ -210,7 +210,17 @@ class HandoffReply {
   /// Ya se ve (o no se sabe, y se da por bueno como antes).
   bool get reallyPlaying => code == HandoffCode.playing && state != opening;
 
-  const HandoffReply(this.code, {this.ref, this.posMs = 0, this.state = ''});
+  /// Solo con `parental`: el nombre de la pregunta que quedó esperando en el
+  /// otro aparato (para retirarla con `handoff.cancel`) y lo que le queda.
+  final String pendingId;
+  final int pendingSeconds;
+
+  const HandoffReply(this.code,
+      {this.ref,
+      this.posMs = 0,
+      this.state = '',
+      this.pendingId = '',
+      this.pendingSeconds = 0});
 
   bool get ok => !HandoffCode.isFailure(code);
 
@@ -225,7 +235,10 @@ class HandoffReply {
   factory HandoffReply.fromResult(Map<String, dynamic> result) {
     if (result['ok'] != true) {
       final e = wireString(result['e']);
-      return HandoffReply(e.isEmpty ? HandoffCode.rejected : e);
+      final r = wireMap(result['r']);
+      return HandoffReply(e.isEmpty ? HandoffCode.rejected : e,
+          pendingId: wireString(r?['id']),
+          pendingSeconds: wireInt(r?['ttl']).clamp(0, 600));
     }
     return HandoffReply.fromJson(wireMap(result['r']) ?? const {});
   }

@@ -233,7 +233,16 @@ class CastReceiverRuntime extends ChangeNotifier {
     commands: _commands,
     sessions: _sessions,
     webEnabled: () => webOn,
+    addresses: hubAddressesForTests,
+    port: hubAddressesForTests == null ? LocalHub.defaultPort : 0,
   );
+
+  /// SOLO para pruebas: dónde escucha la puerta de los navegadores
+  /// (`[InternetAddress.loopbackIPv4]`, con puerto libre), para probar el QR de
+  /// extremo a extremo. En la app es null: las direcciones privadas del
+  /// aparato y el puerto de siempre.
+  @visibleForTesting
+  static List<InternetAddress>? hubAddressesForTests;
   LocalHub get hub => _hub;
 
   /// «Abrir en el navegador»: la página del QR puede manejar esta TV. Nace
@@ -306,22 +315,26 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// las órdenes.
   static Set<String> _secretCache = {};
 
-  /// Las listas Xtream de este aparato por su huella: se anuncian en el
-  /// saludo y con ellas se atiende un LOAD que llega sin credenciales.
-  static Map<String, Playlist> _sources = {};
+  /// Las listas Xtream de este aparato: con ellas se atiende un LOAD que
+  /// llega sin credenciales y PRUEBA tener una de ellas. No se anuncian.
+  static List<Playlist> _sources = const [];
 
   static Future<({String url, String username, String password})?>
-      _resolveSource(String source) async {
-    if (!_sources.containsKey(source)) await refreshSecrets();
-    final list = _sources[source];
-    final url = list?.url ?? '';
-    if (list == null || url.isEmpty) return null;
-    return (
-      url: url,
-      username: list.username ?? '',
-      password: list.password ?? ''
-    );
+      _resolveSource(
+          bool Function(String url, String username, String password)
+              matches) async {
+    await refreshSecrets();
+    for (final list in _sources) {
+      final url = list.url ?? '';
+      final user = list.username ?? '', pass = list.password ?? '';
+      if (url.isEmpty || user.isEmpty) continue;
+      if (matches(url, user, pass)) {
+        return (url: url, username: user, password: pass);
+      }
+    }
+    return null;
   }
+
   static DateTime _secretsAt = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<void>? _secretsLoading;
 
@@ -351,11 +364,10 @@ class CastReceiverRuntime extends ChangeNotifier {
           _secretCache = {
             for (final p in all) ..._of(p),
           }..remove('');
-          _sources = {
+          _sources = [
             for (final p in all)
-              if (p.type == PlaylistType.xtream)
-                castSourceKey(url: p.url, username: p.username): p,
-          }..remove('');
+              if (p.type == PlaylistType.xtream) p
+          ];
           _secretsAt = DateTime.now();
         } catch (_) {
           // Sin lista de listas: vale la activa y la regla de direcciones.
@@ -485,8 +497,7 @@ class CastReceiverRuntime extends ChangeNotifier {
           caps: {
             ...port.caps,
             if (handoffOn || companionOn) CastCap.commands,
-            // Como mucho 16: el saludo tiene tope.
-            for (final key in _sources.keys.take(16)) CastCap.hasSource(key),
+            CastCap.loadProof,
           },
           trakt: CastTrakt.connected,
           session: session.info,
@@ -870,7 +881,16 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   // ── Emparejamiento ────────────────────────────────────────────────────────
 
+  int _waitingBefore = 0;
+
   void _onPendingPairing(int waiting) {
+    // Alguien más está delante del código de esta pantalla: se avisa a quien
+    // pinte la lista de aparatos («Escribiendo el código…»). Aún no se sabe
+    // quién es: el nombre llega al emparejar.
+    if (waiting > _waitingBefore) {
+      _sessions.notify(const HubNotice(HubNotice.typing));
+    }
+    _waitingBefore = waiting;
     _pinTimer?.cancel();
     if (waiting == 0) {
       _hidePin();

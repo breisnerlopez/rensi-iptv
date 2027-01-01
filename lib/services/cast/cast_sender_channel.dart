@@ -353,22 +353,68 @@ class CastSenderChannel {
     }));
   }
 
-  /// El otro aparato anunció que tiene la lista de huella [source].
-  bool peerHasSource(String source) =>
-      source.isNotEmpty &&
-      (_peerHello?.caps.contains(CastCap.hasSource(source)) ?? false);
+  /// El otro aparato admite un LOAD sin credenciales con prueba.
+  bool get peerLoadProof =>
+      _peerHello?.caps.contains(CastCap.loadProof) ?? false;
+
+  final _rawErrors = StreamController<String>.broadcast();
+
+  /// Código de cada error que manda el otro aparato (pruebas).
+  Stream<String> get onRawError => _rawErrors.stream;
+
+  Future<List<int>> sessionKeyBytesForTest() async =>
+      _keyBytes ??= await _sessionKey!.extractBytes();
+
+  /// Un LOAD sin credenciales con la prueba que se diga: lo que mandaría un
+  /// cliente modificado. Solo para las pruebas hostiles.
+  Future<void> sendRawBareLoad(
+      {required String id, required String proof}) async {
+    final key = _sessionKey!;
+    _bareLoad = null;
+    _ws!.add(encodeMsg(MsgType.load, {
+      'id': id,
+      'ct': 'vod',
+      'title': '',
+      'ext': 'mkv',
+      'creds':
+          await CastCrypto.encryptJson(key, {'url': '', 'user': '', 'pass': ''}),
+      if (proof.isNotEmpty) 'sp': proof,
+      'q': await encryptCastQueue(key, [CastQueueItem(id: id, title: '')]),
+      'qi': 0,
+    }));
+  }
+
+  /// El último LOAD enviado sin credenciales, por si hay que repetirlo con
+  /// ellas.
+  CastLoadSpec? _bareLoad;
+
+  /// Cuántos LOAD se repitieron con credenciales (pruebas, diagnóstico).
+  int loadsResent = 0;
 
   /// LOAD v2 con cola. Solo para una TV v2. Los campos v1 (`id`, `ct`, `title`,
   /// `ext`, `creds`…) también van, descritos en [sendLoad].
-  Future<void> sendQueueLoad(CastLoadSpec s) async {
+  Future<void> sendQueueLoad(CastLoadSpec s) => _sendQueueLoad(s);
+
+  Future<void> _sendQueueLoad(CastLoadSpec s,
+      {bool withCredentials = false}) async {
     final key = _sessionKey;
     if (key == null) throw StateError('no emparejado');
     final item = s.queue[s.index];
     final fileUrl = s.contentType == 'file' ? item.url : '';
-    // La TV ya tiene esta lista (lo dice en su saludo): que use SU dirección,
-    // SU usuario y SU clave. No viajan. A una TV anterior, o que no tiene la
-    // lista, se le mandan como siempre: sin ellos no podría reproducir.
-    final bare = fileUrl.isEmpty && peerHasSource(s.source);
+    // A una TV que lo admite se le manda primero SIN dirección, usuario ni
+    // clave, con la prueba de que aquí se tiene esa lista: si ella también la
+    // tiene, usa los suyos y no viajan. Si no (`need_creds`), se repite con
+    // ellos, como siempre. A una TV anterior se le mandan directamente.
+    final bare = !withCredentials &&
+        fileUrl.isEmpty &&
+        peerLoadProof &&
+        s.url.isNotEmpty &&
+        s.username.isNotEmpty;
+    _bareLoad = bare ? s : null;
+    final proof = bare
+        ? loadSourceProof(_keyBytes ??= await key.extractBytes(),
+            url: s.url, username: s.username, password: s.password)
+        : '';
     _ws!.add(encodeMsg(MsgType.load, {
       'id': item.id,
       'ct': s.contentType,
@@ -379,6 +425,7 @@ class CastSenderChannel {
         'user': bare ? '' : s.username,
         'pass': bare ? '' : s.password,
       }),
+      if (proof.isNotEmpty) 'sp': proof,
       'q': await encryptCastQueue(key, s.queue),
       'qi': s.index,
       'an': s.autoNext,
@@ -438,6 +485,9 @@ class CastSenderChannel {
   }
 
   void sendCommand(String cmd, [Map<String, dynamic> extra = const {}]) {
+    // «Parar» justo después de enviar: si la TV pide repetir el LOAD con
+    // credenciales, ya no se repite (volvería a sonar lo que se paró).
+    if (cmd == CmdType.stop) _bareLoad = null;
     _send(MsgType.command, {'c': cmd, ...extra});
   }
 
@@ -534,7 +584,18 @@ class CastSenderChannel {
         break;
       case MsgType.error:
         // El otro no aceptó la caja: no va a haber respuesta.
+        if (!_rawErrors.isClosed) {
+          _rawErrors.add('${msg['code'] ?? msg['e'] ?? ''}');
+        }
         if (msg['e'] == 'cmd') _failCalls(HandoffCode.rejected);
+        // La TV no tiene esa lista: el mismo LOAD, ahora con credenciales.
+        final bare = _bareLoad;
+        if (msg['code'] == CastErrorCode.needCreds && bare != null) {
+          _bareLoad = null;
+          loadsResent++;
+          unawaited(_sendQueueLoad(bare, withCredentials: true)
+              .catchError((_) {}));
+        }
         break;
       case MsgType.pairChallenge:
         _salt = base64.decode(msg['salt'] as String);

@@ -65,6 +65,12 @@ extension HandoffCalls on HubClient {
     return const HandoffReply(HandoffCode.timeout);
   }
 
+  /// Retira lo enviado que aún espera allí (su pregunta de PIN): el id viene
+  /// en la respuesta `parental` de [push] ([HandoffReply.pendingId]).
+  Future<bool> cancel(String pendingId) async =>
+      pendingId.isNotEmpty &&
+      (await call(HandoffCommands.cancel, {'id': pendingId}))['ok'] == true;
+
   /// «¿Qué ves?», para traérselo: `playing` siempre trae `ref`. Si el otro
   /// reproduce algo que no cuenta, aquí es `nothing`.
   Future<HandoffReply> pull() async {

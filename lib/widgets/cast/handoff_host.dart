@@ -20,6 +20,7 @@ import '../../services/app_lock.dart';
 import '../../services/app_navigator.dart';
 import '../../services/app_state.dart';
 import '../../services/cast/cast_handoff.dart';
+import '../../services/cast/handoff_pending.dart';
 import '../../services/commands/app_commands.dart';
 import '../../services/commands/provider_gate.dart';
 import '../../services/cast/cast_privacy.dart';
@@ -322,7 +323,54 @@ abstract class HandoffNotices {
   void pinAsked({required String from, required String title});
 }
 
-class AppHandoffHost implements HandoffHost {
+class AppHandoffHost implements HandoffHost, HandoffPendingHost {
+  /// Traspasos que aún no reproducen (PIN pendiente, o abiertos sin sonar).
+  /// Las pantallas pintan la cuenta atrás con [pending].
+  static final ValueNotifier<PendingHandoff?> pending = ValueNotifier(null);
+  late final HandoffPendingBox _box = HandoffPendingBox()
+    ..onChanged = () => pending.value = _box.current;
+
+  @override
+  PendingHandoff? get pendingHandoff => _box.current;
+
+  @override
+  Future<bool> cancelPending(String id) async => _box.cancel(id);
+
+  /// La ruta de arriba ahora mismo (para volver a ella quitando lo de encima).
+  static Route<Object?>? _top(NavigatorState nav) {
+    Route<Object?>? top;
+    nav.popUntil((r) {
+      top ??= r;
+      return true;
+    });
+    return top;
+  }
+
+  /// Espera a que lo abierto llegue a sonar; si no (app en segundo plano), se
+  /// retira su pantalla al caducar o cuando quien envió dice «déjalo».
+  void _awaitPlayback(Route<Object?> route, String from, String title,
+      {String? id}) {
+    final p = _box.start(
+        from: from,
+        title: title,
+        asksPin: false,
+        id: id,
+        withdraw: () {
+          if (!PlayerState.isPlayerActive && route.isActive) {
+            route.navigator?.removeRoute(route);
+          }
+        });
+    // En cuanto suena ya no hay nada que esperar.
+    var tries = 0;
+    Timer.periodic(const Duration(milliseconds: 500), (t) {
+      if (!_box.alive(p.id) || ++tries > 200) return t.cancel();
+      if (PlayerState.isPlayerActive) {
+        _box.settle(p.id);
+        t.cancel();
+      }
+    });
+  }
+
   AppHandoffHost({
     NavigatorState? Function()? navigator,
     this.catalog = const HandoffCatalog(),
@@ -402,35 +450,52 @@ class AppHandoffHost implements HandoffHost {
     final before = from.isEmpty ? null : await _snapshot();
     if (asksPin) {
       // El PIN se escribe aquí, delante de este aparato; quien envía no espera.
-      unawaited(_openAfterPin(nav, r, posMs, from, before));
+      // La pregunta caduca sola: un PIN puesto cuando quien envió ya siguió
+      // con lo suyo dejaría dos aparatos reproduciendo.
+      final under = _top(nav);
+      final waiting = _box.start(
+          from: from,
+          title: item.name,
+          asksPin: true,
+          withdraw: () {
+            if (under != null && under.isActive && nav.mounted) {
+              nav.popUntil((route) => identical(route, under));
+            }
+          });
+      unawaited(_openAfterPin(nav, r, posMs, from, before, waiting.id));
       return HandoffCode.parental;
     }
     await _closePlayer();
     if (!nav.mounted) return HandoffCode.rejected;
-    _push(nav, r, posMs);
+    _awaitPlayback(_push(nav, r, posMs), from, item.name);
     if (from.isNotEmpty) _notice(nav, from, item.name, before);
     return HandoffCode.opened;
   }
 
   Future<void> _openAfterPin(NavigatorState nav, HandoffResolved r, int posMs,
-      String from, _Snapshot? before) async {
+      String from, _Snapshot? before, String waiting) async {
     final item = r.item!;
     if (from.isNotEmpty) notices?.pinAsked(from: from, title: item.name);
-    if (!await parentalAllowsCategory(nav.context, r.categoryId)) return;
+    // Se fue sin dar el PIN: ya no se espera nada.
+    if (!await parentalAllowsCategory(nav.context, r.categoryId)) {
+      return _box.settle(waiting);
+    }
+    if (!_box.alive(waiting)) return; // caducó o lo retiraron: no arranca nada
     if (!nav.mounted ||
         !await parentalAllowsChannel(nav.context, r.playlistId, item)) {
-      return;
+      return _box.settle(waiting);
     }
+    if (!_box.alive(waiting)) return;
     await _closePlayer();
-    if (!nav.mounted) return;
-    _push(nav, r, posMs);
+    if (!nav.mounted || !_box.alive(waiting)) return;
+    _awaitPlayback(_push(nav, r, posMs), from, item.name, id: waiting);
     if (from.isNotEmpty) _notice(nav, from, item.name, before);
   }
 
-  void _push(NavigatorState nav, HandoffResolved r, int posMs) {
+  Route<void> _push(NavigatorState nav, HandoffResolved r, int posMs) {
     final item = r.item!;
     final live = item.contentType == ContentType.liveStream;
-    unawaited(nav.push(MaterialPageRoute<void>(
+    final route = MaterialPageRoute<void>(
       settings: const RouteSettings(name: 'handoff'),
       builder: (_) => live
           // Con su lista de canales y su zapping, como al abrirlo a mano.
@@ -449,7 +514,9 @@ class AppHandoffHost implements HandoffHost {
                 ),
               ),
             ),
-    )));
+    );
+    unawaited(nav.push(route));
+    return route;
   }
 
   Future<_Snapshot?> _snapshot() async {
@@ -515,7 +582,12 @@ class AppHandoffHost implements HandoffHost {
 
   @override
   Future<void> release({String to = ''}) async {
-    if (!PlayerState.isPlayerActive) return;
+    // Algo enviado que aún no suena (PIN pendiente, app en segundo plano):
+    // «déjalo» también lo retira, para que no arranque después.
+    if (!PlayerState.isPlayerActive) {
+      _box.cancelAny();
+      return;
+    }
     final before = await _snapshot();
     await _closePlayer();
     final context = _navigator()?.context;
