@@ -143,6 +143,7 @@ RemoteTextTarget? focusedTextTarget() {
             : type == TextInputType.number || type == TextInputType.phone
                 ? RemoteTextKind.number
                 : RemoteTextKind.text,
+    identity: field,
     secret: field.widget.obscureText ||
         type == TextInputType.visiblePassword,
   );

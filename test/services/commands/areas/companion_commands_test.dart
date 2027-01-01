@@ -1,3 +1,4 @@
+import 'dart:async';
 // Las órdenes del compañero, una a una, contra una TV de mentira: quién puede
 // usarlas, qué contestan y qué NO sale nunca.
 import 'dart:convert';
@@ -24,6 +25,7 @@ void main() {
     tv = FakeTv();
     registry = AppCommands()..registerAll(tv.commands);
   });
+  tearDown(RemoteTextTargets.reset);
 
   Future<CommandResult> call(String name,
           [Map<String, dynamic> args = const {},
@@ -56,6 +58,7 @@ void main() {
           guest,
           containsAll([
             TextCommands.state, TextCommands.set, TextCommands.submit, //
+            TextCommands.offer,
             SearchCommands.query, SearchCommands.episodes,
             SearchCommands.watch,
             PlaybackCommands.state, PlaybackCommands.toggle,
@@ -110,6 +113,7 @@ void main() {
       tv.player.on = true;
       final args = <String, Map<String, dynamic>>{
         TextCommands.set: {'value': 'x'},
+        TextCommands.offer: {'value': 'x'},
         NavCommands.key: {'key': 'ok'},
         SearchCommands.query: {'q': 'dune', 'type': 'vod'},
         SearchCommands.episodes: {
@@ -226,6 +230,144 @@ void main() {
       }
       expect(tv.field!.value, '');
       expect(tv.field!.submitted, 0);
+    });
+
+    group('pegar con OK en la TV (text.offer)', () {
+      late List<RemoteTextOffer> asked;
+      setUp(() {
+        asked = [];
+        tv.field = FakeField(label: 'Clave del asistente', secret: true);
+      });
+
+      void answer(Future<bool> Function() reply) =>
+          RemoteTextTargets.confirmOffer = (offer) {
+            asked.add(offer);
+            return reply();
+          };
+
+      test('la página propone una clave y en la TV se acepta: se pega y no '
+          'vuelve', () async {
+        answer(() async => true);
+        final r = await call(
+            TextCommands.offer,
+            {'value': 'sk-clave-nueva'},
+            const CommandContext(
+                role: CommandRole.web,
+                face: CommandFace.web,
+                deviceName: 'Portátil'));
+        expect(r.ok, isTrue);
+        expect(r.data, {'code': TextCommands.accepted});
+        expect(tv.field!.value, 'sk-clave-nueva');
+        expect(tv.field!.writers, ['Portátil']);
+        // La pregunta dice quién y dónde; de una clave, ni una letra.
+        expect(asked.single.from, 'Portátil');
+        expect(asked.single.label, 'Clave del asistente');
+        expect(asked.single.secret, isTrue);
+        expect(asked.single.length, 14);
+        expect(asked.single.preview, '');
+        expect(tv.field!.submitted, 0, reason: 'pegar no es aceptar el campo');
+      });
+
+      test('en un campo corriente la pregunta enseña lo que se pegaría',
+          () async {
+        tv.field = FakeField(label: 'Dirección de la lista');
+        answer(() async => true);
+        final r =
+            await call(TextCommands.offer, {'value': 'hola\nmundo'}, _web);
+        expect(asked.single.preview, 'hola mundo');
+        expect(r.data, {'code': TextCommands.accepted},
+            reason: 'tampoco de un campo corriente vuelve lo pegado');
+        expect(tv.field!.value, 'hola mundo');
+      });
+
+      test('se rechaza con el mando: no se escribe nada', () async {
+        answer(() async => false);
+        final r = await call(TextCommands.offer, {'value': 'x'}, _web);
+        expect(r.error, HandoffCode.rejected);
+        expect(tv.field!.value, '');
+      });
+
+      test('nadie contesta: vence, se retira la pregunta y no se escribe',
+          () async {
+        RemoteTextTargets.offerTimeout = const Duration(milliseconds: 50);
+        var withdrawn = 0;
+        final sub =
+            RemoteTextTargets.offerWithdrawn.listen((_) => withdrawn++);
+        final never = Completer<bool>();
+        answer(() => never.future);
+        final r = await call(TextCommands.offer, {'value': 'x'}, _web);
+        expect(r.error, HandoffCode.timeout);
+        expect(tv.field!.value, '');
+        await Future<void>.delayed(Duration.zero);
+        expect(withdrawn, 1);
+        // Un OK tardío ya no pega nada.
+        never.complete(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(tv.field!.value, '');
+        await sub.cancel();
+      });
+
+      test('el foco cambió mientras se preguntaba: no se pega en otro campo',
+          () async {
+        final other = FakeField(label: 'Buscar');
+        answer(() async {
+          tv.field = other;
+          return true;
+        });
+        final r = await call(TextCommands.offer, {'value': 'sk-x'}, _web);
+        expect(r.error, CompanionCode.noField);
+        expect(other.value, '');
+      });
+
+      test('una pregunta a la vez', () async {
+        final first = Completer<bool>();
+        answer(() => first.future);
+        final pending = call(TextCommands.offer, {'value': 'a'}, _web);
+        await Future<void>.delayed(Duration.zero);
+        expect((await call(TextCommands.offer, {'value': 'b'}, _guest)).error,
+            HandoffCode.busy);
+        first.complete(true);
+        expect((await pending).ok, isTrue);
+        expect(tv.field!.value, 'a');
+        // Y después vuelve a poderse.
+        answer(() async => true);
+        expect((await call(TextCommands.offer, {'value': 'c'}, _web)).ok,
+            isTrue);
+      });
+
+      test('sin campo, vacío, o una TV que no sabe preguntar', () async {
+        expect((await call(TextCommands.offer, {'value': 'x'}, _web)).error,
+            HandoffCode.unsupported);
+        answer(() async => true);
+        expect((await call(TextCommands.offer, {'value': '  '}, _web)).error,
+            CommandError.bad);
+        expect((await call(TextCommands.offer, {}, _web)).error,
+            CommandError.bad);
+        tv.field = null;
+        expect((await call(TextCommands.offer, {'value': 'x'}, _web)).error,
+            CompanionCode.noField);
+        expect(asked, isEmpty);
+      });
+
+      test('si la pregunta falla, cuenta como rechazada', () async {
+        answer(() async => throw StateError('sin pantalla'));
+        expect((await call(TextCommands.offer, {'value': 'x'}, _web)).error,
+            HandoffCode.rejected);
+        expect(tv.field!.value, '');
+      });
+
+      test('con la función apagada o la TV bloqueada ni se pregunta',
+          () async {
+        answer(() async => true);
+        tv.switchOn = false;
+        expect((await call(TextCommands.offer, {'value': 'x'}, _web)).error,
+            CommandError.off);
+        tv.switchOn = true;
+        tv.locked = true;
+        expect((await call(TextCommands.offer, {'value': 'x'}, _web)).error,
+            CommandError.locked);
+        expect(asked, isEmpty);
+      });
     });
 
     test('un rótulo que parece una dirección no viaja', () async {
@@ -703,6 +845,12 @@ void main() {
       await run(TextCommands.state);
       await run(TextCommands.set, {'value': 'otra'});
       await run(TextCommands.submit);
+      // Pegar con OK en la TV: lo aceptado tampoco vuelve.
+      RemoteTextTargets.confirmOffer = (offer) async => true;
+      tv.field = FakeField(label: 'Clave', secret: true);
+      await run(TextCommands.offer, {'value': providerPass});
+      RemoteTextTargets.confirmOffer = (offer) async => false;
+      await run(TextCommands.offer, {'value': providerPass});
       tv.field = FakeField(value: parentalPin, label: 'PIN', secret: true);
       await run(TextCommands.state);
       for (final k in NavCommands.keys) {

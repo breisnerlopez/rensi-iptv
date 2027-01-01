@@ -69,6 +69,7 @@ class FakeField {
         kind: kind,
         secret: secret,
         maxLength: maxLength,
+        identity: this,
       );
 }
 

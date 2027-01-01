@@ -228,9 +228,9 @@ List<AppCommand> playbackCommands(PlaybackHost host) {
             : const CommandResult.error(CompanionCode.last);
       },
     ),
+    // Cerrar lo que ve otro no es cosa de una visita.
     AppCommand(
       name: PlaybackCommands.stop,
-      // Cerrar lo que ve otro no es cosa de una visita.
       roles: CommandRoles.members,
       run: (c, _) async {
         if (!host.active) return nothing;

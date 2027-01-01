@@ -11,6 +11,7 @@
 // Dart puro (sin Flutter).
 import 'dart:async';
 
+import '../../cast/cast_handoff.dart' show HandoffCode;
 import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
 import 'companion_commands.dart' show CompanionCode;
@@ -28,6 +29,7 @@ class RemoteTextTarget {
     this.kind = RemoteTextKind.text,
     this.secret = false,
     this.maxLength,
+    this.identity,
   });
 
   /// El texto que tiene ahora.
@@ -49,6 +51,42 @@ class RemoteTextTarget {
   /// canal cifrado.
   final bool secret;
   final int? maxLength;
+
+  /// Qué campo es, para saber si sigue siendo el mismo tras una espera (el
+  /// estado del campo, su controlador). null = este mismo objeto.
+  final Object? identity;
+
+  /// [other] apunta al mismo campo de la TV.
+  bool sameFieldAs(RemoteTextTarget? other) =>
+      other != null && identical(identity ?? this, other.identity ?? other);
+}
+
+/// Algo que un aparato propone pegar en el campo de la TV y que alguien
+/// delante de ella tiene que aceptar con el mando.
+class RemoteTextOffer {
+  const RemoteTextOffer({
+    required this.from,
+    required this.label,
+    required this.secret,
+    required this.length,
+    required this.preview,
+  });
+
+  /// Nombre del aparato que lo envía ('' si no se sabe).
+  final String from;
+
+  /// Rótulo del campo donde se pegaría.
+  final String label;
+
+  /// El campo es de una clave.
+  final bool secret;
+
+  /// Cuántos caracteres tiene lo enviado.
+  final int length;
+
+  /// Lo enviado, para enseñarlo en la pregunta. Vacío si el campo es de una
+  /// clave: una clave no se pinta ni para confirmarla.
+  final String preview;
 }
 
 /// Los campos apuntados por las pantallas de la TV. Manda el último apuntado.
@@ -93,10 +131,26 @@ abstract final class RemoteTextTargets {
     if (!_changes.isClosed) _changes.add(null);
   }
 
+  /// Pregunta en la pantalla de la TV «¿Pegar lo enviado desde {from}?» y
+  /// contesta true si se acepta con el mando. La pone la pantalla de la TV;
+  /// sin ella `text.offer` contesta `unsupported`. Debe cerrar su pregunta si
+  /// el futuro de [RemoteTextOffer] se abandona (ver [offerTimeout]).
+  static Future<bool> Function(RemoteTextOffer offer)? confirmOffer;
+
+  /// Cuánto se espera la respuesta delante de la TV.
+  static Duration offerTimeout = const Duration(seconds: 60);
+
+  /// Se retiró la pregunta en curso (venció o el campo cambió): la pantalla
+  /// que la pinta debe quitarla.
+  static Stream<void> get offerWithdrawn => _withdrawn.stream;
+  static final _withdrawn = StreamController<void>.broadcast();
+
   /// Solo para pruebas.
   static void reset() {
     _stack.clear();
     fallback = null;
+    confirmOffer = null;
+    offerTimeout = const Duration(seconds: 60);
   }
 }
 
@@ -110,7 +164,16 @@ abstract final class TextCommands {
   /// «Intro» en el campo.
   static const submit = 'text.submit';
 
-  static const names = [state, set, submit];
+  /// Propone pegar `{value}` en el campo; alguien lo acepta con el mando
+  /// delante de la TV. → `{code: accepted}`; errores `rejected`, `timeout`,
+  /// `no_field`, `busy`, `unsupported`. Es la manera de pegar una clave desde
+  /// una puerta sin emparejar (la página web).
+  static const offer = 'text.offer';
+
+  /// [offer] aceptado.
+  static const accepted = 'accepted';
+
+  static const names = [state, set, submit, offer];
 }
 
 /// Estado del campo como viaja. De una clave no sale el contenido.
@@ -148,7 +211,65 @@ String _clip(String s, int? max) {
 bool _mayWriteSecret(CommandContext c) =>
     CommandRoles.devices.contains(c.role);
 
-List<AppCommand> textCommands(RemoteTextTarget? Function() current) => [
+String _oneLine(String raw, int? max) => _clip(
+    raw.replaceAll(RegExp(r'[\u0000-\u001F\u007F]'), ' '), max);
+
+List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
+  // Una pregunta en pantalla a la vez, venga de quien venga.
+  var offering = false;
+  return [
+      AppCommand(
+        name: TextCommands.offer,
+        roles: CommandRoles.everyone,
+        args: const {
+          'value': CommandArg(ArgType.string, required: true),
+        },
+        run: (c, a) async {
+          final t = current();
+          if (t == null) {
+            return const CommandResult.error(CompanionCode.noField);
+          }
+          final ask = RemoteTextTargets.confirmOffer;
+          if (ask == null) {
+            return const CommandResult.error(HandoffCode.unsupported);
+          }
+          final value = _oneLine(wireString(a['value']), t.maxLength);
+          if (value.trim().isEmpty) {
+            return const CommandResult.error(CommandError.bad);
+          }
+          if (offering) return const CommandResult.error(HandoffCode.busy);
+          offering = true;
+          try {
+            bool? yes;
+            try {
+              yes = await ask(RemoteTextOffer(
+                from: c.deviceName,
+                label: _label(t.label),
+                secret: t.secret,
+                length: value.length,
+                preview: t.secret ? '' : value,
+              )).timeout(RemoteTextTargets.offerTimeout);
+            } on TimeoutException {
+              RemoteTextTargets._withdrawn.add(null);
+              return const CommandResult.error(HandoffCode.timeout);
+            } catch (_) {
+              yes = false;
+            }
+            if (!yes) return const CommandResult.error(HandoffCode.rejected);
+            // Mientras se preguntaba pudo cambiar el foco: lo aceptado era
+            // para AQUEL campo, no para el que haya ahora.
+            final now = current();
+            if (now == null || !now.sameFieldAs(t)) {
+              return const CommandResult.error(CompanionCode.noField);
+            }
+            now.write(value, from: c.deviceName);
+            // Ni de un campo corriente vuelve lo pegado: no hace falta.
+            return const CommandResult.ok({'code': TextCommands.accepted});
+          } finally {
+            offering = false;
+          }
+        },
+      ),
       AppCommand(
         name: TextCommands.state,
         roles: CommandRoles.everyone,
@@ -195,3 +316,4 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) => [
         },
       ),
     ];
+}

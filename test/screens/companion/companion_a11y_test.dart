@@ -42,6 +42,13 @@ void main() {
       return rig;
     }
 
+    // Cierra la hoja de encima como el botón Atrás (tumbado, la hoja ocupa
+    // toda la pantalla y no queda fondo que tocar).
+    Future<void> closeSheet() async {
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await settle(tester);
+    }
+
     // Buscando.
     var rig = Rig()..net.discoverTakes = const Duration(seconds: 1);
     await rig.open(tester, locale: lang, textScale: scale, size: size);
@@ -102,8 +109,7 @@ void main() {
     await settle(tester);
     expect(k('companion:entry:watch'), findsOneWidget);
     check('opciones de un título');
-    await tester.tapAt(const Offset(10, 10));
-    await settle(tester);
+    await closeSheet();
     await tester.enterText(k('companion:search:field'), 'zzz');
     await settle(tester, 800);
     check('sin resultados');
@@ -132,20 +138,17 @@ void main() {
     await tester.tap(k('companion:option:audio'));
     await settle(tester);
     check('audio');
-    await tester.tapAt(const Offset(10, 10));
-    await settle(tester);
+    await closeSheet();
     await tester.ensureVisible(k('companion:option:subtitles'));
     await tester.tap(k('companion:option:subtitles'));
     await settle(tester);
     check('subtítulos');
-    await tester.tapAt(const Offset(10, 10));
-    await settle(tester);
+    await closeSheet();
     await tester.ensureVisible(k('companion:option:speed'));
     await tester.tap(k('companion:option:speed'));
     await settle(tester);
     check('velocidad');
-    await tester.tapAt(const Offset(10, 10));
-    await settle(tester);
+    await closeSheet();
     await tester.ensureVisible(k('companion:option:stop'));
     await tester.tap(k('companion:option:stop'));
     await settle(tester);

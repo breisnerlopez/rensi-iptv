@@ -136,7 +136,10 @@ class CompanionController extends ChangeNotifier {
 
   /// La TV elegida.
   CastDevice? get device => _device;
-  String get tvName => _device?.name ?? '';
+  String get tvName => (_target ?? _device)?.name ?? '';
+
+  /// La TV a la que se está pasando lo que se ve, mientras se conecta.
+  CastDevice? _target;
 
   bool _wrongPin = false;
   bool get wrongPin => _wrongPin;
@@ -190,6 +193,7 @@ class CompanionController extends ChangeNotifier {
 
   void _set(CompanionPhase phase, [CompanionProblem? problem]) {
     _phase = phase;
+    if (phase != CompanionPhase.connecting) _target = null;
     _problem = phase == CompanionPhase.problem ? problem : null;
     _syncPolling();
     _notify();
@@ -490,8 +494,14 @@ class CompanionController extends ChangeNotifier {
     _player = null;
     _playerKnown = false;
     _subscribed = false;
-    await events?.cancel();
-    await client?.close();
+    // Sin esperar: cerrar un canal que ya no contesta puede no acabar nunca,
+    // y nada de lo que sigue depende de ello.
+    _quiet(events?.cancel());
+    _quiet(client?.close());
+  }
+
+  static void _quiet(Future<void>? closing) {
+    if (closing != null) unawaited(closing.catchError((_) {}));
   }
 
   // ── Órdenes ───────────────────────────────────────────────────────────────
@@ -960,7 +970,7 @@ class CompanionController extends ChangeNotifier {
   _Move? _move;
 
   /// Hay un «Pasar a la otra TV» esperando a que se escriba su código.
-  bool get moving => _move != null;
+  bool get moving => _move != null || _target != null;
 
   /// «Pasar a la otra TV»: abre en [other] lo que se ve aquí, por donde va, y
   /// deja de verlo en esta. Si [other] pide código, se queda en
@@ -983,6 +993,7 @@ class CompanionController extends ChangeNotifier {
     _poller?.cancel();
     _poller = null;
     final to = newClient();
+    _target = other;
     _phase = CompanionPhase.connecting;
     _notify();
     final link = await to.connect(other);
@@ -998,7 +1009,7 @@ class CompanionController extends ChangeNotifier {
       case HubLink.needsPin:
         // El código es el de la otra TV: se pide con ella ya como destino.
         _move = move;
-        await _events?.cancel();
+        _quiet(_events?.cancel());
         _events = null;
         _client = to;
         _device = move.toTv;
@@ -1055,7 +1066,7 @@ class CompanionController extends ChangeNotifier {
     final code = opened.ok ? HandoffCode.opened : opened.error!;
     // Con PIN parental allí, se abrirá cuando lo escriban: también se pasa.
     final moved = opened.ok || code == HandoffCode.parental;
-    await _events?.cancel();
+    _quiet(_events?.cancel());
     _events = null;
     if (!moved) {
       unawaited(move.to.close());

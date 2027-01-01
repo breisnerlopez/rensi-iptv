@@ -140,6 +140,7 @@ void main() {
       TextCommands.state: {},
       TextCommands.set: {'value': 'dune'},
       TextCommands.submit: {},
+      TextCommands.offer: {'value': 'hola'},
       NavCommands.key: {'key': 'ok'},
       SearchCommands.query: {'q': '*', 'type': 'vod', 'limit': 40},
       SearchCommands.episodes: {'show': show},
@@ -159,6 +160,8 @@ void main() {
       PlaybackCommands.speed: {'x': 125},
       PlaybackCommands.stop: {},
     };
+    RemoteTextTargets.confirmOffer = (offer) async => true;
+    addTearDown(RemoteTextTargets.reset);
     expect(calls.keys.toSet(), CompanionCommands.names.toSet());
     for (final e in calls.entries) {
       // Sin prisa: la TV frena a quien pide más de 20 órdenes por segundo.
