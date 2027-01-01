@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/screens/help/remote_hints.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 
@@ -25,6 +27,10 @@ LiveShift shift({int behind = 0, int available = 1200}) => LiveShift(
 
 void main() {
   setUpAll(loadFonts);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    RemoteHints.instance.reset();
+  });
 
   Future<void> send(WidgetTester t, List<LogicalKeyboardKey> ks) async {
     for (final k in ks) {
@@ -175,6 +181,130 @@ void main() {
     await send(t, [up]);
     await t.pump(s(1));
     expect(d.log.any((l) => l.startsWith('index')), isTrue);
+  });
+
+  // --- Encendido de fábrica: teclas, ATRÁS y leyenda --------------------------
+
+  LiveShift memory({int behind = 0, int available = 40}) => LiveShift(
+        window: const Duration(seconds: 90),
+        available: Duration(seconds: available),
+        behind: Duration(seconds: behind),
+        liveAt: DateTime(2027, 1, 1, 21, 30),
+        inMemory: true,
+      );
+
+  testWidgets('encendido y aún sin nada guardado: IZQUIERDA y DERECHA ya son '
+      'del retroceso (no abren la lista ni el último canal)', (t) async {
+    final d = FakeControlsDelegate.live()..shiftEnabled = true;
+    final h = await ControlsHarness.pump(t, d);
+    await send(t, [left]);
+    expect(h.c.layer, isNot(TvPlayerLayer.panel));
+    expect(find.text('Aún no hay nada guardado'), findsOneWidget);
+    await t.pump(s(4));
+    await send(t, [right]);
+    expect(find.text('Ya estás en directo'), findsOneWidget);
+    expect(d.log.where((l) => l.startsWith('goto')), isEmpty);
+    await t.pump(s(4));
+    // La lista sigue en OK › Canales y en la tecla GUÍA.
+    expect(h.c.optionIds, contains('channels'));
+    await t.sendKeyDownEvent(LogicalKeyboardKey.guide,
+        physicalKey: PhysicalKeyboardKey.f1);
+    await t.pump(const Duration(milliseconds: 20));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.guide,
+        physicalKey: PhysicalKeyboardKey.f1);
+    await t.pump(const Duration(milliseconds: 20));
+    expect(h.c.layer, TvPlayerLayer.panel);
+    await h.close();
+  });
+
+  run('ATRÁS por detrás del directo: la primera vuelve al directo (con su '
+      'banner) y solo la siguiente sale', shift(behind: 155), (t, h, d) async {
+    expect(h.c.layer, TvPlayerLayer.none);
+    expect(h.c.handleBack(), isTrue, reason: 'no sale del canal');
+    await t.pump();
+    expect(d.log, contains('live'));
+    expect(h.c.layer, TvPlayerLayer.banner);
+    expect(find.text('EN VIVO'), findsWidgets);
+    // Primero cierra el banner, como siempre; después sale.
+    expect(h.c.handleBack(), isTrue);
+    expect(h.c.layer, TvPlayerLayer.none);
+    expect(h.c.handleBack(), isFalse, reason: 'ahora sí: sale');
+    expect(d.log.where((l) => l == 'live').length, 1);
+  });
+
+  run('ATRÁS con el mando por detrás del directo no sale del canal',
+      shift(behind: 40), (t, h, d) async {
+    await send(t, [back]);
+    expect(d.log, contains('live'));
+    expect(d.log, isNot(contains('exit')));
+  });
+
+  run('ATRÁS en directo sale como siempre', shift(), (t, h, d) async {
+    expect(h.c.handleBack(), isFalse);
+    expect(d.log, isNot(contains('live')));
+  });
+
+  run('ATRÁS en pausa por detrás del directo: vuelve al directo y sigue',
+      shift(), (t, h, d) async {
+    await send(t, [ok, ok, back]); // pausa y cierra las fichas
+    expect(d.paused, isTrue);
+    d.liveShift.value = shift(behind: 50);
+    await t.pump();
+    expect(h.c.handleBack(), isTrue);
+    expect(d.log, contains('live'));
+    expect(d.paused, isFalse);
+  });
+
+  run('las tres primeras veces el banner dice dónde quedó la lista y qué '
+      'hace ATRÁS; después no', shift(), (t, h, d) async {
+    const hint = ValueKey('player_shift_first_hint');
+    for (var i = 0; i < 3; i++) {
+      await send(t, [left]); // enseña el banner
+      await t.pump();
+      await t.pump();
+      expect(find.byKey(hint), findsOneWidget, reason: 'vez ${i + 1}');
+      expect(find.textContaining('OK › Canales'), findsOneWidget);
+      await t.pump(s(8)); // el banner se va solo
+      expect(find.byKey(hint), findsNothing);
+    }
+    await send(t, [left]);
+    await t.pump();
+    await t.pump();
+    expect(find.byKey(hint), findsNothing);
+    await t.pump(s(8));
+  });
+
+  run('sin sitio (en memoria): se retrocede lo último, pero la pausa es la de '
+      'siempre', memory(), (t, h, d) async {
+    // Sin ficha de «Pausa»: lo guardado no aguanta un canal parado.
+    expect(h.c.optionIds, isNot(contains('pause')));
+    expect(h.c.optionIds, isNot(contains('go_live')));
+    await send(t, [left, left]);
+    expect(h.c.shiftBehind, const Duration(seconds: 20));
+    await t.pump(s(0.8));
+    expect(d.log.last, 'shiftTo:20');
+    // No pasa de lo que hay.
+    await send(t, [left, left, left]);
+    expect(h.c.shiftBehind, const Duration(seconds: 40));
+    await t.pump(s(0.8));
+    // Por detrás: «Volver al directo» y ATRÁS vuelve.
+    await t.pump(s(8)); // el banner se va solo
+    expect(h.c.layer, TvPlayerLayer.none);
+    expect(h.c.optionIds.first, 'go_live');
+    expect(find.byKey(const ValueKey('player_shift_mark')), findsOneWidget);
+    expect(h.c.handleBack(), isTrue);
+    expect(d.log, contains('live'));
+  });
+
+  run('sin sitio (en memoria), en pausa: OK vuelve al directo, como sin '
+      'retroceso', memory(), (t, h, d) async {
+    d.pause();
+    await t.pump();
+    expect(h.c.optionIds.first, 'go_live');
+    d.log.clear();
+    await send(t, [ok]);
+    expect(d.log, contains('live'));
+    expect(d.log, isNot(contains('play')));
   });
 
   run('grabando: marca con la duración', null, (t, h, d) async {

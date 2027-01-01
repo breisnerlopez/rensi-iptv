@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
+import 'package:rensi_iptv/screens/help/remote_hints.dart';
 
 import 'player_controls_delegate.dart';
 import 'track_labels.dart';
@@ -102,7 +103,7 @@ class TvLiveBanner extends StatelessWidget {
                 const SizedBox(height: 4),
                 // Con las fichas abiertas OK es de la ficha: ahí el directo tiene la suya.
                 if (s.paused && current && c.layer != TvPlayerLayer.options)
-                  Text(shift == null ? loc.rep_hint_back_to_live : loc.ret_hint_resume,
+                  Text(shift?.canPause ?? false ? loc.ret_hint_resume : loc.rep_hint_back_to_live,
                       style: PlayerTokens.body)
                 else if (live != null) ...[
                   Row(children: [
@@ -140,6 +141,12 @@ class TvLiveBanner extends StatelessWidget {
                             .copyWith(color: PlayerTokens.text2)),
                   ],
                 ],
+                // Las primeras veces: IZQUIERDA y DERECHA ya no abren la lista
+                // ni el último canal.
+                if (c.shiftEnabled && current && c.layer != TvPlayerLayer.options) ...[
+                  const SizedBox(height: 4),
+                  _FirstKeysHint(text: loc.ret_hint_first),
+                ],
                 if (next != null && shift == null) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -158,4 +165,34 @@ class TvLiveBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Las tres primeras veces que sale el banner con el retroceso encendido:
+/// dónde ha quedado la lista de canales y qué hace ATRÁS. Después no vuelve
+/// (y no sale con «Mostrar ayudas del mando» apagado).
+class _FirstKeysHint extends StatefulWidget {
+  const _FirstKeysHint({required this.text});
+  final String text;
+
+  @override
+  State<_FirstKeysHint> createState() => _FirstKeysHintState();
+}
+
+class _FirstKeysHintState extends State<_FirstKeysHint> {
+  bool _show = false;
+
+  @override
+  void initState() {
+    super.initState();
+    RemoteHints.instance.claim('live_shift_keys').then((v) {
+      if (mounted && v) setState(() => _show = true);
+    }).catchError((_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) => !_show
+      ? const SizedBox.shrink()
+      : Text(widget.text,
+          key: const ValueKey('player_shift_first_hint'),
+          style: PlayerTokens.label.copyWith(color: PlayerTokens.text2));
 }

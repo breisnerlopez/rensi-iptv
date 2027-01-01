@@ -1,6 +1,6 @@
 {
   "ret_setting": "Retrocesso ao vivo",
-  "ret_setting_help": "Guarda no armazenamento a parte mais recente do canal que você assiste para pausar, retroceder e avançar. É apagado ao mudar de canal e ao sair. Sempre deixa 1 GB livre: se não couber, guarda menos ou se desliga sozinho.",
+  "ret_setting_help": "Guarda no armazenamento a última parte do canal que você vê para pausar, retroceder e avançar com ◀ ▶. É apagado ao mudar de canal e ao sair. Deixa sempre 1 GB livre e nunca usa mais de um quarto do espaço livre: se não couber, guarda menos.",
   "ret_off": "Desligado",
   "ret_option": "{minutes} min · até ~{gb} GB",
   "ret_already_live": "Você já está ao vivo",
@@ -10,7 +10,7 @@
   "ret_chip_resume_do": "Continuar",
   "ret_hint_keys": "◀ ▶ para percorrer o que está guardado",
   "ret_hint_resume": "OK para continuar daqui",
-  "ret_no_space": "Não há espaço para o retrocesso ao vivo: o canal é exibido sem ele.",
+  "ret_no_space": "Pouco espaço: ao vivo só é possível retroceder o último minuto.",
   "ret_pause_limit": "O guardado encheu durante a pausa: ao continuar você verá o que foi guardado e depois o ao vivo.",
   "ret_restarted": "O retrocesso reiniciou por falta de espaço: de volta ao vivo.",
   "ret_rec_saved": "Gravação salva. Está em Ajustes › Reprodução › Gravações.",
@@ -30,5 +30,8 @@
   "ret_deleted": "Gravação apagada",
   "ret_rec": "REC",
   "ret_group": "Ao vivo",
-  "ret_rec_missing": "O arquivo não está mais lá: a unidade pode estar desconectada."
+  "ret_rec_missing": "O arquivo não está mais lá: a unidade pode estar desconectada.",
+  "ret_limit_space": "Este aparelho está com pouco espaço agora: só é possível retroceder o último minuto. Libere espaço para guardar mais.",
+  "ret_limit_storage": "O armazenamento deste aparelho não permite guardar mais: só é possível retroceder o último minuto.",
+  "ret_hint_first": "A lista de canais está em OK › Canais. VOLTAR retorna ao vivo."
 }

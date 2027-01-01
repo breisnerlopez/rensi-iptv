@@ -1,6 +1,6 @@
 {
   "ret_setting": "Live rewind",
-  "ret_setting_help": "Keeps the latest part of the channel you are watching in storage so you can pause, rewind and fast-forward. It is deleted when you change channel or leave. Always keeps 1 GB free: if it does not fit, it keeps less or turns itself off.",
+  "ret_setting_help": "Keeps the latest part of the channel you are watching in storage so you can pause, rewind and fast-forward with ◀ ▶. It is deleted when you change channel or leave. It always leaves 1 GB free and never uses more than a quarter of the free space: if it does not fit, it keeps less.",
   "ret_off": "Off",
   "ret_option": "{minutes} min · up to ~{gb} GB",
   "@ret_option": {
@@ -20,7 +20,7 @@
   "ret_chip_resume_do": "Resume",
   "ret_hint_keys": "◀ ▶ to move through what is saved",
   "ret_hint_resume": "OK to resume from here",
-  "ret_no_space": "No space for live rewind: the channel plays without it.",
+  "ret_no_space": "Storage is low: on live TV you can only rewind the last minute.",
   "ret_pause_limit": "Saved rewind filled up while paused: on resume you will watch what is saved, then live.",
   "ret_restarted": "Live rewind restarted to free space: back to live.",
   "ret_rec_saved": "Recording saved. Find it in Settings › Playback › Recordings.",
@@ -61,5 +61,8 @@
   "ret_deleted": "Recording deleted",
   "ret_rec": "REC",
   "ret_group": "Live",
-  "ret_rec_missing": "The file is gone: the drive may be unplugged."
+  "ret_rec_missing": "The file is gone: the drive may be unplugged.",
+  "ret_limit_space": "This device is low on storage right now: you can only rewind the last minute. Free up space to keep more.",
+  "ret_limit_storage": "This device's storage cannot keep more: you can only rewind the last minute.",
+  "ret_hint_first": "The channel list is in OK › Channels. BACK returns to live."
 }

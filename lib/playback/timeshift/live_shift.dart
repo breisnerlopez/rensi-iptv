@@ -25,10 +25,32 @@ const int kLiveShiftMaxBytesPerMinute = 190 * 1024 * 1024;
 int liveShiftTypicalBytes(int minutes) =>
     minutes * kLiveShiftTypicalBytesPerMinute;
 
+/// De lo libre, la parte que como mucho se lleva el retroceso: viene encendido
+/// de fábrica y nadie lo pidió, así que en un aparato con poco sitio se queda
+/// con poco.
+const int kLiveShiftFreeShare = 4;
+
+/// Lo que se puede retroceder cuando se guarda en memoria (sin sitio en el
+/// almacenamiento): lo que el motor ya tenía de lo visto, ni un byte más.
+const liveShiftMemoryWindow = Duration(seconds: 90);
+
+/// Por qué el retroceso guarda menos de lo elegido en este aparato.
+enum LiveShiftLimit {
+  /// No queda sitio en el almacenamiento (menos de 1 GB + 150 MB libres).
+  noSpace,
+
+  /// El almacenamiento no sabe devolver trozos de un archivo.
+  noPunch,
+}
+
+/// Lo último que se supo: lo enseña Ajustes, no un aviso en cada canal.
+final ValueNotifier<LiveShiftLimit?> liveShiftLimit = ValueNotifier(null);
+
 /// Cuánto puede ocupar en disco el retroceso, o null si no cabe.
 ///
 /// [freeBytes] es lo libre AHORA (sin contar lo que el propio retroceso ya
-/// ocupa, que se pasa en [usedBytes]).
+/// ocupa, que se pasa en [usedBytes]). Nunca el último GB, y nunca más de una
+/// cuarta parte de lo libre.
 int? liveShiftBudget({
   required int minutes,
   required int? freeBytes,
@@ -40,7 +62,8 @@ int? liveShiftBudget({
   if (freeBytes == null) return null;
   final room = freeBytes + usedBytes - kLiveShiftReserveBytes;
   if (room < kLiveShiftMinBudgetBytes) return null;
-  return math.min(ceiling, room);
+  final share = (freeBytes + usedBytes) ~/ kLiveShiftFreeShare;
+  return math.min(ceiling, math.min(room, share));
 }
 
 /// Lo que ve la interfaz.
@@ -51,6 +74,7 @@ class LiveShift {
     required this.available,
     required this.behind,
     required this.liveAt,
+    this.inMemory = false,
   });
 
   /// Lo elegido en Ajustes.
@@ -65,6 +89,13 @@ class LiveShift {
   /// Hora de reloj del borde del directo.
   final DateTime liveAt;
 
+  /// Sin sitio en el almacenamiento: solo hay lo poco que el motor tiene en
+  /// memoria. Sirve para volver a ver lo último, no para dejar el canal parado.
+  final bool inMemory;
+
+  /// Se puede dejar en pausa y seguir después desde ahí.
+  bool get canPause => !inMemory;
+
   bool get atLive => behind < liveShiftEdge;
 
   /// Hora real de lo que se está viendo.
@@ -77,6 +108,7 @@ class LiveShift {
   bool operator ==(Object other) =>
       other is LiveShift &&
       other.window == window &&
+      other.inMemory == inMemory &&
       other.available.inSeconds == available.inSeconds &&
       other.behind.inSeconds == behind.inSeconds &&
       other.liveAt.difference(liveAt).inSeconds == 0;

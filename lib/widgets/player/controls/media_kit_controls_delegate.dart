@@ -188,6 +188,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   static final ValueNotifier<LiveShift?> _noShift = ValueNotifier(null);
   @override
   ValueListenable<LiveShift?> get liveShift => shift?.state ?? _noShift;
+  @override
+  bool get liveShiftEnabled => shift?.enabled ?? false;
 
   @override
   void shiftTo(Duration behind) => unawaited(shift?.seekBehind(behind));
@@ -679,8 +681,12 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   @override
   void goLive() {
     _pauseTimer?.cancel();
+    final wasPaused = _paused;
     _paused = false;
-    if (shift?.state.value != null) {
+    final kept = shift?.state.value;
+    // En memoria, un canal que estuvo parado dejó de recibir: lo guardado ya
+    // no llega al directo y hay que reabrir, como sin retroceso.
+    if (kept != null && !(kept.inMemory && wasPaused)) {
       // Lo guardado sigue ahí: basta con saltar al borde.
       unawaited(shift!.goLive());
       return _refresh();

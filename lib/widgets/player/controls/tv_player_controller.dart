@@ -300,8 +300,9 @@ class TvPlayerController extends ChangeNotifier {
 
   List<String> get optionIds => _snap.isLive
       ? [
-          if (shift == null ? _snap.paused : !shift!.atLive) 'go_live',
-          if (shift != null) 'pause',
+          if (_canHold ? !shift!.atLive : _snap.paused || shift?.atLive == false)
+            'go_live',
+          if (_canHold) 'pause',
           'audio',
           'subs',
           'fit',
@@ -570,6 +571,12 @@ class TvPlayerController extends ChangeNotifier {
       _dismissPrompt();
       return true;
     }
+    // Por detrás del directo, salir perdería lo guardado sin querer: la
+    // primera pulsación vuelve al directo (con su indicador); la siguiente sale.
+    if (shift?.atLive == false) {
+      _backToLive();
+      return true;
+    }
     return false;
   }
 
@@ -607,7 +614,7 @@ class TvPlayerController extends ChangeNotifier {
       case PlayerAction.playPause:
         togglePause();
       case PlayerAction.play:
-        if (_snap.isLive && _snap.paused && shift == null) {
+        if (_snap.isLive && _snap.paused && !_canHold) {
           _backToLive();
         } else {
           _resume();
@@ -664,7 +671,7 @@ class TvPlayerController extends ChangeNotifier {
 
   void togglePause() {
     // Con retroceso, un directo en pausa sigue donde se dejó.
-    if (_snap.isLive && _snap.paused && shift == null) {
+    if (_snap.isLive && _snap.paused && !_canHold) {
       _backToLive();
       return;
     }
@@ -973,6 +980,14 @@ class TvPlayerController extends ChangeNotifier {
   /// Lo guardado del canal; null con el ajuste apagado o sin nada aún.
   LiveShift? get shift => _snap.isLive ? delegate.liveShift.value : null;
 
+  /// El ajuste está encendido: IZQUIERDA y DERECHA son del retroceso (la
+  /// lista de canales queda en OK › Canales y en la tecla GUÍA).
+  bool get shiftEnabled => _snap.isLive && delegate.liveShiftEnabled;
+
+  /// Lo guardado aguanta una pausa: se puede dejar el canal parado y seguir
+  /// después. En memoria no (solo hay lo último).
+  bool get _canHold => shift?.canPause ?? false;
+
   Duration? _shiftTarget;
   Timer? _shiftTimer;
   int _shiftRepeats = 0;
@@ -1001,9 +1016,15 @@ class TvPlayerController extends ChangeNotifier {
   /// IZQUIERDA y DERECHA, con el vídeo limpio o el banner: saltar en lo guardado.
   bool _shiftKey(LogicalKeyboardKey key, bool repeat) {
     final s = shift;
-    if (s == null) return false;
     final forward = key == LogicalKeyboardKey.arrowRight;
     if (!forward && key != LogicalKeyboardKey.arrowLeft) return false;
+    if (s == null) {
+      // Encendido pero sin nada que enseñar todavía: las teclas siguen siendo
+      // del retroceso (que no cambien de oficio según el momento).
+      if (!shiftEnabled) return false;
+      if (!repeat) showToast(forward ? loc.ret_already_live : loc.ret_nothing_yet);
+      return true;
+    }
     final from = _shiftTarget ?? s.behind;
     if (forward && from < liveShiftEdge) {
       if (!repeat) showToast(loc.ret_already_live);
@@ -1775,7 +1796,7 @@ class TvPlayerController extends ChangeNotifier {
   /// Enseña u oculta «Volver al directo» según lleve parado el canal.
   void _armBackToLive() {
     _backToLiveTimer?.cancel();
-    if (_snap.isLive && _snap.paused && shift == null) {
+    if (_snap.isLive && _snap.paused && !_canHold) {
       _backToLiveTimer = Timer(backToLiveDelay, () {
         if (delegate.phase != PlayerPhase.ready) return;
         _prompt = TvPlayerPrompt.backToLive;

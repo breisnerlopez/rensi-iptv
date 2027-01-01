@@ -1,6 +1,6 @@
 {
   "ret_setting": "Live-Zurückspulen",
-  "ret_setting_help": "Speichert den letzten Teil des laufenden Senders, damit du pausieren, zurück- und vorspulen kannst. Wird beim Senderwechsel und beim Verlassen gelöscht. Lässt immer 1 GB frei: Reicht der Platz nicht, wird weniger gespeichert oder es schaltet sich ab.",
+  "ret_setting_help": "Speichert den letzten Teil des laufenden Senders, damit du mit ◀ ▶ pausieren, zurück- und vorspulen kannst. Wird beim Senderwechsel und beim Verlassen gelöscht. Lässt immer 1 GB frei und nutzt nie mehr als ein Viertel des freien Speichers: Wenn es nicht passt, wird weniger gespeichert.",
   "ret_off": "Aus",
   "ret_option": "{minutes} Min. · bis ~{gb} GB",
   "ret_already_live": "Du bist bereits live",
@@ -10,7 +10,7 @@
   "ret_chip_resume_do": "Fortsetzen",
   "ret_hint_keys": "◀ ▶ zum Bewegen im Gespeicherten",
   "ret_hint_resume": "OK, um hier fortzusetzen",
-  "ret_no_space": "Kein Platz für Live-Zurückspulen: Der Sender läuft ohne.",
+  "ret_no_space": "Wenig Speicher: Im Live-TV kannst du nur die letzte Minute zurückspulen.",
   "ret_pause_limit": "Der Speicher ist während der Pause vollgelaufen: Beim Fortsetzen siehst du das Gespeicherte, danach live.",
   "ret_restarted": "Live-Zurückspulen wurde wegen Platzmangel neu gestartet: zurück zu live.",
   "ret_rec_saved": "Aufnahme gespeichert. Zu finden unter Einstellungen › Wiedergabe › Aufnahmen.",
@@ -30,5 +30,8 @@
   "ret_deleted": "Aufnahme gelöscht",
   "ret_rec": "REC",
   "ret_group": "Live",
-  "ret_rec_missing": "Die Datei ist nicht mehr da: Das Laufwerk ist vielleicht getrennt."
+  "ret_rec_missing": "Die Datei ist nicht mehr da: Das Laufwerk ist vielleicht getrennt.",
+  "ret_limit_space": "Auf diesem Gerät ist gerade wenig Speicher frei: Du kannst nur die letzte Minute zurückspulen. Gib Speicher frei, um mehr zu behalten.",
+  "ret_limit_storage": "Der Speicher dieses Geräts kann nicht mehr behalten: Du kannst nur die letzte Minute zurückspulen.",
+  "ret_hint_first": "Die Senderliste ist unter OK › Sender. ZURÜCK kehrt zu Live zurück."
 }
