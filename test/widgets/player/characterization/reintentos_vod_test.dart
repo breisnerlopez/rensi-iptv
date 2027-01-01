@@ -386,6 +386,11 @@ void main() {
       await b.avanza(_s * 30);
       expect(find.textContaining('Se perdió'), findsNothing);
       expect(_aperturas(b), 0);
+      // «Cargando»: lo lleva el motor, y aquí no se reabre.
+      b.motor.emitePlaying(true);
+      b.motor.emiteBuffering(true);
+      await b.avanza(_s * 30);
+      expect(_aperturas(b), 0);
     });
 
     testReproductor('el directo no entra aquí', (b) async {

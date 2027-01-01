@@ -2710,6 +2710,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         contentItem.url.startsWith('http') &&
         _lastGoodPosition != null &&
         _player.state.playing &&
+        // «Cargando» ya lo dice el motor, y tiene su propio aviso: puede ser
+        // solo una red lenta, que reabrir empeoraría.
+        !_player.state.buffering &&
         !_player.state.completed &&
         !hasError &&
         !isLoading &&
