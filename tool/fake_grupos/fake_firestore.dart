@@ -593,6 +593,7 @@ class FakeFirestore {
           return before != null &&
               _str(before['owner']) == me &&
               _int(before['n']) == 1 &&
+              r.exists(head(g, me)) &&
               !r.existsAfter(head(g, me));
       }
       return false;

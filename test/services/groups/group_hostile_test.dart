@@ -466,6 +466,56 @@ void main() {
       expect(server.membersOf(g), hasLength(2));
     });
 
+    test('quien lleva el grupo reparte una clave con un número desmesurado '
+        'y lo traspasa: nadie la toma, y quien lo recibe puede cambiarla',
+        () async {
+      await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      final g = ana.service.membership!.groupId;
+      final a = ana.deviceOf(ana);
+      Future<void> deal(int epoch) async {
+        server.docs[g]![MemoryGroupServer.keyOf(a, GroupPart.keys)] = GroupDoc(
+          memberId: a,
+          part: GroupPart.keys,
+          blob: Uint8List.fromList(utf8.encode(jsonEncode({
+            'v': 1,
+            'e': epoch,
+            'w': {
+              for (final d in [beto, caro])
+                d.deviceOf(d): base64Encode(await fastCrypto(7).box(
+                    Uint8List(32),
+                    await fastCrypto().boxPublic(d.service.membership!.box),
+                    'clave|$g|${d.deviceOf(d)}|$epoch')),
+            },
+          }))),
+          at: server.stamp(),
+        );
+      }
+
+      for (final epoch in [
+        forever,
+        GroupService.maxKeyJump + 1,
+        0,
+        -1,
+      ]) {
+        await deal(epoch);
+        await settle([beto, caro]);
+        expect(beto.service.membership!.epoch, 0, reason: '$epoch');
+        expect(caro.service.membership!.epoch, 0, reason: '$epoch');
+      }
+      // Ana lo traspasa a Beto; Beto quita a Ana y cambia la clave de verdad.
+      await ana.use();
+      await ana.service.transferOwnership(ana.idOf(beto));
+      await settle([beto, caro]);
+      await beto.use();
+      await beto.service.expel(beto.idOf(ana));
+      await settle([beto, caro]);
+      expect(beto.service.membership!.epoch, 1);
+      expect(caro.service.membership!.epoch, 1);
+      expect(server.membersOf(g), hasLength(2));
+    });
+
     test('miles de registros y contenidos enormes no desplazan lo de los '
         'demás ni engordan lo que se guarda', () async {
       await together([beto, caro]);
