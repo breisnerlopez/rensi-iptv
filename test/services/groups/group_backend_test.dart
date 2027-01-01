@@ -23,7 +23,7 @@ void main() {
       final identity = MemoryIdentity();
       final first = world.deviceWith(identity);
       final me = await first.signIn();
-      await first.createGroup('g1', bytes('meta'), bytes('ana'));
+      await first.make('g1', bytes('meta'), bytes('ana'));
       final again = world.deviceWith(identity);
       expect(await again.signIn(), me);
       expect(await again.read('g1'), hasLength(1));
@@ -52,7 +52,7 @@ void main() {
       final identity = MemoryIdentity();
       final first = world.deviceWith(identity);
       final me = await first.signIn();
-      await first.createGroup('g1', bytes('meta'), bytes('ana'));
+      await first.make('g1', bytes('meta'), bytes('ana'));
       world.server.forgetUser(me);
       final again = world.deviceWith(identity);
       expect(await again.signIn(), isNot(me));
@@ -92,14 +92,14 @@ void main() {
     test('solo se habla con el servicio: nada más sale, y lo que sale del '
         'grupo va en bloques opacos', () async {
       final a = world.device(), b = world.device();
-      await a.createGroup('g1', bytes('meta'), bytes('cabecera-secreta'));
+      await a.make('g1', bytes('meta'), bytes('cabecera-secreta'));
       await a.putInvite(GroupInvite(
         id: 'inv1',
         groupId: 'g1',
         wrappedKey: bytes('clave'),
         expires: world.now.add(const Duration(hours: 1)),
       ));
-      await b.join('g1', 'inv1', bytes('beto'));
+      await b.enter('g1', 'inv1', bytes('beto'));
       await b.put('g1', GroupPart.progress, bytes('avances'));
       await b.read('g1');
       for (final line in world.server.log) {

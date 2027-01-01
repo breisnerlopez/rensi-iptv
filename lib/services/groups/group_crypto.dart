@@ -95,8 +95,10 @@ class GroupCrypto {
     );
   }
 
-  Future<Uint8List> wrapKey(Uint8List groupKey, GroupCodeKeys keys) =>
-      _encrypt(groupKey, keys.wrapKey, 'wrap|${keys.inviteId}');
+  /// Envuelve lo que lleva la invitación: la clave del grupo y, en la de
+  /// aparato, también la semilla de la persona.
+  Future<Uint8List> wrapKey(Uint8List payload, GroupCodeKeys keys) =>
+      _encrypt(payload, keys.wrapKey, 'wrap|${keys.inviteId}');
 
   /// Null si el código no es el de esa invitación.
   Future<Uint8List?> unwrapKey(Uint8List wrapped, GroupCodeKeys keys) =>
@@ -148,6 +150,60 @@ class GroupCrypto {
         secretKey: SecretKey(key),
         aad: utf8.encode(context),
       ));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ── Clave nueva, repartida aparato a aparato ──────────────────────────────
+
+  static final _x25519 = X25519();
+
+  /// La clave pública con la que los demás me cifran la clave nueva del
+  /// grupo. Sale de [secret], que no sale de este aparato.
+  Future<Uint8List> boxPublic(Uint8List secret) async {
+    final pair = await _x25519.newKeyPairFromSeed(secret);
+    return Uint8List.fromList((await pair.extractPublicKey()).bytes);
+  }
+
+  Future<SecretKey> _boxKey(
+      SecretKey shared, List<int> sender, List<int> receiver) =>
+      Hkdf(hmac: Hmac.sha256(), outputLength: 32).deriveKey(
+        secretKey: shared,
+        nonce: [...sender, ...receiver],
+        info: utf8.encode('rensi-grupo-caja-v1'),
+      );
+
+  /// Cifra [plain] para quien tiene la pública [to]. [context] lo ata a su
+  /// sitio (grupo, aparato y número de clave).
+  Future<Uint8List> box(Uint8List plain, Uint8List to, String context) async {
+    final mine = await _x25519.newKeyPairFromSeed(randomBytes(32));
+    final public = (await mine.extractPublicKey()).bytes;
+    final shared = await _x25519.sharedSecretKey(
+      keyPair: mine,
+      remotePublicKey: SimplePublicKey(to, type: KeyPairType.x25519),
+    );
+    final key = await _boxKey(shared, public, to);
+    final sealed = await _encrypt(
+        plain, Uint8List.fromList(await key.extractBytes()), context);
+    return Uint8List.fromList([...public, ...sealed]);
+  }
+
+  /// Null si no era para mí o no es de ese sitio.
+  Future<Uint8List?> unbox(
+      Uint8List boxed, Uint8List secret, String context) async {
+    if (boxed.length <= 32) return null;
+    try {
+      final mine = await _x25519.newKeyPairFromSeed(secret);
+      final public = (await mine.extractPublicKey()).bytes;
+      final sender = boxed.sublist(0, 32);
+      final shared = await _x25519.sharedSecretKey(
+        keyPair: mine,
+        remotePublicKey: SimplePublicKey(sender, type: KeyPairType.x25519),
+      );
+      final key = await _boxKey(shared, sender, public);
+      return _decrypt(Uint8List.sublistView(boxed, 32),
+          Uint8List.fromList(await key.extractBytes()), context);
     } catch (_) {
       return null;
     }

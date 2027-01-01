@@ -187,8 +187,28 @@ Quién sincroniza: `GroupScheduler` (`group_scheduler.dart`). Las pantallas solo
 después de `addToList`, `removeFromList`, `setMark`, `setShare` o `setNick` no hay que llamar a nada.
 Con la pantalla del grupo abierta: `scheduler.attentive = true`.
 
-Pendiente, también aditivo: `GroupService.instance()`, traspaso de creador, «Ver a la vez», «No compartir
-este título». Para probar pantallas sin red:
+Personas, aparatos y privacidad (aditivo; `GroupMember.id` es ahora el de la **persona**):
+
+```dart
+static Future<GroupService> instance();
+Future<GroupInviteCode> inviteDevice();        // cualquier miembro: código para OTRO APARATO MÍO (≈9 min, un uso)
+List<GroupMemberDevice> devicesOf(String memberId);   // .id .name .isThis .isOwner
+Future<void> removeDevice(String deviceId);    // otro aparato mío, o cualquiera si llevo el grupo; no es un veto
+Future<void> transferOwnership(String memberId);
+Future<void> setHidden(String key, bool hide); // «No compartir este título» (key = GroupActivity.key)
+bool isHidden(String key);  Set<String> get hidden;
+// GroupError.tooManyDevices (4 por persona) · GroupService.maxDevicesPerMember
+```
+
+- `join()` con un código de aparato entra como la misma persona y conserva su apodo (el `nick` que se pase se
+  ignora). Con el código general, si la copia restaurada trae mi persona, vuelvo a mi sitio.
+- `membership.isOwner` es de **este aparato**; `GroupMember.isOwner`, de la persona. Las acciones de quien
+  lleva el grupo (`invite`, `expel`, `deleteGroup`, `transferOwnership`) se ofrecen con el primero.
+- `leave()` de quien lleva el grupo sigue fallando con `notOwner`: antes `transferOwnership` o `deleteGroup`.
+- `follow(miId, key)` sirve para seguir en este aparato donde lo dejé en otro mío.
+- `expel(memberId)` quita todos sus aparatos y cambia la clave.
+
+Pendiente, también aditivo: «Ver a la vez». Para probar pantallas sin red:
 `MemoryGroupBackend` y el arnés `test/services/groups/group_harness.dart`.
 
 ## 4. Opciones de alojamiento
@@ -249,37 +269,78 @@ se pegan en una consola. El dueño ya tiene cuenta y proyecto de Google por Driv
 ### Documentos en Firestore
 
 ```
-owners/{uid}                       g: el grupo que creó esta identidad (uno a la vez)
-invites/{inviteId}                 g: id del grupo · k: clave envuelta (bytes) · exp: fecha · by: uid
-groups/{groupId}                   owner · meta: bytes cifrados (nombre) · n: nº de miembros · gen: nº de altas y bajas · created
-groups/{groupId}/members/{uid}     cabecera: blob cifrado · at: hora del servidor · inv: invitación usada · v
+owners/{uid}                       g: el grupo que lleva esta identidad (uno a la vez)
+invites/{inviteId}                 g · k: clave envuelta · exp · by: uid · p: persona (solo la de aparato)
+groups/{groupId}                   owner · meta: nombre cifrado · n: aparatos · pn: personas · gen: nº de altas y bajas · out: último aparato que salió · created
+groups/{groupId}/persons/{p}       n: aparatos de esa persona · h: candado de su sitio · i: veces abierto
+groups/{groupId}/members/{uid}     cabecera: blob cifrado · at: hora del servidor · inv: invitación usada · p: persona · v
 groups/{groupId}/members/{uid}.p   avances: blob cifrado · at · v
 groups/{groupId}/members/{uid}.l   lista: blob cifrado · at · v
+groups/{groupId}/members/{uid}.k   reparto de la clave nueva (solo vale el de quien lleva el grupo) · at · v
 groups/{groupId}/banned/{uid}      at
 ```
 
-`groupId` e `inviteId` son aleatorios de 128 bits: no se pueden enumerar (las reglas no dejan listar
-`groups` ni `invites`).
+`groupId`, `inviteId` y la etiqueta de persona son aleatorios de 128 bits: no se pueden enumerar (las reglas
+no dejan listar `groups`, `invites` ni `persons`).
+
+### Personas y aparatos
+
+- **`uid`** es un aparato (una instalación): su identidad anónima en el servicio. No sale de él.
+- **Persona** es una semilla secreta de 32 bytes (`GroupPerson`). De ella salen la etiqueta `p` que el
+  servicio ve y las pruebas de un solo uso de su sitio. **Viaja en la copia de seguridad** (`groups.person`);
+  la clave del grupo y la identidad del aparato, nunca.
+- Varias cabeceras con la misma `p` son **un miembro** con varios aparatos. Quién puede ponerse una `p` lo
+  deciden las reglas, no la app:
+  - con la **invitación general** (la crea quien lleva el grupo; 48 h) entra una persona **nueva**, o una que
+    vuelve a su sitio abriendo su candado (`hashing.sha256(proof) == h`; al abrirlo deja puesto el siguiente);
+  - con la **invitación de aparato** (la crea cualquier miembro, atada a su `p`; ≤ 10 min; se borra en la misma
+    escritura en que se usa) entra otro aparato de esa misma persona. Lleva envuelta la semilla, además de la
+    clave.
+- Topes: 8 personas, 16 aparatos, 4 aparatos por persona.
+- Un aparato puede quitar a otro de su misma persona (el que quedó tras reinstalar). No es un veto.
+- Lo que se enseña de un miembro junta sus aparatos: actividad = de cada título lo más reciente
+  (`mergeRecords`); apodo = el último que escribió; «la vi» cuenta una vez.
+
+### Quién lleva el grupo
+
+- Es **un aparato** (`owner`). Solo él crea la invitación general, quita a otros y cambia la clave.
+- **Traspaso:** lo pasa a otro aparato miembro que no lleve ya otro grupo.
+- **Sin dueño:** quien lo lleva reescribe su cabecera cada 7 días. Si su cabecera no existe o lleva 45 días
+  sin escribirse, cualquier miembro puede recogerlo (lo hace solo, al comprobar quién está). El que vuelve
+  después es un miembro más.
+- Un grupo del que ya no queda nadie no lo borra nadie: ver «Qué falta».
+
+### Clave nueva al quitar a alguien
+
+Quien lleva el grupo genera otra clave y la publica en su `{uid}.k`, cifrada para cada aparato que queda
+(X25519 efímero → HKDF → AES-GCM; la pública de cada aparato va en su cabecera). Cada aparato la toma en su
+siguiente consulta, guarda las anteriores para leer lo que otros aún no han vuelto a subir, y vuelve a subir
+lo suyo con la nueva. El quitado no recibe nada: aunque las reglas fallaran, lo nuevo no se abre con su clave.
+Quien entra después con una invitación anterior al cambio la recibe en cuanto quien lleva el grupo lo ve.
 
 ### Reglas de seguridad
 
 El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
 
 1. Nada sin identidad.
-2. `owners`: una identidad solo puede tener **un grupo creado**; se libera al borrarlo.
-3. `invites`: leer **una** por su id, nunca listar. Crear solo quien creó el grupo, con caducidad de 7 días
-   como mucho. Borrar, quien la creó.
-4. `groups/{g}`: crear con `n = 1` junto a mi documento de miembro. Después solo cambia `n`, de uno en uno
-   y en la misma escritura en que alguien entra o sale. **Máximo 8.** Borrar, solo quien lo creó.
-5. `members/{uid}`: leer si soy miembro. **Crear** solo el mío, con una invitación viva de este grupo, sin
-   veto y sumando uno al contador. **Actualizar** solo el mío. **Borrar** el mío o, quien creó el grupo,
-   cualquiera, restando uno.
-6. Cada documento: `blob` ≤ 200 kB (4 kB la cabecera), `at` = hora del servidor y **una escritura por
-   minuto** como mucho. Avances y lista solo se escriben mientras existe la cabecera.
-7. `banned`: solo quien creó el grupo.
+2. `owners`: una identidad lleva **un grupo** como mucho; se libera al borrarlo, al traspasarlo o al
+   perderlo.
+3. `invites`: leer **una** por su id, nunca listar. La general, solo quien lleva el grupo y 7 días como
+   mucho. La de aparato, cualquier miembro, con **su** persona y 10 min como mucho; la borra quien entra con
+   ella. Una invitación de quien ya no es miembro no vale.
+4. `groups/{g}`: después de crearlo solo cambian los contadores (en la misma escritura en que un aparato
+   entra o sale, diciendo cuál sale) o quién lo lleva (traspaso, o recogida si no da señal).
+5. `persons/{p}`: nace con su primer aparato; suma con invitación de aparato o abriendo el candado; resta
+   cuando sale uno de sus aparatos; desaparece con el último. Máximo 4.
+6. `members/{uid}`: leer si soy miembro. **Crear** solo el mío, por una de las tres vías de arriba y sin
+   veto. **Actualizar** solo el mío, sin cambiar de persona. **Borrar**: el mío, otro de mi misma persona, o
+   cualquiera si llevo el grupo.
+7. Cada documento: `blob` ≤ 200 kB (4 kB la cabecera), `at` = hora del servidor y **una escritura por
+   minuto** como mucho.
+8. `banned`: solo quien lleva el grupo.
 
-Las reglas no pueden limitar por IP ni por ritmo. Lo que sí acotan: tamaño, miembros, grupos por identidad
-y vida de las invitaciones. Google limita por su cuenta las identidades nuevas a 100 por hora y por IP.
+Las reglas no pueden limitar por IP ni por ritmo. Google limita por su cuenta las identidades nuevas a 100
+por hora y por IP.
 
 ## 6. Cuota: la cuenta y el diseño a prueba de cuota
 
@@ -322,7 +383,7 @@ por petición):
 - **Presupuesto por aparato:** 50 lecturas y 8 escrituras al día. Agotado, la app deja de consultar sola;
   lo que pide el usuario (abrir la pantalla, recomendar) sigue hasta un tope absoluto de 150 y 24. Ningún
   aparato, ni uno con un fallo, puede gastar la cuota de todos.
-- **Por grupo** no hace falta más tope: son 8 miembros como mucho, cada uno con su presupuesto.
+- **Por grupo** no hace falta más tope: son 16 aparatos como mucho, cada uno con su presupuesto.
 
 ### Al agotarse la cuota del servicio
 
@@ -345,7 +406,7 @@ miembro: ~4 000 activos al día ≈ 5 $/mes; ~40 000 ≈ 65 $/mes. Las alertas d
 
 ### Abuso en un producto público
 
-- Acotado por las reglas: tamaño de cada documento, 8 miembros, un grupo creado por identidad,
+- Acotado por las reglas: tamaño de cada documento, 8 personas y 16 aparatos, un grupo por identidad,
   invitaciones de 7 días. Acotado por Google: 100 identidades nuevas por hora y por IP.
 - **No acotado:** alguien con la clave pública puede gastar lecturas a propósito y dejar el servicio sin
   cuota ese día. No puede leer ni borrar nada de nadie.
@@ -361,10 +422,11 @@ que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada pa
 
 ## 7. Qué falta para lo real
 
-- Los pasos del dueño y compilar con los dos valores.
-- Probar `FirestoreGroupBackend` contra el proyecto real (aquí solo contra el simulado): sobre todo que las
-  reglas publicadas se comportan como el simulado dice, con el simulador de reglas de la consola.
+- Compilar con los dos valores (`--dart-define=GRUPOS_PROJECT_ID`, `GRUPOS_API_KEY`).
 - Prueba en dos aparatos reales con proveedores distintos.
+- **Grupos abandonados del todo:** si todos desinstalan sin salir, sus documentos se quedan (unos 20 kB por
+  grupo; caben decenas de miles en el gigabyte gratuito). Borrarlos exige una política de caducidad (TTL) de
+  Firestore o una limpieza con la sesión de administración; no se puede hacer desde la app.
 - Texto de privacidad (`docs/PRIVACIDAD.md`) cuando se encienda de verdad.
 
 ## Cómo se prueba

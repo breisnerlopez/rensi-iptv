@@ -11,6 +11,7 @@ import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_crypto.dart';
 import 'package:rensi_iptv/services/groups/group_device.dart';
 import 'package:rensi_iptv/services/groups/group_endpoints.dart';
+import 'package:rensi_iptv/services/groups/group_person.dart';
 import 'package:rensi_iptv/services/groups/group_progress.dart';
 import 'package:rensi_iptv/services/groups/group_quota.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
@@ -39,6 +40,27 @@ class GroupMember {
   final List<String> devices;
   final bool isMe, isOwner, share;
   final GroupPeerState state;
+}
+
+/// Un aparato de un miembro.
+class GroupMemberDevice {
+  const GroupMemberDevice({
+    required this.id,
+    required this.name,
+    this.isThis = false,
+    this.isOwner = false,
+  });
+
+  final String id;
+
+  /// Nombre comercial («Chromecast»).
+  final String name;
+
+  /// Es este aparato.
+  final bool isThis;
+
+  /// Es el que lleva el grupo.
+  final bool isOwner;
 }
 
 /// Algo que vio un miembro.
@@ -133,6 +155,7 @@ class GroupService extends ChangeNotifier {
     GroupCrypto? crypto,
     this.store = const GroupStore(),
     this.secrets = const GroupSecrets(),
+    this.persons = const GroupPersonStore(),
     this.budget = const GroupBudget(),
     DateTime Function()? clock,
     Random? random,
@@ -181,13 +204,19 @@ class GroupService extends ChangeNotifier {
   final GroupCrypto crypto;
   final GroupStore store;
   final GroupSecrets secrets;
+  final GroupPersonStore persons;
   final GroupBudget budget;
   final Future<String> Function() _deviceName;
   final DateTime Function() _clock;
   final Random _random;
 
   static const format = 1;
-  static const maxMembers = 8;
+  static const maxMembers = GroupBackend.maxPersons;
+  static const maxDevicesPerMember = GroupBackend.maxDevicesPerPerson;
+
+  /// La invitación para otro aparato mío: algo menos de lo que admite el
+  /// servicio, por si los relojes no coinciden.
+  static const deviceInviteLife = Duration(minutes: 9);
   static const maxNick = 20;
   static const maxName = 30;
   static const inviteLife = Duration(hours: 48);
@@ -282,11 +311,15 @@ class GroupService extends ChangeNotifier {
       md5.convert(utf8.encode(jsonEncode(doc))).toString();
 
   /// La cabecera acaba de subir (al crear o al unirse): consta como subida.
-  GroupMemory _fresh(String ownerId, Map<String, dynamic> head) => GroupMemory(
+  GroupMemory _fresh(
+          GroupMembership m, String ownerId, Map<String, dynamic> head) =>
+      GroupMemory(
         ownerId: ownerId,
         usage: _memory.usage,
         skewMs: _memory.skewMs,
-        uploaded: {GroupPart.head.name: _hash(head)},
+        hidden: _memory.hidden,
+        device: '${(head['member'] as Map)['device']}',
+        uploaded: {GroupPart.head.name: _stampOf(m, GroupPart.head, head)},
         uploadedAt: {
           GroupPart.head.name: _clock().millisecondsSinceEpoch,
         },
@@ -321,43 +354,102 @@ class GroupService extends ChangeNotifier {
 
   // ── Lo que se enseña ──────────────────────────────────────────────────────
 
-  /// Yo primero; los demás, por nombre. Cuándo se conectó cada uno no se
-  /// enseña: el grupo es para recomendar, no para vigilar.
+  /// Los aparatos de cada persona, sin contar este.
+  Map<String, List<GroupPeer>> get _byPerson {
+    final out = <String, List<GroupPeer>>{};
+    for (final p in _memory.peers.values) {
+      if (p.hasHead) (out[p.personId] ??= []).add(p);
+    }
+    for (final devices in out.values) {
+      devices.sort((a, b) {
+        final d = b.headAt.compareTo(a.headAt);
+        return d != 0 ? d : a.id.compareTo(b.id);
+      });
+    }
+    return out;
+  }
+
+  /// Los otros aparatos de una persona (los míos, sin este).
+  List<GroupPeer> _devices(String memberId) =>
+      _byPerson[memberId] ?? const [];
+
+  bool _isMe(String memberId) => memberId == _membership?.person;
+
+  /// Yo primero; los demás, por nombre. Una persona con varios aparatos es
+  /// un solo miembro. Cuándo se conectó cada uno no se enseña: el grupo es
+  /// para recomendar, no para vigilar.
   List<GroupMember> get members {
     final m = _membership;
     if (m == null) return const [];
+    final by = _byPerson;
+    final mine = by.remove(m.person) ?? const <GroupPeer>[];
     final others = [
-      for (final p in _memory.peers.values)
-        if (p.hasHead) p,
+      for (final e in by.entries)
+        GroupMember(
+          id: e.key,
+          // Manda lo último que dijo desde cualquiera de sus aparatos.
+          name: e.value.first.name,
+          devices: [
+            for (final d in e.value)
+              if (d.device.isNotEmpty) d.device,
+          ],
+          isOwner: e.value.any((d) => d.id == _memory.ownerId),
+          share: e.value.any((d) => d.share),
+          state: e.value.first.state,
+        ),
     ]..sort((a, b) {
         final d = a.name.toLowerCase().compareTo(b.name.toLowerCase());
         return d != 0 ? d : a.id.compareTo(b.id);
       });
     return [
       GroupMember(
-        id: m.memberId,
+        id: m.person,
         name: m.nick,
         isMe: true,
-        isOwner: m.isOwner,
+        devices: [
+          if (_memory.device.isNotEmpty) _memory.device,
+          for (final d in mine)
+            if (d.device.isNotEmpty) d.device,
+        ],
+        isOwner: m.isOwner || mine.any((d) => d.id == _memory.ownerId),
         share: m.share,
       ),
-      for (final p in others)
-        GroupMember(
-          id: p.id,
-          name: p.name,
-          devices: [if (p.device.isNotEmpty) p.device],
-          isOwner: p.id == _memory.ownerId,
-          share: p.share,
-          state: p.state,
+      ...others,
+    ];
+  }
+
+  /// Los aparatos de un miembro, este primero. Con ellos se quita uno que ya
+  /// no se usa ([removeDevice]).
+  List<GroupMemberDevice> devicesOf(String memberId) {
+    final m = _membership;
+    if (m == null) return const [];
+    return [
+      if (_isMe(memberId))
+        GroupMemberDevice(
+          id: m.memberId,
+          name: _memory.device,
+          isThis: true,
+          isOwner: m.isOwner,
+        ),
+      for (final d in _devices(memberId))
+        GroupMemberDevice(
+          id: d.id,
+          name: d.device,
+          isOwner: d.id == _memory.ownerId,
         ),
     ];
   }
 
+  /// Lo que ha visto una persona desde todos sus aparatos: de cada título,
+  /// lo más reciente.
+  SyncRecords _progressOf(String memberId) => mergeRecords([
+        if (_isMe(memberId)) _shared(_memory.progress.records),
+        for (final d in _devices(memberId)) d.progress,
+      ]);
+
   /// Lo que ha visto un miembro, de lo más reciente a lo más antiguo.
   List<GroupActivity> activityOf(String memberId, {int limit = 50}) {
-    final records = memberId == _membership?.memberId
-        ? _memory.progress.records
-        : _memory.peers[memberId]?.progress ?? const <String, SyncRecord>{};
+    final records = _progressOf(memberId);
     final recent = [
       for (final e in records.entries)
         if (e.value.isAlive && GroupContent.isValid(e.key)) e,
@@ -389,17 +481,29 @@ class GroupService extends ChangeNotifier {
           _ => null,
         };
 
+  /// Quién dice [mark] de un título: cada persona una vez, con lo último que
+  /// dijo desde cualquiera de sus aparatos. Sin contarme a mí.
   List<String> _who(String key, GroupMark mark) => [
-        for (final p in _memory.peers.values)
-          if (p.name.isNotEmpty && _markOf(p.marks[key]) == mark) p.name,
+        for (final e in _byPerson.entries)
+          if (!_isMe(e.key) &&
+              e.value.first.name.isNotEmpty &&
+              _markOf(mergeRecords([for (final d in e.value) d.marks])[key]) ==
+                  mark)
+            e.value.first.name,
       ]..sort();
+
+  /// Mi marca: la de este aparato o la de otro mío, la más reciente.
+  SyncRecord? _myMark(String key) => mergeRecords([
+        _memory.marks,
+        for (final d in _devices(_membership?.person ?? '')) d.marks,
+      ])[key];
 
   /// La lista común, lo último añadido primero.
   List<GroupListItem> get list => [
         for (final e in _memory.list.entries)
           if (e.value.isAlive)
             GroupListItem(
-              mine: _markOf(_memory.marks[e.key]),
+              mine: _markOf(_myMark(e.key)),
               seenBy: _who(e.key, GroupMark.seen),
               joining: _who(e.key, GroupMark.joining),
               key: e.key,
@@ -431,7 +535,20 @@ class GroupService extends ChangeNotifier {
           'device': await _deviceName(),
           'share': m.share,
         },
+        // Para que quien lleva el grupo me pueda dar la clave nueva.
+        'box': base64Encode(await crypto.boxPublic(m.box)),
       };
+
+  /// Lo que identifica una subida: el contenido y la clave con la que va. Si
+  /// cambia la clave, todo vuelve a subir. Quien lleva el grupo, además,
+  /// reescribe su cabecera cada semana: es su señal de que sigue ahí.
+  String _stampOf(
+      GroupMembership m, GroupPart part, Map<String, dynamic> doc) {
+    final beat = part == GroupPart.head && m.isOwner
+        ? '|${_now ~/ GroupBackend.ownerBeat.inMilliseconds}'
+        : '';
+    return '${_hash(doc)}|${m.epoch}$beat';
+  }
 
   Future<void> _save(GroupMembership m) async {
     await secrets.write(m.encode());
@@ -459,6 +576,16 @@ class GroupService extends ChangeNotifier {
     if (next != known) _memory = _memory.copyWith(skewMs: next);
   }
 
+  /// Quién soy en los grupos: la semilla guardada (la que viaja en la copia)
+  /// o una nueva.
+  Future<GroupPerson> _person() async {
+    final known = GroupPerson.tryDecode(await persons.read());
+    if (known != null) return known;
+    final fresh = GroupPerson(crypto.randomBytes(32));
+    await persons.write(fresh.encode());
+    return fresh;
+  }
+
   /// Crea un grupo. Con [share] apagado mi actividad no sube nunca, ni la
   /// primera vez.
   Future<void> create({
@@ -469,10 +596,14 @@ class GroupService extends ChangeNotifier {
     await load();
     if (hasGroup) throw StateError('ya hay un grupo');
     final me = await _ask((b) => b.signIn());
+    final person = await _person();
     final m = GroupMembership(
       groupId: crypto.randomId(),
-      key: crypto.newGroupKey(),
+      keys: [crypto.newGroupKey()],
       memberId: me,
+      person: person.id,
+      seed: person.seed,
+      box: crypto.randomBytes(32),
       name: _short(name, maxName),
       nick: _short(nick, maxNick),
       isOwner: true,
@@ -482,31 +613,40 @@ class GroupService extends ChangeNotifier {
         await crypto.seal({'name': m.name}, m.key, _context(m.groupId, 'meta'));
     final plain = await _head(m);
     final head = await _seal(m, GroupPart.head, plain);
-    await _ask((b) => b.createGroup(m.groupId, meta, head));
-    _memory = _fresh(me, plain);
+    await _ask((b) => b.createGroup(
+          m.groupId,
+          meta,
+          head,
+          GroupSeat(person: person.id, lock: person.lock(0)),
+        ));
+    _memory = _fresh(m, me, plain);
     ended = null;
     await store.write(_memory);
     await _save(m);
     await sync();
   }
 
-  /// Crea una invitación nueva; la anterior deja de valer.
-  Future<GroupInviteCode> invite() async {
-    final m = _membership;
-    if (m == null || !m.isOwner) {
-      throw const GroupException(GroupError.notOwner);
-    }
+  Future<GroupInviteCode> _invite(
+    GroupMembership m, {
+    required Duration life,
+    required bool forDevice,
+  }) async {
     await _measureSkew();
     final code = GroupCode.generate();
     final keys = await crypto.keysOf(code);
-    final expires = _now + inviteLife.inMilliseconds;
-    final wrapped = await crypto.wrapKey(m.key, keys);
+    final expires = _now + life.inMilliseconds;
+    final wrapped = await crypto.wrapKey(
+      Uint8List.fromList([...m.key, if (forDevice) ...m.seed]),
+      keys,
+    );
     await _ask((b) => b.putInvite(GroupInvite(
           id: keys.inviteId,
           groupId: m.groupId,
           wrappedKey: wrapped,
           expires: DateTime.fromMillisecondsSinceEpoch(expires),
+          person: forDevice ? m.person : '',
         )));
+    if (forDevice) return GroupInviteCode(code, _local(expires));
     final old = m.inviteId;
     await _save(m.copyWith(
         inviteCode: code, inviteId: keys.inviteId, inviteExpires: expires));
@@ -518,6 +658,25 @@ class GroupService extends ChangeNotifier {
       }
     }
     return GroupInviteCode(code, _local(expires));
+  }
+
+  /// Crea una invitación nueva para alguien que aún no está; la anterior
+  /// deja de valer. Solo el aparato que lleva el grupo.
+  Future<GroupInviteCode> invite() async {
+    final m = _membership;
+    if (m == null || !m.isOwner) {
+      throw const GroupException(GroupError.notOwner);
+    }
+    return _invite(m, life: inviteLife, forDevice: false);
+  }
+
+  /// Un código para meter OTRO APARATO MÍO (la TV desde el móvil): quien
+  /// entra con él es el mismo miembro, no uno nuevo. Dura unos minutos y
+  /// sirve una sola vez. Lo puede crear cualquier miembro; no se guarda.
+  Future<GroupInviteCode> inviteDevice() async {
+    final m = _membership;
+    if (m == null) throw const GroupException(GroupError.expelled);
+    return _invite(m, life: deviceInviteLife, forDevice: true);
   }
 
   /// La invitación viva, si la hay.
@@ -536,7 +695,9 @@ class GroupService extends ChangeNotifier {
     await _save(m.copyWith(inviteCode: '', inviteId: '', inviteExpires: 0));
   }
 
-  /// Entra en un grupo con el código que dio su creador.
+  /// Entra en un grupo con un código. Con el de quien lo lleva, como alguien
+  /// nuevo; si ya estuve (restauré una copia en este aparato), vuelvo a mi
+  /// sitio. Con el de otro aparato mío ([inviteDevice]), como yo mismo.
   Future<void> join({
     required String code,
     required String nick,
@@ -554,15 +715,48 @@ class GroupService extends ChangeNotifier {
     if (!invite.expires.isAfter(await _backend.now())) {
       throw const GroupException(GroupError.codeExpired);
     }
-    final key = await crypto.unwrapKey(invite.wrappedKey, keys);
-    if (key == null) throw const GroupException(GroupError.badCode);
+    final payload = await crypto.unwrapKey(invite.wrappedKey, keys);
+    if (payload == null ||
+        payload.length != (invite.isForDevice ? 64 : 32)) {
+      throw const GroupException(GroupError.badCode);
+    }
+    final key = Uint8List.sublistView(payload, 0, 32);
     final info = await _ask((b) => b.group(invite.groupId));
     final meta = await crypto.open(
         info.meta, key, _context(invite.groupId, 'meta'));
+
+    // Quién soy: con el código de otro aparato mío, la persona que viene en
+    // él (y se queda como la de este aparato).
+    final GroupPerson person;
+    final GroupSeat seat;
+    if (invite.isForDevice) {
+      person = GroupPerson(Uint8List.fromList(payload.sublist(32)));
+      if (person.id != invite.person) {
+        throw const GroupException(GroupError.badCode);
+      }
+      await persons.write(person.encode());
+      seat = GroupSeat(person: person.id, lock: person.lock(0));
+    } else {
+      person = await _person();
+      final known = await _ask((b) => b.seat(invite.groupId, person.id));
+      seat = known == null
+          ? GroupSeat(person: person.id, lock: person.lock(0))
+          // Ya estuve: abro el candado de mi sitio y dejo el siguiente.
+          : GroupSeat(
+              person: person.id,
+              lock: person.lock(known.index + 1),
+              index: known.index + 1,
+              proof: person.proof(known.index),
+            );
+    }
+    final returning = invite.isForDevice || seat.proof.isNotEmpty;
     final m = GroupMembership(
       groupId: invite.groupId,
-      key: key,
+      keys: [Uint8List.fromList(key)],
       memberId: me,
+      person: person.id,
+      seed: person.seed,
+      box: crypto.randomBytes(32),
       name: meta is Map && meta['name'] is String ? meta['name'] as String : '',
       nick: _short(nick, maxNick),
       share: share,
@@ -570,7 +764,7 @@ class GroupService extends ChangeNotifier {
     final plain = await _head(m);
     final head = await _seal(m, GroupPart.head, plain);
     try {
-      await _ask((b) => b.join(m.groupId, keys.inviteId, head));
+      await _ask((b) => b.join(invite, head, seat));
     } on GroupException catch (e) {
       // La invitación vale y el servicio no me deja: me quitaron antes.
       if (e.error == GroupError.expelled) {
@@ -578,11 +772,16 @@ class GroupService extends ChangeNotifier {
       }
       rethrow;
     }
-    _memory = _fresh(info.ownerId, plain);
+    _memory = _fresh(m, info.ownerId, plain);
     ended = null;
     await store.write(_memory);
     await _save(m);
     await sync();
+    // Soy alguien que ya estaba: me llamo como me llamaba.
+    final mine = _devices(person.id);
+    if (returning && mine.isNotEmpty && mine.first.name.isNotEmpty) {
+      await _save(_membership!.copyWith(nick: mine.first.name));
+    }
   }
 
   // ── Salir, expulsar, borrar ───────────────────────────────────────────────
@@ -592,7 +791,10 @@ class GroupService extends ChangeNotifier {
     _membership = null;
     // El gasto y la cuota son del aparato, no del grupo: se conservan.
     _memory = GroupMemory(
-        usage: _memory.usage, quotaUntil: _memory.quotaUntil);
+      usage: _memory.usage,
+      quotaUntil: _memory.quotaUntil,
+      hidden: _memory.hidden,
+    );
     await store.write(_memory);
     _pending = false;
     _error = null;
@@ -618,20 +820,166 @@ class GroupService extends ChangeNotifier {
     await _forget();
   }
 
-  /// Expulsa a un miembro: no puede volver con esa identidad, y la invitación
-  /// viva se anula para que tampoco vuelva con otra.
+  /// Quita a un miembro, con todos sus aparatos: no puede volver con esas
+  /// identidades, la invitación viva se anula para que tampoco vuelva con
+  /// otra, y el grupo cambia de clave: no recibirá nada nuevo.
   Future<void> expel(String memberId) async {
     final m = _membership;
-    if (m == null || !m.isOwner || memberId == m.memberId) {
+    if (m == null || !m.isOwner || _isMe(memberId)) {
       throw const GroupException(GroupError.notOwner);
     }
     await _running?.catchError((_) => false);
-    await _ask((b) => b.remove(m.groupId, memberId, ban: true));
+    final devices = [
+      for (final d in _devices(memberId)) d.id,
+      // Alguien de quien aún no se leyó la cabecera.
+      if (_memory.peers[memberId] case final p? when !p.hasHead) p.id,
+    ];
+    for (final id in devices) {
+      await _ask((b) => b.remove(m.groupId, id, ban: true));
+      _memory =
+          _memory.copyWith(peers: {..._memory.peers}..remove(id));
+      await store.write(_memory);
+    }
+    // La clave nueva, antes que nada que pueda fallar por la red.
+    await _rekey();
+    _changed();
     await revokeInvite();
-    _memory = _memory.copyWith(
-        peers: {..._memory.peers}..remove(memberId));
+  }
+
+  /// Quita un aparato que ya no se usa: otro de los míos (el que quedó tras
+  /// reinstalar, por ejemplo) o, si llevo el grupo, el de cualquiera. No es
+  /// una expulsión: puede volver a entrar.
+  Future<void> removeDevice(String deviceId) async {
+    final m = _membership;
+    final target = _memory.peers[deviceId];
+    if (m == null || target == null || deviceId == m.memberId) {
+      throw const GroupException(GroupError.notOwner);
+    }
+    if (!m.isOwner && target.personId != m.person) {
+      throw const GroupException(GroupError.notOwner);
+    }
+    await _running?.catchError((_) => false);
+    await _ask((b) => b.remove(m.groupId, deviceId));
+    _memory = _memory.copyWith(peers: {..._memory.peers}..remove(deviceId));
     await store.write(_memory);
     notifyListeners();
+  }
+
+  /// Paso el grupo a otro miembro (a su aparato más activo), o a otro
+  /// aparato mío. Desde entonces es ese aparato el que invita y quita.
+  Future<void> transferOwnership(String memberId) async {
+    final m = _membership;
+    final devices = _devices(memberId);
+    if (m == null || !m.isOwner || devices.isEmpty) {
+      throw const GroupException(GroupError.notOwner);
+    }
+    await _running?.catchError((_) => false);
+    final target = devices.first.id;
+    await _ask((b) => b.transfer(m.groupId, target));
+    final old = m.inviteId;
+    _memory = _memory.copyWith(ownerId: target, keysDoc: const {});
+    await store.write(_memory);
+    await _save(m.copyWith(
+        isOwner: false, inviteCode: '', inviteId: '', inviteExpires: 0));
+    if (old.isNotEmpty) {
+      try {
+        await _ask((b) => b.deleteInvite(old));
+      } on GroupException {
+        // Caduca sola.
+      }
+    }
+    _changed();
+  }
+
+  // ── Clave nueva ───────────────────────────────────────────────────────────
+
+  static String _boxContext(String groupId, String deviceId, int epoch) =>
+      'clave|$groupId|$deviceId|$epoch';
+
+  Future<Map<String, String>> _wraps(
+      GroupMembership m, Iterable<GroupPeer> devices) async {
+    final out = <String, String>{};
+    for (final d in devices) {
+      try {
+        final to = base64Decode(d.box);
+        if (to.length != 32) continue;
+        out[d.id] = base64Encode(await crypto.box(
+            m.key, to, _boxContext(m.groupId, d.id, m.epoch)));
+      } catch (_) {
+        // Sin clave pública válida no se le puede dar: la pedirá al volver a
+        // entrar.
+      }
+    }
+    return out;
+  }
+
+  /// Cambia la clave del grupo y la reparte a los aparatos que quedan.
+  Future<void> _rekey() async {
+    final m = _membership;
+    if (m == null || !m.isOwner) return;
+    final next = m.copyWith(
+      keys: [...m.keys, crypto.newGroupKey()],
+      epoch: m.epoch + 1,
+    );
+    final doc = <String, dynamic>{
+      'v': format,
+      'e': next.epoch,
+      'w': await _wraps(next, _memory.peers.values.where((p) => p.hasHead)),
+    };
+    // Primero el reparto, luego la clave: si se corta en medio, al volver se
+    // reparte la que quedó guardada.
+    _memory = _memory.copyWith(keysDoc: doc);
+    await store.write(_memory);
+    await _save(next);
+  }
+
+  /// Si llevo el grupo y hubo cambio de clave: que ningún aparato presente se
+  /// quede sin ella (el que entró con una invitación anterior, o todos si
+  /// acabo de recibir el grupo).
+  Future<void> _cover(GroupMembership m) async {
+    if (!m.isOwner || m.epoch == 0) return;
+    final doc = _memory.keysDoc;
+    final known = doc['e'] == m.epoch && doc['w'] is Map
+        ? (doc['w'] as Map).cast<String, String>()
+        : const <String, String>{};
+    final present = {
+      for (final p in _memory.peers.values)
+        if (p.hasHead) p.id: p,
+    };
+    final missing = [
+      for (final p in present.values)
+        if (!known.containsKey(p.id) && p.box.isNotEmpty) p,
+    ];
+    final gone = known.keys.where((id) => !present.containsKey(id)).toList();
+    if (missing.isEmpty && gone.isEmpty && doc['e'] == m.epoch) return;
+    _memory = _memory.copyWith(keysDoc: {
+      'v': format,
+      'e': m.epoch,
+      'w': {
+        for (final e in known.entries)
+          if (present.containsKey(e.key)) e.key: e.value,
+        ...await _wraps(m, missing),
+      },
+    });
+  }
+
+  /// Lo que reparte quien lleva el grupo: si trae una clave más nueva para
+  /// mí, la tomo.
+  Future<GroupMembership> _takeKey(GroupMembership m, GroupDoc doc) async {
+    try {
+      final j = jsonDecode(utf8.decode(doc.blob));
+      if (j is! Map || j['v'] != format) return m;
+      final epoch = j['e'], mine = (j['w'] as Map?)?[m.memberId];
+      if (epoch is! int || epoch <= m.epoch || mine is! String) return m;
+      final key = await crypto.unbox(base64Decode(mine), m.box,
+          _boxContext(m.groupId, m.memberId, epoch));
+      if (key == null || key.length != 32) return m;
+      final next = m.copyWith(keys: [...m.keys, key], epoch: epoch);
+      await _save(next);
+      return next;
+    } catch (_) {
+      return m;
+    }
   }
 
   Future<void> deleteGroup() async {
@@ -666,18 +1014,22 @@ class GroupService extends ChangeNotifier {
 
   // ── Seguir donde lo dejó otro ─────────────────────────────────────────────
 
-  /// Me pongo en [key] donde iba [memberId]. Solo cuando lo pido y título a
-  /// título: nada de otros llega solo a mi «Seguir viendo». Null si ese
-  /// título no está en mi catálogo.
+  /// Me pongo en [key] donde iba [memberId] —o donde iba yo en otro aparato
+  /// mío, con mi propio id—. Solo cuando lo pido y título a título: nada
+  /// llega solo a mi «Seguir viendo». Null si ese título no está en mi
+  /// catálogo.
   Future<GroupFollow?> follow(String memberId, String key) async {
-    final peer = _memory.peers[memberId];
-    final record = peer?.progress[key];
-    if (peer == null || record == null || !record.isAlive) return null;
+    final record = _progressOf(memberId)[key];
+    if (record == null || !record.isAlive) return null;
+    final devices = _devices(memberId);
     final old = _memory.follows[key];
     final taken = await progress.take(
       key,
       record.data!,
-      from: peer.name,
+      // Si es de otro aparato mío, de mí.
+      from: _isMe(memberId) || devices.isEmpty
+          ? (_membership?.nick ?? '')
+          : devices.first.name,
       now: _clock(),
     );
     if (taken == null) return null;
@@ -708,6 +1060,42 @@ class GroupService extends ChangeNotifier {
     _memory = _memory.copyWith(follows: {..._memory.follows}..remove(key));
     await store.write(_memory);
     notifyListeners();
+  }
+
+  // ── No compartir este título ──────────────────────────────────────────────
+
+  /// Lo que he pedido no compartir, por clave de contenido (la de
+  /// [GroupActivity.key]).
+  Set<String> get hidden => _memory.hidden;
+
+  bool isHidden(String key) => _memory.hidden.contains(key);
+
+  /// «No compartir este título»: deja de salir en mi actividad, también lo
+  /// que ya había subido. Solo afecta a lo que ven los demás.
+  Future<void> setHidden(String key, bool hide) async {
+    if (isHidden(key) == hide) return;
+    _memory = _memory.copyWith(
+      hidden: hide
+          ? {..._memory.hidden, key}
+          : ({..._memory.hidden}..remove(key)),
+    );
+    await store.write(_memory);
+    if (hasGroup) {
+      _changed();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// De mis avances, lo que los demás pueden ver.
+  SyncRecords _shared(SyncRecords mine) {
+    final m = _membership;
+    if (m == null || !m.share) return const {};
+    if (_memory.hidden.isEmpty) return mine;
+    return {
+      for (final e in mine.entries)
+        if (!_memory.hidden.contains(e.key)) e.key: e.value,
+    };
   }
 
   // ── Lista común ───────────────────────────────────────────────────────────
@@ -847,14 +1235,24 @@ class GroupService extends ChangeNotifier {
   /// sin borrar lo que ya se sabía.
   Future<GroupPeer> _read(
       GroupMembership m, GroupDoc doc, GroupPeer? old) async {
-    final base = (old ?? GroupPeer(id: doc.memberId, hasHead: false))
-        .copyWith(at: max(old?.at ?? 0, doc.at));
     final isHead = doc.part == GroupPart.head;
+    final base = (old ?? GroupPeer(id: doc.memberId, hasHead: false)).copyWith(
+      at: max(old?.at ?? 0, doc.written),
+      // De qué persona es lo dice el servicio, que es quien lo comprueba.
+      person: isHead && doc.person.isNotEmpty ? doc.person : null,
+      headAt: isHead ? doc.written : null,
+    );
     GroupPeer bad(GroupPeerState state) => isHead
         ? base.copyWith(hasHead: true, state: state)
         : base;
-    final j = await crypto.open(
-        doc.blob, m.key, _context(m.groupId, doc.memberId, doc.part));
+    // Con la clave vigente o, si aún no lo ha vuelto a subir, con una
+    // anterior.
+    Object? j;
+    final context = _context(m.groupId, doc.memberId, doc.part);
+    for (final key in m.keys.reversed) {
+      j = await crypto.open(doc.blob, key, context);
+      if (j != null) break;
+    }
     if (j is! Map) return bad(GroupPeerState.damaged);
     final v = j['v'];
     if (v is int && v > format) return bad(GroupPeerState.newer);
@@ -876,6 +1274,9 @@ class GroupService extends ChangeNotifier {
           name: text(member['name'], maxNick),
           device: text(member['device'], 40),
           share: member['share'] == true,
+          box: j['box'] is String && (j['box'] as String).length <= 64
+              ? j['box'] as String
+              : '',
         );
       case GroupPart.progress:
         return base.copyWith(
@@ -885,13 +1286,16 @@ class GroupService extends ChangeNotifier {
           list: valid(j['records'], _isListKey),
           marks: valid(j['marks'], _isListKey),
         );
+      case GroupPart.keys:
+        return base;
     }
   }
 
   static bool _isListKey(String k) => RegExp(r'^(movie|tv)\|\d+$').hasMatch(k);
 
   Future<void> _sync(
-      GroupMembership m, bool full, bool auto, bool push) async {
+      GroupMembership joined, bool full, bool auto, bool push) async {
+    var m = joined;
     await _measureSkew();
     final skew = _memory.skewMs;
     final here = _clock().millisecondsSinceEpoch;
@@ -905,20 +1309,52 @@ class GroupService extends ChangeNotifier {
     // ¿Entró o salió alguien? Una lectura, de vez en cuando.
     var whole = _memory.since == 0;
     var ownerId = _memory.ownerId, gen = _memory.gen, checkedAt = _memory.checkedAt;
-    if (!skipRead &&
-        (full || whole || here - checkedAt >= checkEvery.inMilliseconds)) {
+    var checked = false;
+    Future<void> check() async {
       final info = await _ask((b) => b.group(m.groupId));
       whole = whole || info.gen != gen;
       ownerId = info.ownerId;
       gen = info.gen;
       checkedAt = here;
+      checked = true;
+      // Llevar el grupo puede llegarme (me lo pasan) o irse (lo recogió otro
+      // tras mucho sin dar señal).
+      if (m.isOwner != (ownerId == m.memberId)) {
+        m = m.copyWith(isOwner: ownerId == m.memberId);
+        await _save(m);
+      }
+    }
+
+    if (!skipRead &&
+        (full || whole || here - checkedAt >= checkEvery.inMilliseconds)) {
+      await check();
     }
 
     // Lo nuevo de los demás; si cambió quién está, todo.
-    final docs = skipRead
+    var docs = skipRead
         ? const <GroupDoc>[]
         : await _ask(
             (b) => b.read(m.groupId, since: whole ? 0 : _memory.since));
+    // Un reparto de clave de alguien que no me consta que lleve el grupo:
+    // puede que haya cambiado de manos. Se comprueba antes de hacerle caso.
+    if (!checked &&
+        docs.any((d) =>
+            d.part == GroupPart.keys &&
+            d.memberId != ownerId &&
+            d.memberId != m.memberId)) {
+      final before = whole;
+      await check();
+      if (whole && !before) {
+        docs = await _ask((b) => b.read(m.groupId));
+      }
+    }
+    // La clave nueva, antes que nada: lo demás puede venir ya cifrado con
+    // ella.
+    for (final d in docs) {
+      if (d.part == GroupPart.keys && d.memberId == ownerId) {
+        m = await _takeKey(m, d);
+      }
+    }
     if (whole &&
         !docs.any(
             (d) => d.memberId == m.memberId && d.part == GroupPart.head)) {
@@ -944,9 +1380,34 @@ class GroupService extends ChangeNotifier {
     };
     for (final d in docs) {
       since = max(since, d.at);
-      if (d.memberId == m.memberId) continue;
+      if (d.memberId == m.memberId || d.part == GroupPart.keys) continue;
       if (whole && !present.contains(d.memberId)) continue;
       peers[d.memberId] = await _read(m, d, peers[d.memberId]);
+    }
+
+    // ¿Sin dueño? Si quien lo lleva ya no está o lleva demasiado sin dar
+    // señal, lo recojo yo; si otro se adelanta, no pasa nada.
+    if (checked && !m.isOwner && here - _memory.claimAt >= _claimEvery) {
+      final owner = peers[ownerId];
+      final silent = owner == null
+          ? whole
+          : owner.headAt > 0 &&
+              now - owner.headAt > _orphanAfter;
+      if (silent) {
+        _memory = _memory.copyWith(claimAt: here);
+        try {
+          await _ask((b) => b.claim(m.groupId));
+          ownerId = m.memberId;
+          gen++;
+          m = m.copyWith(isOwner: true);
+          await _save(m);
+        } on GroupException catch (e) {
+          if (e.error != GroupError.notOwner &&
+              e.error != GroupError.alreadyOwner) {
+            rethrow;
+          }
+        }
+      }
     }
 
     // Mis avances: solo lo que hay en este aparato. Lo de los demás no se
@@ -975,7 +1436,9 @@ class GroupService extends ChangeNotifier {
         mergeRecords([_memory.list, ...lists]), lists, now);
 
     // Se guarda antes de subir: si la subida falla, lo leído no se repite.
+    final head = await _head(m);
     _memory = _memory.copyWith(
+      device: '${(head['member'] as Map)['device']}',
       progress: after,
       list: list,
       peers: peers,
@@ -984,16 +1447,20 @@ class GroupService extends ChangeNotifier {
       since: since,
       checkedAt: checkedAt,
     );
+    await _cover(m);
     await store.write(_memory);
 
-    // Mis tres documentos. Solo sube el que cambió, y no antes de lo que el
+    // Mis documentos. Solo sube el que cambió, y no antes de lo que el
     // servicio admite: lo que quede pendiente sube en la siguiente pasada.
     final mine = <GroupPart, Map<String, dynamic>>{
-      GroupPart.head: await _head(m),
+      // El reparto de clave, lo primero: sin él nadie lee lo demás.
+      if (m.isOwner && _memory.keysDoc.isNotEmpty)
+        GroupPart.keys: _memory.keysDoc,
+      GroupPart.head: head,
       GroupPart.progress: {
         'v': format,
-        'records': encodeRecords(
-            m.share ? _newest(after.records, maxProgress) : const {}),
+        'records':
+            encodeRecords(_newest(_shared(after.records), maxProgress)),
       },
       GroupPart.list: {
         'v': format,
@@ -1009,7 +1476,7 @@ class GroupService extends ChangeNotifier {
     final gap = _backend.minWriteGap.inMilliseconds;
     var pending = false;
     for (final MapEntry(key: part, value: doc) in mine.entries) {
-      final hash = _hash(doc);
+      final hash = _stampOf(m, part, doc);
       final known = _memory.uploaded[part.name];
       // La cabecera ya subió al crear o unirse; las otras, vacías, no hacen
       // falta hasta que tengan algo.
@@ -1021,7 +1488,11 @@ class GroupService extends ChangeNotifier {
         pending = true;
         continue;
       }
-      final blob = await _seal(m, part, doc);
+      // El reparto va en claro: cada clave dentro va cifrada para su
+      // aparato, y quien aún no la tiene no podría abrir otra cosa.
+      final blob = part == GroupPart.keys
+          ? Uint8List.fromList(utf8.encode(jsonEncode(doc)))
+          : await _seal(m, part, doc);
       await _ask((b) => b.put(m.groupId, part, blob));
       _memory = _memory.copyWith(
         uploaded: {..._memory.uploaded, part.name: hash},
@@ -1033,8 +1504,15 @@ class GroupService extends ChangeNotifier {
     await store.write(_memory);
   }
 
+  /// No se insiste: si no tocaba o se adelantó otro, mañana se mira otra vez.
+  static const _claimEvery = 24 * 3600 * 1000;
+
+  /// Un día más de lo que exige el servicio, por si los relojes no coinciden.
+  static final _orphanAfter =
+      GroupBackend.orphanAfter.inMilliseconds + 24 * 3600 * 1000;
+
   static bool _isEmpty(GroupPart part, Map<String, dynamic> doc) =>
-      part != GroupPart.head &&
+      (part == GroupPart.progress || part == GroupPart.list) &&
       (doc['records'] as Map).isEmpty &&
       ((doc['marks'] as Map?)?.isEmpty ?? true);
 
