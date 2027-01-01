@@ -413,7 +413,7 @@ class _Proxy {
     final clock = Stopwatch()..start();
     final source = _Source(_http, Uri.parse(t.url), from, headers,
         (at, status) => main
-            .send(('asked', at, status, clock.elapsedMilliseconds, _live)));
+            .send(('asked', t.url, at, status, clock.elapsedMilliseconds, _live)));
     t.sources.add(source);
     return source;
   }

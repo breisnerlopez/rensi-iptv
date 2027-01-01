@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' show MediaKit;
 import 'package:rensi_iptv/models/content_type.dart' as app;
@@ -27,6 +27,10 @@ class _Pelicula extends DirectoDePrueba {
   /// Mientras es cierto, lo que se está sirviendo se corta.
   bool corta = false;
 
+  /// A la app, que pregunta el código sin pedir un trozo, no se le contesta.
+  bool callaALaApp = false;
+  int preguntas = 0;
+
   @override
   ContentItem contenido(String base) =>
       ContentItem('$base/p.mp4', 'Película', '', app.ContentType.vod);
@@ -42,7 +46,11 @@ class _Pelicula extends DirectoDePrueba {
       fuera = true;
     }));
     try {
-      final paso = guion.isEmpty ? HttpStatus.ok : guion.removeAt(0);
+      final app = r.headers.value('range') == null;
+      if (app) preguntas++;
+      final paso = app && callaALaApp
+          ? 'calla'
+          : guion.isEmpty ? HttpStatus.ok : guion.removeAt(0);
       if (paso == 'calla') {
         while (!fuera) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -101,8 +109,8 @@ void main() {
     prueba('al reanudar, $que: lo dice, reintenta y empieza en su punto',
         (t) async {
       final p = _Pelicula(t, empiezaEn: 8000);
-      // La app también pregunta por el código: cada fallo, dos peticiones.
-      p.guion.addAll(List.filled(veces * 2, paso));
+      // Tras el segundo fallo la app pregunta una vez por el código.
+      p.guion.addAll(List.filled(veces > 1 ? veces + 1 : veces, paso));
       await p.abre();
       var aviso = false;
       await p.hasta(() {
@@ -124,7 +132,7 @@ void main() {
     await p.hasta(() => p.posicion.inSeconds >= 3, 30);
     p.corta = true;
     await p.hasta(() => p.abiertas == 0, 10);
-    p.guion.addAll([502, 502]);
+    p.guion.add(502);
     p.corta = false;
     var atras = false;
     var antes = p.posicion;
@@ -153,10 +161,25 @@ void main() {
     await p.hasta(p.error, 60);
     debugPrint('VOD caído: ${p.peticiones} peticiones en ${reloj.elapsed}');
     expect(p.error(), isTrue);
-    expect(p.peticiones, inInclusiveRange(5, 10));
+    expect(p.peticiones, 6);
     expect(reloj.elapsed.inSeconds, inInclusiveRange(14, 25));
     expect(p.simultaneas, 1);
     expect(find.text('Intentar de nuevo'), findsOneWidget);
+  });
+
+  prueba('salir mientras se pregunta: se corta y no hay ni una petición más',
+      (t) async {
+    final p = _Pelicula(t)..callaALaApp = true;
+    p.guion.addAll(List.filled(50, 503));
+    await p.abre();
+    await p.hasta(() => p.preguntas > 0 && p.abiertas == 1, 20);
+    expect(p.abiertas, 1);
+    final n = p.peticiones;
+    await t.pumpWidget(const SizedBox());
+    await p.hasta(() => p.abiertas == 0, 1);
+    expect(p.abiertas, 0, reason: 'la pregunta se corta al salir');
+    await p.hasta(() => false, 10);
+    expect(p.peticiones, n);
   });
 
   for (final estado in [401, 403, 404]) {
@@ -168,7 +191,7 @@ void main() {
       expect(p.error(), isTrue);
       await p.hasta(() => false, 8, ritmo: 4);
       debugPrint('VOD $estado: ${p.peticiones} peticiones');
-      expect(p.peticiones, 4, reason: 'dos aperturas y dos preguntas');
+      expect(p.peticiones, 3, reason: 'dos aperturas y una pregunta');
       expect(p.simultaneas, 1);
     });
   }

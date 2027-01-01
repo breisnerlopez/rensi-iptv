@@ -57,9 +57,10 @@ abstract final class QuickOpen {
       DateTime.now().difference(_refusedAt) < const Duration(minutes: 1);
   static DateTime _refusedAt = DateTime(0);
 
-  /// Lo último que contestó el proveedor (504 si calló).
-  static int? get lastStatus => _lastStatus;
-  static int? _lastStatus;
+  /// Lo último que contestó el proveedor a [url] desde que se abrió (504 si
+  /// calló); null si aún nada.
+  static int? statusOf(String url) => _status[url];
+  static final Map<String, int> _status = {};
 
   /// Cortaron o rechazaron una descarga adelantada: quizá otro aparato usa la
   /// cuenta. No se adelanta nada, de ningún título, durante [aheadRest].
@@ -93,6 +94,7 @@ abstract final class QuickOpen {
             started.complete((commands, number));
           case (
               'asked',
+              final String url,
               final int from,
               final int status,
               final int ms,
@@ -101,7 +103,7 @@ abstract final class QuickOpen {
             // Una línea por petición al proveedor, sin direcciones.
             debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms'
                 ' abiertas=$open');
-            _lastStatus = status;
+            _status[url] = status;
             if (status >= 300) _refusedAt = DateTime.now();
           case (
               'served',
@@ -147,6 +149,7 @@ abstract final class QuickOpen {
     final server = _server;
     final extension = _extension(url);
     if (server == null || extension == null) return url;
+    _status.remove(url); // lo de otra apertura no cuenta para esta
     final id = _ids[url] ??= _ids.length + 1;
     server.send((id, url, resume));
     final local = '$_base/$id/v.$extension';

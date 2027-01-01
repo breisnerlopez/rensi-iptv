@@ -35,12 +35,12 @@ class PlayerErrorHandler {
         lower.contains('error while decoding frame');
   }
 
-  /// [retry]: se reintenta aunque no sea «Failed to open», con la misma espera y
-  /// el mismo tope.
   /// Lo que falta como poco para el próximo intento.
   Duration get nextDelay => Duration(
       milliseconds: (_baseDelayMs * (1 << _retryCount)).clamp(1000, 30000));
 
+  /// [retry]: se reintenta aunque no sea «Failed to open», con la misma espera y
+  /// el mismo tope.
   void handleError(String error, Function() onRetry, Function(String) showSnackBar,
       {bool isLive = false, bool retry = false, int? maxRetries}) {
     // Advisory hint (e.g. force-seekable) on a LIVE stream: clean no-op. Return
