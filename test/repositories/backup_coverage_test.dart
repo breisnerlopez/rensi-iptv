@@ -487,6 +487,9 @@ const _files = {
   'lib/diagnostics/boot_guard.dart': 'cierres seguidos de este aparato',
   'lib/diagnostics/diagnostic_log.dart': 'registro de este aparato',
   'lib/diagnostics/playback_recorder.dart': 'registro de este aparato',
+  'lib/playback/live_relay/live_relay.dart':
+      'la grabación de un canal, en el destino que elige quien la pide: un '
+          'vídeo, no un ajuste',
   'lib/diagnostics/live_events.dart':
       'registro de diagnóstico del directo: no es configuración del usuario',
   'lib/update/apk_downloader.dart': 'instalador descargado',
