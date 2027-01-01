@@ -16,6 +16,15 @@ const qaMpvAllowed = {
   'vd-queue-enable',
   'vd-queue-max-samples',
   'vd-queue-max-secs',
+  // El reloj de audio, que es el que marca cuándo sale cada imagen.
+  'ao',
+  'audio-buffer',
+  'opensles-frames-per-enqueue',
+  'opensles-buffer-size-in-ms',
+  'autosync',
+  'mc',
+  'correct-pts',
+  'initial-audio-sync',
 };
 
 /// `clave=valor;clave=valor` → solo las de [qaMpvAllowed], con valor corto y

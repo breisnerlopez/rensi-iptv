@@ -23,6 +23,12 @@ void main() {
           'vd-queue-enable': 'yes',
           'vd-queue-max-samples': '3',
         });
+    expect(qaMpvOptions('ao=audiotrack;autosync=30;mc=0;framedrop=no'), {
+      'ao': 'audiotrack',
+      'autosync': '30',
+      'mc': '0',
+      'framedrop': 'no',
+    });
     expect(qaMpvOptions('speed=0.96,vo=null,hwdec=no'), isEmpty,
         reason: 'nada fuera de la lista');
     expect(qaMpvOptions('video-sync=a b,video-sync=x;y,video-sync='), isEmpty);
