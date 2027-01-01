@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -121,6 +123,106 @@ void main() {
           .addToList(isShow: false, tmdb: 604, title: 'Matrix Reloaded');
       await settle([ana, caro]);
       expect(titles(caro), ['Matrix Reloaded']);
+    });
+
+    test('el límite exacto: un día por delante de la hora del servicio '
+        'vale; un milisegundo más, no (en cualquiera de las tres fechas)',
+        () async {
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      final g = ana.service.membership!.groupId;
+      final key =
+          MemoryGroupServer.keyOf(beto.deviceOf(beto), GroupPart.list);
+      // La hora que el servicio pondrá al documento: la siguiente a la última.
+      await beto.plant(GroupPart.list, {'v': 1, 'records': {}, 'marks': {}});
+      final written = server.docs[g]![key]!.at + 1;
+      const day = 24 * 3600 * 1000;
+      Map<String, dynamic> alive(String title, int at, {int rev = 0}) => {
+            'a': at,
+            'd': {'n': title, 'by': 'Beto'},
+            if (rev > 0) 'r': rev,
+          };
+      await beto.plant(GroupPart.list, {
+        'v': 1,
+        'records': {
+          'movie|1': alive('Justo', written + day),
+          'movie|2': alive('Pasada', written + day + 1),
+          'movie|3': alive('Reaparecida justo', written, rev: written + day),
+          'movie|4':
+              alive('Reaparecida pasada', written, rev: written + day + 1),
+          'movie|5': {'x': written + day},
+          'movie|6': {'x': written + day + 1},
+        },
+        'marks': <String, dynamic>{},
+      });
+      expect(server.docs[g]![key]!.at, written);
+      await settle([ana]);
+      expect(titles(ana), ['Justo', 'Reaparecida justo']);
+      final kept = (await ana.store.read()).peers[beto.deviceOf(beto)]!.list;
+      expect(kept.keys.toSet(), {'movie|1', 'movie|3', 'movie|5'});
+    });
+
+    test('nada de lo que sube otro llega a la fusión sin pasar el filtro: '
+        'avances, lista, marcas y citas', () async {
+      await together([beto, caro]);
+      await settle([ana, beto, caro]);
+      Map<String, dynamic> bad(Map<String, dynamic> data) => {
+            'a': forever,
+            'd': data,
+            'x': forever - 1,
+            'r': forever,
+          };
+      await beto.plant(GroupPart.progress, {
+        'v': 1,
+        'records': {
+          'm:603': bad({'n': 'Matrix', 'p': 1, 'd': 2}),
+        },
+      });
+      await beto.plant(GroupPart.list, {
+        'v': 1,
+        'records': {
+          'movie|603': bad({'n': 'Matrix', 'by': 'Beto'}),
+        },
+        'marks': {
+          'movie|603': bad({'m': 's'}),
+        },
+        'dates': {
+          'm:603': bad({'n': 'Matrix', 't': shared() + 3600000, 'by': 'Beto'}),
+        },
+      });
+      await settle([ana, caro]);
+      final limit = shared() + 2 * 24 * 3600 * 1000;
+      bool clean(Map<String, dynamic> records) => records.values.every((r) =>
+          r.at <= limit && r.del <= limit && r.rev <= limit);
+      for (final d in [ana, caro]) {
+        final memory = await d.store.read();
+        expect(clean(memory.list), isTrue, reason: d.name);
+        expect(clean(memory.dates), isTrue, reason: d.name);
+        for (final p in memory.peers.values) {
+          for (final family in [p.progress, p.list, p.marks, p.dates]) {
+            expect(clean(family), isTrue, reason: '${d.name}: ${p.id}');
+          }
+        }
+        expect(d.service.activityOf(d.idOf(beto)), isEmpty);
+        expect(d.service.list, isEmpty);
+        expect(d.service.dates, isEmpty);
+        // Ni lo que este aparato vuelve a subir lo lleva.
+        expect('${await d.plain(GroupPart.list)}', isNot(contains('$forever')));
+      }
+    });
+
+    test('en el código, lo ajeno solo se descifra y se interpreta en un '
+        'sitio: el que filtra', () {
+      final source =
+          File('lib/services/groups/group_service.dart').readAsStringSync();
+      expect('decodeRecords('.allMatches(source), hasLength(1));
+      expect('SyncRecord.tryParse'.allMatches(source), isEmpty);
+      final at = source.indexOf('decodeRecords(');
+      final filter = source.substring(at, at + 200);
+      expect(filter, contains('sane(e.value)'));
+      // Y lo que se abre de otros (`crypto.open` con su contexto) es el
+      // nombre del grupo, su documento en `_read`, y el canal de ver a la vez.
+      expect('crypto.open('.allMatches(source), hasLength(3));
     });
 
     test('miles de registros y contenidos enormes no desplazan lo de los '
