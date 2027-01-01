@@ -39,7 +39,44 @@ class _Model extends ChangeNotifier implements ConectarMovilModel {
   @override
   String code = '123456';
   @override
-  Uri? pairingUri;
+  bool webAvailable = false;
+  @override
+  bool webOn = false;
+  @override
+  Future<void> setWebOn(bool v) async {
+    webOn = v;
+    notifyListeners();
+  }
+
+  PhoneInvite? offered;
+  @override
+  PhoneInvite? get invite => webAvailable && webOn ? offered : null;
+
+  /// Enciende la página del navegador con una invitación a mano.
+  void web() {
+    webAvailable = true;
+    webOn = true;
+    offered = (
+      uri: Uri.parse('http://192.168.1.50:48656/#s=0123456789abcdef'),
+      code: '654321',
+      expires: _now.add(const Duration(minutes: 5)),
+    );
+  }
+
+  final connected = <String>{};
+  @override
+  bool isConnected(HubSession s) => connected.contains(s.name);
+
+  final allowedLog = <Set<String>>[];
+  @override
+  void setAllowed(HubSession s, Set<String> allowed) {
+    allowedLog.add(allowed);
+    sessions = [
+      for (final o in sessions)
+        o.token == s.token ? o.copyWith(allowed: allowed) : o
+    ];
+    notifyListeners();
+  }
   @override
   String tvName = 'Salón';
   @override
@@ -180,19 +217,66 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('con dirección para escanear: QR de 220 dp con su descripción',
-      (tester) async {
-    final handle = tester.ensureSemantics();
-    final model = _Model()
-      ..pairingUri = Uri.parse('http://192.168.1.50:48656/c/abc');
+  testWidgets('migración: un teléfono emparejado con la versión publicada '
+      '(pase sin último uso ni permisos) se ve con el interruptor apagado, '
+      'puede todo lo de antes y se puede olvidar', (tester) async {
+    // Tal como lo guardaba la versión publicada: t, iat, name, did.
+    final old = HubSession.fromJson({
+      't': 'pase-de-la-version-publicada',
+      'iat': _now.subtract(const Duration(days: 40)).millisecondsSinceEpoch,
+      'name': 'Pixel 7',
+      'did': 'movil-antiguo',
+    })!;
+    expect(isTvSession(old), isFalse);
+    expect(allowedOf(old), HubPermission.all);
+    final model = _Model(on: false, sessions: [old]);
     await _mount(tester, model);
+    expect(find.text('Pixel 7'), findsOneWidget);
+    // Sin último uso guardado vale la fecha en que se emparejó.
+    expect(find.textContaining('Último uso: '), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn(tester, _k('movil:0')), isTrue);
+    await press(tester, LogicalKeyboardKey.select);
+    for (var i = 0; i < 3; i++) {
+      await press(tester, LogicalKeyboardKey.arrowDown);
+    }
+    await press(tester, LogicalKeyboardKey.select);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(model.forgotten, ['Pixel 7']);
+    expect(find.text('Pixel 7'), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('el interruptor del navegador no se ofrece mientras la app no '
+      'traiga su página', (tester) async {
+    await _mount(tester, _Model());
+    expect(find.byKey(_k('navegador')), findsNothing);
+    expect(find.byType(QrImageView), findsNothing);
+  });
+
+  testWidgets('con el navegador encendido: QR de 220 dp con su descripción, '
+      'la dirección sin el secreto y su propio código', (tester) async {
+    final handle = tester.ensureSemantics();
+    final model = _Model()..web();
+    await _mount(tester, model);
+    expect(find.text('Con la app Rensi'), findsOneWidget);
     final qr = find.byKey(const ValueKey('conectar-movil:qr'));
     await tester.ensureVisible(qr);
     expect(tester.getSize(qr), const Size(220, 220));
     expect(tester.getSemantics(qr).label,
         'Código QR para conectar el móvil a ${handoffName('Salón')}');
-    expect(find.text('O escanea este código con la cámara del teléfono.'),
-        findsOneWidget);
+    expect(tester.widget<QrImageView>(find.byType(QrImageView)), isNotNull);
+    final address = find.byKey(const ValueKey('conectar-movil:direccion'));
+    expect(tester.widget<Text>(address).data, 'http://192.168.1.50:48656');
+    expect(Directionality.of(tester.element(address)), TextDirection.ltr);
+    expect(find.text('654 321'), findsOneWidget);
+    expect(find.textContaining('Vale 5 minutos'), findsOneWidget);
+    // Apagarlo retira el QR.
+    await model.setWebOn(false);
+    await tester.pump();
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text('654 321'), findsNothing);
     handle.dispose();
   });
 
@@ -255,14 +339,22 @@ void main() {
       _phone('Visita', const Duration(seconds: 10), role: CommandRole.guest),
     ]);
     await _mount(tester, model);
-    expect(find.text('Teléfonos conectados'), findsOneWidget);
+    expect(find.text('TELÉFONOS CONECTADOS'), findsOneWidget);
     expect(find.text('Último uso: hace 5 min'), findsOneWidget);
     expect(find.text('Navegador · Último uso: hace 3 h'), findsOneWidget);
     expect(find.textContaining('Visita: caduca a las'), findsOneWidget);
-    expect(find.text('Olvidar este móvil'), findsNWidgets(3));
 
     await press(tester, LogicalKeyboardKey.arrowDown);
     expect(_focusIn(tester, _k('movil:0')), isTrue);
+    await press(tester, LogicalKeyboardKey.select);
+    // El panel del aparato: lo que puede y «Olvidar este móvil».
+    expect(find.text('Qué puede hacer ${handoffName('Pixel de Ana')}'),
+        findsOneWidget);
+    expect(_focusIn(tester, _k('permiso:send')), isTrue);
+    for (var i = 0; i < 3; i++) {
+      await press(tester, LogicalKeyboardKey.arrowDown);
+    }
+    expect(_focusIn(tester, _k('olvidar')), isTrue);
     await press(tester, LogicalKeyboardKey.select);
     expect(find.text('¿Olvidar ${handoffName('Pixel de Ana')}?'),
         findsOneWidget);
@@ -272,6 +364,10 @@ void main() {
     expect(_focusIn(tester, _k('movil:0')), isTrue,
         reason: 'el foco vuelve a la fila');
 
+    await press(tester, LogicalKeyboardKey.select);
+    for (var i = 0; i < 3; i++) {
+      await press(tester, LogicalKeyboardKey.arrowDown);
+    }
     await press(tester, LogicalKeyboardKey.select);
     await press(tester, LogicalKeyboardKey.arrowRight);
     await press(tester, LogicalKeyboardKey.select);
@@ -284,6 +380,30 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('permiso por aparato: se quita «Llevarse lo que se ve aquí» y '
+      'queda dicho; Atrás cierra el panel sin olvidar', (tester) async {
+    final model = _Model(sessions: [
+      _phone('Pixel de Ana', const Duration(minutes: 5)),
+    ])..connected.add('Pixel de Ana');
+    await _mount(tester, model);
+    expect(find.text('Conectado ahora'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Enviar cosas a esta tele'), findsOneWidget);
+    expect(find.text('Manejar esta tele'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focusIn(tester, _k('permiso:bring')), isTrue);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(model.allowedLog.single, {'send', 'control'});
+    expect(allowedOf(model.sessions.single), {'send', 'control'});
+    await press(tester, LogicalKeyboardKey.select);
+    expect(model.allowedLog.last, {'send', 'bring', 'control'});
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.text('Enviar cosas a esta tele'), findsNothing);
+    expect(model.forgotten, isEmpty);
+    expect(_focusIn(tester, _k('movil:0')), isTrue);
+  });
+
   testWidgets('«Desconectar todos» con más de uno, también con confirmación',
       (tester) async {
     final model = _Model(sessions: [
@@ -292,9 +412,8 @@ void main() {
           face: CommandFace.tv),
     ]);
     await _mount(tester, model);
-    expect(find.text('Otras teles conectadas a esta'), findsOneWidget);
-    expect(find.text('Olvidar este aparato'), findsOneWidget);
-    expect(find.textContaining('Último uso: 29'), findsOneWidget,
+    expect(find.text('OTRAS TELES CONECTADAS A ESTA'), findsOneWidget);
+    expect(find.textContaining('29 dic'), findsOneWidget,
         reason: 'pasado un día se dice la fecha');
     await tester.ensureVisible(find.byKey(_k('todos')));
     await tester.tap(find.byKey(_k('todos')));
@@ -320,7 +439,8 @@ void main() {
 
   testWidgets('Atrás vuelve a donde se estaba, con su foco', (tester) async {
     await _mount(tester, _Model());
-    await press(tester, LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute(); // Atrás del mando
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(ConectarMovilScreen), findsNothing);
     expect(_focusIn(tester, _back), isTrue);
@@ -347,8 +467,7 @@ void main() {
         _phone('Visita', const Duration(days: 2), role: CommandRole.guest),
         _phone('Dormitorio de invitados', const Duration(days: 40),
             face: CommandFace.tv),
-      ])
-        ..pairingUri = Uri.parse('http://192.168.1.50:48656/c/abc');
+      ])..web();
       await _mount(tester, model, locale: Locale(lang), textScale: 1.3);
       expect(tester.takeException(), isNull);
       for (final state in ConectarMovilState.values) {
@@ -377,11 +496,14 @@ void main() {
 
     test('la preferencia nace apagada y está declarada para viajar en la copia',
         () {
-      final key = PrefsRegistry.keys
-          .where((k) => k.name == RuntimeConectarMovil.prefKey)
-          .single;
-      expect(key.defaultValue, isFalse);
-      expect(key.scope.travels, isTrue);
+      for (final name in [
+        RuntimeConectarMovil.prefKey,
+        RuntimeConectarMovil.webPrefKey,
+      ]) {
+        final key = PrefsRegistry.keys.where((k) => k.name == name).single;
+        expect(key.defaultValue, isFalse, reason: name);
+        expect(key.scope.travels, isTrue, reason: name);
+      }
       final handoff =
           PrefsRegistry.keys.where((k) => k.name == 'cast_handoff').single;
       expect(handoff.defaultValue, isFalse,
@@ -420,7 +542,9 @@ void main() {
       await tester.pump();
       expect(model.on, isFalse);
       expect(model.state, ConectarMovilState.off);
-      expect(model.pairingUri, isNull);
+      expect(model.webAvailable, isFalse);
+      expect(model.webOn, isFalse);
+      expect(model.invite, isNull);
       expect(model.restored, isFalse);
       model.dispose();
 
@@ -448,6 +572,7 @@ void main() {
     expect(at(const Duration(minutes: 59)), 'Último uso: hace 59 min');
     expect(at(const Duration(hours: 1)), 'Último uso: hace 1 h');
     expect(at(const Duration(hours: 23)), 'Último uso: hace 23 h');
-    expect(at(const Duration(days: 2)), startsWith('Último uso: 30'));
+    expect(at(const Duration(days: 2)),
+        allOf(startsWith('Último uso: '), contains('30 dic')));
   });
 }

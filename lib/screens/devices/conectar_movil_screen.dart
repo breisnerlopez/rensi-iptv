@@ -12,15 +12,17 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/localization_extension.dart';
 import '../../services/commands/app_commands.dart';
 import '../../services/local_hub/hub_sessions.dart';
+import '../../widgets/cast/cast_receiver_runtime.dart';
 import '../../widgets/cast/handoff_sheet.dart';
 import 'conectar_movil_model.dart';
 
 /// Abre «Conectar el móvil» (desde Ajustes, desde «Mis aparatos» o desde la
 /// tecla «Escribir con el móvil» de un campo).
-Future<void> openConectarMovil(BuildContext context) =>
+Future<void> openConectarMovil(BuildContext context,
+        {CastReceiverRuntime? runtime}) =>
     Navigator.of(context).push(MaterialPageRoute<void>(
       settings: const RouteSettings(name: 'conectar-movil'),
-      builder: (_) => const ConectarMovilScreen(),
+      builder: (_) => ConectarMovilScreen(runtime: runtime),
     ));
 
 /// «Último uso: hace 5 min», sin plurales que fallen en ruso o árabe.
@@ -35,7 +37,11 @@ String phoneLastUsed(BuildContext context, DateTime seen, {DateTime? now}) {
 }
 
 class ConectarMovilScreen extends StatefulWidget {
-  const ConectarMovilScreen({super.key, this.model, this.now});
+  const ConectarMovilScreen({super.key, this.model, this.runtime, this.now});
+
+  /// El receptor cuyos pases se enseñan, si no se da [model]. null = el de
+  /// la app.
+  final CastReceiverRuntime? runtime;
 
   /// null = el de esta TV.
   final ConectarMovilModel? model;
@@ -49,7 +55,7 @@ class ConectarMovilScreen extends StatefulWidget {
 
 class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
   late final ConectarMovilModel _model =
-      widget.model ?? (_own = RuntimeConectarMovil());
+      widget.model ?? (_own = RuntimeConectarMovil(widget.runtime));
   RuntimeConectarMovil? _own;
   Timer? _minute;
 
@@ -81,7 +87,9 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
 
   String _lineOf(BuildContext context, HubSession s) {
     final loc = context.loc;
-    final used = phoneLastUsed(context, s.lastSeen, now: _now);
+    final used = _model.isConnected(s)
+        ? loc.env_phone_now
+        : phoneLastUsed(context, s.lastUsedAt, now: _now);
     return switch (s.role) {
       CommandRole.guest => '${loc.env_phone_kind_guest(TimeOfDay.fromDateTime(
             s.pairedAt.add(const Duration(hours: 12)),
@@ -89,6 +97,17 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
       CommandRole.web => '${loc.env_phone_kind_web} · $used',
       _ => used,
     };
+  }
+
+  /// Lo que puede ese aparato y «Olvidar», en un panel.
+  Future<void> _open(HubSession s) async {
+    final loc = context.loc;
+    final forget = await showRensiPanel<bool>(
+      context,
+      title: loc.env_perm_title(handoffName(_nameOf(loc, s))),
+      builder: (_) => _DevicePanel(model: _model, id: s.id, tv: isTvSession(s)),
+    );
+    if (forget == true && mounted) await _forget(s);
   }
 
   Future<void> _forget(HubSession s) async {
@@ -162,6 +181,15 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
             on: _model.on,
             onChanged: _model.setOn,
           ),
+          if (_model.on && _model.webAvailable)
+            RensiListRow.toggle(
+              key: const ValueKey('f:conectar-movil:navegador'),
+              title: loc.env_phone_web_title,
+              subtitle: loc.env_phone_web_help,
+              subtitleLines: 4,
+              on: _model.webOn,
+              onChanged: _model.setWebOn,
+            ),
         ]),
         const SizedBox(height: RensiSpace.s4),
         if (phones.isEmpty)
@@ -180,9 +208,8 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
                 title: _nameOf(loc, s),
                 subtitle: _lineOf(context, s),
                 subtitleLines: 2,
-                value: loc.env_phone_forget,
-                destructive: true,
-                onPressed: () => _forget(s),
+                chevron: true,
+                onPressed: () => _open(s),
               ),
           ]),
         if (tvs.isNotEmpty) ...[
@@ -194,9 +221,8 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
                 title: _nameOf(loc, s),
                 subtitle: _lineOf(context, s),
                 subtitleLines: 2,
-                value: loc.env_device_forget,
-                destructive: true,
-                onPressed: () => _forget(s),
+                chevron: true,
+                onPressed: () => _open(s),
               ),
           ]),
         ],
@@ -326,11 +352,19 @@ class _How extends StatelessWidget {
       case ConectarMovilState.ready:
         final tv = handoffName(
             model.tvName.isEmpty ? 'Rensi TV' : model.tvName);
-        final uri = model.pairingUri;
+        final invite = model.invite;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (model.webAvailable && model.webOn)
+              Padding(
+                padding: const EdgeInsets.only(bottom: RensiSpace.s2),
+                child: Semantics(
+                  header: true,
+                  child: Text(loc.env_phone_app_title, style: t.bodyStrong),
+                ),
+              ),
             Text(loc.env_phone_step1, style: t.bodyLarge),
             const SizedBox(height: RensiSpace.s1),
             Text(loc.env_phone_step2(tv), style: t.bodyLarge),
@@ -341,17 +375,40 @@ class _How extends StatelessWidget {
             const SizedBox(height: RensiSpace.s2),
             Text(loc.env_phone_code_note,
                 style: t.caption.copyWith(color: c.text2)),
-            if (uri != null) ...[
-              const SizedBox(height: RensiSpace.s4),
-              Text(loc.env_phone_scan, style: t.body),
+            if (invite != null) ...[
+              const SizedBox(height: RensiSpace.s5),
+              Semantics(
+                header: true,
+                child: Text(loc.env_phone_web_title, style: t.bodyStrong),
+              ),
               const SizedBox(height: RensiSpace.s2),
+              Text(loc.env_phone_web_how, style: t.body),
+              const SizedBox(height: RensiSpace.s3),
               // 220 dp en una TV de 960 dp: se lee con el teléfono a 3 m.
               DriveQr(
                 key: const ValueKey('conectar-movil:qr'),
-                data: uri.toString(),
+                data: invite.uri.toString(),
                 label: loc.env_phone_qr_label(tv),
                 size: 220,
               ),
+              const SizedBox(height: RensiSpace.s2),
+              // La dirección sin el secreto del QR, siempre de izquierda a
+              // derecha.
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  invite.uri.removeFragment().replace(path: '').toString(),
+                  key: const ValueKey('conectar-movil:direccion'),
+                  style: t.bodyStrong.copyWith(color: c.text),
+                ),
+              ),
+              const SizedBox(height: RensiSpace.s2),
+              PairingCode(invite.code,
+                  key: const ValueKey('conectar-movil:codigo-navegador'),
+                  textKey: const ValueKey('conectar-movil:codigo-web')),
+              const SizedBox(height: RensiSpace.s2),
+              Text(loc.env_phone_web_expires,
+                  style: t.caption.copyWith(color: c.text2)),
             ],
             const SizedBox(height: RensiSpace.s3),
             Semantics(
@@ -369,8 +426,10 @@ class _How extends StatelessWidget {
 /// El código de 6 cifras, grande (se lee a 3 m), siempre de izquierda a
 /// derecha y con cifras occidentales; el lector lo dice cifra a cifra.
 class PairingCode extends StatelessWidget {
-  const PairingCode(this.code, {super.key});
+  const PairingCode(this.code,
+      {super.key, this.textKey = const ValueKey('conectar-movil:codigo')});
   final String code;
+  final Key textKey;
 
   /// Tamaño mínimo de las cifras.
   static const double size = 44;
@@ -390,7 +449,7 @@ class PairingCode extends StatelessWidget {
           textDirection: TextDirection.ltr,
           child: Text(
             shown,
-            key: const ValueKey('conectar-movil:codigo'),
+            key: textKey,
             textScaler: TextScaler.noScaling,
             style: TextStyle(
               fontFamily: RensiFonts.display,
@@ -432,6 +491,62 @@ class _Empty extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Lo que puede un aparato conectado (enviar, llevarse lo de aquí, manejar) y
+/// «Olvidar». Devuelve true si se pidió olvidarlo.
+class _DevicePanel extends StatelessWidget {
+  const _DevicePanel({required this.model, required this.id, required this.tv});
+  final ConectarMovilModel model;
+  final String id;
+  final bool tv;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    return ListenableBuilder(
+      listenable: model,
+      builder: (context, _) {
+        final session =
+            [for (final s in model.sessions) if (s.id == id) s].firstOrNull;
+        // Olvidado desde otro sitio mientras se miraba.
+        if (session == null) return const SizedBox.shrink();
+        final can = allowedOf(session);
+        Widget toggle(String permission, String title, {bool first = false}) =>
+            RensiListRow.toggle(
+              key: ValueKey('f:conectar-movil:permiso:$permission'),
+              title: title,
+              autofocus: first,
+              on: can.contains(permission),
+              onChanged: (on) => model.setAllowed(session,
+                  on ? {...can, permission} : ({...can}..remove(permission))),
+            );
+        return ListView(
+          shrinkWrap: true,
+          padding: EdgeInsets.zero,
+          children: [
+            toggle(HubPermission.send, loc.env_perm_send, first: true),
+            toggle(HubPermission.bring, loc.env_perm_bring),
+            toggle(HubPermission.control, loc.env_perm_control),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: RensiSpace.s2, vertical: RensiSpace.s2),
+              child: Text(loc.env_perm_note,
+                  style: RensiType.of(context)
+                      .caption
+                      .copyWith(color: RensiColors.of(context).text2)),
+            ),
+            RensiListRow(
+              key: const ValueKey('f:conectar-movil:olvidar'),
+              title: tv ? loc.env_device_forget : loc.env_phone_forget,
+              destructive: true,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+          ],
+        );
+      },
     );
   }
 }

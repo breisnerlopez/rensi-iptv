@@ -97,14 +97,15 @@ class _TvCastSettings extends StatelessWidget {
               _OpenAloneTile(runtime.background),
             ],
             const _HandoffRows(),
-            // Los teléfonos (y el código para conectar otro) tienen su
-            // pantalla: aquí solo se dice cuántos hay.
+            // Una sola lista de teléfonos: el código para conectar otro, el
+            // último uso de cada uno, lo que puede hacer y «Olvidar» están en
+            // su pantalla. Aquí se ve cuántos hay.
             RensiListRow(
               key: const ValueKey('cast_connect_phone'),
               title: loc.env_phone_title,
               value: phones.isEmpty ? loc.cst_none_trusted : '${phones.length}',
               chevron: true,
-              onPressed: () => openConectarMovil(context),
+              onPressed: () => openConectarMovil(context, runtime: runtime),
             ),
           ],
         );
@@ -334,36 +335,20 @@ class _HandoffRowsState extends State<_HandoffRows> {
 }
 
 class _Trusted extends StatelessWidget {
-  const _Trusted(
-      {required this.title,
-      required this.entries,
-      this.note,
-      this.onForgetAll});
+  const _Trusted({required this.title, required this.entries});
   final String title;
-  final String? note;
-  final VoidCallback? onForgetAll;
   final List<(String, VoidCallback)> entries;
 
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
-    final m = RensiMetrics.of(context);
     return RensiRowGroup(
       flat: true,
       title: entries.isEmpty ? null : title,
       children: [
         if (entries.isEmpty)
           RensiListRow(
-              title: title, value: loc.cst_none_trusted, onPressed: null)
-        else if (note != null)
-          Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-                m.rowPadding, 0, m.rowPadding, RensiSpace.s1),
-            child: Text(note!,
-                style: RensiType.of(context)
-                    .caption
-                    .copyWith(color: RensiColors.of(context).text2)),
-          ),
+              title: title, value: loc.cst_none_trusted, onPressed: null),
         // La fila entera se activa con OK: un botón al final obligaría a
         // apuntar con la cruceta.
         for (final (name, forget) in entries)
@@ -372,12 +357,6 @@ class _Trusted extends StatelessWidget {
             value: loc.cst_forget,
             destructive: true,
             onPressed: forget,
-          ),
-        if (onForgetAll != null && entries.length > 1)
-          RensiListRow(
-            title: loc.cst_forget_all,
-            destructive: true,
-            onPressed: onForgetAll,
           ),
       ],
     );

@@ -1,7 +1,7 @@
 // Lo que la pantalla «Conectar el móvil» necesita saber y poder hacer, sobre
-// el receptor de esta TV (CastReceiverRuntime) y el registro de pases de la
-// base (HubSessions). La pantalla solo pinta esto; las pruebas ponen uno de
-// mentira.
+// el receptor de esta TV (CastReceiverRuntime), el registro de pases de la
+// base (HubSessions) y la puerta de los navegadores (LocalHub). La pantalla
+// solo pinta esto; las pruebas ponen uno de mentira.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -29,6 +29,10 @@ enum ConectarMovilState {
   ready,
 }
 
+/// La invitación para un navegador: lo que lleva el QR, el código de quien no
+/// escanea y hasta cuándo vale.
+typedef PhoneInvite = ({Uri uri, String code, DateTime expires});
+
 abstract class ConectarMovilModel implements Listenable {
   /// El interruptor «Conectar el móvil».
   bool get on;
@@ -42,11 +46,20 @@ abstract class ConectarMovilModel implements Listenable {
   /// Vuelve a intentar escuchar en la wifi.
   Future<void> retry();
 
-  /// El código de 6 cifras que hay que escribir en el teléfono ('' si no hay).
+  /// El código de 6 cifras que se escribe en la app del teléfono ('' si no
+  /// hay).
   String get code;
 
-  /// Lo que lleva el QR, o null mientras esta app no tenga qué poner en él.
-  Uri? get pairingUri;
+  /// Esta app trae la página del navegador: se puede ofrecer su interruptor.
+  bool get webAvailable;
+
+  /// «Sin la app, con el navegador».
+  bool get webOn;
+  Future<void> setWebOn(bool on);
+
+  /// La invitación vigente para un navegador, o null (apagado, sin wifi o aún
+  /// pidiéndola). Se renueva sola al caducar o al usarse.
+  PhoneInvite? get invite;
 
   /// Cómo se llama esta TV en la lista del teléfono.
   String get tvName;
@@ -54,9 +67,16 @@ abstract class ConectarMovilModel implements Listenable {
   /// Los pases vigentes, del último usado al más antiguo.
   List<HubSession> get sessions;
 
+  /// Ese pase tiene ahora mismo una conexión abierta.
+  bool isConnected(HubSession session);
+
   /// «Olvidar»: el pase deja de valer y su conexión se corta en el acto.
   Future<void> forget(HubSession session);
   Future<void> forgetAll();
+
+  /// Lo que puede hacer ese pase ([HubPermission]); vale desde la siguiente
+  /// orden.
+  void setAllowed(HubSession session, Set<String> allowed);
 
   /// Esta instalación viene de restaurar una copia y aún no se ha conectado
   /// nada: los pases no viajan.
@@ -67,6 +87,9 @@ abstract class ConectarMovilModel implements Listenable {
 /// teléfono: su sitio es «Mis aparatos».
 bool isTvSession(HubSession s) => s.face == CommandFace.tv;
 
+/// Lo que puede un pase: sin lista, todo.
+Set<String> allowedOf(HubSession s) => s.allowed ?? HubPermission.all;
+
 /// El de verdad.
 class RuntimeConectarMovil extends ChangeNotifier
     implements ConectarMovilModel {
@@ -74,18 +97,31 @@ class RuntimeConectarMovil extends ChangeNotifier
       : _runtime = runtime ?? CastReceiverRuntime.instance {
     _runtime.addListener(_changed);
     unawaited(_load());
-    // El código cambia sin que el receptor avise: se mira cada segundo.
+    // El código cambia sin que el receptor avise, y la invitación caduca: se
+    // mira cada segundo.
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_runtime.pin != _code) _changed();
+      final invite = _invite;
+      if (invite != null && !DateTime.now().isBefore(invite.expires)) {
+        unawaited(_refreshInvite(force: true));
+      }
     });
   }
 
   static const prefKey = 'companion_control';
+  static const webPrefKey = 'companion_web';
+
+  /// La cara web pone esto a true al arrancar, cuando su página ya se sirve
+  /// por la puerta del navegador. Mientras no, su interruptor no se ofrece:
+  /// el QR llevaría a una página que no existe.
+  static bool webPageReady = false;
 
   final CastReceiverRuntime _runtime;
   SharedPreferences? _prefs;
   Timer? _tick;
   String _code = '';
+  PhoneInvite? _invite;
+  bool _asking = false;
   bool _disposed = false;
 
   Future<void> _load() async {
@@ -99,7 +135,46 @@ class RuntimeConectarMovil extends ChangeNotifier
     if (_disposed) return;
     _code = _runtime.pin;
     notifyListeners();
+    unawaited(_refreshInvite());
   }
+
+  bool get _wantsInvite =>
+      webAvailable && webOn && state == ConectarMovilState.ready;
+
+  /// Pide (o retira) la invitación según haga falta. La usada o caducada se
+  /// sustituye por otra.
+  Future<void> _refreshInvite({bool force = false}) async {
+    if (_asking || _disposed) return;
+    if (!_wantsInvite) {
+      if (_invite != null) {
+        _invite = null;
+        _runtime.hub.closeInvite();
+        notifyListeners();
+      }
+      return;
+    }
+    // Un navegador acaba de entrar con ella: ya no vale, hace falta otra.
+    final used = _invite != null &&
+        _runtime.sessions.all.any((s) =>
+            s.role != CommandRole.device &&
+            _invitedAt != null &&
+            s.pairedAt.isAfter(_invitedAt!));
+    if (_invite != null && !force && !used) return;
+    _asking = true;
+    try {
+      final next = await _runtime.hub.invite();
+      if (_disposed) return _runtime.hub.closeInvite();
+      _invite = next;
+      _invitedAt = DateTime.now();
+      notifyListeners();
+    } catch (_) {
+      _invite = null;
+    } finally {
+      _asking = false;
+    }
+  }
+
+  DateTime? _invitedAt;
 
   @override
   bool get on => _prefs?.getBool(prefKey) ?? false;
@@ -113,6 +188,23 @@ class RuntimeConectarMovil extends ChangeNotifier
     // Solo se arranca si aún no lo estaba.
     if (on && _runtime.enabled) unawaited(_runtime.ensureStarted());
   }
+
+  @override
+  bool get webAvailable => webPageReady;
+
+  @override
+  bool get webOn => _prefs?.getBool(webPrefKey) ?? false;
+
+  @override
+  Future<void> setWebOn(bool on) async {
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    await prefs.setBool(webPrefKey, on);
+    unawaited(_runtime.hub.sync());
+    _changed();
+  }
+
+  @override
+  PhoneInvite? get invite => _wantsInvite ? _invite : null;
 
   @override
   ConectarMovilState get state {
@@ -139,20 +231,26 @@ class RuntimeConectarMovil extends ChangeNotifier
   String get code => _runtime.pin;
 
   @override
-  Uri? get pairingUri => null; // llega con la puerta del navegador (B6)
-
-  @override
   String get tvName => _runtime.deviceName;
 
   @override
   List<HubSession> get sessions => [..._runtime.sessions.all]
-    ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
+    ..sort((a, b) => b.lastUsedAt.compareTo(a.lastUsedAt));
+
+  @override
+  bool isConnected(HubSession session) => _runtime.isConnected(session);
 
   @override
   Future<void> forget(HubSession session) => _runtime.forget(session);
 
   @override
   Future<void> forgetAll() => _runtime.forgetAll();
+
+  @override
+  void setAllowed(HubSession session, Set<String> allowed) {
+    _runtime.sessions.setAllowed(session.id, allowed);
+    _changed();
+  }
 
   @override
   bool get restored =>
@@ -164,6 +262,7 @@ class RuntimeConectarMovil extends ChangeNotifier
     _disposed = true;
     _tick?.cancel();
     _runtime.removeListener(_changed);
+    if (_invite != null) _runtime.hub.closeInvite();
     super.dispose();
   }
 }

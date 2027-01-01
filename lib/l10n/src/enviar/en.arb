@@ -314,7 +314,6 @@
     }
   },
   "env_phone_step3": "3. Enter this code there:",
-  "env_phone_scan": "Or scan this code with your phone’s camera.",
   "env_phone_qr_label": "QR code to connect your phone to {tv}",
   "@env_phone_qr_label": {
     "placeholders": {
@@ -424,5 +423,58 @@
     }
   },
   "env_phone_status_ready": "Waiting for your phone…",
-  "env_phone_status_starting": "Getting the code ready…"
+  "env_phone_status_starting": "Getting the code ready…",
+  "env_phone_now": "Connected now",
+  "env_phone_app_title": "With the Rensi app",
+  "env_phone_web_title": "Without the app, in a browser",
+  "env_phone_web_help": "For guests or anyone without Rensi on their phone: a page to control the TV. What is typed on it travels unencrypted over your Wi-Fi.",
+  "env_phone_web_how": "Scan this code with the phone’s camera, or open this address in its browser and enter the code below:",
+  "env_phone_web_expires": "Valid for 5 minutes and for one phone only; then it renews itself.",
+  "env_perm_title": "What {device} can do",
+  "@env_perm_title": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_perm_send": "Send things to this TV",
+  "env_perm_bring": "Take over what is playing here",
+  "env_perm_control": "Control this TV",
+  "env_perm_note": "Changes apply from the next action.",
+  "env_phone_refused": "Someone tried a code that is not valid. The right one is on “{screen}”.",
+  "@env_phone_refused": {
+    "placeholders": {
+      "screen": {
+        "type": "String"
+      }
+    }
+  },
+  "env_paste_title": "Paste what was sent from {device}?",
+  "@env_paste_title": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_paste_title_unknown": "Paste what was sent from another device?",
+  "env_paste_field": "Where: {label}",
+  "@env_paste_field": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "env_paste_secret": "It is a password and is not shown. Length: {n}.",
+  "@env_paste_secret": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "env_paste_note": "Accept only if you just sent it yourself. If it came from the browser page, it travelled unencrypted over your Wi-Fi.",
+  "env_paste_ok": "Paste"
 }

@@ -181,8 +181,9 @@ class PairTrust implements HandoffTrust {
 
 /// Un aparato con la app: recibe (servidor) y envía (cliente).
 class PairDevice {
-  PairDevice(this.name, this.id, FakeProvider provider, {this.pin = '123456'})
-      : host = PairHost(name, provider) {
+  PairDevice(this.name, this.id, FakeProvider provider,
+      {this.pin = '123456', PairHost? host})
+      : host = host ?? PairHost(name, provider) {
     server = CastReceiverServer(
       deviceName: name,
       pin: pin,
@@ -191,7 +192,7 @@ class PairDevice {
       helloBuilder: () =>
           CastHello(name: name, deviceId: id, caps: {CastCap.commands}),
     );
-    commands.registerAll(handoffCommands(host, enabled: () => true));
+    commands.registerAll(handoffCommands(this.host, enabled: () => true));
     server.onCall.listen((e) async {
       requests.add(e.name);
       final override = onCall;

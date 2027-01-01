@@ -301,6 +301,10 @@ Future<void> showHandoffSheet(
       newChannel: PhoneSenderService.new,
       trust: const AppHandoffTrust(),
       identity: identity,
+      // Ninguna espera pasa de 12 s: dos intentos de 4 s para dar con el
+      // aparato (uno dormido tarda en contestar) y 10 s por respuesta.
+      attempts: 2,
+      replyTimeout: const Duration(seconds: 10),
     ),
     host: AppHandoffHost.instance,
     ownId: CastReceiverRuntime.instance.tvId,

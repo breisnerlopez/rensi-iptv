@@ -14,6 +14,7 @@ import 'package:rensi_iptv/design/design.dart';
 import '../../l10n/localization_extension.dart';
 import '../../screens/devices/conectar_movil_model.dart' show isTvSession;
 import '../../services/app_navigator.dart';
+import '../../services/local_hub/hub_sessions.dart';
 import 'cast_receiver_runtime.dart';
 import 'handoff_host.dart';
 import 'handoff_sheet.dart';
@@ -45,21 +46,23 @@ class AppHandoffNotices implements HandoffNotices {
   static void install({CastReceiverRuntime? runtime}) {
     AppHandoffHost.notices = instance;
     final r = runtime ?? CastReceiverRuntime.instance;
-    final announced = <String>{};
-    r.addListener(() {
-      final now = DateTime.now();
-      for (final s in r.sessions.all) {
-        // Solo lo recién conectado: al arrancar se cargan los de siempre.
-        if (isTvSession(s) ||
-            s.name.isEmpty ||
-            now.difference(s.pairedAt) > const Duration(minutes: 1) ||
-            !announced.add(s.token)) {
-          continue;
-        }
-        instance.info((c) => c.loc.env_phone_connected(handoffName(s.name)));
+    _noticesSub?.cancel();
+    _noticesSub = r.sessions.notices.listen((n) {
+      switch (n.kind) {
+        case HubNotice.connected:
+          // Las teles no: su aviso es el de lo que envían.
+          final s = r.sessions.byId(n.id);
+          if (s == null || isTvSession(s) || n.name.isEmpty) return;
+          instance
+              .info((c) => c.loc.env_phone_connected(handoffName(n.name)));
+        case HubNotice.refused:
+          instance.info(
+              (c) => c.loc.env_phone_refused(c.loc.env_phone_title));
       }
     });
   }
+
+  static StreamSubscription<HubNotice>? _noticesSub;
 
   final OverlayState? Function() _overlay;
 
