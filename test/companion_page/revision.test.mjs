@@ -254,3 +254,16 @@ test('el menú dice dónde hay más: la app del móvil', async () => {
   await p.pulsar('Más opciones');
   assert.match(p.texto(), /Para más, abre Rensi en el móvil\./);
 });
+
+test('canal que no abre a tiempo con el pase en regla: es la red, no «demasiados móviles»', async () => {
+  const tv = crearTv();
+  const pase = tv.conPase();
+  // `/me` contesta, pero el canal se queda sin abrir ni cerrar (red a medias).
+  const Socket = tv.claseDeSocket;
+  tv.claseDeSocket = () => class { constructor() { tv.intentosDeSocket = (tv.intentosDeSocket || 0) + 1; } close() {} send() {} };
+  const p = await abrir({ tv, tarro: { pase, local: { 'rensi.pase': '1' } } });
+  await p.avanzar(20000);
+  assert.notEqual(p.fase(), 'llena');
+  assert.match(p.texto(), /No encuentro la TV/);
+  tv.claseDeSocket = Socket;
+});

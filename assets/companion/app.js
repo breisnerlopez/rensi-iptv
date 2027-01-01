@@ -602,7 +602,7 @@
     caja.appendChild(letra);
     var url = typeof item.img === 'string' ? item.img : '';
     // Solo del catálogo público; cualquier otra dirección no se pide nunca.
-    if (url.indexOf(CARATULAS) === 0 && url.length <= 300 && !/[?#\s"'<>]/.test(url)) {
+    if (url.indexOf(CARATULAS) === 0 && url.length <= 300 && !/[?#\s"'<>\\]/.test(url)) {
       var img = crear('img', {
         src: url.replace(/\/t\/p\/[a-z0-9]+\//, '/t/p/w154/'),
         alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer',

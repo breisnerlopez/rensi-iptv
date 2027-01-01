@@ -74,6 +74,7 @@ test('la carátula solo se pide al catálogo público; la de un proveedor, nunca
     { kind: 'vod', ref: ref('vod', 11), title: 'Otra', img: 'http://proveedor.example/u/clave/1.jpg' },
     { kind: 'vod', ref: ref('vod', 12), title: 'Rara', img: 'https://image.tmdb.org.malo.example/x.jpg' },
     { kind: 'vod', ref: ref('vod', 13), title: 'Con datos', img: 'https://image.tmdb.org/x.jpg?u=pepe' },
+    { kind: 'vod', ref: ref('vod', 14), title: 'Barra', img: 'https://image.tmdb.org/t/p/w500\\..\\x.jpg' },
   ];
   const p = await conectada(tv);
   const fuentes = p.documento.querySelectorAll('img').map((i) => i.getAttribute('src'));

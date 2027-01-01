@@ -263,13 +263,14 @@
         return programar();
       }
       ws = s;
-      var tope = poner(function () { if (ws === s && !abierto) cerrado(); }, 4000);
-      function cerrado() {
+      var tope = poner(function () { if (ws === s && !abierto) cerrado(true); }, 4000);
+      function cerrado(porTiempo) {
         quitar(tope);
         if (ws !== s || miTurno !== turno) return;
         // Con pase reconocido (`/me` dijo 200) y el canal rechazado dos veces
         // seguidas, no es que la TV no esté: es que no le caben más.
-        if (!abierto && ++rechazos >= 2) {
+        // (Que no abra a tiempo no es un rechazo: es la red, y se trata como caída.)
+        if (!abierto && porTiempo !== true && ++rechazos >= 2) {
           soltarSocket();
           pasar(FASE.llena);
           intento = ESPERAS.length - 1;
