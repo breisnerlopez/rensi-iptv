@@ -38,13 +38,15 @@ interfaz nunca deja saltar a lo liberado.
 - Tope = lo libre menos ese GB, con techo de 190 MB por minuto de ventana. Si el tope es menor que la ventana, se
   guarda menos tiempo.
 - Cada 15 s se vuelve a mirar lo libre: si otra cosa llenó la memoria, el tope baja; si no queda ni el mínimo, se
-  apaga y el canal se reabre con la caché de siempre.
+  devuelve la caché a memoria en el motor, DESPUÉS se reabre el canal (mpv decide dónde guarda al abrir) y se
+  sigue vigilando hasta que no queda archivo.
 - En pausa, al llenarse lo guardado se deja de recibir (no se reanuda sola). Al seguir se ve lo guardado y luego
   el directo.
 - **Plan B**, si el almacenamiento no sabe liberar trozos: el archivo cuenta entero y, al llegar al tope, el canal
   se reabre en el directo con un archivo vacío y se avisa.
-- Limpieza: mpv borra su archivo al cerrar o cambiar de canal (`demuxer-cache-unlink-files=whendone`); la carpeta
-  se barre al arrancar la app y al abrir un canal.
+- Limpieza: cada sesión tiene su carpeta (`live_shift/s<pid>_<n>`). mpv borra su archivo al cerrar o cambiar de
+  canal (`demuxer-cache-unlink-files=whendone`); la sesión borra su carpeta al cerrarse; al arrancar la app y al
+  abrir un canal se barren las carpetas que no son de una sesión viva.
 
 ## Grabar
 

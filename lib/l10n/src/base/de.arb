@@ -6,8 +6,6 @@
   "dvr_recording": "Aufnahme läuft…",
   "dvr_saved": "Aufnahme gespeichert",
   "dvr_failed": "Dieser Stream konnte nicht aufgenommen werden",
-  "dvr_experimental": "DVR (experimentell)",
-  "dvr_experimental_hint": "Einen Live-Kanal beim Ansehen aufnehmen. Zuverlässigkeit hängt vom Anbieter ab.",
 
   "epg_catchup_play": "Von Anfang an ansehen",
   "epg_catchup_unavailable": "Aufnahme für diese Sendung nicht verfügbar",

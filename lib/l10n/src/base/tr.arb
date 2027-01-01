@@ -6,8 +6,6 @@
   "dvr_recording": "Kaydediliyor…",
   "dvr_saved": "Kayıt kaydedildi",
   "dvr_failed": "Bu yayın kaydedilemedi",
-  "dvr_experimental": "DVR (deneysel)",
-  "dvr_experimental_hint": "Bir canlı kanalı izlerken kaydedin. Güvenilirlik sağlayıcıya bağlıdır.",
 
   "epg_catchup_play": "Baştan izle",
   "epg_catchup_unavailable": "Bu program için tekrar izleme kullanılamıyor",

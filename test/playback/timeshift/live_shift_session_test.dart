@@ -26,6 +26,7 @@ class FakeEngine implements LiveShiftEngine {
   double start = 0;
   int fileBytes = 0;
   int reopened = 0;
+  void Function()? onReopen;
 
   void advance(int seconds) {
     end += seconds;
@@ -63,6 +64,8 @@ class FakeEngine implements LiveShiftEngine {
   @override
   void reopen() {
     reopened++;
+    log.add('reopen');
+    onReopen?.call();
     end = 0;
     pos = 0;
     start = 0;
@@ -132,13 +135,36 @@ void main() {
     expect(engine.log, isEmpty); // el motor, intacto
   });
 
-  test('abrir barre lo que dejó un cierre brusco', () async {
+  test('abrir barre lo que dejó un cierre brusco; cerrar quita lo suyo',
+      () async {
     File('${dir.path}/mpv-cache-viejo.dat').writeAsBytesSync(List.filled(64, 1));
+    Directory('${dir.path}/s1_9').createSync();
     final s = await LiveShiftSession.open(
         engine: engine, minutes: 15, freeSpace: (_) async => 20 * gb);
-    expect(s, isNotNull);
+    expect(dir.listSync().map((f) => f.path), [s!.directory.path]);
+    await s.dispose();
     expect(dir.listSync(), isEmpty);
-    await s!.dispose();
+  });
+
+  test('dos reproductores a la vez: cada uno su carpeta, y no se barren',
+      () async {
+    final a = (await LiveShiftSession.open(
+        engine: engine, minutes: 15, freeSpace: (_) async => 20 * gb))!;
+    File('${a.directory.path}/mpv-cache-a.dat').writeAsBytesSync([1, 2, 3]);
+    final b = (await LiveShiftSession.open(
+        engine: FakeEngine(), minutes: 15, freeSpace: (_) async => 20 * gb))!;
+    expect(b.directory.path, isNot(a.directory.path));
+    expect(File('${a.directory.path}/mpv-cache-a.dat').existsSync(), isTrue);
+    await b.dispose();
+    expect(File('${a.directory.path}/mpv-cache-a.dat').existsSync(), isTrue);
+    await a.dispose();
+    expect(dir.listSync(), isEmpty);
+  });
+
+  test('sin sitio al abrir: no deja carpeta', () async {
+    await LiveShiftSession.open(
+        engine: engine, minutes: 15, freeSpace: (_) async => gb);
+    expect(dir.listSync(), isEmpty);
   });
 
   test('pone la caché en disco, en su carpeta, y recibe toda la ventana',
@@ -244,10 +270,14 @@ void main() {
     engine.end = 3;
     await live(s, 20 * 60);
     expect(punched, isNotEmpty);
-    final (offset, length) = punched.last;
-    expect(offset, 0);
+    // Cada liberación sigue donde acabó la anterior, sin repetir desde cero.
+    var end = 0;
+    for (final (offset, length) in punched) {
+      expect(offset, end);
+      end = offset + length;
+    }
     // Queda la ventana (900 s) más la holgura, a 1 MB/s.
-    expect(20 * 60 * mb - length, inInclusiveRange(940 * mb, 955 * mb));
+    expect(20 * 60 * mb - end, inInclusiveRange(940 * mb, 955 * mb));
     expect(s.trimmer.liveBytes, lessThan(960 * mb));
     expect(s.state.value!.available, const Duration(minutes: 15));
     expect(engine.reopened, 0);
@@ -273,22 +303,52 @@ void main() {
     await s.dispose();
   });
 
-  test('el aparato se queda sin sitio: se apaga y devuelve la caché a memoria',
+  test('el aparato se queda sin sitio: caché a memoria ANTES de reabrir, y el archivo se borra',
       () async {
     final s = make();
     await s.applyOptions();
     engine.end = 3;
     await live(s, 60);
+    final file = File('${dir.path}/mpv-cache-x.dat');
+    // Al reabrir, mpv abre según lo que tenga puesto EN ESE MOMENTO.
+    String? atReopen;
+    engine.onReopen = () => atReopen = engine.props['cache-on-disk'];
     free = 200 * mb; // otra cosa llenó la memoria
     await live(s, 20);
     expect(s.exhausted, isTrue);
     expect(s.state.value, isNull);
     expect(notices, [LiveShiftNotice.noSpace]);
     expect(engine.reopened, 1);
-    await s.applyOptions(); // la reapertura
-    expect(engine.props['cache-on-disk'], 'no');
+    expect(atReopen, 'no');
     expect(engine.props['demuxer-max-bytes'], '134217728');
     expect(engine.props['demuxer-max-back-bytes'], '33554432');
+    // Sigue vigilando: el archivo que quedara se borra.
+    await live(s, 5);
+    expect(file.existsSync(), isFalse);
+    expect(engine.reopened, 1);
+    await s.dispose();
+  });
+
+  test('sin sitio y el canal NO se reabrió: insiste hasta que deja de escribir',
+      () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 60);
+    free = 200 * mb;
+    await live(s, 16);
+    expect(engine.reopened, 1);
+    // Alguien volvió a poner la caché en disco y hay un archivo creciendo.
+    engine.props['cache-on-disk'] = 'yes';
+    final file = File('${dir.path}/mpv-cache-y.dat');
+    for (var i = 0; i < 25; i++) {
+      file.writeAsBytesSync(List.filled(100 * (i + 1), 0));
+      engine.props['cache-on-disk'] = 'yes';
+      await live(s, 1);
+    }
+    expect(engine.reopened, greaterThan(1));
+    expect(engine.log.where((l) => l == 'cache-on-disk=no').length,
+        greaterThan(5));
     await s.dispose();
   });
 
@@ -322,7 +382,8 @@ void main() {
       ..start = 0;
     await live(s, 5 * 60);
     expect(s.trimmer.liveBytes, lessThan(before + 20 * mb));
-    expect(punched.last.$2, greaterThan(20 * 60 * mb - 960 * mb));
+    expect(punched.last.$1 + punched.last.$2,
+        greaterThan(20 * 60 * mb - 960 * mb));
     // Y solo se ofrece lo que hay desde el reinicio.
     expect(s.state.value!.available.inSeconds, inInclusiveRange(280, 300));
     expect(engine.reopened, 0);

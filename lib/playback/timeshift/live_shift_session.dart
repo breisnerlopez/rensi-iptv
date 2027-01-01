@@ -91,9 +91,10 @@ class LiveShiftSession {
     Future<int?> Function(String path)? freeSpace,
     Future<bool> Function(String path, int offset, int length)? punch,
     this.onNotice,
-  })  : _now = clock ?? DateTime.now,
+  })  : _punchOverride = punch,
+        _now = clock ?? DateTime.now,
         _freeSpace = freeSpace ?? liveShiftFreeBytes,
-        _punch = punch ?? punchHole,
+        _puncher = punch == null ? HolePuncher() : null,
         trimmer = LiveShiftTrimmer(
             window: Duration(minutes: minutes), budgetBytes: budgetBytes);
 
@@ -103,18 +104,24 @@ class LiveShiftSession {
   @visibleForTesting
   static Future<Directory> Function()? directoryOverride;
 
-  static Future<Directory> _directory() async {
+  static Future<Directory> _root() async {
     if (directoryOverride case final d?) return d();
     final cache = await getApplicationCacheDirectory();
     return Directory('${cache.path}/$folder');
   }
 
-  /// Borra lo que quedara de otra sesión (un cierre brusco no limpia).
+  /// Carpetas de las sesiones abiertas en este proceso: no se barren.
+  static final Set<String> _live = {};
+  static int _serial = 0;
+
+  /// Borra lo que quedara de sesiones que ya no existen (un cierre brusco no
+  /// limpia). Las de reproductores abiertos ahora no se tocan.
   static Future<void> sweep() async {
     try {
-      final dir = await _directory();
-      if (!dir.existsSync()) return;
-      for (final f in dir.listSync()) {
+      final root = await _root();
+      if (!root.existsSync()) return;
+      for (final f in root.listSync()) {
+        if (_live.contains(f.path)) continue;
         try {
           f.deleteSync(recursive: true);
         } catch (_) {}
@@ -133,11 +140,16 @@ class LiveShiftSession {
     if (minutes <= 0) return null;
     try {
       await sweep();
-      final dir = await _directory();
+      final root = await _root();
+      // Un archivo de caché por sesión: dos reproductores no se pisan.
+      final dir = Directory('${root.path}/s${pid}_${_serial++}');
       dir.createSync(recursive: true);
+      _live.add(dir.path);
       final free = await (freeSpace ?? liveShiftFreeBytes)(dir.path);
       final budget = liveShiftBudget(minutes: minutes, freeBytes: free);
       if (budget == null) {
+        _live.remove(dir.path);
+        _deleteDir(dir);
         onNotice?.call(LiveShiftNotice.noSpace);
         return null;
       }
@@ -154,13 +166,22 @@ class LiveShiftSession {
     }
   }
 
+  static void _deleteDir(Directory dir) {
+    try {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    } catch (_) {}
+  }
+
   final LiveShiftEngine engine;
   final int minutes;
   final Directory directory;
   final LiveShiftTrimmer trimmer;
   final DateTime Function() _now;
   final Future<int?> Function(String path) _freeSpace;
-  final Future<bool> Function(String path, int offset, int length) _punch;
+  final HolePuncher? _puncher;
+  final Future<bool> Function(String path, int offset, int length)? _punchOverride;
+  Future<bool> _punch(String path, int offset, int length) =>
+      (_punchOverride ?? _puncher!.punch)(path, offset, length);
   final void Function(LiveShiftNotice notice)? onNotice;
 
   /// Null mientras no hay nada guardado (o si se quedó sin sitio).
@@ -283,13 +304,75 @@ class LiveShiftSession {
 
   /// Un paso del vigilante. Público para las pruebas.
   Future<void> tick() async {
-    if (_disposed || _exhausted || _busy) return;
+    if (_disposed || _busy) return;
     _busy = true;
     try {
-      await _step();
+      _exhausted ? await _guardExhausted() : await _step();
     } catch (_) {
     } finally {
       _busy = false;
+    }
+  }
+
+  /// Sin sitio: la caché vuelve a memoria, se reabre el canal y se borra el
+  /// archivo. El orden importa: mpv decide dónde guarda AL ABRIR.
+  Future<void> _exhaust() async {
+    _exhausted = true;
+    _exhaustedTicks = 0;
+    state.value = null;
+    onNotice?.call(LiveShiftNotice.noSpace);
+    await _restoreOptions();
+    if (_disposed) return;
+    engine.reopen();
+  }
+
+  /// Apagado por falta de sitio, se sigue vigilando: que el motor ya no
+  /// escriba en disco y que no quede archivo. Si el canal no se llegó a
+  /// reabrir (otra cosa lo impidió), se insiste.
+  Future<void> _guardExhausted() async {
+    _exhaustedTicks++;
+    final files = _files();
+    if (files.isEmpty) return;
+    final onDisk = await engine.option('cache-on-disk') == 'yes';
+    if (onDisk) await _restoreOptions();
+    if (_disposed) return;
+    var growing = false;
+    for (final f in files) {
+      int length;
+      try {
+        length = f.lengthSync();
+      } catch (_) {
+        continue;
+      }
+      if (length > (_seen[f.path] ?? -1) && _seen.containsKey(f.path)) {
+        growing = true;
+      }
+      _seen[f.path] = length;
+    }
+    // Tras reabrir, mpv borra el suyo; lo que quede ya no es de nadie. Borrar
+    // un archivo que mpv aún tuviera abierto no lo rompe: deja de ocupar al
+    // cerrarlo.
+    if (_exhaustedTicks >= 3) {
+      for (final f in files) {
+        try {
+          f.deleteSync();
+        } catch (_) {}
+      }
+    }
+    if (growing && _exhaustedTicks % 10 == 0) engine.reopen();
+  }
+
+  final Map<String, int> _seen = {};
+  int _exhaustedTicks = 0;
+
+  List<File> _files() {
+    try {
+      return [
+        for (final f in directory.listSync())
+          if (f is File) f,
+      ];
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -327,10 +410,14 @@ class LiveShiftSession {
     }
     final behind = Duration(milliseconds: (behindSecs * 1000).round());
 
+    final from = trimmer.freedBytes;
     final cut = trimmer.mark(now, cache.fileBytes, behind: behind);
     if (cut != null) {
+      // Solo el tramo nuevo: lo anterior ya se liberó.
+      final start = cut > from ? from : 0;
       final file = _cacheFile();
-      final freed = file != null && await _punch(file.path, 0, cut);
+      final freed =
+          file != null && await _punch(file.path, start, cut - start);
       if (_disposed) return;
       if (!freed) trimmer.freeingFailed();
     }
@@ -362,7 +449,7 @@ class LiveShiftSession {
       onNotice?.call(LiveShiftNotice.pauseLimit);
     }
     await _watchSpace(now, paused);
-    if (_ticks % 60 == 0) await _tuneIndex(cache);
+    if (_ticks % 20 == 0) await _tuneIndex(cache);
   }
 
   Future<void> _watchSpace(DateTime now, bool paused) async {
@@ -374,10 +461,7 @@ class LiveShiftSession {
         trimmer.budgetBytes = math.min(trimmer.budgetBytes, math.max(0, budget));
         if (trimmer.budgetBytes < kLiveShiftMinBudgetBytes) {
           // Ni acortando cabe: el canal sigue, sin retroceso.
-          _exhausted = true;
-          state.value = null;
-          onNotice?.call(LiveShiftNotice.noSpace);
-          engine.reopen();
+          await _exhaust();
           return;
         }
       }
@@ -410,10 +494,15 @@ class LiveShiftSession {
   }
 
   Future<void> _tuneIndex(CacheState cache) async {
+    // Se reescribe siempre: al enganchar el plano de vídeo, el reproductor
+    // fija `demuxer-max-bytes` a 96 MiB pensando en la caché en memoria; aquí
+    // ese número es el tope del ÍNDICE y debe seguir a la ventana.
     final span = cache.cacheEnd - cache.rangeStart;
-    if (span < 60 || cache.indexBytes <= 0) return;
-    final perSecond = cache.indexBytes / span;
-    final cap = _indexCap((perSecond * (minutes * 60 + 180) * 1.3).round());
+    var cap = _indexCap(minutes * 60 * 24 * 1024);
+    if (span >= 60 && cache.indexBytes > 0) {
+      final perSecond = cache.indexBytes / span;
+      cap = _indexCap((perSecond * (minutes * 60 + 180) * 1.3).round());
+    }
     await engine.setOption('demuxer-max-bytes', '$cap');
   }
 
@@ -446,5 +535,10 @@ class LiveShiftSession {
     _disposed = true;
     _timer?.cancel();
     state.value = null;
+    _puncher?.close();
+    // mpv borra su archivo al cerrar el canal; la carpeta, aquí. Si aún lo
+    // tuviera abierto, deja de ocupar en cuanto lo suelte.
+    _live.remove(directory.path);
+    _deleteDir(directory);
   }
 }

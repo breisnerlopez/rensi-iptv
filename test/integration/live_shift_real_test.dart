@@ -16,6 +16,101 @@ const gb = 1024 * 1024 * 1024;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  /// Un canal de 16 s servido a ritmo de emisión; cada conexión, desde el principio.
+  Future<HttpServer> canal() async {
+    final clip = File('test/fixtures/directo_16s.ts').readAsBytesSync();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) async {
+      r.response.headers.contentType = ContentType('video', 'mp2t');
+      r.response.bufferOutput = false;
+      const parts = 160;
+      final step = (clip.length / parts).ceil() ~/ 188 * 188 + 188;
+      try {
+        for (var at = 0; at < clip.length; at += step) {
+          final end = at + step > clip.length ? clip.length : at + step;
+          r.response.add(clip.sublist(at, end));
+          await r.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        await Future<void>.delayed(const Duration(seconds: 30));
+      } catch (_) {}
+    });
+    return server;
+  }
+
+  test('se acaba el sitio con el canal abierto: mpv deja de escribir en disco',
+      () async {
+    HttpOverrides.global = null;
+    final server = await canal();
+    final root = Directory.systemTemp.createTempSync('retroceso_lleno');
+    addTearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+    LiveShiftSession.directoryOverride = () async => root;
+    addTearDown(() => LiveShiftSession.directoryOverride = null);
+
+    MediaKit.ensureInitialized();
+    final player = Player();
+    final mpv = player.platform as NativePlayer;
+    await mpv.setProperty('ao', 'null');
+    await mpv.setProperty('vo', 'null');
+    await mpv.setProperty('cache', 'yes');
+    await mpv.setProperty('cache-on-disk', 'no');
+    await mpv.setProperty('cache-pause', 'no');
+    final media = Media('http://127.0.0.1:${server.port}/c.ts');
+    var free = 20 * gb;
+    var reopened = 0;
+    final notices = <LiveShiftNotice>[];
+    // Lo mismo que hace el reproductor: reabrir el canal, y nada más.
+    final session = (await LiveShiftSession.open(
+      engine: MpvLiveShiftEngine(player, onReopen: () {
+        reopened++;
+        unawaited(player.open(media, play: true));
+      }),
+      minutes: 15,
+      freeSpace: (_) async => free,
+      onNotice: notices.add,
+    ))!;
+    await session.applyOptions();
+    await player.open(media, play: true);
+    Future<void> wait(double s) =>
+        Future<void>.delayed(Duration(milliseconds: (s * 1000).round()));
+    List<File> files() =>
+        session.directory.listSync().whereType<File>().toList();
+
+    await wait(6);
+    expect(files(), hasLength(1), reason: 'la caché empezó en disco');
+    expect(session.state.value, isNotNull);
+
+    // Otra cosa llena la memoria del aparato.
+    free = 300 * 1024 * 1024;
+    for (var i = 0; i < 40 && !session.exhausted; i++) {
+      await wait(0.5);
+    }
+    expect(session.exhausted, isTrue);
+    expect(notices, [LiveShiftNotice.noSpace]);
+    expect(reopened, 1);
+    expect(session.state.value, isNull);
+
+    // El canal se reabrió ya con la caché en memoria: no hay archivo, ni
+    // vuelve a aparecer mientras sigue la imagen.
+    await wait(6);
+    expect(await MpvProperties.read(player, 'cache-on-disk'), 'no');
+    expect(files(), isEmpty);
+    final pos0 = double.parse(await MpvProperties.read(player, 'time-pos'));
+    await wait(4);
+    final pos1 = double.parse(await MpvProperties.read(player, 'time-pos'));
+    expect(pos1, greaterThan(pos0 + 2), reason: 'el canal sigue viéndose');
+    expect(files(), isEmpty);
+    expect(reopened, 1);
+
+    await session.dispose();
+    await player.dispose();
+    await wait(1);
+    expect(root.listSync(), isEmpty);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   test('un canal de 16 s: guarda en disco, retrocede, libera y graba',
       () async {
     HttpOverrides.global = null;
@@ -79,7 +174,7 @@ void main() {
     await wait(12);
 
     // 1. La caché está en NUESTRA carpeta, en disco.
-    final files = dir.listSync().whereType<File>().toList();
+    final files = session.directory.listSync().whereType<File>().toList();
     expect(files, hasLength(1), reason: 'archivo de caché de mpv');
     final cache = files.single;
     expect(cache.lengthSync(), greaterThan(20000));
@@ -145,7 +240,10 @@ void main() {
 
     // 6. El sistema de archivos deja liberar el principio del archivo.
     final length = cache.lengthSync();
-    expect(await punchHole(cache.path, 0, 8192), isTrue);
+    final puncher = HolePuncher();
+    expect(await puncher.punch(cache.path, 0, 8192), isTrue);
+    expect(await puncher.punch(cache.path, 8192, 4096), isTrue);
+    puncher.close();
     expect(cache.lengthSync(), length);
 
     // 7. Al cerrar, mpv borra su archivo.

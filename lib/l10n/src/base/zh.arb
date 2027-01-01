@@ -6,8 +6,6 @@
   "dvr_recording": "录制中…",
   "dvr_saved": "录制已保存",
   "dvr_failed": "无法录制此频道",
-  "dvr_experimental": "DVR（实验性）",
-  "dvr_experimental_hint": "边看边录制直播频道。可靠性取决于提供商的流。",
 
   "epg_catchup_play": "从头播放",
   "epg_catchup_unavailable": "该节目无法回看",
