@@ -1,0 +1,10 @@
+{
+  "rks_title": "Enregistrement",
+  "rks_text": "L’enregistrement continue avec Rensi en arrière-plan.",
+  "rks_count": "Enregistrements en cours : {count}",
+  "rks_stop": "Arrêter",
+  "rks_channel": "Enregistrements",
+  "rks_channel_desc": "S’affiche pendant l’enregistrement d’une chaîne",
+  "rks_no_notice": "Les notifications sont désactivées : hors de Rensi, vous ne verrez ni l’avis « Enregistrement » ni son bouton Arrêter.",
+  "rks_not_kept": "L’enregistrement ne continue que tant que Rensi reste à l’écran."
+}

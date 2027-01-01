@@ -1,0 +1,10 @@
+{
+  "rks_title": "Aufnahme läuft",
+  "rks_text": "Die Aufnahme läuft weiter, während Rensi im Hintergrund ist.",
+  "rks_count": "Laufende Aufnahmen: {count}",
+  "rks_stop": "Stoppen",
+  "rks_channel": "Aufnahmen",
+  "rks_channel_desc": "Wird angezeigt, während ein Sender aufgenommen wird",
+  "rks_no_notice": "Benachrichtigungen sind aus: Außerhalb von Rensi siehst du weder den Hinweis „Aufnahme läuft“ noch die Stopp-Taste.",
+  "rks_not_kept": "Die Aufnahme läuft nur weiter, solange Rensi auf dem Bildschirm bleibt."
+}

@@ -1,0 +1,17 @@
+{
+  "rks_title": "Recording",
+  "rks_text": "Recording continues while Rensi is in the background.",
+  "rks_count": "Recordings in progress: {count}",
+  "@rks_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "rks_stop": "Stop",
+  "rks_channel": "Recordings",
+  "rks_channel_desc": "Shown while a channel is being recorded",
+  "rks_no_notice": "Notifications are off: outside Rensi you will not see the Recording notice or its Stop button.",
+  "rks_not_kept": "The recording only continues while Rensi stays on screen."
+}

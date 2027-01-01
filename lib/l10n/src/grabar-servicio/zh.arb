@@ -1,0 +1,10 @@
+{
+  "rks_title": "正在录制",
+  "rks_text": "Rensi 在后台时录制仍会继续。",
+  "rks_count": "正在进行的录制：{count}",
+  "rks_stop": "停止",
+  "rks_channel": "录制",
+  "rks_channel_desc": "录制频道时显示",
+  "rks_no_notice": "通知已关闭：离开 Rensi 后将看不到“正在录制”提示及其停止按钮。",
+  "rks_not_kept": "仅当 Rensi 保持在屏幕上时录制才会继续。"
+}

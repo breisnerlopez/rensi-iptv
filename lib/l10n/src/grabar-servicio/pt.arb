@@ -1,0 +1,10 @@
+{
+  "rks_title": "A gravar",
+  "rks_text": "A gravação continua com o Rensi em segundo plano.",
+  "rks_count": "Gravações em curso: {count}",
+  "rks_stop": "Parar",
+  "rks_channel": "Gravações",
+  "rks_channel_desc": "Aparece enquanto se grava um canal",
+  "rks_no_notice": "As notificações estão desativadas: fora do Rensi não verá o aviso «A gravar» nem o botão Parar.",
+  "rks_not_kept": "A gravação só continua enquanto o Rensi estiver no ecrã."
+}
