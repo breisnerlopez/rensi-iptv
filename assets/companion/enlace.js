@@ -390,7 +390,7 @@
           // Un QR viejo en un navegador que ya tiene pase: se entra con el pase.
           return sondear().then(function (que) {
             if (miTurno !== turno) return;
-            if (que === 'pase') { pasar(FASE.conectando); return abrir(miTurno); }
+            if (que === 'pase' || que === 'sin_me') { pasar(FASE.conectando); return abrir(miTurno); }
             if (que === 'anticuada') return pasar(FASE.anticuada);
             e.recuerdo.borrar();
             pasar(FASE.codigo, MOTIVO.caducado);

@@ -29,6 +29,7 @@
   var fase = FASE.arranque, motivo = null;
   var tapa = null;            // 'locked' | 'off': la TV contesta eso a todo
   var panel = null;
+  var estuvoLista = false;    // ya se llegó a conectar en esta visita
   var primeraVez = true;      // aún no se eligió pestaña según lo que hay en la TV
   var suscrito = false;
   var relojSondeo = null, sondeando = false;
@@ -44,6 +45,7 @@
   var videoEn = 0;            // cuándo se supo `video.pos`
   var retenidoHasta = 0;
   var arrastrando = false;
+  var huellaDeAviso = '';
 
   var busqueda = { turno: 0, q: '', reloj: null, grupos: [] };
   var biblioteca = { seguir: null, despues: null, fallo: null, cargada: false };
@@ -66,7 +68,11 @@
   }
 
   function vaciar(n) { while (n.firstChild) n.removeChild(n.firstChild); }
-  function ver(n, si) { n.hidden = !si; }
+  // Por el atributo: la propiedad `hidden` no existe en un <svg>.
+  function ver(n, si) {
+    if (si) n.removeAttribute('hidden');
+    else n.setAttribute('hidden', '');
+  }
   function t(clave, valores) { return T ? T.t(clave, valores) : ''; }
   function ahora() { return Date.now(); }
 
@@ -160,7 +166,7 @@
     ver($('app'), false);
     cerrarHojas();
     var m = $('aviso');
-    var cambia = m.hidden || $('aviso-titulo').textContent !== (o.titulo || '');
+    var cambia = m.hasAttribute('hidden') || $('aviso-titulo').textContent !== (o.titulo || '');
     ver(m, true);
     ver($('aviso-rueda'), !!o.rueda);
     ver($('aviso-icono'), !o.rueda);
@@ -183,7 +189,9 @@
   function pintarFase() {
     if (!T) return;
     doc.body.setAttribute('data-fase', fase);
-    var conectado = fase === FASE.lista || fase === FASE.reconectando;
+    // «Reconectando…» sobre la app solo si ya se estuvo dentro; al abrir con la
+    // TV sin contestar no se enseña una app vacía.
+    var conectado = fase === FASE.lista || (fase === FASE.reconectando && estuvoLista);
     if (conectado && !tapa) {
       ver($('aviso'), false);
       ver($('app'), true);
@@ -199,7 +207,8 @@
         boton: t('retry'), alPulsar: reintentar,
       });
     }
-    if (fase === FASE.arranque || fase === FASE.emparejando || fase === FASE.conectando) {
+    if (fase === FASE.arranque || fase === FASE.emparejando || fase === FASE.conectando ||
+        fase === FASE.reconectando) {
       return aviso({ rueda: true, titulo: t('connecting') });
     }
     if (fase === FASE.perdida) {
@@ -245,8 +254,9 @@
     if (fase === FASE.lista) { pintarFase(); return sondear(); }
     aviso({ rueda: true, titulo: t('connecting') });
     enlace.despertar().then(function () {
-      // Si nada cambió (sigue sin estar), que se vuelva a decir.
-      pintarFase();
+      // Si sigue sin estar, que se vuelva a decir; si ya está entrando, lo
+      // pinta el cambio de fase.
+      if (fase !== FASE.conectando && fase !== FASE.lista) pintarFase();
     });
   }
 
@@ -351,8 +361,10 @@
         if (typeof d.pos === 'number') { video.pos = d.pos; videoEn = ahora(); }
         pintarVideo();
       }
-      // El aviso trae lo esencial; lo demás (siguiente, guardado) se pregunta.
-      sondear();
+      // El aviso trae lo esencial; lo demás (siguiente, guardado) se pregunta
+      // solo si cambió algo más que la posición (llega uno por segundo).
+      var huella = String(d.code) + '|' + JSON.stringify(d.ref || null);
+      if (huella !== huellaDeAviso) { huellaDeAviso = huella; sondear(); }
     } else if (tema === 'text') {
       if (!escribiendo()) tomarCampo(d);
     }
@@ -610,7 +622,8 @@
   /** La hoja de un título: ver, ficha, ver después, episodios. */
   function abrirTitulo(item, encima) {
     abrirHoja(item.title || item.st || t(claseDe(item)), function (cuerpo) {
-      cuerpo.appendChild(crear('p', { clase: 'tenue', texto: subtitulo(item) }));
+      var marca = crear('p', { clase: 'tenue', texto: subtitulo(item) });
+      cuerpo.appendChild(marca);
       var esSerie = item.kind === 'show';
       var clave = esSerie ? { show: item.show } : { ref: item.ref };
 
@@ -624,7 +637,8 @@
             return fallo(r);
           }
           retenidoHasta = 0;
-          cerrarHojas();
+          // Solo si esta hoja sigue a la vista (pudo abrirse otra entretanto).
+          if (marca.parentNode) cerrarHojas();
           decir(t('opened'));
           sondear();
         });
@@ -701,7 +715,7 @@
       var estado = crear('p', { clase: 'tenue', role: 'status', texto: t('episodes_loading') });
       cuerpo.appendChild(estado);
       pedir('search.episodes', { show: serie.show }, LENTA, true).then(function (r) {
-        if (pila.length === 0 || !cuerpo.parentNode) return;
+        if (!estado.parentNode) return; // esa hoja ya no está a la vista
         estado.textContent = '';
         if (!r.ok) return fallo(r);
         var items = Array.isArray(r.r.items) ? r.r.items : [];
@@ -967,7 +981,8 @@
     pintarTiempo();
   }
 
-  function pintarTiempo() {
+  /** `conVoz`: también lo que oye el lector (no en cada tic: lo repetiría). */
+  function pintarTiempo(conVoz) {
     if (!video || video.live || !(video.dur > 0)) return;
     var barra = $('barra');
     barra.max = String(video.dur);
@@ -975,6 +990,7 @@
     if (!arrastrando) barra.value = String(Math.floor(pos));
     $('video-pos').textContent = Textos.reloj(pos);
     $('video-dur').textContent = Textos.reloj(video.dur);
+    if (!conVoz && barra.hasAttribute('aria-valuetext')) return;
     barra.setAttribute('aria-valuetext', t('position_value', {
       position: Textos.reloj(pos), total: Textos.reloj(video.dur),
     }));
@@ -1007,7 +1023,7 @@
     video.pos = Math.max(0, destino);
     videoEn = ahora();
     retener();
-    pintarTiempo();
+    pintarTiempo(true);
     pedir('player.seek', argumentos).then(function (r) {
       if (r.ok) {
         if (video && typeof r.r.pos === 'number') { video.pos = r.r.pos; videoEn = ahora(); }
@@ -1061,7 +1077,7 @@
       var estado = crear('p', { clase: 'tenue', role: 'status', texto: t('tracks_loading') });
       cuerpo.appendChild(estado);
       pedir('player.tracks').then(function (r) {
-        if (!cuerpo.parentNode || pila.length === 0) return;
+        if (!estado.parentNode) return; // esa hoja ya no está a la vista
         estado.textContent = '';
         if (!r.ok) return fallo(r);
         var pistas = (esAudio ? r.r.audio : r.r.subs) || [];
@@ -1279,6 +1295,7 @@
     fase = e.fase;
     motivo = e.motivo;
     if (fase === FASE.lista && antes !== FASE.lista) {
+      estuvoLista = true;
       tapa = null;
       pintarFase();
       alConectar();
@@ -1354,6 +1371,7 @@
       if (!video) return;
       limpiarNotas();
       abrirDialogo($('video'));
+      pintarTiempo(true);
       $('video-titulo').focus();
     });
     $('ahora-pausa').addEventListener('click', alternar);
@@ -1367,7 +1385,8 @@
     $('v-detener').addEventListener('click', confirmarDetener);
     $('v-guardar').addEventListener('click', guardarVideo);
     $('video-cerrar').addEventListener('click', function () { cerrarDialogo($('video')); });
-    $('barra').addEventListener('input', function () { arrastrando = true; pintarTiempo(); });
+    $('barra').addEventListener('input', function () { arrastrando = true; pintarTiempo(true); });
+    $('barra').addEventListener('focus', function () { pintarTiempo(true); });
     $('barra').addEventListener('change', function () {
       var pos = Number($('barra').value) || 0;
       arrastrando = false;
@@ -1376,11 +1395,18 @@
 
     $('hoja-cerrar').addEventListener('click', function () { pila = []; cerrarDialogo($('hoja')); });
     $('hoja-atras').addEventListener('click', atrasEnHoja);
-    $('hoja').addEventListener('close', function () { pila = []; });
+    // El aviso de cierre llega después: si ya se abrió otra hoja, es suya.
+    $('hoja').addEventListener('close', function () { if (!abierto($('hoja'))) pila = []; });
     // Tocar fuera de la hoja la cierra.
     ['hoja', 'video'].forEach(function (id) {
       $(id).addEventListener('click', function (ev) {
-        if (ev.target === $(id)) { if (id === 'hoja') pila = []; cerrarDialogo($(id)); }
+        if (ev.target !== $(id) || typeof $(id).getBoundingClientRect !== 'function') return;
+        // Solo el fondo: el relleno y los huecos de la hoja también son «ella».
+        var c = $(id).getBoundingClientRect();
+        var dentro = ev.clientX >= c.left && ev.clientX <= c.right && ev.clientY >= c.top && ev.clientY <= c.bottom;
+        if (dentro) return;
+        if (id === 'hoja') pila = [];
+        cerrarDialogo($(id));
       });
     });
 

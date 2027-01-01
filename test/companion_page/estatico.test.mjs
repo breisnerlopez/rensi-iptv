@@ -132,7 +132,8 @@ test('la letra y las medidas siguen al tamaño de letra del teléfono', () => {
     const px = [...r.cuerpo.matchAll(/[\w-]+:\s*[^;]*\b\d+px[^;]*/g)].map((m) => m[0]);
     for (const d of px) assert.match(d, /^min-(?:width|height):\s*56px$/, `${r.selector} { ${d} }`);
   }
-  assert.match(sinComentarios, /text-size-adjust:\s*100%/);
+  // Y no se anula el «tamaño del texto» que el usuario puso en el navegador.
+  assert.doesNotMatch(sinComentarios, /text-size-adjust/);
 });
 
 test('320 px con la letra al 200 %: nada tiene un ancho que no quepa', () => {

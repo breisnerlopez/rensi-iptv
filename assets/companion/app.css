@@ -27,8 +27,6 @@
 * { box-sizing: border-box; }
 
 html {
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
   background: var(--fondo);
 }
 
@@ -79,7 +77,15 @@ svg { width: 1.5rem; height: 1.5rem; fill: currentColor; flex: none; }
 .tenue { color: var(--tenue); }
 .centrado { text-align: center; }
 .error { color: var(--error); }
-.error:empty, .nota:empty, .tenue:empty { display: none; }
+/* Vacías no ocupan, pero siguen en el árbol de accesibilidad: una región
+   viva que aparece ya con texto no siempre se anuncia. */
+.error:empty, .nota:empty, .tenue:empty, .hoja-nota:empty, .hoja-alerta:empty {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+}
 
 .advertencia {
   padding: 0.75rem 0.875rem;
@@ -209,6 +215,7 @@ svg { width: 1.5rem; height: 1.5rem; fill: currentColor; flex: none; }
 
 .barra {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   padding: max(0.5rem, env(safe-area-inset-top)) 0.5rem 0.25rem 1rem;
@@ -358,7 +365,8 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 
 /* ── Cruceta: nunca se invierte, ni en árabe (lleva dir="ltr") ───────────── */
 
-.cruceta {
+/* `.panel .cruceta`: tiene que ganar a `.panel > div` (columna). */
+.panel .cruceta {
   display: grid;
   grid-template-columns: repeat(3, var(--tecla));
   grid-template-rows: repeat(3, var(--tecla));
@@ -505,7 +513,6 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .hoja-cabeza h2 { flex: 1 1 auto; min-width: 0; }
 .hoja-cuerpo { display: flex; flex-direction: column; gap: 0.625rem; }
 .hoja .fila { background: var(--capa-2); }
-.hoja-nota:empty, .hoja-alerta:empty { display: none; }
 .hoja-nota { color: var(--bien); }
 
 .opcion {

@@ -29,7 +29,12 @@ export class Nodo {
   get className() { return this.getAttribute('class') || ''; }
   set className(v) { this.setAttribute('class', v); }
   get hidden() { return this.hasAttribute('hidden'); }
-  set hidden(v) { v ? this.setAttribute('hidden', '') : this.removeAttribute('hidden'); }
+  set hidden(v) {
+    // Como en un navegador: en un <svg> la propiedad `hidden` no existe (no
+    // toca el atributo). La página tiene que usar el atributo.
+    if (this.tagName === 'SVG') throw new Error('`hidden` no es propiedad de un <svg>: usa el atributo');
+    v ? this.setAttribute('hidden', '') : this.removeAttribute('hidden');
+  }
   get disabled() { return this.hasAttribute('disabled'); }
   set disabled(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }
   get open() { return this.hasAttribute('open'); }

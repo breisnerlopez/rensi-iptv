@@ -418,3 +418,58 @@ test('idioma del teléfono que no tenemos: inglés', async () => {
   assert.equal(p.documento.documentElement.getAttribute('lang'), 'en');
   assert.equal(p.$('tab-buscar').textContent.trim(), 'Search');
 });
+
+test('abrir con la TV sin contestar: no enseña una app vacía, dice que conecta y luego que no la encuentra', async () => {
+  const tv = crearTv();
+  const pase = tv.conPase();
+  const fetchBueno = tv.fetch;
+  // La página (archivos) ya llegó; lo que no contesta es la TV después.
+  tv.fetch = async (ruta, o, tarro) => {
+    if (ruta.startsWith('/api/') || ruta === '/version.json') throw new TypeError('Failed to fetch');
+    return fetchBueno(ruta, o, tarro);
+  };
+  const p = await abrir({ tv, tarro: { pase, local: { 'rensi.pase': '1' } } });
+  await p.avanzar(1000);
+  assert.equal(p.$('app').visible, false);
+  assert.match(p.texto(), /Conectando con la TV…/);
+  await p.avanzar(8000);
+  assert.match(p.texto(), /No encuentro la TV/);
+  assert.equal(p.$('aviso-icono').visible, true, 'el icono del estado se ve');
+});
+
+test('una respuesta que llega tarde no se pinta en otra hoja', async () => {
+  const tv = crearTv();
+  tv.episodios['20'] = [{ kind: 'episode', ref: ref('series', 201, { s: 1, e: 1 }), title: 'Piloto' }];
+  const p = await conectada(tv);
+  await p.escribir('q', 'alias');
+  await p.avanzar(400);
+  tv.lenta = 1500;
+  await p.pulsar('Alias Serie');
+  await p.pulsar('Elegir episodio');
+  await p.pulsar('Volver');
+  await p.avanzar(3000);
+  assert.doesNotMatch(p.texto(), /Piloto/);
+  assert.ok(nombres(p).includes('Elegir episodio'));
+});
+
+test('con avisos de la TV, un aviso de posición por segundo no dispara preguntas', async () => {
+  const tv = crearTv({ video: pelicula() });
+  const p = await conectada(tv);
+  await p.avanzar(3000);
+  const antes = tv.recibidas.length;
+  for (let s = 1; s <= 60; s++) {
+    tv.video.pos += 1000;
+    tv.avisar('player', { code: 'playing', playing: true, pos: tv.video.pos, ref: tv.video.ref });
+    await p.avanzar(1000);
+  }
+  const porMinuto = tv.recibidas.length - antes;
+  assert.ok(porMinuto <= 60, `${porMinuto} órdenes en un minuto viendo un vídeo`);
+});
+
+test('QR viejo con pase en una TV sin `/api/v1/me`: entra con su pase', async () => {
+  const tv = crearTv({ conMe: false });
+  const pase = tv.conPase();
+  const p = await abrir({ tv, hash: '#s=' + 'v'.repeat(22), tarro: { pase, local: { 'rensi.pase': '1' } } });
+  await p.avanzar(100);
+  assert.equal(p.fase(), 'lista');
+});
