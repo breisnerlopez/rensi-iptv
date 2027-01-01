@@ -87,7 +87,7 @@ void main() {
         expect(find.byKey(const ValueKey('f:grupo-invitar:codigo')),
             findsOneWidget);
         await back(tester);
-        expect(find.text('Personas: 1 de 8'), findsOneWidget);
+        expect(section('Personas: 1 de 8'), findsOneWidget);
         expect(find.textContaining('De momento solo estás tú'), findsOneWidget);
         expect(focused(), 'f:grupo:invitar');
         await finish(tester);
@@ -111,7 +111,7 @@ void main() {
         await ana.device.use();
         await show(tester, home(ana), surface);
         expect(find.text('Casa'), findsOneWidget);
-        expect(find.text('Personas: 3 de 8'), findsOneWidget);
+        expect(section('Personas: 3 de 8'), findsOneWidget);
         expect(find.text('Tú · Creó el grupo'), findsOneWidget);
         expect(find.text('TV de Beto'), findsOneWidget);
         expect(find.text('TV de Caro'), findsOneWidget);
@@ -170,7 +170,7 @@ void main() {
         await settle(tester);
         await tapKey(tester, 'f:dialogo:1');
         expect(ana.service.members.length, 2);
-        expect(find.text('Personas: 2 de 8'), findsOneWidget);
+        expect(section('Personas: 2 de 8'), findsOneWidget);
         expect(find.text('Beto ya no está en el grupo'), findsOneWidget);
         expect(world.server.banned.values.single, contains(betoId));
         expect(focused(), isNotNull);
@@ -282,7 +282,7 @@ void main() {
         await show(tester, home(ana), surface);
         expect(ana.net.calls, calls);
         if (!tv) {
-          await tester.drag(find.text('Personas: 2 de 8'), const Offset(0, 400));
+          await tester.drag(section('Personas: 2 de 8'), const Offset(0, 400));
           await settle(tester);
           await tester.pump(const Duration(seconds: 2));
           expect(ana.net.calls, calls);
@@ -305,7 +305,7 @@ void main() {
         await ana.device.use();
         await show(tester, home(ana), surface);
         expect(find.text('Caro se ha unido'), findsOneWidget);
-        expect(find.text('Personas: 3 de 8'), findsOneWidget);
+        expect(section('Personas: 3 de 8'), findsOneWidget);
         await finish(tester);
       });
 
@@ -482,7 +482,7 @@ void main() {
       await settle(tester);
       expect(find.text('Casa · 2 personas'), findsOneWidget);
       await tapKey(tester, 'f:ajustes:grupo');
-      expect(find.text('Personas: 2 de 8'), findsOneWidget);
+      expect(section('Personas: 2 de 8'), findsOneWidget);
       await finish(tester);
     });
 

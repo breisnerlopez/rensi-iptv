@@ -92,6 +92,7 @@
   "grupos_leaving": "جارٍ مغادرة المجموعة…",
   "grupos_left_done": "غادرتَ «{name}»",
   "grupos_loading": "جارٍ فتح مجموعتك…",
+  "grupos_loading_form": "لحظة…",
   "grupos_member_damaged": "تتعذّر قراءة ما يشاركه",
   "grupos_member_damaged_help": "سيُصلَح ذلك تلقائيًا عندما يفتح التطبيق من جديد. وإن لم يحدث، يمكنه مغادرة المجموعة والانضمام مجددًا برمز.",
   "grupos_member_devices": "{n, plural, one{جهاز واحد} two{جهازان} few{{n} أجهزة} many{{n} جهازًا} other{{n} جهاز}}",

@@ -30,8 +30,14 @@ class GroupInviteLinks {
   /// lleva un QR, un enlace de invitación o el mensaje entero que se
   /// compartió. Null si no hay ninguno.
   static String? codeIn(String text) {
-    final whole = GroupCode.parse(text);
-    if (whole != null) return whole;
+    // Entero solo si tiene forma de código: «la compra» también son ocho
+    // letras del alfabeto, y no es una invitación.
+    final trimmed = text.trim();
+    if (RegExp(r'^[0-9A-Za-z]{4}[ -]?[0-9A-Za-z]{4}$').hasMatch(trimmed) ||
+        trimmed.toLowerCase().startsWith(GroupCode.qrPrefix)) {
+      final whole = GroupCode.parse(trimmed);
+      if (whole != null) return whole;
+    }
     // El enlace primero: es lo menos ambiguo de un mensaje.
     for (final m in RegExp(r'https?://\S+').allMatches(text)) {
       final fragment = Uri.tryParse(m.group(0)!)?.fragment ?? '';

@@ -92,6 +92,7 @@
   "grupos_leaving": "Gruppe wird verlassen…",
   "grupos_left_done": "Du hast „{name}“ verlassen",
   "grupos_loading": "Deine Gruppe wird geöffnet…",
+  "grupos_loading_form": "Einen Moment…",
   "grupos_member_damaged": "Das Geteilte kann nicht gelesen werden",
   "grupos_member_damaged_help": "Das behebt sich von selbst, sobald die App dort wieder geöffnet wird. Falls nicht, kann die Person die Gruppe verlassen und mit einem Code erneut beitreten.",
   "grupos_member_devices": "{n, plural, one{1 Gerät} other{{n} Geräte}}",

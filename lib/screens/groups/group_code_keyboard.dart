@@ -53,8 +53,7 @@ class GroupCodeKeyboard extends StatelessWidget {
     final wide = (width - _gap) / 2;
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: FocusTraversalGroup(
-        child: Column(
+      child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -92,7 +91,6 @@ class GroupCodeKeyboard extends StatelessWidget {
               ),
             ]),
           ],
-        ),
       ),
     );
   }

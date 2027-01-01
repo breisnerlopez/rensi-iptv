@@ -73,7 +73,8 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
   bool _tv = false;
   GroupJoinPageSession? _session;
   Timer? _renew;
-  bool _publishing = false, _started = false;
+  bool _publishing = false, _started = false, _nickReady = false;
+  bool _republish = false;
 
   bool get _complete => _code.length == GroupCode.length;
 
@@ -91,12 +92,19 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
     _codeField.text = GroupCode.format(_code);
     if (_complete) _stage = _Stage.confirm;
     _nick.text = clipGroupText(widget.initialNick ?? '', GroupService.maxNick);
-    if (widget.initialNick == null) unawaited(_proposeNick());
+    _nickReady = widget.initialNick != null;
+    if (!_nickReady) unawaited(_proposeNick());
   }
 
+  /// El nombre propuesto llega antes de pintar: «Unirme» nace ya pulsable.
   Future<void> _proposeNick() async {
     final name = await defaultGroupNick();
-    if (mounted && _nick.text.isEmpty) setState(() => _nick.text = name);
+    if (!mounted) return;
+    setState(() {
+      if (_nick.text.isEmpty) _nick.text = name;
+      _nickReady = true;
+    });
+    unawaited(_publish());
   }
 
   @override
@@ -127,7 +135,8 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
 
   Future<void> _publish() async {
     final page = widget.page ?? GroupJoinPage.current;
-    if (page == null || !_tv || _publishing) return;
+    if (page == null || !_tv || _publishing || !_nickReady) return;
+    if (_session != null || !mounted) return;
     _publishing = true;
     final l = context.loc;
     final texts = GroupJoinPageTexts(
@@ -165,6 +174,13 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
     }
     setState(() => _session = session);
     _renew?.cancel();
+    // Usada o agotada antes de caducar: otra, si aún hace falta.
+    unawaited(session?.closed.then((_) {
+      if (!mounted || _session != session) return;
+      _renew?.cancel();
+      setState(() => _session = null);
+      if (!widget.service.hasGroup) _publishWhenIdle();
+    }));
     if (session != null) {
       final left = session.expires.difference(DateTime.now());
       _renew = Timer(left.isNegative ? Duration.zero : left, () {
@@ -172,10 +188,17 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
         if (!mounted) return;
         setState(() => _session = null);
         unawaited(old?.close());
-        if (_stage != _Stage.busy && !widget.service.hasGroup) {
-          unawaited(_publish());
-        }
+        if (!widget.service.hasGroup) _publishWhenIdle();
       });
+    }
+  }
+
+  /// Publica otra página en cuanto no se esté comprobando un código.
+  void _publishWhenIdle() {
+    if (_stage == _Stage.busy) {
+      _republish = true;
+    } else {
+      unawaited(_publish());
     }
   }
 
@@ -337,6 +360,15 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
       Navigator.of(context).pop(true);
       return null;
     }
+    if (_republish) {
+      _republish = false;
+      // Con el límite del día agotado no se invita a repetir desde el móvil.
+      if (error != GroupError.quota) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_publish());
+        });
+      }
+    }
     final wrongCode =
         error == GroupError.badCode || error == GroupError.codeExpired;
     setState(() {
@@ -373,6 +405,7 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
       child: GroupPage(
         title: l.grupos_join_title,
         child: switch (_stage) {
+          _ when !_nickReady => GroupBusy(label: l.grupos_loading_form),
           _Stage.busy => GroupBusy(label: l.grupos_join_checking),
           _Stage.confirm when _tv => _confirm(context),
           _ => _tv ? _tvCode(context) : _phone(context),

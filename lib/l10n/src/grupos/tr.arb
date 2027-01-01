@@ -92,6 +92,7 @@
   "grupos_leaving": "Gruptan ayrılınıyor…",
   "grupos_left_done": "“{name}” grubundan ayrıldınız",
   "grupos_loading": "Grubunuz açılıyor…",
+  "grupos_loading_form": "Bir dakika…",
   "grupos_member_damaged": "Paylaştıkları okunamıyor",
   "grupos_member_damaged_help": "Uygulamayı yeniden açtığında kendiliğinden düzelir. Düzelmezse gruptan çıkıp bir kodla yeniden katılabilir.",
   "grupos_member_devices": "{n, plural, one{1 cihaz} other{{n} cihaz}}",

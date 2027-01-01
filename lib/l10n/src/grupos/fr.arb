@@ -92,6 +92,7 @@
   "grupos_leaving": "Sortie du groupe…",
   "grupos_left_done": "Vous avez quitté « {name} »",
   "grupos_loading": "Ouverture de votre groupe…",
+  "grupos_loading_form": "Un instant…",
   "grupos_member_damaged": "Impossible de lire ce qui est partagé",
   "grupos_member_damaged_help": "Cela se réglera tout seul à la prochaine ouverture de l’application de son côté. Sinon, cette personne peut quitter le groupe et y revenir avec un code.",
   "grupos_member_devices": "{n, plural, one{1 appareil} other{{n} appareils}}",

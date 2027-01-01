@@ -70,9 +70,7 @@ void main() {
 
       testWidgets('sin nombre no se crea', (tester) async {
         await show(tester, GroupCreateScreen(service: ana.service), surface);
-        await tester.enterText(
-            find.byKey(const ValueKey('f:grupo-crear:nombre')), '   ');
-        await settle(tester);
+        await typeIn(tester, 'f:grupo-crear:nombre', '   ');
         await tester.tap(find.byKey(const ValueKey('f:grupo-crear:crear')),
             warnIfMissed: false);
         await settle(tester);
@@ -99,7 +97,7 @@ void main() {
           expect(find.text(c), findsWidgets);
         }
         expect(find.text('Caduca en 48 horas'), findsOneWidget);
-        expect(find.text('Personas: 1 de 8'), findsOneWidget);
+        expect(section('Personas: 1 de 8'), findsOneWidget);
         expect(find.text('Añadir una TV'), findsOneWidget);
         if (tv) expect(focused(), 'f:grupo-invitar:listo');
         // Volver a entrar no gasta otro código.

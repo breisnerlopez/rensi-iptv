@@ -92,6 +92,7 @@
   "grupos_leaving": "Saindo do grupo…",
   "grupos_left_done": "Você saiu de “{name}”",
   "grupos_loading": "Abrindo seu grupo…",
+  "grupos_loading_form": "Um momento…",
   "grupos_member_damaged": "Não é possível ler o que compartilha",
   "grupos_member_damaged_help": "Isso se resolve sozinho quando a pessoa abrir o app de novo. Se não, ela pode sair do grupo e entrar outra vez com um código.",
   "grupos_member_devices": "{n, plural, one{1 aparelho} other{{n} aparelhos}}",

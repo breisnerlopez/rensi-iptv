@@ -92,6 +92,7 @@
   "grupos_leaving": "正在退出群组…",
   "grupos_left_done": "你已退出“{name}”",
   "grupos_loading": "正在打开你的群组…",
+  "grupos_loading_form": "请稍候…",
   "grupos_member_damaged": "无法读取对方分享的内容",
   "grupos_member_damaged_help": "对方下次打开应用时会自动恢复。如果没有恢复，对方可以退出群组，再用邀请码重新加入。",
   "grupos_member_devices": "{n, plural, other{{n} 台设备}}",

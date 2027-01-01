@@ -234,6 +234,7 @@
     }
   },
   "grupos_loading": "Opening your group…",
+  "grupos_loading_form": "One moment…",
   "grupos_member_damaged": "What they share cannot be read",
   "grupos_member_damaged_help": "It will fix itself the next time they open the app. If not, they can leave the group and join again with a code.",
   "grupos_member_devices": "{n, plural, one{1 device} other{{n} devices}}",

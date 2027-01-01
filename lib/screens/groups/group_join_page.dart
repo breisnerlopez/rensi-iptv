@@ -63,6 +63,10 @@ abstract class GroupJoinPageSession {
   /// Cuándo deja de valer.
   DateTime get expires;
 
+  /// Se completa cuando la página deja de existir: usada, caducada, con los
+  /// intentos agotados o cerrada. La pantalla publica otra si sigue abierta.
+  Future<void> get closed;
+
   /// La retira. Sin efecto si ya se retiró.
   Future<void> close();
 }
@@ -84,6 +88,66 @@ abstract class GroupJoinPageSession {
 ///    corregir y repetir, con un tope de intentos;
 ///  - el código y el apodo no se escriben en ningún registro;
 ///  - llama a `onRequest` de uno en uno y contesta al teléfono con su respuesta.
+///
+/// Sobre el servicio de control (`LocalHub.publishOnce`, rama
+/// `feat/enviar-tv-a-tv`) es este adaptador, que se añade al integrar las dos
+/// ramas junto a `GroupJoinPage.current = HubGroupJoinPage();`:
+///
+/// ```dart
+/// class HubGroupJoinPage implements GroupJoinPage {
+///   @override
+///   Future<GroupJoinPageSession?> publish({
+///     required GroupJoinPageTexts texts,
+///     required Future<GroupJoinReply> Function(GroupJoinRequest) onRequest,
+///     Duration life = GroupJoinPage.life,
+///   }) async {
+///     final session = await LocalHub.current?.publishOnce(
+///       page: OneTimePage(
+///         html: groupJoinPageHtml(texts), // formulario: `code` y `nick`
+///         fields: const {'code': 400, 'nick': 40},
+///       ),
+///       life: life,
+///       maxTries: 5,
+///       onSubmit: (fields) async {
+///         final reply = await onRequest(GroupJoinRequest(
+///             code: fields['code'] ?? '', nick: fields['nick'] ?? ''));
+///         return switch (reply) {
+///           // Un uso: al unirse, o si el fallo no se arregla desde el
+///           // teléfono, la página se retira (la TV publica otra si procede).
+///           GroupJoinReply.joined || GroupJoinReply.failed =>
+///             OneTimeReply.done(groupJoinDoneHtml(texts, reply)),
+///           // Se puede corregir y repetir; gasta un intento de los 5. El
+///           // segundo argumento (el formulario otra vez, con el aviso
+///           // arriba) está PEDIDO a la base: hoy `retry` contesta JSON, que
+///           // una página sin scripts enseñaría en crudo. Mientras no
+///           // exista: `OneTimeReply.done(groupJoinDoneHtml(texts, reply))`,
+///           // y quien se equivocó vuelve a apuntar al QR nuevo de la TV.
+///           GroupJoinReply.badCode || GroupJoinReply.codeExpired =>
+///             OneTimeReply.retry(reply.name, groupJoinPageHtml(texts, reply)),
+///         };
+///       },
+///     );
+///     return session == null ? null : _HubSession(session);
+///   }
+/// }
+///
+/// class _HubSession implements GroupJoinPageSession {
+///   _HubSession(this._s);
+///   final OneTimeSession _s;
+///   @override Uri get address => _s.address;
+///   @override DateTime get expires => _s.expires;
+///   @override Future<void> get closed => _s.closed;
+///   @override Future<void> close() => _s.close();
+/// }
+/// ```
+///
+/// `code` admite 400 caracteres porque se puede pegar el mensaje entero de la
+/// invitación. La puerta no deja ejecutar scripts (`default-src 'none'`): la
+/// página es un formulario HTML corriente (`method="post"`, campos `code` y
+/// `nick`, este con `value` = `texts.nick` y `maxlength="20"`), con
+/// `texts.privacy` a la vista y `texts.replies[respuesta]` en la página de
+/// después. Un segundo envío mientras la TV comprueba el primero lo corta la
+/// propia puerta (403), así que `onRequest` nunca se solapa.
 abstract class GroupJoinPage {
   /// La de la app. La pone quien integra el servicio de control.
   static GroupJoinPage? current;

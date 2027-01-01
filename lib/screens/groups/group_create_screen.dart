@@ -25,19 +25,25 @@ class GroupCreateScreen extends StatefulWidget {
 class _GroupCreateScreenState extends State<GroupCreateScreen> {
   final _name = TextEditingController();
   final _nick = TextEditingController();
-  bool _busy = false, _named = false;
+  bool _busy = false, _named = false, _nickReady = false;
   GroupError? _error;
 
   @override
   void initState() {
     super.initState();
     _nick.text = clipGroupText(widget.initialNick ?? '', GroupService.maxNick);
-    if (widget.initialNick == null) unawaited(_proposeNick());
+    _nickReady = widget.initialNick != null;
+    if (!_nickReady) unawaited(_proposeNick());
   }
 
+  /// El nombre propuesto llega antes de pintar: «Crear» nace ya pulsable.
   Future<void> _proposeNick() async {
     final name = await defaultGroupNick();
-    if (mounted && _nick.text.isEmpty) setState(() => _nick.text = name);
+    if (!mounted) return;
+    setState(() {
+      if (_nick.text.isEmpty) _nick.text = name;
+      _nickReady = true;
+    });
   }
 
   @override
@@ -125,7 +131,9 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
       canPop: !_busy,
       child: GroupPage(
         title: l.grupos_create,
-        child: _busy
+        child: !_nickReady
+            ? GroupBusy(label: l.grupos_loading_form)
+            : _busy
             ? GroupBusy(label: l.grupos_creating)
             : GroupList(children: [
                 Text(l.grupos_create_intro, style: t.bodyLarge),

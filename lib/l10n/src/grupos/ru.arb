@@ -92,6 +92,7 @@
   "grupos_leaving": "Выходим из группы…",
   "grupos_left_done": "Вы вышли из группы «{name}»",
   "grupos_loading": "Открываем вашу группу…",
+  "grupos_loading_form": "Минутку…",
   "grupos_member_damaged": "Не удаётся прочитать то, чем делится",
   "grupos_member_damaged_help": "Это исправится само, когда участник снова откроет приложение. Если нет, он может выйти из группы и вступить заново по коду.",
   "grupos_member_devices": "{n, plural, one{{n} устройство} few{{n} устройства} many{{n} устройств} other{{n} устройства}}",

@@ -121,7 +121,7 @@ class GroupPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RensiScreen(
-        child: Builder(builder: (context) {
+        child: _FocusKeeper(child: Builder(builder: (context) {
           final m = RensiMetrics.of(context);
           return SafeArea(
             child: Column(
@@ -160,8 +160,63 @@ class GroupPage extends StatelessWidget {
               ],
             ),
           );
-        }),
+        })),
       );
+}
+
+/// Con el mando, nunca un foco muerto: cuando lo que tenía el foco desaparece
+/// (una espera, un aviso que sustituye a los botones), pasa a lo primero que
+/// se pueda pulsar. Lo que pide el foco al aparecer (`autofocus`) va antes.
+class _FocusKeeper extends StatefulWidget {
+  const _FocusKeeper({required this.child});
+  final Widget child;
+
+  @override
+  State<_FocusKeeper> createState() => _FocusKeeperState();
+}
+
+class _FocusKeeperState extends State<_FocusKeeper> {
+  bool _pending = false;
+
+  void _later() {
+    if (_pending) return;
+    _pending = true;
+    // Dos fotogramas: el primero deja actuar a `autofocus`.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _pending = false;
+        if (mounted) _check();
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    });
+  }
+
+  void _check() {
+    if (MediaQuery.maybeNavigationModeOf(context) !=
+        NavigationMode.directional) {
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary != null &&
+        primary is! FocusScopeNode &&
+        primary.context != null) {
+      return;
+    }
+    final scope = FocusScope.of(context);
+    for (final node in scope.traversalDescendants) {
+      if (node.canRequestFocus && !node.skipTraversal) {
+        node.requestFocus();
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _later();
+    return widget.child;
+  }
 }
 
 /// Lista de filas centrada y con ancho legible.
@@ -174,15 +229,21 @@ class GroupList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = RensiMetrics.of(context);
+    // Todo construido desde el principio, no según se desplaza: así la
+    // cruceta y el lector de pantalla llegan a cada fila.
     return Align(
       alignment: AlignmentDirectional.topStart,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
-        child: ListView(
+        child: SingleChildScrollView(
           controller: controller,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(m.marginH, 0, m.marginH, m.marginV),
-          children: children,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: children,
+          ),
         ),
       ),
     );

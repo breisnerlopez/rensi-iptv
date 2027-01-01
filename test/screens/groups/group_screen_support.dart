@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:async';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
@@ -166,23 +166,39 @@ class FakeJoinPage implements GroupJoinPage {
     published++;
     this.texts = texts;
     _send = onRequest;
-    return _FakeSession(this, now().add(life));
+    return last = _FakeSession(this, now().add(life));
   }
 
   /// Lo que hace el teléfono al pulsar «Unirme» en la página.
-  Future<GroupJoinReply> send(String code, {String nick = ''}) =>
-      _send!(GroupJoinRequest(code: code, nick: nick));
+  /// Como el servicio de control, retira la página tras un `joined` o un
+  /// `failed`.
+  Future<GroupJoinReply> send(String code, {String nick = ''}) async {
+    final reply = await _send!(GroupJoinRequest(code: code, nick: nick));
+    if (reply == GroupJoinReply.joined || reply == GroupJoinReply.failed) {
+      await last?.close();
+    }
+    return reply;
+  }
+
+  GroupJoinPageSession? last;
 }
 
 class _FakeSession implements GroupJoinPageSession {
   _FakeSession(this.page, this.expires);
   final FakeJoinPage page;
+  final _closed = Completer<void>();
+  @override
+  Future<void> get closed => _closed.future;
   @override
   final DateTime expires;
   @override
   Uri get address => Uri.parse('http://192.168.1.20:41300/u/3f9c2a7b1d');
   @override
-  Future<void> close() async => page.closed++;
+  Future<void> close() async {
+    if (_closed.isCompleted) return;
+    page.closed++;
+    _closed.complete();
+  }
 }
 
 /// Lo común a todas las pruebas de pantalla del grupo.
@@ -208,6 +224,8 @@ Future<void> settle(WidgetTester tester) async {
 
 Future<void> show(WidgetTester tester, Widget screen, Size surface,
     {Locale locale = const Locale('es'), double textScale = 1}) async {
+  // Con clave propia: volver a mostrar la misma pantalla es abrirla de nuevo.
+  screen = KeyedSubtree(key: UniqueKey(), child: screen);
   await pumpDesign(
     tester,
     textScale == 1
@@ -313,5 +331,20 @@ Future<void> typeWithRemote(WidgetTester tester, String code) async {
     expect(focused(), 'f:grupo-teclado:$char');
     await press(tester, ok);
   }
+  await settle(tester);
+}
+
+/// El título de un grupo de filas, que se pinta en mayúsculas.
+Finder section(String title) => find.text(title.toUpperCase());
+
+/// En TV un campo no se edita hasta pulsar OK (aquí, tocarlo).
+Future<void> typeIn(WidgetTester tester, String fieldKey, String text) async {
+  final field = find.byKey(ValueKey(fieldKey));
+  await tester.ensureVisible(field);
+  await tester.pump();
+  await tester.tap(field);
+  await tester.pump();
+  await tester.pump();
+  await tester.enterText(field, text);
   await settle(tester);
 }

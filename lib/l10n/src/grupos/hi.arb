@@ -92,6 +92,7 @@
   "grupos_leaving": "समूह छोड़ा जा रहा है…",
   "grupos_left_done": "आपने “{name}” छोड़ दिया है",
   "grupos_loading": "आपका समूह खोला जा रहा है…",
+  "grupos_loading_form": "एक क्षण…",
   "grupos_member_damaged": "वे जो साझा करते हैं उसे पढ़ा नहीं जा सकता",
   "grupos_member_damaged_help": "जब वे ऐप दोबारा खोलेंगे तो यह अपने आप ठीक हो जाएगा। न हो, तो वे समूह छोड़कर कोड से फिर जुड़ सकते हैं।",
   "grupos_member_devices": "{n, plural, one{1 डिवाइस} other{{n} डिवाइस}}",
