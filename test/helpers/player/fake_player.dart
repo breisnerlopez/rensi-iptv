@@ -107,11 +107,8 @@ class FakePlayer extends PlatformPlayer implements NativePlayer {
 
   void emiteError(String e) => _add(errorController, e);
 
-  /// El servidor contesta con un error (403…).
-  void emiteHttp(int estado) => _add(
-      logController,
-      PlayerLog(
-          prefix: 'ffmpeg', level: 'warn', text: 'http: HTTP error $estado X'));
+  /// Lo que contesta el servidor si se le pregunta; null, calla.
+  int? estadoHttp;
 
   void emitePistas(Tracks t) {
     state = state.copyWith(tracks: t);

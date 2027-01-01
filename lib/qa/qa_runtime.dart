@@ -7,6 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' show Player;
 import 'package:provider/provider.dart';
+import 'package:rensi_iptv/diagnostics/drawing_surface.dart';
+import 'package:rensi_iptv/design/rensi_display.dart';
+import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
+import 'package:rensi_iptv/diagnostics/glyph_probe.dart';
 import 'package:rensi_iptv/controllers/active_playlist_controller.dart';
 import 'package:rensi_iptv/controllers/iptv_controller.dart';
 import 'package:rensi_iptv/controllers/locale_provider.dart';
@@ -45,6 +49,7 @@ import 'qa_bridge.dart';
 import 'qa_catalogue.dart';
 import 'qa_commands.dart';
 import 'qa_frame_probe.dart';
+import 'qa_glyph_stress.dart';
 import 'qa_input_probe.dart';
 import 'qa_mode.dart';
 import 'qa_nav_probe.dart';
@@ -152,6 +157,10 @@ class QaRuntime {
           },
         QaHold(:final key, :final ms) => _hold(key, ms),
         QaFrame(:final number) => _showFrame(number),
+        QaGlyphs() => _glyphs(command),
+        QaGlyphsBreak() => _breakGlyphs(),
+        QaGlyphsLose() => _loseGlyphs(command),
+        QaGlyphStressRun(:final ms) => _glyphStress(ms),
         QaLocale(:final code) =>
           _context().read<LocaleProvider>().setLocale(Locale(code)),
         QaTvRows(:final on) => _tvRows(on),
@@ -159,6 +168,62 @@ class QaRuntime {
         QaSearchProbe(:final text) => _searchProbe(text),
         QaSeedDb() => _seedDb(command),
       };
+
+  // ----------------------------------------------------------------- letras
+
+  Future<void> _glyphStress(int ms) async {
+    final stress =
+        QaGlyphStress(scale: MediaQuery.devicePixelRatioOf(_context()));
+    await stress.run(_navigator().overlay!, Duration(milliseconds: ms));
+    _bridge.beacon('GLYPHS_STRESS', {
+      'batches': stress.batches,
+      'broken': stress.broken.length,
+      'which': stress.broken.take(60).toList(),
+      'checks': stress.checks,
+      'surfaces': stress.surfaces,
+    });
+  }
+
+  Future<Map<String, Object?>?> _lost() =>
+      QaBridge.channel.invokeMapMethod<String, Object?>('lostGlyphs');
+
+  Future<void> _loseGlyphs(QaGlyphsLose c) async {
+    if (await QaBridge.channel.invokeMethod<bool>('loseGlyphs', c.ms) != true) {
+      throw const _QaError('sin enganche: qa_letras_perder=0 y reabrir');
+    }
+    await RensiDisplay.instance.setTvTextScale(c.scale);
+    await Future<void>.delayed(Duration(milliseconds: c.ms));
+    _bridge.beacon('GLYPHS_LOST', {...?await _lost()});
+  }
+
+  Future<void> _breakGlyphs() async {
+    if (!GlyphGuard.breakForQa()) {
+      throw const _QaError('remedio apagado: qa_letras=true y reabrir');
+    }
+  }
+
+  Future<void> _glyphs(QaGlyphs c) async {
+    if (c.heal) await refreshDrawingSurface();
+    final sheet = GlyphGuard.sheet();
+    final seen = (await sheet.look())!;
+    _bridge.beacon('GLYPHS', {
+      'broken': seen.broken.length,
+      'which': seen.broken.join(' '),
+      'cost': seen.cost,
+      'healed': c.heal,
+      ...?await _lost(),
+    });
+    if (c.ms == 0) return;
+    final entry = OverlayEntry(
+        builder: (_) => Positioned.fill(
+            child: CustomPaint(painter: GlyphSheetPainter(sheet))));
+    _navigator().overlay!.insert(entry);
+    WidgetsBinding.instance.scheduleFrame();
+    await WidgetsBinding.instance.endOfFrame;
+    _bridge.beacon('GLYPHS_SHOWN', const {});
+    await Future<void>.delayed(Duration(milliseconds: c.ms));
+    entry.remove();
+  }
 
   // ---------------------------------------------------------------- siembra
 

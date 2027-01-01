@@ -124,4 +124,43 @@ void main() {
       );
     });
   });
+
+  group('StartupSpeedMeter', () {
+    Duration ms(int v) => Duration(milliseconds: v);
+
+    test('mide el crecimiento, sin contar la primera lectura', () {
+      final m = StartupSpeedMeter()..add(at: ms(500));
+      expect(m.bytesPerSecond, 0);
+      m.add(at: ms(1000), totalBytes: 5000000, mpvBps: 0);
+      expect(m.bytesPerSecond, 0);
+      m.add(at: ms(1500), totalBytes: 6000000, mpvBps: 0);
+      expect(m.bytesPerSecond, 2000000);
+    });
+
+    test('la de mpv manda cuando es mayor o la caché encoge', () {
+      final m = StartupSpeedMeter()
+        ..add(at: ms(0), totalBytes: 900)
+        ..add(at: ms(500), totalBytes: 100, mpvBps: 300);
+      expect(m.bytesPerSecond, 300);
+      m.add(at: ms(1000), totalBytes: 100, mpvBps: 0);
+      expect(m.bytesPerSecond, 0);
+    });
+
+    test('dos lecturas pegadas no dan una cifra', () {
+      final m = StartupSpeedMeter()
+        ..add(at: ms(0), totalBytes: 0)
+        ..add(at: ms(10), totalBytes: 100000);
+      expect(m.bytesPerSecond, 0);
+    });
+  });
+
+  test('textos: null en vez de ceros', () {
+    expect(speedLabel(0), isNull);
+    expect(speedLabel(2000), isNull);
+    expect(speedLabel(1310720), '1.25 MB/s');
+    expect(bufferedLabel(0.3), isNull);
+    expect(bufferedLabel(3.2), '3');
+    expect(cachedBytes(''), isNull);
+    expect(cachedBytes('{"eof":false,"total-bytes":42,"fw-bytes":7}'), 42);
+  });
 }

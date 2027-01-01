@@ -951,6 +951,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   // inicial; el zapping/reconexión no pasan por aquí.
   Timer? _preBufferTimer;
   PreBufferMonitor? _preBuffer;
+  StartupSpeedMeter _preBufferSpeed = StartupSpeedMeter();
   bool _preBuffering = false;
   // Se pidió reproducir y aún no se ha movido nada: sin esto, «Reproducir ahora»
   // con el servidor todavía callado dejaba la pantalla en negro.
@@ -1019,6 +1020,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // demuxer-cache topa en el readahead. VOD readahead=10 → target 7 (colchón
     // razonable y alcanzable); vivo readahead=15 → target 4.
     _preBuffer = PreBufferMonitor(targetSecs: isLive ? 4 : 7);
+    _preBufferSpeed = StartupSpeedMeter();
     _preBuffering = true;
     _awaitingPicture = false;
     _preBufferTooSlow = false; // nuevo pre-buffer: limpiar el estado terminal
@@ -1061,7 +1063,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // eso el timeout). No es lo mismo que una caché vacía: ver PreBufferJudge.
       final buf = await _readMpvNumber('demuxer-cache-duration');
       final spd = await _readMpvNumber('cache-speed');
+      final held = cachedBytes(await _readMpvText('demuxer-cache-state'));
       if (!mounted || !_preBuffering || _preBufferTooSlow) return;
+      _preBufferSpeed.add(
+          at: _preBufferClock.elapsed, totalBytes: held, mpvBps: spd);
       if (buf != null) {
         _preBuffer!.add(PreBufferSample(buf, spd ?? 0, elapsed));
       }
@@ -1127,14 +1132,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   /// Propiedad numérica de mpv, o null si no está disponible.
-  Future<double?> _readMpvNumber(String name) async {
-    final pf = _player.platform;
-    if (pf is! NativePlayer) return null;
+  Future<double?> _readMpvNumber(String name) async =>
+      double.tryParse(await _readMpvText(name));
+
+  /// Propiedad de mpv, o '' si no está disponible.
+  Future<String> _readMpvText(String name) async {
+    if (_player.platform is! NativePlayer) return '';
     try {
-      return double.tryParse(await MpvProperties.read(_player, name)
-          .timeout(const Duration(seconds: 1), onTimeout: () => ''));
+      return await MpvProperties.read(_player, name)
+          .timeout(const Duration(seconds: 1), onTimeout: () => '');
     } catch (_) {
-      return null;
+      return '';
     }
   }
 
@@ -1362,7 +1370,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
       );
     }
     final m = _preBuffer!;
-    final speedMbps = m.speedBps / (1024 * 1024);
     final phase = m.phase == BufferPhase.slow && !_preBufferJudge.looksSlow
         ? BufferPhase.buffering
         : m.phase;
@@ -1389,13 +1396,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         icon: icon,
         color: color,
         message: status,
-        // Sin dato medido, un guion: "0.00 MB/s" se lee como red caída.
-        detail: m.speedBps > 0
-            ? '${speedMbps.toStringAsFixed(2)} MB/s'
-            : '— MB/s',
-        progress: m.progress,
-        note: '${m.bufferedSecs.toStringAsFixed(0)} s / '
-            '${m.targetSecs.toStringAsFixed(0)} s',
+        // Cada dato sale cuando se ha medido: ni guiones ni ceros, que se leen
+        // como red caída.
+        detail: speedLabel(_preBufferSpeed.bytesPerSecond),
+        progress: m.bufferedSecs > 0 ? m.progress : null,
+        note: switch (bufferedLabel(m.bufferedSecs)) {
+          final secs? => '$secs s / ${m.targetSecs.toStringAsFixed(0)} s',
+          null => null,
+        },
         // Con un solo botón las flechas no llevan a ningún sitio: en directo
         // siguen cambiando de canal.
         actions: Focus(
@@ -1705,7 +1713,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _player = Player(
       configuration: PlayerConfiguration(
         bufferSize: (isLiveStream ? 64 : 32) * 1024 * 1024,
-        logLevel: MPVLogLevel.warn, // ahí dice «HTTP error 403»
       ),
     );
     if (widget.castReceiver) CastPlayerBridge.attach(_player);
@@ -2363,7 +2370,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   void _handlePlaybackError(String error) {
     if (_waiting) {
-      _onWaitError(error);
+      unawaited(_onWaitError(error));
       return;
     }
     _glitchRetry = false;
@@ -2384,7 +2391,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
   int _emptySamples = 0;
 
   Future<void> _autoReopen() {
-    _httpStatus = null;
     _seen = Duration.zero;
     _lossTries++;
     _bufferHudTick.value++;
@@ -2437,7 +2443,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final key = PlayerLinks.recallKey(contentItem);
     _liveTimer?.cancel();
     _tvControls?.reset();
-    _refusals = _lossTries = 0;
+    _refusals = _gone = _lossTries = 0;
     setState(() => _waiting = true);
     _waitTimer?.cancel();
     _waitTimer = Timer.periodic(_waitEvery, (_) {
@@ -2445,7 +2451,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (PlayerLinks.recallKey(contentItem) != key) return _stopWaiting();
       if (_tvHidden) return; // al volver se reabre
       _refusedNow = false;
-      _httpStatus = null;
       unawaited(_reopenWhenFree());
     });
   }
@@ -2459,22 +2464,39 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _focusTvRemote();
   }
 
-  static final _httpError = RegExp(r'HTTP error (\d{3})');
+  /// Seguidos, ya esperando: «no te dejo» (401, 403) y «no existe» (404, 410).
+  int _gone = 0;
 
-  /// Lo que contestó el servidor a la última apertura, si fue un error.
-  int? _httpStatus;
+  static bool _isRefusal(int? status) => status == 401 || status == 403;
 
-  /// Solo una respuesta de verdad es un rechazo. Uno que no acepta la conexión,
-  /// o que la acepta y calla, está caído.
-  bool get _refused => _httpStatus == 401 || _httpStatus == 403;
-
-  /// Un servidor caído se sigue esperando. Uno que rechaza, no: se le da algún
-  /// margen, porque al arrancar también puede rechazar.
-  void _onWaitError(String error) {
+  /// mpv dice «Failed to open» para todo: se le pregunta al servidor. Callado,
+  /// caído o con otro error (5xx…) se sigue esperando. Si rechaza, no: se le da
+  /// algún margen, porque al arrancar también puede rechazar. Un canal que se
+  /// estaba viendo puede faltar (404) mientras el proveedor lo reinicia; tras
+  /// unos 7 minutos así, es que ya no está.
+  Future<void> _onWaitError(String error) async {
     if (!error.contains('Failed to open') || _refusedNow) return;
     _refusedNow = true;
-    if (!_refused || ++_refusals < 3) return;
-    _showPlaybackError(error);
+    final key = PlayerLinks.recallKey(contentItem);
+    final status = await _askStatus();
+    if (!mounted ||
+        _playerDisposed ||
+        !_waiting ||
+        PlayerLinks.recallKey(contentItem) != key) {
+      return;
+    }
+    _refusals = _isRefusal(status) ? _refusals + 1 : 0;
+    _gone = status == 404 || status == 410 ? _gone + 1 : 0;
+    if (_refusals >= 3 || _gone >= 10) _showPlaybackError(error);
+  }
+
+  Future<int?> _askStatus() async {
+    // Con el nombre de mpv: hay proveedores que contestan según quién pregunta.
+    final agent = await MpvProperties.read(_player, 'user-agent')
+        .timeout(const Duration(seconds: 1), onTimeout: () => '')
+        .catchError((_) => '');
+    return PlayerLinks.httpStatus(
+        contentItem.url, agent.isEmpty ? 'libmpv' : agent);
   }
 
   /// Reabre el directo con espera creciente, contando los [waited] segundos que
@@ -2553,12 +2575,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Agotados los reintentos. Un canal que se estaba viendo sigue esperando a un
   /// servidor caído; a uno que rechaza, no.
-  void _giveUp(String message) {
+  Future<void> _giveUp(String message) async {
+    final key = PlayerLinks.recallKey(contentItem);
     if (contentItem.contentType == ContentType.liveStream &&
         message.contains('Failed to open') &&
-        _watchedChannelKey == PlayerLinks.recallKey(contentItem) &&
-        !hasError &&
-        !_refused) {
+        _watchedChannelKey == key &&
+        !hasError) {
+      final status = await _askStatus();
+      if (!mounted ||
+          _playerDisposed ||
+          hasError ||
+          _seen > Duration.zero || // volvió mientras se preguntaba
+          PlayerLinks.recallKey(contentItem) != key) {
+        return;
+      }
+      if (_isRefusal(status)) return _showPlaybackError(message);
       if (_liveTries < 4) _liveTries = 4; // ya se esperó al principio
       _recoverLive();
       return;
@@ -4104,11 +4135,6 @@ class _PlayerWidgetState extends State<PlayerWidget>
           }
         });
       }
-    });
-
-    _player.stream.log.listen((l) {
-      final m = _httpError.firstMatch(l.text);
-      if (m != null) _httpStatus = int.parse(m[1]!);
     });
 
     _player.stream.error.listen((error) async {
@@ -6287,7 +6313,11 @@ class PlayerBufferingIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!visible) return const SizedBox.shrink();
-    final speedMbps = speedBps / (1024 * 1024);
+    final secs = bufferedLabel(bufferedSecs);
+    final measured = [
+      if (secs != null) '${secs}s',
+      if (speedLabel(speedBps) case final speed?) speed,
+    ];
     return Positioned(
       left: 0,
       right: 0,
@@ -6322,11 +6352,10 @@ class PlayerBufferingIndicator extends StatelessWidget {
                         .copyWith(color: Colors.white),
                   ),
                 ),
-                if (bufferedSecs > 0 || speedMbps > 0) ...[
+                if (measured.isNotEmpty) ...[
                   const SizedBox(width: 10),
                   Text(
-                    '${bufferedSecs.toStringAsFixed(0)}s · '
-                    '${speedMbps.toStringAsFixed(2)} MB/s',
+                    measured.join(' · '),
                     style: RensiType.of(context)
                         .body
                         .copyWith(color: Colors.white70),

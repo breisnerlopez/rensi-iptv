@@ -431,6 +431,33 @@ class AppThemes {
     );
   }
 
+  static final _insideRing = (Expando<ThemeData>(), Expando<ThemeData>());
+
+  /// El tema para lo que ya va dentro de un `FocusHighlight`: enfocado, ningún
+  /// botón de Material pinta borde, ni el del foco ni el suyo de reposo. En TV
+  /// ([tenFoot]) mide lo que se ve: el margen para el dedo separaba el anillo por
+  /// arriba y por abajo.
+  static ThemeData insideRing(ThemeData base, {required bool tenFoot}) {
+    ButtonStyle ringless(ButtonStyle? style) =>
+        (style ?? const ButtonStyle()).copyWith(
+          side: WidgetStateProperty.resolveWith((states) =>
+              states.contains(WidgetState.focused)
+                  ? BorderSide.none
+                  : style?.side?.resolve(states)),
+          tapTargetSize: tenFoot ? MaterialTapTargetSize.shrinkWrap : null,
+        );
+    return (tenFoot ? _insideRing.$1 : _insideRing.$2)[base] ??= base.copyWith(
+      filledButtonTheme:
+          FilledButtonThemeData(style: ringless(base.filledButtonTheme.style)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ringless(base.elevatedButtonTheme.style)),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: ringless(base.outlinedButtonTheme.style)),
+      textButtonTheme:
+          TextButtonThemeData(style: ringless(base.textButtonTheme.style)),
+    );
+  }
+
   /// Sin el anillo, en un diálogo parecía enfocado el botón relleno.
   static ButtonStyle _tvButtonStyle(Color overlay, Color ring) => ButtonStyle(
         side: WidgetStateProperty.resolveWith((states) =>
