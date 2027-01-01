@@ -58,6 +58,10 @@ void main() {
     await until(() => tv.hub.gate.pages != null, 'carga la página');
     final model = RuntimeConectarMovil(tv);
     addTearDown(model.dispose);
+    // Oculto hasta validarlo en aparato; con la bandera, se ofrece.
+    expect(model.webAvailable, isFalse);
+    RuntimeConectarMovil.webValidated = true;
+    addTearDown(() => RuntimeConectarMovil.webValidated = false);
     expect(model.webAvailable, isTrue);
     expect(tv.webOn, isTrue);
 

@@ -167,3 +167,17 @@ Lo que esto NO cubre y es de la base (`handoff_host.dart`):
   que el destino esté viendo por su cuenta).
 - Destino con la app en segundo plano: `open` apila la ruta sin reproductor
   y `release` no hace nada.
+
+### Tras la re-revisión
+
+- La marca solo-TV cuenta lo que SE VE, no lo montado: ruta actual (o con un
+  emergente suyo encima), no oculta por el armazón y, en un apartado de
+  Ajustes, con el foco dentro.
+- Deshacer atado a lo enviado: antes de pedir soltar se pregunta qué
+  reproduce el otro; solo se suelta si es lo enviado, o si no dice qué y aún
+  está abriendo.
+- Pararse aquí tras un PIN tardío se decide mirando el reproductor de aquí
+  (`HandoffController.localContent`), no lo que se cuenta a otros: vale
+  también en incógnito o con el título oculto.
+- Navegador: el interruptor y el QR están ocultos tras
+  `RuntimeConectarMovil.webValidated` hasta validarlos en un aparato.

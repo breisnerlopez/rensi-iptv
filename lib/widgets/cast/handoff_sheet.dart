@@ -348,6 +348,13 @@ HandoffController _appController(
 }) =>
     HandoffController(
       onLateParental: onLateParental,
+      // El reproductor de aquí, no lo que se cuenta fuera (incógnito, oculto).
+      localContent: () {
+        final item = PlayerState.currentContent;
+        return item == null || !PlayerState.isPlayerActive
+            ? null
+            : '${item.contentType.name}|${item.id}|${item.url}';
+      },
       // No consta que el otro lo dejara: se dice aquí, sin tomar el foco.
       onStillThere: (device) => AppHandoffNotices.instance.info(
           (c) => c.loc.env_maybe_there(handoffName(

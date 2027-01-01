@@ -56,24 +56,8 @@ void main() {
     expect((await key(_phone))['e'], isNot('busy'));
   });
 
-  testWidgets('Ajustes › Enviar a la TV (interruptores de recibir y de '
-      'enviar, entrada a «Conectar el móvil»): tampoco', (tester) async {
-    final tv = CastReceiverRuntime(
-        navigator: () => null, advertise: false, useTls: false);
-    await pumpScreen(
-        tester,
-        Scaffold(
-            body: SingleChildScrollView(
-                child: CastSettingsSection(runtime: tv))));
-    expect(find.byKey(const ValueKey('cast_connect_phone')), findsOneWidget);
-    await expectBusy('ajustes › enviar a la tv');
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 2));
-    expect(TvOnlyPrompts.active, isFalse);
-  });
-
-  testWidgets('la marca dura lo que dura la pantalla, también con algo '
-      'abierto encima', (tester) async {
+  testWidgets('cuenta lo que se ve, no lo que está montado: con otra '
+      'pantalla encima no; con un emergente suyo encima sí', (tester) async {
     final nav = GlobalKey<NavigatorState>();
     await pumpScreen(
         tester,
@@ -84,9 +68,78 @@ void main() {
                     reason: 'prueba', child: Scaffold(body: Text('dentro'))))));
     expect(TvOnlyPrompts.active, isTrue);
     nav.currentState!.push(MaterialPageRoute<void>(
-        builder: (_) => const Scaffold(body: Text('encima'))));
+        builder: (_) => const Scaffold(body: Text('otra pantalla'))));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(TvOnlyPrompts.active, isTrue, reason: 'sigue debajo');
+    expect(TvOnlyPrompts.active, isFalse, reason: 'ya no es lo que se ve');
+    nav.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(TvOnlyPrompts.active, isTrue);
+    showDialog<void>(
+        context: nav.currentContext!,
+        builder: (_) => const AlertDialog(title: Text('¿Olvidar?')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(TvOnlyPrompts.active, isTrue, reason: 'su diálogo sigue siendo suyo');
+  });
+
+  testWidgets('Ajustes sigue montado al salir a Inicio (sección del armazón '
+      'que recuerda su última categoría): entrar en Enviar a la TV, salir a '
+      'Inicio, y las teclas del móvil funcionan', (tester) async {
+    final tv = CastReceiverRuntime(
+        navigator: () => null, advertise: false, useTls: false);
+    final section = ValueNotifier(1);
+    final home = FocusNode(), index = FocusNode();
+    addTearDown(home.dispose);
+    addTearDown(index.dispose);
+    await pumpScreen(
+        tester,
+        Scaffold(
+          body: ValueListenableBuilder<int>(
+            valueListenable: section,
+            builder: (_, shown, __) => IndexedStack(index: shown, children: [
+              Center(
+                  child: TextButton(
+                      focusNode: home,
+                      onPressed: () {},
+                      child: const Text('INICIO'))),
+              // Ajustes: índice de categorías a un lado, su panel al otro.
+              Row(children: [
+                TextButton(
+                    focusNode: index,
+                    onPressed: () {},
+                    child: const Text('Enviar a la TV')),
+                Expanded(
+                    child: SingleChildScrollView(
+                        child: CastSettingsSection(runtime: tv))),
+              ]),
+            ]),
+          ),
+        ));
+    // Con la categoría solo resaltada en el índice aún no es «dentro».
+    index.requestFocus();
+    await tester.pump();
+    expect(TvOnlyPrompts.active, isFalse, reason: 'foco en el índice');
+    expect((await key(_phone))['e'], isNot('busy'));
+    // Dentro del panel: solo delante de la TV.
+    Focus.of(tester.element(find.byKey(const ValueKey('cast_receive'))))
+        .traversalDescendants
+        .first
+        .requestFocus();
+    await tester.pump();
+    await expectBusy('dentro del panel');
+    // Se sale a Inicio: Ajustes sigue montado, oculto.
+    section.value = 0;
+    home.requestFocus();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CastSettingsSection, skipOffstage: false),
+        findsOneWidget,
+        reason: 'sigue montado');
+    expect(TvOnlyPrompts.active, isFalse);
+    for (final who in [_phone, _web]) {
+      expect((await key(who))['e'], isNot('busy'));
+    }
   });
 }

@@ -129,6 +129,11 @@ class RuntimeConectarMovil extends ChangeNotifier
   static const prefKey = 'companion_control';
   static const webPrefKey = 'companion_web';
 
+  /// El camino del navegador (QR → página → esta TV) aún no se ha validado
+  /// de extremo a extremo en un aparato: hasta entonces su interruptor y el
+  /// QR no se ofrecen, aunque la página ya viaje en la app.
+  static bool webValidated = false;
+
   final CastReceiverRuntime _runtime;
   SharedPreferences? _prefs;
   Timer? _tick;
@@ -205,7 +210,7 @@ class RuntimeConectarMovil extends ChangeNotifier
   @override
   // Solo si la puerta ya sirve la página del navegador (la registra la cara
   // web al arrancar): sin ella el QR llevaría a una página que no existe.
-  bool get webAvailable => _runtime.hub.gate.pages != null;
+  bool get webAvailable => webValidated && _runtime.hub.gate.pages != null;
 
   @override
   bool get webOn => _prefs?.getBool(webPrefKey) ?? false;

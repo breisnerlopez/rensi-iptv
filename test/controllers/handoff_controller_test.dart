@@ -605,9 +605,50 @@ void main() {
       salon.host.watch(channel());
       dormitorio.host.pendingPin!();
       await c.settled;
-      expect(told, [true]);
+      expect(told, isEmpty, reason: 'aquí no se paró nada: no se anuncia');
       expect(salon.host.stops, 0, reason: 'el canal de ahora no se toca');
       expect(salon.host.streaming, isTrue);
+      c.dispose();
+    });
+
+    for (final (why, hide) in [
+      ('en incógnito o sin huella (a otros no se les dice ni que reproduce)',
+          (PairHost h) => h.hidden = true),
+      ('con el título oculto por privacidad (reproduce, sin decir qué)',
+          (PairHost h) => h.untold = true),
+    ]) {
+      test('PIN tardío con lo de aquí $why: aquí se para igual', () async {
+        dormitorio.host.parental = true;
+        final told = <bool>[];
+        salon.host.watch(movie(), at: 90000);
+        hide(salon.host);
+        final c = salon.controller([salon, dormitorio],
+            draft: HandoffDraft(movie()), onLateParental: told.add);
+        await c.start();
+        if (c.phase == HandoffPhase.devices) await c.choose(c.devices.single);
+        expect(c.outcome!.code, HandoffCode.parental);
+        dormitorio.host.pendingPin!();
+        await c.settled;
+        expect(told, [true]);
+        expect(salon.host.stops, 1);
+        expect(provider.open, 1, reason: 'un solo flujo');
+        c.dispose();
+      });
+    }
+
+    test('la respuesta se pierde, el destino NO abrió lo enviado y está '
+        'viendo lo suyo: no se le cierra', () async {
+      dormitorio.host.watch(channel());
+      dormitorio.onCall = (name) async => name == HandoffCommands.open
+          ? {'ok': false, 'e': HandoffCode.unreachable}
+          : null;
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffCode.unreachable);
+      await c.settled;
+      expect(dormitorio.host.released, 0);
+      expect(dormitorio.host.streaming, isTrue);
+      expect(salon.host.streaming, isTrue);
+      expect(salon.stillThere, isEmpty);
       c.dispose();
     });
 

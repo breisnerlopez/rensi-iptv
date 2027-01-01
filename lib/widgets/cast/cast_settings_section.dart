@@ -33,6 +33,7 @@ class CastSettingsSection extends StatelessWidget {
       // aparato» y la entrada a «Conectar el móvil»: solo delante de la TV.
       ? TvOnlyScope(
           reason: 'ajustes-enviar',
+          whileFocused: true,
           child: _TvCastSettings(runtime ?? CastReceiverRuntime.instance))
       : const _PhoneCastSettings();
 }

@@ -139,6 +139,10 @@ class PairHost implements HandoffHost {
     streaming = provider.tryOpen(name);
   }
 
+  /// En incógnito (o sin huella que dar): a otro aparato no se le dice ni
+  /// que reproduce.
+  bool hidden = false;
+
   /// Lo que abre no se le cuenta a nadie.
   bool untold = false;
   String? untoldState;
@@ -146,7 +150,7 @@ class PairHost implements HandoffHost {
   @override
   Future<HandoffReply?> nowPlaying(String Function(String) urlKey) async {
     final r = ref;
-    if (r == null) return null;
+    if (r == null || hidden) return null;
     // Aquí no deja rastro (oculto, incógnito): se dice que reproduce y nada
     // más, como hace la app.
     if (untold) {
@@ -290,6 +294,8 @@ class PairDevice {
         undoTries: 5,
         undoWatch: const Duration(milliseconds: 900),
         onStillThere: stillThere.add,
+        // El reproductor de aquí, se cuente fuera o no.
+        localContent: () => host.streaming ? host.ref : null,
       );
 
   /// Ya conectado con [other] (como tras escribir su código una vez).
