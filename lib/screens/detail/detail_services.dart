@@ -35,7 +35,7 @@ import 'package:rensi_iptv/widgets/download_button.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:rensi_iptv/widgets/tmdb_enrichment.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:rensi_iptv/services/trailer_service.dart';
 import 'package:rensi_iptv/services/trakt/watched_mark.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/screens/drive/drive_player_host.dart';
@@ -723,29 +723,13 @@ class DetailServices {
 
   // --- Otras apps y reproductor -------------------------------------------
 
-  /// Hay algo instalado que abra un tráiler. En una TV sin YouTube ni
-  /// navegador el botón no se muestra.
-  Future<bool> canOpenTrailer(String key) async {
-    try {
-      return await canLaunchUrl(_trailerUri(key));
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> trailerGone(String key) => TrailerService().isGone(key);
 
-  Future<bool> openTrailer(String key) async {
-    try {
-      return await launchUrl(
-        _trailerUri(key),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> openTrailer(String key, {required bool tv}) =>
+      TrailerService().open(key, tv: tv);
 
-  Uri _trailerUri(String key) =>
-      Uri.https('www.youtube.com', '/watch', {'v': key});
+  Future<bool> searchTrailer(String query, {required bool tv}) =>
+      TrailerService().search(query, tv: tv);
 
   /// Latidos del reproductor local, en teléfono y en TV. El primero se descarta:
   /// es el último de la reproducción anterior.

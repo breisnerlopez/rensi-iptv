@@ -41,14 +41,12 @@ class FakeServices extends DetailServices {
     this.cached,
     this.fetched,
     this.similar = const [],
-    this.trailer = true,
   });
 
   Map<String, dynamic>? info;
   TmdbDetailResult? tmdbResult;
   SeriesDetail? cached, fetched;
   List<ContentItem> similar;
-  bool trailer;
   List<ContentItem> versions = const [];
   List<TmdbSearchResult> matches = const [];
 
@@ -69,11 +67,19 @@ class FakeServices extends DetailServices {
 
   /// Mientras no se complete, `fetchSeries`/`vodInfo` siguen cargando.
   Future<void>? gate;
+
+  /// Lo mismo, para TMDb.
+  Future<void>? tmdbGate;
   bool failHistory = false;
   int fetches = 0;
 
   final Map<String, WatchHistory> rows = {};
   final List<String> trailers = [];
+
+  /// Vídeos que YouTube ya no tiene.
+  final Set<String> goneTrailers = {};
+  final List<String> trailerSearches = [];
+  bool youtube = true;
   final List<({ContentItem item, List<ContentItem> queue, Duration? start})>
   played = [];
 
@@ -126,6 +132,7 @@ class FakeServices extends DetailServices {
   }) async {
     tmdbIds.add(tmdbId);
     tmdbTitles.add(title);
+    if (tmdbGate != null) await tmdbGate;
     return tmdbResult;
   }
 
@@ -198,11 +205,17 @@ class FakeServices extends DetailServices {
   }
 
   @override
-  Future<bool> canOpenTrailer(String key) async => trailer;
+  Future<bool> trailerGone(String key) async => goneTrailers.contains(key);
   @override
-  Future<bool> openTrailer(String key) async {
+  Future<bool> openTrailer(String key, {required bool tv}) async {
     trailers.add(key);
-    return true;
+    return youtube;
+  }
+
+  @override
+  Future<bool> searchTrailer(String query, {required bool tv}) async {
+    trailerSearches.add(query);
+    return youtube;
   }
 
   @override
