@@ -882,7 +882,10 @@
     if (!d) {
       if (video) {
         video = null;
-        cerrarDialogo($('video'));
+        var abierta = $('video').open;
+        // La hoja de un vídeo que ya no está se cierra, y se dice por qué
+        // (en la página: la hoja cerrada ya no se lee).
+        if (abierta) { cerrarHojas(); decir(t('err_nothing')); }
         pintarVideo();
       }
       return;

@@ -208,7 +208,10 @@ export function textoVisible(documento) {
 
 /** Los botones que se ven, con el nombre que oiría un lector de pantalla. */
 export function botonesVisibles(documento) {
-  return documento.querySelectorAll('button').filter((b) => b.visible).map((b) => ({
+  // Con un diálogo modal abierto, lo de debajo queda inerte: solo cuenta el
+  // de más arriba.
+  const arriba = documento.modales[documento.modales.length - 1];
+  return (arriba || documento).querySelectorAll('button').filter((b) => b.visible).map((b) => ({
     nodo: b,
     nombre: nombreAccesible(b),
   }));
