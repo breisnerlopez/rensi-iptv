@@ -79,7 +79,7 @@ ahora el código.
   de permisos habla solo de acceso «por archivo», y todos los informes públicos
   recientes lo confirman (Uppy, nov. 2026:
   <https://github.com/transloadit/uppy/pull/6385>; foro de Google AI:
-  <https://discuss.ai.google.dev/t/remote-agents-attached-google-drive-folders-appear-empty-no-access-to-files-inside/200194>).
+  <https://discuss.ai.google.dev/t/200194>).
 - Los vídeos que se suban **después** a esa carpeta tampoco aparecen: hay que
   volver a la página y marcarlos.
 - Leer carpetas enteras exige `drive.readonly` (o `drive`), que es permiso
