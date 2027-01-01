@@ -2603,7 +2603,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!live && first && !cut && _errorHandler.hasPending) {
       unawaited(_stopIfDefinitive(error, within));
     }
-    if (!live) _bufferHudTick.value++; // el aviso, ya
+    if (!live && mounted) _bufferHudTick.value++; // el aviso, ya
     if (!live &&
         _wasPlaying &&
         _errorHandler.hasPending &&
