@@ -149,5 +149,6 @@
   "drv_err_catalogue": "Impossible d’enregistrer la liste des vidéos sur cet appareil. Réessayez.",
   "drv_need_all_title": "Pour afficher des dossiers entiers, Rensi doit lire votre Drive",
   "drv_need_all_body": "Avec l’autorisation actuelle, Rensi ne voit que les fichiers cochés un par un, pas le contenu d’un dossier. Laissez-la lire tout votre Drive et elle affichera vos dossiers avec leurs sous-dossiers. Rensi ne modifie ni ne supprime jamais vos fichiers.",
-  "drv_library_step_accept_all": "Touchez « Laisser Rensi lire tout mon Drive » et acceptez."
+  "drv_library_step_accept_all": "Touchez « Laisser Rensi lire tout mon Drive » et acceptez.",
+  "drv_loose_videos": "Vidéos isolées choisies dans Google ({n})"
 }

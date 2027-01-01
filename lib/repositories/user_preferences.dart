@@ -383,6 +383,16 @@ class UserPreferences {
     return prefs.getDouble(_keyVolume) ?? 100;
   }
 
+  /// Migra el «null» que guardaban versiones anteriores (ver
+  /// `trackPreference`): se borra y vale el valor por defecto.
+  static Future<String> _trackPreference(
+      SharedPreferences prefs, String key) async {
+    final value = prefs.getString(key);
+    if (value != 'null') return value ?? 'auto';
+    await prefs.remove(key);
+    return 'auto';
+  }
+
   static Future<void> setAudioTrack(String language) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyAudioTrack, language);
@@ -390,7 +400,7 @@ class UserPreferences {
 
   static Future<String> getAudioTrack() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyAudioTrack) ?? 'auto';
+    return _trackPreference(prefs, _keyAudioTrack);
   }
 
   static Future<void> setSubtitleTrack(String language) async {
@@ -400,7 +410,7 @@ class UserPreferences {
 
   static Future<String> getSubtitleTrack() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keySubtitleTrack) ?? 'auto';
+    return _trackPreference(prefs, _keySubtitleTrack);
   }
 
   static Future<void> setVideoTrack(String id) async {

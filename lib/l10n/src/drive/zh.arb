@@ -149,5 +149,6 @@
   "drv_err_catalogue": "无法在此设备上保存视频列表。请重试。",
   "drv_need_all_title": "要显示整个文件夹，Rensi 需要读取您的云端硬盘",
   "drv_need_all_body": "使用当前权限，Rensi 只能看到您逐个勾选的文件，看不到文件夹里的内容。允许读取整个云端硬盘后，Rensi 会显示您的文件夹及其子文件夹。Rensi 绝不会更改或删除您的文件。",
-  "drv_library_step_accept_all": "点按“允许读取我的整个云端硬盘”，然后接受。"
+  "drv_library_step_accept_all": "点按“允许读取我的整个云端硬盘”，然后接受。",
+  "drv_loose_videos": "在 Google 中单独选择的视频（{n}）"
 }

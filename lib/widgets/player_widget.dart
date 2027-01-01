@@ -1765,7 +1765,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             return _chooseLiveAudio(data);
           }
           _player.setAudioTrack(data);
-          await UserPreferences.setAudioTrack(data.language ?? 'null');
+          final wanted =
+              audioPreferenceFor(id: data.id, language: data.language);
+          if (wanted != null) await UserPreferences.setAudioTrack(wanted);
         });
 
     subtitleTrackSubscription = EventBus()
@@ -1778,8 +1780,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
           _externalSubtitle = false;
           // «off» y no «null»: si no, los forzados vuelven con el siguiente
           // `track-list`, que mpv manda en cada cambio de pista.
-          await UserPreferences.setSubtitleTrack(
-              data.id == 'no' ? 'off' : data.language ?? 'null');
+          final wanted =
+              subtitlePreferenceFor(id: data.id, language: data.language);
+          if (wanted != null) await UserPreferences.setSubtitleTrack(wanted);
           _player.setSubtitleTrack(data);
         });
 

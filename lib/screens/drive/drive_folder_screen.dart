@@ -12,6 +12,10 @@ import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 
+/// Lo que devuelve el explorador al elegir: las carpetas marcadas y si se
+/// conservan los vídeos sueltos elegidos en Google.
+typedef DriveFolderChoice = ({List<DriveFolderRef> folders, bool keepLoose});
+
 /// Explorador de carpetas de Drive.
 ///
 /// Eligiendo ([pick]): OK marca, DERECHA entra, ATRÁS sube; devuelve la lista
@@ -38,9 +42,29 @@ class DriveFolderScreen extends StatefulWidget {
 /// pueden elegir.
 const _sharedId = '__shared_with_me__';
 
+/// Tampoco es una carpeta: los vídeos sueltos elegidos en Google.
+const _looseId = '__loose_videos__';
+
 class _DriveFolderScreenState extends State<DriveFolderScreen> {
   final _path = <DriveFolderRef>[];
-  late final Set<DriveFolderRef> _chosen = {...widget.service.library.folders};
+  // Solo lo que aquí se puede ver y desmarcar: el contador cuenta esto. Los
+  // enlaces compartidos y los vídeos sueltos los conserva la biblioteca.
+  late final Set<DriveFolderRef> _chosen = {
+    for (final f in widget.service.library.folders)
+      if (!f.isPicked && !f.file && (!f.byLink || f.missing)) f,
+  };
+
+  /// Lo elegido está a veces muy dentro: en la raíz se enseña también, para
+  /// que lo marcado se vea sin ir a buscarlo. Lo que se desmarca sigue ahí
+  /// hasta salir, por si fue sin querer.
+  late final Set<DriveFolderRef> _pinned = {
+    for (final f in _chosen)
+      if (!f.missing) f,
+  };
+  late final int _loose = widget.service.library.looseFiles.length;
+  late bool _keepLoose = _loose > 0;
+
+  int get _count => _chosen.length + (_keepLoose ? 1 : 0);
   List<DriveFile>? _items;
   DriveError? _error;
   String? _cameFrom;
@@ -84,12 +108,21 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
           rethrow;
         }
       }
+      final top = {'root', _sharedId, for (final d in drives) d.id};
       return [
         const DriveFile(
             id: 'root', name: '', mimeType: DriveFile.folderMime),
         const DriveFile(
             id: _sharedId, name: '', mimeType: DriveFile.folderMime),
         ...drives,
+        if (widget.pick)
+          for (final f in _pinned)
+            if (!top.contains(f.id))
+              DriveFile(id: f.id, name: f.name, mimeType: DriveFile.folderMime),
+        // Los vídeos elegidos uno a uno en Google: una fila para quitarlos.
+        if (widget.pick && _loose > 0)
+          const DriveFile(
+              id: _looseId, name: '', mimeType: DriveFile.folderMime),
         // Las que ya no existen no salen en ninguna carpeta: aquí se quitan.
         if (widget.pick)
           for (final f in widget.service.library.missingFolders)
@@ -107,6 +140,7 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
   String _name(DriveFile f) => switch (f.id) {
         'root' => context.loc.drv_my_drive,
         _sharedId => context.loc.drv_shared_with_me,
+        _looseId => context.loc.drv_loose_videos(_loose),
         _ => f.name,
       };
 
@@ -128,9 +162,14 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
   bool _canPick(DriveFile f) => widget.pick && f.id != _sharedId;
 
   void _toggle(DriveFile f) {
+    if (f.id == _looseId) return setState(() => _keepLoose = !_keepLoose);
     if (!_canPick(f)) return _enter(f);
     final ref = _missing(f) ?? DriveFolderRef(f.id, _name(f));
-    setState(() => _chosen.remove(ref) || _chosen.add(ref));
+    setState(() {
+      if (_chosen.remove(ref)) return;
+      _chosen.add(ref);
+      _pinned.add(ref);
+    });
   }
 
   void _play(DriveFile f) {
@@ -202,9 +241,9 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
                 child: Row(children: [
                   RensiButton.primary(
                     key: const ValueKey('f:drive-carpetas:guardar'),
-                    label: l.drv_save_folders(_chosen.length),
-                    onPressed: () => Navigator.of(context)
-                        .pop<List<DriveFolderRef>>(_chosen.toList()),
+                    label: l.drv_save_folders(_count),
+                    onPressed: () => Navigator.of(context).pop<DriveFolderChoice>(
+                        (folders: _chosen.toList(), keepLoose: _keepLoose)),
                   ),
                   const SizedBox(width: RensiSpace.s4),
                   if (m.isTv)
@@ -225,7 +264,20 @@ class _DriveFolderScreenState extends State<DriveFolderScreen> {
   Widget _row(BuildContext context, DriveFile f, bool autofocus) {
     final l = context.loc;
     final tv = RensiMetrics.of(context).isTv;
-    final chosen = _chosen.any((r) => r.id == f.id);
+    final chosen = f.id == _looseId
+        ? _keepLoose
+        : _chosen.any((r) => r.id == f.id);
+    if (f.id == _looseId) {
+      return RensiListRow(
+        key: const ValueKey('f:drive-explorar:sueltos'),
+        autofocus: autofocus,
+        icon: chosen ? RensiIcons.watchedOn : RensiIcons.movies,
+        title: _name(f),
+        selected: chosen,
+        semanticValue: chosen ? l.drv_chosen : null,
+        onPressed: () => _toggle(f),
+      );
+    }
     if (!f.isFolder) {
       return RensiListRow(
         key: ValueKey('f:drive-explorar:${f.id}'),

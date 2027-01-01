@@ -315,5 +315,13 @@
   "drv_err_catalogue": "The video list could not be saved on this device. Try again.",
   "drv_need_all_title": "To show whole folders, Rensi needs to read your Drive",
   "drv_need_all_body": "With the current permission Rensi only sees the files you ticked one by one, not what is inside a folder. Let it read your whole Drive and it will show your folders with their subfolders. Rensi never changes or deletes your files.",
-  "drv_library_step_accept_all": "Tap “Let Rensi read my whole Drive” and accept."
+  "drv_library_step_accept_all": "Tap “Let Rensi read my whole Drive” and accept.",
+  "drv_loose_videos": "Single videos chosen in Google ({n})",
+  "@drv_loose_videos": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

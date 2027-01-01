@@ -86,6 +86,9 @@ class FakeGoogleDrive {
   /// carpeta no enseña su contenido, que es el caso peor.
   final picked = <String>{};
 
+  /// Lo que se marca en el selector al aceptar por HTTP (ver `/fake/pick`).
+  List<String> nextPicks = const [];
+
   /// Identificadores compartidos por otras personas.
   final sharedWithMe = <String>{};
   String account = 'persona@example.org';
@@ -220,7 +223,7 @@ class FakeGoogleDrive {
       return _oauth(path, Uri.splitQueryString(utf8.decode(body)), checkPkce);
     }
     if (path == '/o/oauth2/v2/auth') {
-      final to = consent(uri);
+      final to = consent(uri, picks: nextPicks);
       return FakeResponse(302, const [], headers: {'location': '$to'});
     }
     // Una sesión de subida ya está autorizada por su propia dirección.
@@ -495,6 +498,16 @@ class FakeGoogleDrive {
     r.headers.forEach((k, v) => headers[k] = v.join(','));
     if (r.uri.path == '/fake/approve') approveDevices();
     if (r.uri.path == '/fake/expire') expireAccess();
+    if (r.uri.path == '/fake/pick') {
+      // `/fake/pick?name=a.mkv&name=Carpeta`: lo que «marcará» la persona en el
+      // selector de Google la próxima vez que acepte.
+      final names = r.uri.queryParametersAll['name'] ?? const [];
+      nextPicks = [
+        for (final f in files.values)
+          if (names.contains(f.name)) f.id,
+      ];
+      r.response.write(nextPicks.join(','));
+    }
     if (r.uri.path.startsWith('/fake/')) return r.response.close();
     final out = handle(r.method, r.uri, headers, body);
     if (out.status == 0) {
