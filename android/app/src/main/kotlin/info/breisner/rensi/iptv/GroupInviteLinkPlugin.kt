@@ -75,9 +75,9 @@ class GroupInviteLinkPlugin :
     companion object {
         const val CHANNEL = "info.breisner.rensi.iptv/groupinvite"
 
-        // Ocho letras o cifras y, como mucho, un guion. Dart lo vuelve a
-        // comprobar contra su alfabeto (`GroupCode.parse`).
-        private val SHAPE = Regex("^[0-9A-Za-z]{4}-?[0-9A-Za-z]{4}$")
+        // Doce letras o cifras en bloques de cuatro, con o sin guiones. Dart
+        // lo vuelve a comprobar contra su alfabeto (`GroupCode.parse`).
+        private val SHAPE = Regex("^[0-9A-Za-z]{4}(-?[0-9A-Za-z]{4}){2}$")
 
         fun codeOf(intent: Intent?): String? {
             val data = intent?.data ?: return null

@@ -5,11 +5,11 @@ Lo que abre quien recibe una invitación («Compartir invitación» en «Mi grup
 
 ## Qué hace
 
-- Lee el código del **fragmento** de la dirección (`…/invitar/#K7QM2XRD`, con o sin guion). El fragmento no se
+- Lee el código del **fragmento** de la dirección (`…/invitar/#K7QM2XRD9ABC`, con o sin guion). El fragmento no se
   envía al servidor: el código no sale del navegador.
-- Lo enseña en grande (`K7QM-2XRD`) para teclearlo en la tele, con los pasos («Ajustes», «Mi grupo», «Unirme con
+- Lo enseña en grande (`K7QM-2XRD-9ABC`) para teclearlo en la tele, con los pasos («Ajustes», «Mi grupo», «Unirme con
   un código», con los nombres de la app) y la caducidad (48 h).
-- «Abrir en Rensi» → `rensi://grupo?c=K7QM2XRD`. La app abre «Unirme con un código» con el código puesto; **nunca
+- «Abrir en Rensi» → `rensi://grupo?c=K7QM2XRD9ABC`. La app abre «Unirme con un código» con el código puesto; **nunca
   se une sola** y pide el PIN parental si lo hay.
 - «Copiar el código».
 - Avisa de que solo la use quien la recibió de alguien que conoce.

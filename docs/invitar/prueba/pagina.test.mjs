@@ -87,12 +87,12 @@ const T = (await import('node:module')).createRequire(import.meta.url)('../texto
 const tic = () => new Promise((r) => setImmediate(r));
 
 test('con invitación: el código en grande, el enlace a la app y el aviso', () => {
-  const p = abrir({ hash: '#K7QM2XRD' });
+  const p = abrir({ hash: '#K7QM2XRD9ABC' });
   assert.equal(p.$('con-codigo').hidden, false);
   assert.equal(p.$('sin-codigo').hidden, true);
-  assert.equal(p.$('codigo').textContent, 'K7QM-2XRD');
-  assert.equal(p.$('codigo').getAttribute('aria-label'), 'K 7 Q M 2 X R D');
-  assert.equal(p.$('abrir').getAttribute('href'), 'rensi://grupo?c=K7QM2XRD');
+  assert.equal(p.$('codigo').textContent, 'K7QM-2XRD-9ABC');
+  assert.equal(p.$('codigo').getAttribute('aria-label'), 'K 7 Q M 2 X R D 9 A B C');
+  assert.equal(p.$('abrir').getAttribute('href'), 'rensi://grupo?c=K7QM2XRD9ABC');
   assert.equal(p.$('abrir').textContent, 'Abrir en Rensi');
   assert.match(p.texto('aviso'), /alguien que conoces/);
   assert.match(p.texto('pasos'), /«Mi grupo» y «Unirme con un código»/);
@@ -112,7 +112,7 @@ test('sin invitación: lo dice y no ofrece abrir nada', () => {
 });
 
 test('con algo que no es un código: lo dice, y nada de la dirección llega a la página', () => {
-  for (const hash of ['#K7QM', '#<img src=x onerror=alert(1)>', '#javascript:alert(1)', '#K7QM2XRD&x=<b>']) {
+  for (const hash of ['#K7QM', '#K7QM2XRD', '#<img src=x onerror=alert(1)>', '#javascript:alert(1)', '#K7QM2XRD9ABC&x=<b>']) {
     const p = abrir({ hash });
     assert.equal(p.$('sin-codigo').hidden, false, hash);
     assert.equal(p.$('problema').textContent, T.es.malCodigo);
@@ -122,16 +122,16 @@ test('con algo que no es un código: lo dice, y nada de la dirección llega a la
 });
 
 test('copiar: copia el código como se enseña y lo dice', async () => {
-  const p = abrir({ hash: '#k7qm-2xrd' });
+  const p = abrir({ hash: '#k7qm-2xrd-9abc' });
   p.$('copiar').click();
   await tic();
-  assert.deepEqual(p.estado.copiado, ['K7QM-2XRD']);
+  assert.deepEqual(p.estado.copiado, ['K7QM-2XRD-9ABC']);
   assert.equal(p.$('estado').textContent, T.es.copiado);
 });
 
 test('copiar: si el navegador no deja o no sabe, se dice y hay salida a mano', async () => {
   for (const portapapeles of ['denegado', 'no hay']) {
-    const p = abrir({ hash: '#K7QM2XRD', portapapeles });
+    const p = abrir({ hash: '#K7QM2XRD9ABC', portapapeles });
     p.$('copiar').click();
     await tic();
     assert.equal(p.$('estado').textContent, T.es.noCopia, portapapeles);
@@ -139,10 +139,10 @@ test('copiar: si el navegador no deja o no sabe, se dice y hay salida a mano', a
 });
 
 test('otra invitación en la misma pestaña sustituye a la anterior', () => {
-  const p = abrir({ hash: '#K7QM2XRD' });
-  p.ir('#AAAA-BBBB');
-  assert.equal(p.$('codigo').textContent, 'AAAA-BBBB');
-  assert.equal(p.$('abrir').getAttribute('href'), 'rensi://grupo?c=AAAABBBB');
+  const p = abrir({ hash: '#K7QM2XRD9ABC' });
+  p.ir('#AAAA-BBBB-CCCC');
+  assert.equal(p.$('codigo').textContent, 'AAAA-BBBB-CCCC');
+  assert.equal(p.$('abrir').getAttribute('href'), 'rensi://grupo?c=AAAABBBBCCCC');
   p.ir('#nada');
   assert.equal(p.$('con-codigo').hidden, true);
   assert.equal(p.$('abrir').getAttribute('href'), null);
@@ -150,7 +150,7 @@ test('otra invitación en la misma pestaña sustituye a la anterior', () => {
 
 test('los diez idiomas: todo rotulado, y el árabe de derecha a izquierda', () => {
   for (const idioma of Object.keys(T)) {
-    const p = abrir({ hash: '#K7QM2XRD', idiomas: [idioma] });
+    const p = abrir({ hash: '#K7QM2XRD9ABC', idiomas: [idioma] });
     assert.equal(p.raiz.lang, idioma);
     assert.equal(p.raiz.dir, idioma === 'ar' ? 'rtl' : 'ltr');
     for (const clave of Object.keys(T[idioma])) {
@@ -158,13 +158,13 @@ test('los diez idiomas: todo rotulado, y el árabe de derecha a izquierda', () =
       assert.equal(p.texto(clave), T[idioma][clave], `${idioma}.${clave} no está en la página`);
     }
     // El código se lee igual en todos.
-    assert.equal(p.$('codigo').textContent, 'K7QM-2XRD');
+    assert.equal(p.$('codigo').textContent, 'K7QM-2XRD-9ABC');
   }
   assert.equal(abrir({ idiomas: ['ja-JP'] }).raiz.lang, 'en');
 });
 
 test('dentro de un marco ajeno la página no enseña nada', () => {
-  const p = abrir({ hash: '#K7QM2XRD', enMarco: true });
+  const p = abrir({ hash: '#K7QM2XRD9ABC', enMarco: true });
   assert.equal(p.raiz.hidden, true);
   assert.equal(p.$('codigo').textContent, '');
 });

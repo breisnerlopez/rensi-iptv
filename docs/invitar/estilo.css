@@ -11,8 +11,8 @@ section { background: var(--tarjeta); border: 1px solid var(--linea); border-rad
 section p { margin: 0; }
 .etiqueta { color: var(--tinta2); font-size: 15px; }
 /* El código, siempre de izquierda a derecha y sin partirse por la mitad de un bloque. */
-.codigo { margin: 2px 0 16px; font-size: 40px; line-height: 1.2; font-weight: 700; letter-spacing: .1em; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; text-align: start; white-space: nowrap; }
-@media (max-width: 360px) { .codigo { font-size: 32px; letter-spacing: .06em; } }
+/* Catorce caracteres con los guiones: la letra se ajusta al ancho para que quepa en una línea. */
+.codigo { margin: 2px 0 16px; font-size: clamp(20px, 6.2vw, 40px); line-height: 1.2; font-weight: 700; letter-spacing: .08em; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; text-align: start; white-space: nowrap; }
 .boton { display: block; width: 100%; min-height: 52px; margin: 12px 0 0; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--acento); background: transparent; color: var(--tinta); font: inherit; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
 .boton.principal { background: var(--acento); color: #14100D; margin-top: 0; }
 .boton:focus-visible, a:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }

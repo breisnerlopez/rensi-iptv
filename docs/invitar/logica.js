@@ -10,27 +10,35 @@
 
   // 32 símbolos: sin I, L, O ni U, que se confunden al leerlos en voz alta.
   var ALFABETO = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-  var LARGO = 8;
+  var LARGO = 12;
+  var BLOQUE = 4;
 
   /**
-   * El código que trae el fragmento de la dirección (`#K7QM2XRD`,
-   * `#K7QM-2XRD`), ya en limpio, o null si no hay o no tiene forma de código.
-   * Nunca devuelve nada que no sean ocho símbolos del alfabeto.
+   * El código que trae el fragmento de la dirección (`#K7QM2XRD9ABC`,
+   * `#K7QM-2XRD-9ABC`), ya en limpio, o null si no hay o no tiene forma de
+   * código. Nunca devuelve nada que no sean doce símbolos del alfabeto.
    */
   function leerCodigo(fragmento) {
     if (typeof fragmento !== 'string') return null;
     var s = fragmento.replace(/^#/, '').trim().toUpperCase();
-    // Ocho símbolos y, como mucho, un separador: lo demás no es un código.
-    if (s.length < LARGO || s.length > LARGO + 1) return null;
+    // Los símbolos y, como mucho, un guion entre bloques: lo demás no es un
+    // código.
+    var guiones = LARGO / BLOQUE - 1;
+    if (s.length < LARGO || s.length > LARGO + guiones) return null;
     var limpio = '';
     for (var i = 0; i < s.length; i++) {
       var c = s.charAt(i);
-      if (c === '-') continue;
+      if (c === '-') {
+        // Solo entre bloques completos, y nunca dos seguidos.
+        if (limpio.length === 0 || limpio.length % BLOQUE !== 0 || s.charAt(i - 1) === '-') return null;
+        continue;
+      }
       if (c === 'O') c = '0';
       else if (c === 'I' || c === 'L') c = '1';
       if (ALFABETO.indexOf(c) < 0) return null;
       limpio += c;
     }
+    if (s.charAt(s.length - 1) === '-') return null;
     return limpio.length === LARGO ? limpio : null;
   }
 
@@ -39,9 +47,11 @@
     return typeof fragmento === 'string' && fragmento.replace(/^#/, '').trim() !== '';
   }
 
-  /** «K7QM-2XRD»: como lo enseña la app. */
+  /** «K7QM-2XRD-9ABC»: como lo enseña la app. */
   function formato(codigo) {
-    return codigo.slice(0, 4) + '-' + codigo.slice(4);
+    var bloques = [];
+    for (var i = 0; i < codigo.length; i += BLOQUE) bloques.push(codigo.slice(i, i + BLOQUE));
+    return bloques.join('-');
   }
 
   /** Carácter a carácter, para que un lector de pantalla no lo lea como palabra. */
@@ -66,6 +76,7 @@
 
   return {
     ALFABETO: ALFABETO,
+    LARGO: LARGO,
     leerCodigo: leerCodigo,
     traeAlgo: traeAlgo,
     formato: formato,

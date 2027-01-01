@@ -30,15 +30,15 @@ la salida; en 7–9, se anota y se decide.
    pantalla. *El contador «n de 30» avanza. No se puede pasar de 30.*
 4. OK en «Crear». *Aviso «Grupo creado». Se vuelve a «Mi grupo», ya con el grupo: «Invitar», «Lista del grupo»,
    «Actividad del grupo», «Personas: 1 de 8», «Tú · Lleva el grupo».*
-5. OK en «Invitar». *Código de 8 caracteres en dos bloques, legible desde el sofá (a 3 m, sin levantarse).
+5. OK en «Invitar». *Código de 12 caracteres en tres bloques de cuatro, legible desde el sofá (a 3 m, sin levantarse).
    Debajo, «Caduca en 48 horas» y «Personas: 1 de 8». Si hay página de invitación, un QR.* **Apuntar el código.**
 6. ATRÁS. *Se vuelve a «Mi grupo» con el foco en «Invitar».*
 
 ## 2. Unirse con el teclado de 32 teclas (TV-B, solo mando)
 
 1. «Mi grupo» → «Unirme con un código». *Teclado de 4 filas de 8 teclas, sin I, L, O ni U. El foco está en la
-   primera tecla. Arriba, los ocho huecos del código.*
-2. Escribir el código de TV-A con la cruceta. *Cada pulsación rellena un hueco. Al octavo carácter pasa sola a la
+   primera tecla. Arriba, los doce huecos del código.*
+2. Escribir el código de TV-A con la cruceta. *Cada pulsación rellena un hueco. Al duodécimo carácter pasa sola a la
    pantalla de repaso con el foco en «Unirme».*
 3. ATRÁS. *Vuelve al teclado con el código intacto.* Borrar el último carácter y poner uno equivocado; OK en
    «Unirme». *«Ese código no es correcto…»; vuelve al teclado y el código sigue escrito.* Corregirlo.

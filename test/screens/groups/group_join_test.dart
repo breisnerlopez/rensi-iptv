@@ -32,25 +32,27 @@ void main() {
 
   group('el código en un texto', () {
     test('suelto, con guion, en minúsculas o con letras que se confunden', () {
-      expect(GroupInviteLinks.codeIn('K7QM2XRD'), 'K7QM2XRD');
-      expect(GroupInviteLinks.codeIn(' k7qm-2xrd '), 'K7QM2XRD');
-      expect(GroupInviteLinks.codeIn('KOQM-IXRL'), 'K0QM1XR1');
-      expect(GroupInviteLinks.codeIn('rensi-grupo:K7QM2XRD'), 'K7QM2XRD');
+      expect(GroupInviteLinks.codeIn('K7QM2XRD9ABC'), 'K7QM2XRD9ABC');
+      expect(GroupInviteLinks.codeIn(' k7qm-2xrd-9abc '), 'K7QM2XRD9ABC');
+      expect(GroupInviteLinks.codeIn('KOQM-IXRL-9abc'), 'K0QM1XR19ABC');
+      // El de ocho de antes ya no es un código.
+      expect(GroupInviteLinks.codeIn('K7QM-2XRD'), isNull);
+      expect(GroupInviteLinks.codeIn('rensi-grupo:K7QM2XRD9ABC'), 'K7QM2XRD9ABC');
     });
 
     test('dentro del enlace y del mensaje entero que se compartió', () {
       expect(
-          GroupInviteLinks.codeIn('https://ejemplo.org/grupo/#K7QM2XRD'),
-          'K7QM2XRD');
+          GroupInviteLinks.codeIn('https://ejemplo.org/grupo/#K7QM2XRD9ABC'),
+          'K7QM2XRD9ABC');
       expect(
         GroupInviteLinks.codeIn('Únete a «Casa», mi grupo en Rensi IPTV.\n'
-            'https://ejemplo.org/grupo/#K7QM2XRD\n'
-            'Código: K7QM-2XRD\nCaduca el 12 ene 2027 a las 20:00.'),
-        'K7QM2XRD',
+            'https://ejemplo.org/grupo/#K7QM2XRD9ABC\n'
+            'Código: K7QM-2XRD-9ABC\nCaduca el 12 ene 2027 a las 20:00.'),
+        'K7QM2XRD9ABC',
       );
       expect(
-          GroupInviteLinks.codeIn('Código: K7QM-2XRD (caduca mañana)'),
-          'K7QM2XRD');
+          GroupInviteLinks.codeIn('Código: K7QM-2XRD-9ABC (caduca mañana)'),
+          'K7QM2XRD9ABC');
     });
 
     test('un texto sin código no da ninguno', () {
@@ -62,10 +64,10 @@ void main() {
 
     test('el enlace lleva el código en el fragmento, y solo con https', () {
       const links = GroupInviteLinks('https://ejemplo.org/grupo/');
-      expect('${links.linkFor('K7QM2XRD')}',
-          'https://ejemplo.org/grupo/#K7QM2XRD');
-      expect(const GroupInviteLinks('').linkFor('K7QM2XRD'), isNull);
-      expect(const GroupInviteLinks('http://ejemplo.org/').linkFor('K7QM2XRD'),
+      expect('${links.linkFor('K7QM2XRD9ABC')}',
+          'https://ejemplo.org/grupo/#K7QM2XRD9ABC');
+      expect(const GroupInviteLinks('').linkFor('K7QM2XRD9ABC'), isNull);
+      expect(const GroupInviteLinks('http://ejemplo.org/').linkFor('K7QM2XRD9ABC'),
           isNull);
       expect(const GroupInviteLinks('').available, isFalse);
     });
@@ -79,7 +81,7 @@ void main() {
           tvSurface,
           result: result);
       expect(focused(), 'f:grupo-teclado:0');
-      expect(find.text('0 de 8 caracteres'), findsOneWidget);
+      expect(find.text('0 de 12 caracteres'), findsOneWidget);
       // Las 32 teclas del alfabeto, ni una más: sin O, I, L ni U.
       for (final c in GroupCode.alphabet.split('')) {
         expect(find.byKey(ValueKey('f:grupo-teclado:$c')), findsOneWidget);
@@ -88,9 +90,9 @@ void main() {
         expect(find.byKey(ValueKey('f:grupo-teclado:$c')), findsNothing);
       }
       await typeWithRemote(tester, code.substring(0, 3));
-      expect(find.text('3 de 8 caracteres'), findsOneWidget);
+      expect(find.text('3 de 12 caracteres'), findsOneWidget);
       await typeWithRemote(tester, code.substring(3));
-      // Con el octavo carácter pasa al repaso, con el foco en «Unirme».
+      // Con el último carácter pasa al repaso, con el foco en «Unirme».
       expect(find.text('Vas a unirte con este código:'), findsOneWidget);
       expect(focused(), 'f:grupo-unirse:unirme');
       expect(find.text('Qué ven los demás de ti'), findsOneWidget);
@@ -105,7 +107,7 @@ void main() {
     testWidgets('borrar y vaciar con el mando', (tester) async {
       await show(tester, GroupJoinScreen(service: beto.service), tvSurface);
       await typeWithRemote(tester, 'K7Q');
-      expect(find.text('3 de 8 caracteres'), findsOneWidget);
+      expect(find.text('3 de 12 caracteres'), findsOneWidget);
       // Abajo hasta la fila de «Borrar» y «Vaciar».
       while (!(focused() ?? '').endsWith(':borrar') &&
           !(focused() ?? '').endsWith(':vaciar')) {
@@ -114,23 +116,23 @@ void main() {
       await key(tester, left);
       expect(focused(), 'f:grupo-teclado:borrar');
       await key(tester, ok);
-      expect(find.text('2 de 8 caracteres'), findsOneWidget);
+      expect(find.text('2 de 12 caracteres'), findsOneWidget);
       await key(tester, right);
       expect(focused(), 'f:grupo-teclado:vaciar');
       await key(tester, ok);
-      expect(find.text('0 de 8 caracteres'), findsOneWidget);
+      expect(find.text('0 de 12 caracteres'), findsOneWidget);
       await finish(tester);
     });
 
     testWidgets('código mal escrito: lo dice, vuelve al teclado y no lo borra',
         (tester) async {
-      final wrong = '${code.substring(0, 7)}${code[7] == '2' ? '3' : '2'}';
+      final wrong = '${code.substring(0, 11)}${code[11] == '2' ? '3' : '2'}';
       await show(tester, GroupJoinScreen(service: beto.service), tvSurface);
       await typeWithRemote(tester, wrong);
       await key(tester, ok);
       expect(find.text('Código incorrecto. Revísalo e inténtalo de nuevo.'),
           findsOneWidget);
-      expect(find.text('8 de 8 caracteres'), findsOneWidget);
+      expect(find.text('12 de 12 caracteres'), findsOneWidget);
       expect(beto.service.hasGroup, isFalse);
       expect(focused(), startsWith('f:grupo-teclado:'));
       expect(tester.takeException(), isNull);
@@ -221,7 +223,7 @@ void main() {
       await typeWithRemote(tester, code);
       expect(focused(), 'f:grupo-unirse:unirme');
       await back(tester);
-      expect(find.text('8 de 8 caracteres'), findsOneWidget);
+      expect(find.text('12 de 12 caracteres'), findsOneWidget);
       expect(focused(), startsWith('f:grupo-teclado:'));
       await back(tester);
       expect(find.text('abrir'), findsOneWidget);
@@ -239,10 +241,10 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyU, character: 'u');
       await tester.sendKeyEvent(LogicalKeyboardKey.keyK, character: 'k');
       await settle(tester);
-      expect(find.text('3 de 8 caracteres'), findsOneWidget);
+      expect(find.text('3 de 12 caracteres'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
       await settle(tester);
-      expect(find.text('2 de 8 caracteres'), findsOneWidget);
+      expect(find.text('2 de 12 caracteres'), findsOneWidget);
       await finish(tester);
     });
 
@@ -377,7 +379,7 @@ void main() {
       );
       await tapKey(tester, 'f:grupo-unirse:pegar');
       expect(find.text(GroupCode.format(code)), findsOneWidget);
-      expect(find.text('8 de 8 caracteres'), findsOneWidget);
+      expect(find.text('12 de 12 caracteres'), findsOneWidget);
       await tapKey(tester, 'f:grupo-unirse:unirme');
       expect(beto.service.hasGroup, isTrue);
       await finish(tester);
@@ -398,13 +400,13 @@ void main() {
     });
 
     testWidgets('escrito a mano: mayúsculas, guion y letras que se confunden; '
-        '«Unirme» solo con los ocho', (tester) async {
+        '«Unirme» solo con los doce', (tester) async {
       await show(tester, GroupJoinScreen(service: beto.service), phoneSurface);
       final field = find.byKey(const ValueKey('f:grupo-unirse:codigo'));
       await tester.enterText(field, 'koqm');
       await settle(tester);
       expect(find.text('K0QM'), findsOneWidget);
-      expect(find.text('4 de 8 caracteres'), findsOneWidget);
+      expect(find.text('4 de 12 caracteres'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('f:grupo-unirse:unirme')),
           warnIfMissed: false);
       await settle(tester);
@@ -421,12 +423,12 @@ void main() {
         'perder lo escrito', (tester) async {
       await show(
           tester,
-          GroupJoinScreen(service: beto.service, initialCode: 'ZZZZ2222'),
+          GroupJoinScreen(service: beto.service, initialCode: 'ZZZZ2222ZZZZ'),
           phoneSurface);
       await tapKey(tester, 'f:grupo-unirse:unirme');
       expect(find.text('Código incorrecto. Revísalo e inténtalo de nuevo.'),
           findsOneWidget);
-      expect(find.text('ZZZZ-2222'), findsOneWidget);
+      expect(find.text('ZZZZ-2222-ZZZZ'), findsOneWidget);
       world.clock.advance(const Duration(hours: 49));
       await tester.enterText(
           find.byKey(const ValueKey('f:grupo-unirse:codigo')), code);

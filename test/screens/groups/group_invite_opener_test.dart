@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/screens/groups/group_home_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_invite_opener.dart';
 import 'package:rensi_iptv/screens/groups/group_join_screen.dart';
+import 'package:rensi_iptv/services/groups/group_crypto.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 
 import 'group_screen_support.dart';
@@ -102,7 +103,7 @@ void main() {
     await GroupInviteOpener.start();
     await settle(tester);
     expect(find.byType(GroupHomeScreen), findsNothing);
-    await arrive(tester, '${code.substring(0, 4)}-${code.substring(4)}');
+    await arrive(tester, GroupCode.format(code));
     expect(find.byType(GroupJoinScreen), findsOneWidget);
     await back(tester);
     await back(tester);
@@ -116,7 +117,7 @@ void main() {
   testWidgets('lo que no es un código no abre nada', (tester) async {
     await app(tester, phoneSurface);
     await GroupInviteOpener.start();
-    for (final bad in ['', 'K7QM', 'UUUUUUUU', 'K7QM2XRD9', '<b>x</b>']) {
+    for (final bad in ['', 'K7QM', 'UUUUUUUUUUUU', 'K7QM2XRD', 'K7QM2XRD9ABCD', '<b>x</b>']) {
       await arrive(tester, bad);
       expect(find.byType(GroupHomeScreen), findsNothing, reason: bad);
     }
@@ -141,7 +142,7 @@ void main() {
     await beto.service.join(code: code, nick: 'Beto');
     await app(tester, phoneSurface);
     await GroupInviteOpener.start();
-    await arrive(tester, 'K7QM2XRD');
+    await arrive(tester, 'K7QM2XRD9ABC');
     expect(find.byType(GroupHomeScreen), findsOneWidget);
     expect(find.byType(GroupJoinScreen), findsNothing);
     await finish(tester);

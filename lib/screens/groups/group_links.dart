@@ -29,11 +29,19 @@ class GroupInviteLinks {
   /// El código que hay en [text]: un código suelto (con o sin guion), lo que
   /// lleva un QR, un enlace de invitación o el mensaje entero que se
   /// compartió. Null si no hay ninguno.
+  /// Bloques de cuatro que tiene un código.
+  static const _groups = GroupCode.length ~/ 4;
+
+  /// Un código escrito a mano: sus bloques, con un espacio o un guion entre
+  /// ellos o sin nada.
+  static final _loose =
+      List.filled(_groups, '[0-9A-Za-z]{4}').join('[ -]?');
+
   static String? codeIn(String text) {
-    // Entero solo si tiene forma de código: «la compra» también son ocho
+    // Entero solo si tiene forma de código: «la compra» también son
     // letras del alfabeto, y no es una invitación.
     final trimmed = text.trim();
-    if (RegExp(r'^[0-9A-Za-z]{4}[ -]?[0-9A-Za-z]{4}$').hasMatch(trimmed) ||
+    if (RegExp('^$_loose\$').hasMatch(trimmed) ||
         trimmed.toLowerCase().startsWith(GroupCode.qrPrefix)) {
       final whole = GroupCode.parse(trimmed);
       if (whole != null) return whole;
@@ -45,24 +53,27 @@ class GroupInviteLinks {
       if (code != null) return code;
     }
     final prefixed = RegExp(
-      '${RegExp.escape(GroupCode.qrPrefix)}([0-9A-Za-z-]{8,9})',
+      '${RegExp.escape(GroupCode.qrPrefix)}'
+      '([0-9A-Za-z-]{${GroupCode.length},${GroupCode.length + _groups - 1}})',
       caseSensitive: false,
     ).firstMatch(text);
     if (prefixed != null) {
       final code = GroupCode.parse(prefixed.group(1)!);
       if (code != null) return code;
     }
-    // Un código escrito como se enseña, en mayúsculas: XXXX-XXXX, o los ocho
-    // seguidos. Ni una palabra cualquiera de ocho letras ni un trozo de una
+    // Un código escrito como se enseña, en mayúsculas: XXXX-XXXX-XXXX, o todo
+    // seguido. Ni una palabra cualquiera ni un trozo de una
     // dirección («…/otra-cosa») cuentan.
-    for (final m in RegExp(
-            r'(?<![0-9A-Za-z/.-])([0-9A-Z]{4})-([0-9A-Z]{4})(?![0-9A-Za-z-])')
+    for (final m in RegExp('(?<![0-9A-Za-z/.-])'
+            '${List.filled(_groups, '[0-9A-Z]{4}').join('-')}'
+            '(?![0-9A-Za-z-])')
         .allMatches(text)) {
-      final code = GroupCode.parse('${m.group(1)}${m.group(2)}');
+      final code = GroupCode.parse(m.group(0)!);
       if (code != null) return code;
     }
     for (final m
-        in RegExp(r'(?<![0-9A-Za-z])[0-9A-Z]{8}(?![0-9A-Za-z])').allMatches(text)) {
+        in RegExp('(?<![0-9A-Za-z])[0-9A-Z]{${GroupCode.length}}(?![0-9A-Za-z])')
+            .allMatches(text)) {
       final code = GroupCode.parse(m.group(0)!);
       if (code != null && RegExp(r'\d').hasMatch(code)) return code;
     }

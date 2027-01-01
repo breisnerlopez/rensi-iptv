@@ -15,21 +15,23 @@ test('el alfabeto es el de la app', () => {
   const dart = fs.readFileSync(new URL('lib/services/groups/group_crypto.dart', raiz), 'utf8');
   assert.ok(dart.includes(`'${L.ALFABETO}'`), 'GroupCode.alphabet ha cambiado');
   assert.equal(L.ALFABETO.length, 32);
+  assert.ok(dart.includes(`static const length = ${L.LARGO};`), 'GroupCode.length ha cambiado');
 });
 
 test('código: tal cual, con guion, en minúsculas y con las letras dudosas', () => {
-  assert.equal(L.leerCodigo('#K7QM2XRD'), 'K7QM2XRD');
-  assert.equal(L.leerCodigo('#K7QM-2XRD'), 'K7QM2XRD');
-  assert.equal(L.leerCodigo('#k7qm-2xrd'), 'K7QM2XRD');
-  assert.equal(L.leerCodigo('K7QM2XRD'), 'K7QM2XRD');
+  assert.equal(L.leerCodigo('#K7QM2XRD9ABC'), 'K7QM2XRD9ABC');
+  assert.equal(L.leerCodigo('#K7QM-2XRD-9ABC'), 'K7QM2XRD9ABC');
+  assert.equal(L.leerCodigo('#k7qm-2xrd-9abc'), 'K7QM2XRD9ABC');
+  assert.equal(L.leerCodigo('K7QM2XRD9ABC'), 'K7QM2XRD9ABC');
   // O es 0; I y L son 1: como en la app.
-  assert.equal(L.leerCodigo('#OIL0-AAAA'), '0110AAAA');
+  assert.equal(L.leerCodigo('#OIL0-AAAA-bbbb'), '0110AAAABBBB');
 });
 
 test('código: lo que no tiene forma de código se ignora', () => {
   for (const malo of [
-    '', '#', undefined, null, 42, '#K7QM2XR', '#K7QM2XRDD', '#K7QM--2XRD', '#K7QM 2XRD',
-    '#UUUUUUUU', '#K7QM2XR!', '#<script>', '#"onload="x', '#c=K7QM2XRD', '#K7QM2XRD&x=1',
+    '', '#', undefined, null, 42, '#K7QM2XRD', '#K7QM-2XRD', '#K7QM2XRD9AB', '#K7QM2XRD9ABCD', '#K7QM--2XRD9ABC',
+    '#K7QM 2XRD 9ABC', '#K7-QM2XRD9ABC', '#-K7QM2XRD9ABC', '#K7QM2XRD9ABC-', '#K7QM-2XRD-9ABC-',
+    '#UUUUUUUUUUUU', '#K7QM2XRD9AB!', '#<script>', '#"onload="x', '#c=K7QM2XRD9ABC', '#K7QM2XRD9ABC&x=1',
     '#%4B7QM2XRD', '#javascript:alert(1)', '#' + 'A'.repeat(5000),
   ]) {
     assert.equal(L.leerCodigo(malo), null, String(malo).slice(0, 30));
@@ -37,12 +39,12 @@ test('código: lo que no tiene forma de código se ignora', () => {
 });
 
 test('lo que sale solo lleva símbolos del alfabeto', () => {
-  for (const f of ['#K7QM2XRD', '#oil0-aaaa', '#zzzz-zzzz']) {
+  for (const f of ['#K7QM2XRD9ABC', '#oil0-aaaa-bbbb', '#zzzz-zzzz-zzzz']) {
     const c = L.leerCodigo(f);
-    assert.match(c, /^[0-9A-HJKMNP-TV-Z]{8}$/);
+    assert.match(c, /^[0-9A-HJKMNP-TV-Z]{12}$/);
     assert.equal(L.enlaceApp(c), `rensi://grupo?c=${c}`);
-    assert.equal(L.formato(c), `${c.slice(0, 4)}-${c.slice(4)}`);
-    assert.equal(L.deletreado(c).split(' ').length, 8);
+    assert.equal(L.formato(c), `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`);
+    assert.equal(L.deletreado(c).split(' ').length, 12);
   }
 });
 

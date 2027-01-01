@@ -339,10 +339,11 @@ class GroupNotice extends StatelessWidget {
   }
 }
 
-/// El código de invitación, lo más grande de la pantalla: dos bloques de
+/// El código de invitación, lo más grande de la pantalla: bloques de
 /// cuatro, siempre de izquierda a derecha y leído carácter a carácter.
 ///
-/// Con menos de ocho caracteres enseña los huecos que faltan.
+/// Incompleto, enseña los huecos que faltan. Si no cabe a su tamaño (un
+/// teléfono estrecho), se encoge entero.
 class GroupCodeView extends StatelessWidget {
   const GroupCodeView(this.code, {super.key, this.size, this.live = false});
 
@@ -408,9 +409,10 @@ class GroupCodeView extends StatelessWidget {
             // dejaría de caber entero.
             child: MediaQuery.withNoTextScaling(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                for (var i = 0; i < 4; i++) cell(i),
-                SizedBox(width: font * 0.45),
-                for (var i = 4; i < 8; i++) cell(i),
+                for (var i = 0; i < GroupCode.length; i++) ...[
+                  if (i > 0 && i % 4 == 0) SizedBox(width: font * 0.45),
+                  cell(i),
+                ],
               ]),
             ),
           ),

@@ -215,7 +215,7 @@ void main() {
           dora.net.fail = GroupError.quota;
           await show(
               tester,
-              GroupJoinScreen(service: dora.service, initialCode: 'K7QM2XRD'),
+              GroupJoinScreen(service: dora.service, initialCode: 'K7QM2XRD9ABC'),
               surface,
               locale: locale,
               textScale: 1.3);
