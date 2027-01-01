@@ -1,0 +1,76 @@
+diff --git a/libavcodec/mediacodecdec.c b/libavcodec/mediacodecdec.c
+index 2146490..3872dce 100644
+--- a/libavcodec/mediacodecdec.c
++++ b/libavcodec/mediacodecdec.c
+@@ -27,6 +27,7 @@
+ 
+ #include "libavutil/avassert.h"
+ #include "libavutil/common.h"
++#include "libavutil/avstring.h"
+ #include "libavutil/opt.h"
+ #include "libavutil/intreadwrite.h"
+ #include "libavutil/pixfmt.h"
+@@ -56,8 +57,44 @@ typedef struct MediaCodecH264DecContext {
+     int amlogic_mpeg2_api23_workaround;
+ 
+     int use_ndk_codec;
++
++    // Rensi: el formato dice la cadencia del vídeo, y lo que se le añada.
++    int rensi_cadencia;
++    char *rensi_formato;
+ } MediaCodecH264DecContext;
+ 
++/* Claves de más para el formato: "clave:valor+clave:valor". Con punto, número
++ * con decimales; sin él, entero. «ancho», «alto» y «cadencia» son los del vídeo. */
++static void rensi_formato(AVCodecContext *avctx, FFAMediaFormat *format)
++{
++    MediaCodecH264DecContext *s = avctx->priv_data;
++    char *copia, *par, *resto = NULL;
++
++    if (s->rensi_cadencia && avctx->framerate.num > 0 && avctx->framerate.den > 0)
++        ff_AMediaFormat_setFloat(format, "frame-rate", av_q2d(avctx->framerate));
++    if (!s->rensi_formato || !(copia = av_strdup(s->rensi_formato)))
++        return;
++    for (par = av_strtok(copia, "+", &resto); par;
++         par = av_strtok(NULL, "+", &resto)) {
++        char *valor = strchr(par, ':');
++        if (!valor || valor == par)
++            continue;
++        *valor++ = 0;
++        if (!strcmp(valor, "ancho"))
++            ff_AMediaFormat_setInt32(format, par, avctx->width);
++        else if (!strcmp(valor, "alto"))
++            ff_AMediaFormat_setInt32(format, par, avctx->height);
++        else if (!strcmp(valor, "cadencia")) {
++            if (avctx->framerate.num > 0 && avctx->framerate.den > 0)
++                ff_AMediaFormat_setFloat(format, par, av_q2d(avctx->framerate));
++        } else if (strchr(valor, '.'))
++            ff_AMediaFormat_setFloat(format, par, strtod(valor, NULL));
++        else
++            ff_AMediaFormat_setInt32(format, par, strtol(valor, NULL, 10));
++    }
++    av_free(copia);
++}
++
+ static av_cold int mediacodec_decode_close(AVCodecContext *avctx)
+ {
+     MediaCodecH264DecContext *s = avctx->priv_data;
+@@ -394,6 +431,7 @@ static av_cold int mediacodec_decode_init(AVCodecContext *avctx)
+     ff_AMediaFormat_setString(format, "mime", codec_mime);
+     ff_AMediaFormat_setInt32(format, "width", avctx->width);
+     ff_AMediaFormat_setInt32(format, "height", avctx->height);
++    rensi_formato(avctx, format);
+ 
+     s->ctx = av_mallocz(sizeof(*s->ctx));
+     if (!s->ctx) {
+@@ -552,6 +590,10 @@ static const AVOption ff_mediacodec_vdec_options[] = {
+                      OFFSET(delay_flush), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD },
+     { "ndk_codec", "Use MediaCodec from NDK",
+                    OFFSET(use_ndk_codec), AV_OPT_TYPE_BOOL, {.i64 = -1}, -1, 1, VD },
++    { "rensi_cadencia", "Rensi: el formato lleva la cadencia del vídeo (frame-rate)",
++                   OFFSET(rensi_cadencia), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD },
++    { "rensi_formato", "Rensi: claves de más para el formato, clave:valor+clave:valor",
++                   OFFSET(rensi_formato), AV_OPT_TYPE_STRING, {.str = NULL}, 0, 0, VD },
+     { NULL }
+ };
+ 

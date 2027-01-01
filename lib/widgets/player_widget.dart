@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/interlaced_marks.dart';
 import 'package:rensi_iptv/playback/live_reconnect.dart';
+import 'package:rensi_iptv/playback/output_trials.dart';
 import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
@@ -5051,6 +5052,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         if (await InterlacedMarks.optionFor(live: isLive) case final bsf?) {
           set('vd-lavc-bsf', bsf);
         }
+        (await OutputTrials.properties(live: isLive)).forEach(set);
         await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.

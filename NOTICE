@@ -34,10 +34,14 @@ repository at the tag of the release:
   - ffmpeg.txt: extra FFmpeg components (PGS decoder, DVB and DVD subtitle parsers,
     MPEG-TS muxer);
   - parches/rensi_vd_bsf.patch: mpv can put FFmpeg bitstream filters in front of
-    the video decoder (option vd-lavc-bsf);
+    the video decoder (option vd-lavc-bsf) and tells hardware decoders the frame rate;
   - parches/ffmpeg_h264_rensi_campos.patch and ffmpeg/h264_rensi_campos_bsf.c: a new
     FFmpeg bitstream filter (LGPL-2.1-or-later, like FFmpeg) that makes the
     interlaced marking of an H.264 channel the same in every picture;
+  - parches/ffmpeg_mediacodec_formato.patch: the MediaCodec decoders can add the
+    frame rate and other keys to their format (LGPL-2.1-or-later);
+  - parches/rensi_z_salida_hora.patch: mpv can hand each picture to the Android
+    surface with its presentation time (option mediacodec-embed-timed);
   - parches/receta.patch: changes to the build scripts.
 tool/motor/compilar.sh rebuilds that exact file. The complete source code is attached
 to every release that carries it (tool/motor/fuentes.sh).

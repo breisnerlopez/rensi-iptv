@@ -122,6 +122,22 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     el canal siguiente. Con la libmpv de media_kit no hay filtro ni aviso, y la app va como antes.
     Ojo: el registro de FFmpeg (`av_log`) solo llega a la primera instancia de mpv del proceso (`common/av_log.c`,
     `log_mpv_instance`); por eso el filtro deja su informe en una opción y es mpv quien lo escribe (`vd`).
+    **Medido en la TV de 65 (086):** el canal que falla es de campos sueltos, uniforme (`est_cambia=0`, `sin_sei=0`,
+    `sin_pts=0`); ningún reinicio coincide con un cambio en el flujo, y ni `marca`, ni `quita`, ni `junta` lo evitan.
+    Lo que cambia es cómo lo ve el decodificador o la salida. Para eso hay otras dos órdenes, apagadas de fábrica
+    (`lib/playback/output_trials.dart`), que también valen desde el canal siguiente:
+
+    | Orden QA | Qué hace |
+    |---|---|
+    | `set-pref?k=qa_formato&v=cadencia` | el formato de MediaCodec lleva `frame-rate` (FFmpeg no lo pone y el decodificador adivina la cadencia) |
+    | `set-pref?k=qa_formato&v=media3` | además `priority=0`, `max-width`, `max-height` y `operating-rate`, como Media3 |
+    | `set-pref?k=qa_salida_hora&v=si` | cada fotograma va a la superficie con su hora (`mediacodec-embed-timed`), no «cuanto antes» |
+
+    Con cualquier otro valor (`off`, `no`) se apagan. `Surface.setFrameRate` ya se hace siempre (`VideoPlaneView.kt`).
+    Cómo medir, en un tramo con reinicios y alternando para no confundir rachas, 2 min cada una:
+    `mira` → `qa_formato=cadencia` → `mira` → `qa_formato=media3` → `mira` → `qa_salida_hora=si` → `mira` → las dos
+    juntas. En cada tanda: nº de `ForceP is not supported, Queue interlace = 0` y de `internalSetMute 1 "legacy pq…"`,
+    y en `logcat` la línea de `CCodec` con el formato configurado, para comprobar que `frame-rate` llega.
     Sin aparato: `tool/motor/muestra_entrelazado.py`, `tool/motor/prueba_campos.sh` y
     `test/integration/interlaced_marks_libmpv_test.dart`.
 

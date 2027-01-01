@@ -1,5 +1,5 @@
 diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
-index 74d0b3c94d..45c76a30eb 100644
+index 74d0b3c94d..007f67f141 100644
 --- a/video/decode/vd_lavc.c
 +++ b/video/decode/vd_lavc.c
 @@ -23,6 +23,7 @@
@@ -48,7 +48,18 @@ index 74d0b3c94d..45c76a30eb 100644
      bool use_hwdec;
      struct hwdec_info hwdec; // valid only if use_hwdec==true
      bstr *attempted_hwdecs;
-@@ -824,6 +835,8 @@ static void init_avctx(struct mp_filter *vd)
+@@ -810,6 +821,10 @@ static void init_avctx(struct mp_filter *vd)
+     }
+ #endif
+ 
++    // Rensi: quien decodifica por hardware puede querer saber la cadencia.
++    if (ctx->use_hwdec && c->fps > 0 && c->fps < 1000)
++        avctx->framerate = av_d2q(c->fps, 1000000);
++
+     mp_set_avopts(vd->log, avctx, lavc_param->avopts);
+ 
+     // Do this after the above avopt handling in case it changes values
+@@ -824,6 +839,8 @@ static void init_avctx(struct mp_filter *vd)
      if (avcodec_open2(avctx, lavc_codec, NULL) < 0)
          goto error;
  
@@ -57,7 +68,7 @@ index 74d0b3c94d..45c76a30eb 100644
      // Sometimes, the first packet contains information required for correct
      // decoding of the rest of the stream. The only currently known case is the
      // x264 build number (encoded in a SEI element), needed to enable a
-@@ -843,10 +856,106 @@ error:
+@@ -843,10 +860,106 @@ error:
      uninit_avctx(vd);
  }
  
@@ -164,7 +175,7 @@ index 74d0b3c94d..45c76a30eb 100644
      if (ctx->avctx && avcodec_is_open(ctx->avctx))
          avcodec_flush_buffers(ctx->avctx);
      ctx->flushing = false;
-@@ -879,6 +988,8 @@ static void uninit_avctx(struct mp_filter *vd)
+@@ -879,6 +992,8 @@ static void uninit_avctx(struct mp_filter *vd)
      flush_all(vd);
      av_frame_free(&ctx->pic);
      mp_free_av_packet(&ctx->avpkt);
@@ -173,7 +184,7 @@ index 74d0b3c94d..45c76a30eb 100644
      av_buffer_unref(&ctx->cached_hw_frames_ctx);
  
      avcodec_free_context(&ctx->avctx);
-@@ -1148,8 +1259,27 @@ static int send_packet(struct mp_filter *vd, struct demux_packet *pkt)
+@@ -1148,8 +1263,27 @@ static int send_packet(struct mp_filter *vd, struct demux_packet *pkt)
  
      mp_set_av_packet(ctx->avpkt, pkt, &ctx->codec_timebase);
  

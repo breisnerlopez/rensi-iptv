@@ -1,0 +1,71 @@
+--- a/video/out/vo_mediacodec_embed.c
++++ b/video/out/vo_mediacodec_embed.c
+@@ -19,7 +19,11 @@
+ #include <libavutil/hwcontext.h>
+ #include <libavutil/hwcontext_mediacodec.h>
+ 
++#include <time.h>
++
+ #include "common/common.h"
++#include "options/m_option.h"
++#include "osdep/timer.h"
+ #include "sub/rensi_export.h"
+ #include "vo.h"
+ #include "video/mp_image.h"
+@@ -28,6 +32,10 @@
+ struct priv {
+     struct mp_image *next_image;
+     struct mp_hwdec_ctx hwctx;
++    // Rensi (--mediacodec-embed-timed): el fotograma se entrega a la superficie con
++    // la hora a la que debe verse, en vez de «cuanto antes».
++    bool timed;
++    int64_t next_pts; // hora de mpv del fotograma que espera, en µs; 0 si no se sabe
+ };
+ 
+ static AVBufferRef *create_mediacodec_device_ref(struct vo *vo)
+@@ -73,7 +81,18 @@
+         return;
+ 
+     AVMediaCodecBuffer *buffer = (AVMediaCodecBuffer *)p->next_image->planes[3];
+-    av_mediacodec_release_buffer(buffer, 1);
++    if (p->timed) {
++        // La hora de la superficie es la de System.nanoTime(): CLOCK_MONOTONIC.
++        struct timespec ts;
++        clock_gettime(CLOCK_MONOTONIC, &ts);
++        int64_t now = ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
++        int64_t late = p->next_pts > 0 ? p->next_pts - mp_time_us() : 0;
++        // Nunca en el pasado, ni más allá de medio segundo.
++        late = MPCLAMP(late, 0, 500000);
++        av_mediacodec_render_buffer_at_time(buffer, now + late * 1000);
++    } else {
++        av_mediacodec_release_buffer(buffer, 1);
++    }
+     mp_image_unrefp(&p->next_image);
+ }
+ 
+@@ -88,6 +107,7 @@
+ 
+     talloc_free(p->next_image);
+     p->next_image = mpi;
++    p->next_pts = frame->pts;
+ }
+ 
+ static int query_format(struct vo *vo, int format)
+@@ -114,6 +134,7 @@
+     av_buffer_unref(&p->hwctx.av_device_ref);
+ }
+ 
++#define OPT_BASE_STRUCT struct priv
+ const struct vo_driver video_out_mediacodec_embed = {
+     .description = "Android (Embedded MediaCodec Surface)",
+     .name = "mediacodec_embed",
+@@ -126,4 +147,9 @@
+     .reconfig = reconfig,
+     .uninit = uninit,
+     .priv_size = sizeof(struct priv),
++    .options = (const struct m_option[]) {
++        {"timed", OPT_BOOL(timed)},
++        {0},
++    },
++    .options_prefix = "mediacodec-embed",
+ };
