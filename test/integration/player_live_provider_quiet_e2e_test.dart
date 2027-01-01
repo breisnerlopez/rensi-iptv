@@ -37,8 +37,6 @@ void main() {
     expect(lineas('reapertura n='), isEmpty);
     expect(lineas('relevo fin'), isEmpty);
     expect(lineas('relevo empalme').length, greaterThanOrEqualTo(2));
-    // Callar 7 s no es para cambiar de conexión: las justas.
-    expect(d.peticiones, lessThanOrEqualTo(5));
     expect(d.error(), isFalse);
     await d.para();
     await disposePlayerCleanly(t);

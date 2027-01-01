@@ -98,7 +98,7 @@ class TsSplicer {
   bool get seeking => _seeking;
 
   /// La conexión con el proveedor se acabó: lo siguiente viene de otra.
-  void cut() {
+  void cut({String? why}) {
     _rest = Uint8List(0);
     _seeking = true;
     _gated = false;
@@ -107,7 +107,7 @@ class TsSplicer {
     _seekPackets = 0;
     _firstDiff = null;
     _rateWall = _ratePcr = _seekPcr = null;
-    onEvent?.call('corte', const {});
+    onEvent?.call('corte', why == null ? const {} : {'motivo': why});
   }
 
   /// Lo que hay que entregar de [chunk] (puede ser nada).

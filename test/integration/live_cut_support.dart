@@ -225,6 +225,10 @@ class Proveedor extends DirectoDePrueba {
   Proveedor(super.tester,
       {this.corte = 8, this.rafaga = 10, this.ritmo, this.calla = 0});
 
+  /// La primera conexión, a los [enmudece] s, deja de mandar y se queda
+  /// abierta 20 s (o hasta que la cierren).
+  int enmudece = 0;
+
   /// Al reconectar, tras mandar la ráfaga se queda [calla] s sin mandar nada
   /// (con la conexión abierta) antes de seguir.
   final int calla;
@@ -262,8 +266,18 @@ class Proveedor extends DirectoDePrueba {
     r.response.persistentConnection = false;
     final s = await r.response.detachSocket();
     var fuera = false;
-    s.listen((_) {}, onDone: () => fuera = true, onError: (_) => fuera = true);
+    // Se descuenta en cuanto el otro lado cierra, no cuando este bucle se
+    // entera: si no, un cierre y una apertura seguidos parecen dos a la vez.
+    var contada = true;
+    void sale() {
+      fuera = true;
+      if (contada) aLaVez--;
+      contada = false;
+    }
+
+    s.listen((_) {}, onDone: sale, onError: (_) => sale());
     var callado = false;
+    final primera = peticiones == 1;
     final abierta = Stopwatch()..start();
     // Empieza en lo que se emitía hace [rafaga] s.
     var enviado = byte(_reloj.elapsedMilliseconds);
@@ -279,18 +293,26 @@ class Proveedor extends DirectoDePrueba {
           enviado = hasta;
           await s.flush();
         }
-        if (calla > 0 && !callado && peticiones > 1) {
+        final muda = enmudece > 0 &&
+            primera &&
+            abierta.elapsed.inSeconds >= enmudece;
+        if (!callado && (muda || (calla > 0 && !primera))) {
           callado = true;
           silencios++;
-          await Zone.root
-              .run(() => Future<void>.delayed(Duration(seconds: calla)));
+          final mudo = Stopwatch()..start();
+          while (mudo.elapsed.inSeconds < (muda ? 20 : calla) && !fuera) {
+            await Zone.root.run(() =>
+                Future<void>.delayed(const Duration(milliseconds: 50)));
+          }
+          if (muda) break;
         }
         await Zone.root.run(
             () => Future<void>.delayed(const Duration(milliseconds: 100)));
       }
     } catch (_) {
     } finally {
-      aLaVez--;
+      if (contada) aLaVez--;
+      contada = false;
       s.destroy();
     }
   }
