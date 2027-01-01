@@ -638,11 +638,68 @@ void main() {
       expect(find.text('Desde el inicio'), findsNothing);
       await key(t, kDown, times: 2);
       await key(t, kOk);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Cancelar'), findsOneWidget);
       await key(t, kOk);
       expect(log, isEmpty, reason: 'el foco nace en Cancelar');
       await _still(t);
       expect(focusedKey(), 'f:home:continue:perdida');
+      await _close(t);
+    });
+  });
+
+  group('«Quitar del historial» pregunta, y se contesta con la cruceta', () {
+    bool focused(WidgetTester t, String label) =>
+        Focus.of(t.element(find.text(label))).hasPrimaryFocus;
+
+    Future<List<String>> ask(WidgetTester t) async {
+      final log = <String>[];
+      DiscoveryService.instance = _Discovery(const []);
+      await pumpAt(t, _home(watching: [_watch('perdida')], log: log), tv960);
+      await _still(t);
+      await t.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await _still(t);
+      await key(t, kDown, times: 2);
+      await key(t, kOk);
+      await _still(t);
+      expect(find.text('Eliminar'), findsOneWidget);
+      expect(focused(t, 'Cancelar'), isTrue, reason: 'nace en la acción segura');
+      return log;
+    }
+
+    testWidgets('la cruceta llega a «Eliminar» y vuelve, sin salirse; ATRÁS '
+        'cierra', (t) async {
+      final log = await ask(t);
+      await key(t, kRight);
+      expect(focused(t, 'Eliminar'), isTrue, reason: 'DERECHA');
+      await key(t, kRight);
+      expect(focused(t, 'Eliminar'), isTrue, reason: 'sin vuelta circular');
+      for (final arrow in [kUp, kDown]) {
+        await key(t, arrow);
+        expect(focused(t, 'Eliminar'), isTrue, reason: arrow.keyLabel);
+      }
+      await key(t, kLeft);
+      expect(focused(t, 'Cancelar'), isTrue, reason: 'IZQUIERDA');
+      for (final arrow in [kLeft, kUp, kDown]) {
+        await key(t, arrow);
+        expect(focused(t, 'Cancelar'), isTrue, reason: arrow.keyLabel);
+      }
+      expect(log, isEmpty);
+      await key(t, kRight);
+      await androidBack(t);
+      await _still(t);
+      expect(find.text('Eliminar'), findsNothing, reason: 'ATRÁS cierra');
+      expect(log, isEmpty, reason: 'ATRÁS no quita');
+      expect(focusedKey(), 'f:home:continue:perdida');
+      await _close(t);
+    });
+
+    testWidgets('DERECHA y OK la quita', (t) async {
+      final log = await ask(t);
+      await key(t, kRight);
+      await key(t, kOk);
+      await _still(t);
+      expect(find.text('Eliminar'), findsNothing);
+      expect(log, ['remove perdida']);
       await _close(t);
     });
   });

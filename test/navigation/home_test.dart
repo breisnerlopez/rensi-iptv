@@ -322,7 +322,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Quitar del historial'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+      await tester.tap(find.text('Eliminar'));
       await tester.pumpAndSettle();
       expect(find.text('Seguir viendo'), findsNothing);
       expect(focusedKey(), 'f:home:vod:0-0');
@@ -448,7 +448,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Quitar del historial'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Cancelar'), findsOneWidget);
       expect(resumed, ['h4']);
       await tester.tap(find.text('Eliminar'));
       await tester.pumpAndSettle();

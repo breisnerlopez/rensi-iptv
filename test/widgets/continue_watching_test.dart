@@ -112,7 +112,7 @@ void main() {
 
     expect(removed, isNull,
         reason: 'no se puede borrar nada antes de confirmar');
-    await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+    await tester.tap(find.text('Eliminar'));
     await tester.pumpAndSettle();
 
     // Dos entradas otra vez: con una sola, "devolvió la que se pulsó" y
