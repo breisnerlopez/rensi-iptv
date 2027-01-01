@@ -109,12 +109,56 @@ void main() {
     await b.avanza(_s * 2);
     expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
     expect(PlayerState.currentContent!.id, episodios()[1].id);
-    // Otra vez en el mismo sitio: es que el archivo acaba ahí.
+    // Otra vez en el mismo sitio, nada más volver: tampoco pasa. El archivo
+    // acaba ahí: se dice y se queda en el episodio, como una película.
+    b.motor.ordenes.clear();
+    b.motor.avanzaSolo(2);
+    await b.avanza(_s * 20);
+    expect(b.motor.ordenes, ['stop']);
+    expect(PlayerState.currentContent!.id, episodios()[1].id);
+    expect(find.textContaining('Se cortó antes del final'), findsOneWidget);
+  });
+
+  testReproductor('cortes seguidos en sitios distintos: siempre el mismo episodio',
+      (b) async {
+    await serieReproduciendo(b);
+    for (final seg in [600, 700, 800]) {
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2);
+      await b.avanza(_s * 9);
+      expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @${seg}s']);
+      expect(PlayerState.currentContent!.id, episodios()[1].id);
+      b.motor.emitePosicion(Duration(seconds: seg + 100));
+      await b.avanza(_s);
+    }
+  });
+
+  testReproductor('el final de verdad sí pasa al siguiente', (b) async {
+    await serieReproduciendo(b);
+    b.motor.ordenes.clear();
+    b.motor.terminaYSigue(2);
+    await b.avanza(_s * 2);
+    expect(b.motor.ordenes, isEmpty);
+    expect(PlayerState.currentContent!.id, episodios()[2].id);
+  });
+
+  testReproductor(
+      'la duración del episodio anterior no cuenta para el siguiente',
+      (b) async {
+    final e = episodios();
+    await b.reproduce(e[0], cola: e);
+    // El segundo no dice cuánto dura y acaba de verdad a los 20 min.
+    b.motor.duracion = Duration.zero;
+    b.motor.terminaYSigue(1);
+    await b.avanza(_s * 2);
+    expect(PlayerState.currentContent!.id, e[1].id);
+    b.motor.emitePosicion(const Duration(minutes: 20));
+    await b.avanza(_s);
     b.motor.ordenes.clear();
     b.motor.avanzaSolo(2);
     await b.avanza(_s * 2);
     expect(b.motor.ordenes, isEmpty);
-    expect(PlayerState.currentContent!.id, episodios()[2].id);
+    expect(PlayerState.currentContent!.id, e[2].id);
   });
 
   testReproductor('un formato que no se entiende no se reintenta', (b) async {

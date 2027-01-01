@@ -2688,8 +2688,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _handlePlaybackError('Failed to open ${contentItem.url}', cut: true);
         return;
       }
+      _announceEnd(); // dos veces en el mismo sitio: el archivo acaba ahí
       _showPlaybackError(context.loc.vivo_cut_short);
     });
+  }
+
+  void _announceEnd() {
+    if (!ResponsiveHelper.isTelevisionDevice) return;
+    EventBus().emit('cast_player_completed', contentItem.id.toString());
   }
 
   /// Duración del título mientras se veía: al pasar mpv al siguiente ya es otra.
@@ -2697,6 +2703,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Se quedó lejos del final. Sin margen de sobra no: la duración de algunos
   /// archivos es aproximada.
+  ///
+  /// Un archivo que declara bastante más de lo que trae (>5 % y >30 s) nunca
+  /// pasa solo al siguiente: se reintenta y se avisa. El motor no dice si el
+  /// fin fue del archivo o de la red, y sin eso no hay cómo distinguirlo.
   bool get _endedEarly {
     final at = _lastGoodPosition;
     return at != null &&
@@ -2957,10 +2967,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// queda en el título pedido, con los reintentos y el error de siempre.
   void _holdRefused(Playlist playlist) {
     final media = playlist.medias.elementAtOrNull(_currentItemIndex);
-    // Retenido, sus avisos ya no cuentan: que quede siempre un reintento.
-    if (!_openFailed || (!_errorHandler.hasPending && !hasError)) {
-      _handlePlaybackError('Failed to open ${media?.uri}',
-          cut: !_openFailed && _lastGoodPosition != null);
+    final cut = !_openFailed && _lastGoodPosition != null;
+    if (cut && !_isNewCut()) {
+      // Dos veces en el mismo sitio: el archivo acaba ahí. Se dice, como en
+      // una película; pasar al siguiente lo decide quien mira.
+      _errorHandler.cancelPending();
+      _showPlaybackError(context.loc.vivo_cut_short);
+    } else if (!_openFailed || (!_errorHandler.hasPending && !hasError)) {
+      // Retenido, sus avisos ya no cuentan: que quede siempre un reintento.
+      _handlePlaybackError('Failed to open ${media?.uri}', cut: cut);
     }
     _held = true;
     _heldStart = _lastGoodPosition ?? media?.start;
@@ -4442,9 +4457,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // deja no llegó a avanzar, tampoco había terminado.
       if (playlist.index != _currentItemIndex &&
           !_jumpRequested &&
-          (_openFailed ||
-              _lastGoodPosition == null ||
-              _endedEarly && !(_decoder?.isWatching ?? false) && _isNewCut())) {
+          // Sin mirar al decodificador: ya está con el archivo siguiente. Ni
+          // a cuántas veces va: lejos del final nunca es haber terminado.
+          (_openFailed || _lastGoodPosition == null || _endedEarly)) {
         _holdRefused(playlist);
         return;
       }
@@ -4470,6 +4485,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // posición como historial del ep2. El nuevo episodio arranca en 0.
       _saveOutgoingEpisode(_queue?[playlist.index] ?? widget.contentItem);
       _lastGoodPosition = null;
+      _goodTotal = Duration.zero; // la del saliente no mide al que entra
       _pendingWatchDuration = null;
       _lastResumeSync = null; // throttle "frío" para el nuevo episodio
       // Cambió el contenido: reiniciar la línea base del watchdog en vivo (no
@@ -4523,9 +4539,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // móvil auto-avance al siguiente episodio de la cola. Solo la TV reenvía
       // (el móvil no consume este evento). El host de casting lo traduce a
       // MsgType.completed; si no hay siguiente, la TV se queda en el fin.
-      if (completed && ResponsiveHelper.isTelevisionDevice) {
-        EventBus().emit('cast_player_completed', contentItem.id.toString());
-      }
+      // Un corte no es el fin: el móvil pasaría al siguiente.
+      if (completed && !_endedEarly) _announceEnd();
       final total = _player.state.duration;
       if (!completed) {
         _end = null; // vuelve a haber algo que ver
@@ -4666,6 +4681,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             contentItem = item;
             if (!again) {
               _lastGoodPosition = null;
+              _goodTotal = Duration.zero;
               _pendingWatchDuration = null;
               _heldStart = Duration.zero;
             }
