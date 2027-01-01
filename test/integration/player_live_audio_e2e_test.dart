@@ -72,11 +72,16 @@ class _DosPistas extends DirectoDePrueba {
   List<ContentItem> cola(ContentItem item, String base) =>
       [item, liveItem('$base/otro.ts', 'Otro')];
 
-  Future<String> lee(String propiedad) async =>
-      (await tester.runAsync(() =>
+  /// Con la máquina cargada mpv puede tardar en contestar: se insiste.
+  Future<String> lee(String propiedad) async {
+    for (var i = 0; i < 5; i++) {
+      final v = await tester.runAsync(() =>
           MpvProperties.read(sonido.motor!, propiedad)
-              .timeout(const Duration(seconds: 2), onTimeout: () => ''))) ??
-      '';
+              .timeout(const Duration(seconds: 2), onTimeout: () => ''));
+      if (v != null && v.isNotEmpty) return v;
+    }
+    return '';
+  }
 
   /// Segundos reales hasta que el sonido avanza, sin contar lo que ya sonaba.
   Future<double> hastaQueSuene(int limite) async {
