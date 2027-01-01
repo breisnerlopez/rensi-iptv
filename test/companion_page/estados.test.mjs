@@ -167,7 +167,7 @@ test('título protegido: «Desbloquea en la TV», nunca pide el PIN en el móvil
   await p.pulsar('Alien Película');
   await p.pulsar('Ver en la TV');
   await p.avanzar(50);
-  assert.match(p.texto(), /Desbloquea en la TV\. Está protegido\. Escribe el PIN en la TV, con su mando\./);
+  assert.match(p.texto(), /Está protegido\. Escribe el PIN en la TV, con su mando\./);
   assert.equal(p.$('hoja').querySelectorAll('input').length, 0);
   assert.ok(nombres(p).includes('Ver en la TV'), 'se puede volver a intentar');
 });
@@ -336,7 +336,7 @@ test('orden que esta TV no conoce (versión anterior): lo explica', async () => 
   const tv = crearTv({ video: pelicula() });
   const p = await conectada(tv);
   delete tv.ordenes['player.seek'];
-  await p.pulsar('Abrir los controles de lo que se ve: Alien');
+  await p.pulsar('Abrir los controles de «Alien»');
   await p.pulsar('Avanzar 10 segundos');
   await p.avanzar(50);
   assert.match(p.texto(), /La TV necesita actualizar Rensi para esto\./);

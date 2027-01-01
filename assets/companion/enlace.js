@@ -36,6 +36,8 @@
     apagada: 'apagada',
     // La TV sirve otra versión de la página.
     anticuada: 'anticuada',
+    // La TV reconoce el pase pero no abre el canal: ya atiende a demasiados.
+    llena: 'llena',
     // El usuario se desconectó a propósito.
     fuera: 'fuera',
   };
@@ -91,7 +93,10 @@
     var oyentes = [], oyentesDeAvisos = [];
     var ws = null, abierto = false;
     var siguiente = 1;
-    var pendientes = {};       // i → {hecho, reloj}
+    var pendientes = Object.create(null); // i → {hecho, reloj}; sin prototipo: el `i` lo dice la TV
+    var rechazos = 0;          // canales seguidos que la TV no abrió teniendo pase
+    var abiertoDesde = null;   // cuándo abrió el canal que hay
+    var dormido = false;       // pestaña oculta: no se reintenta
     var tardes = 0;            // órdenes seguidas sin respuesta
     var intento = 0;
     var caidaDesde = null;
@@ -179,7 +184,7 @@
       }
       var ids = Object.keys(pendientes);
       var lista = pendientes;
-      pendientes = {};
+      pendientes = Object.create(null);
       tardes = 0;
       for (var i = 0; i < ids.length; i++) {
         quitar(lista[ids[i]].reloj);
@@ -196,7 +201,7 @@
     }
 
     function programar() {
-      if (relojDeVuelta != null) return;
+      if (relojDeVuelta != null || dormido) return;
       if (caidaDesde == null) caidaDesde = ahora();
       var espera = ESPERAS[Math.min(intento, ESPERAS.length - 1)];
       intento++;
@@ -214,10 +219,14 @@
     }
 
     function caer() {
+      // La espera creciente solo vuelve a cero tras un canal que aguantó: uno
+      // que abre y se cae enseguida, una y otra vez, no debe martillear a la TV.
+      if (abiertoDesde != null && ahora() - abiertoDesde >= 5000) intento = 0;
+      abiertoDesde = null;
       soltarSocket();
       if (estado.fase === FASE.fuera || estado.fase === FASE.codigo ||
           estado.fase === FASE.anticuada) return;
-      if (estado.fase !== FASE.apagada) marcarCaida();
+      if (estado.fase !== FASE.apagada && estado.fase !== FASE.llena) marcarCaida();
       programar();
     }
 
@@ -258,13 +267,22 @@
       function cerrado() {
         quitar(tope);
         if (ws !== s || miTurno !== turno) return;
+        // Con pase reconocido (`/me` dijo 200) y el canal rechazado dos veces
+        // seguidas, no es que la TV no esté: es que no le caben más.
+        if (!abierto && ++rechazos >= 2) {
+          soltarSocket();
+          pasar(FASE.llena);
+          intento = ESPERAS.length - 1;
+          return programar();
+        }
         caer();
       }
       s.onopen = function () {
         if (ws !== s) return;
         quitar(tope);
         abierto = true;
-        intento = 0;
+        rechazos = 0;
+        abiertoDesde = ahora();
         caidaDesde = null;
         tardes = 0;
         e.recuerdo.guardar();
@@ -280,6 +298,7 @@
           oyentesDeAvisos.slice().forEach(function (o) { o(j.ev, d); });
           return;
         }
+        if (typeof j.i !== 'number') return;
         var p = pendientes[j.i];
         if (!p) return;
         delete pendientes[j.i];
@@ -377,10 +396,12 @@
 
     function despertar() {
       var f = estado.fase;
+      dormido = false;
       if (f === FASE.reconectando || f === FASE.perdida || f === FASE.apagada ||
-          f === FASE.arranque) {
+          f === FASE.llena || f === FASE.arranque) {
         if (relojDeVuelta != null) { quitar(relojDeVuelta); relojDeVuelta = null; }
-        intento = 1;
+        rechazos = 0;
+        intento = Math.max(intento, 1);
         return conectar();
       }
       return Promise.resolve();
@@ -412,11 +433,17 @@
       },
       /** Reintenta ya (volvió la pantalla, volvió la red, pulsó Reintentar). */
       despertar: despertar,
+      /** Pestaña oculta: se deja de reintentar hasta `despertar`/`comprobar`. */
+      dormir: function () {
+        dormido = true;
+        if (relojDeVuelta != null) { quitar(relojDeVuelta); relojDeVuelta = null; }
+      },
       /**
        * Comprueba que la TV sigue ahí (al volver de tener el teléfono
        * bloqueado): si no contesta en 1 s se da por caída y se reconecta.
        */
       comprobar: function () {
+        dormido = false;
         if (estado.fase !== FASE.lista) return despertar();
         var s = ws;
         return llamar('player.state', {}, 1000, true).then(function (r) {

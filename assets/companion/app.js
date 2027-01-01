@@ -23,6 +23,9 @@
   var RETENER = 1200;         // tras pulsar, lo que diga la TV puede ser de antes
   var CARATULAS = 'https://image.tmdb.org/';
   var VELOCIDADES = [50, 75, 100, 125, 150, 200];
+  var MAX_TEXTO = 4096;       // lo que la TV acepta en un campo; más no cabe en una trama
+  var MAX_LISTA = 200;        // filas que se pintan de una respuesta, diga lo que diga la TV
+  var REPETIR_TECLA = 280;    // flecha mantenida: unas 3,5 por segundo (el tope es 300/min)
 
   var T = null;               // textos cargados
   var enlace = null;
@@ -37,6 +40,8 @@
   var campo = null;           // el campo de la TV: {label, kind, secret, max, submit}
   var campoSabido = false;
   var pendiente = null;       // texto por enviar
+  var pendienteDe = '';       // para qué campo era ese texto
+  var ultimoCortado = null;   // texto con el que se cortó la conexión al mandarlo
   var enviando = false;
   var escribiendoHasta = 0;
 
@@ -65,6 +70,22 @@
     });
     (hijos || []).forEach(function (h) { if (h) n.appendChild(h); });
     return n;
+  }
+
+  /** Una lista que viene de la TV: solo objetos, con tope, con textos acotados. */
+  function limpios(lista) {
+    if (!Array.isArray(lista)) return [];
+    var fuera = [];
+    for (var i = 0; i < lista.length && fuera.length < MAX_LISTA; i++) {
+      var x = lista[i];
+      if (!x || typeof x !== 'object' || Array.isArray(x)) continue;
+      ['title', 'st', 'lang', 'id'].forEach(function (k) {
+        if (x[k] != null && typeof x[k] !== 'string') delete x[k];
+        else if (typeof x[k] === 'string' && x[k].length > 300) x[k] = x[k].slice(0, 300);
+      });
+      fuera.push(x);
+    }
+    return fuera;
   }
 
   function vaciar(n) { while (n.firstChild) n.removeChild(n.firstChild); }
@@ -130,6 +151,11 @@
   }
 
   function fallo(r, donde) { decir(fraseDe(r.e, donde), true); }
+
+  /** Al abrir un título, `rate` es otro tope (el de abrir), con su frase. */
+  function falloAlAbrir(r) {
+    decir(r.e === 'rate' ? t('err_rate_open') : r.e === 'parental' ? t('err_parental_detail') : fraseDe(r.e), true);
+  }
 
   // ── Órdenes ───────────────────────────────────────────────────────────────
 
@@ -218,6 +244,12 @@
         boton: t('retry'), alPulsar: reintentar,
       });
     }
+    if (fase === FASE.llena) {
+      return aviso({
+        titulo: t('full_title'), texto: t('full_body'),
+        boton: t('retry'), alPulsar: reintentar,
+      });
+    }
     if (fase === FASE.anticuada) {
       return aviso({
         titulo: t('stale_title'), texto: t('stale_body'),
@@ -289,17 +321,35 @@
 
   // ── Sondeo y avisos de la TV ──────────────────────────────────────────────
 
+  function suscribir() {
+    if (suscrito || doc.hidden || !enlace.puede('events.subscribe') || enlace.estado.papel === 'guest') return;
+    pedir('events.subscribe', { topics: ['player', 'text'] }).then(function (r) {
+      suscrito = r.ok && !doc.hidden;
+      ritmo();
+    });
+  }
+
   function alConectar() {
     suscrito = false;
-    if (enlace.puede('events.subscribe') && enlace.estado.papel !== 'guest') {
-      pedir('events.subscribe', { topics: ['player', 'text'] }).then(function (r) {
-        suscrito = r.ok;
-        ritmo();
-      });
-    }
+    suscribir();
     ritmo();
-    sondear();
-    enviarTexto();
+    if (pendiente != null) {
+      // Lo escrito sin conexión solo se manda si la TV sigue en ese campo.
+      var guardado_ = pendiente, de = pendienteDe;
+      pendiente = null;
+      pedir('text.state').then(function (c) {
+        if (c.ok && c.r.field && !c.r.secret && huellaDeCampo({ kind: c.r.kind || 'text', label: typeof c.r.label === 'string' ? c.r.label : '' }) === de) {
+          if (pendiente == null) { pendiente = guardado_; pendienteDe = de; }
+          enviarTexto();
+        } else {
+          $('escribir-espera').textContent = '';
+          if (c.ok) tomarCampo(c.r);
+        }
+        sondear();
+      });
+    } else {
+      sondear();
+    }
     if (panel === 'buscar') {
       biblioteca.cargada = false;
       if (!busqueda.q) cargarBiblioteca();
@@ -399,6 +449,7 @@
     ver($('escribir-vacio'), campoSabido && !hay);
     ver($('escribir-campo'), hay && !clave);
     ver($('escribir-clave'), clave);
+    if (!clave) olvidarClave();
     if (!hay) return;
     var rotulo = campo.label ? t('write_field', { field: campo.label }) : t('write_field_plain');
     if (clave) {
@@ -414,8 +465,7 @@
     entrada.setAttribute('inputmode', modos[campo.kind] || 'text');
     entrada.setAttribute('enterkeyhint', campo.kind === 'search' ? 'search' : (campo.submit ? 'done' : 'enter'));
     entrada.setAttribute('autocapitalize', campo.kind === 'text' ? 'sentences' : 'none');
-    if (campo.max > 0) entrada.setAttribute('maxlength', String(campo.max));
-    else entrada.removeAttribute('maxlength');
+    entrada.setAttribute('maxlength', String(campo.max > 0 && campo.max < MAX_TEXTO ? campo.max : MAX_TEXTO));
     if (deLaTv && !escribiendo() && entrada.value !== campo.value) entrada.value = campo.value;
     ver($('texto-borrar'), entrada.value !== '');
     ver($('texto-aceptar'), campo.submit);
@@ -423,9 +473,14 @@
     ver($('escribir-aviso'), campo.kind === 'url');
   }
 
+  function huellaDeCampo(c) { return c ? c.kind + '|' + c.label : ''; }
+
   function alEscribir() {
     var entrada = $('texto');
+    var tope = campo && campo.max > 0 && campo.max < MAX_TEXTO ? campo.max : MAX_TEXTO;
+    if (entrada.value.length > tope) entrada.value = entrada.value.slice(0, tope);
     pendiente = entrada.value.replace(/[\u0000-\u001f\u007f]/g, ' ');
+    pendienteDe = huellaDeCampo(campo);
     escribiendoHasta = ahora() + 2000;
     ver($('texto-borrar'), entrada.value !== '');
     enviarTexto();
@@ -446,14 +501,22 @@
       escribiendoHasta = ahora() + 2000;
       var espera = PAUSA_AL_ESCRIBIR;
       if (r.ok) {
+        ultimoCortado = null;
         $('escribir-espera').textContent = '';
         // La TV devuelve lo que quedó (puede recortar): si nadie tecleó más,
         // el móvil enseña eso mismo.
         if (pendiente == null && typeof r.r.value === 'string' && r.r.value !== $('texto').value) {
           $('texto').value = r.r.value;
         }
+      } else if (r.e === 'unreachable' && valor === ultimoCortado) {
+        // Dos veces seguidas se cortó la conexión justo con este texto: no se
+        // insiste con él (la TV no lo admite).
+        ultimoCortado = null;
+        pendiente = null;
+        fallo({ e: 'failed' });
       } else if (r.e === 'unreachable' || r.e === 'timeout' || r.e === 'rate') {
         // No llegó: se guarda para mandarlo en cuanto se pueda.
+        if (r.e === 'unreachable') ultimoCortado = valor;
         if (pendiente == null) pendiente = valor;
         if (r.e !== 'rate') $('escribir-espera').textContent = t('write_waiting');
         espera = 1000;
@@ -482,18 +545,27 @@
     });
   }
 
+  /** La clave no se queda escrita en la página ni a la vista. */
+  function olvidarClave() {
+    $('clave').value = '';
+    $('clave').setAttribute('type', 'password');
+    $('clave-ver').checked = false;
+    $('clave-estado').textContent = '';
+    $('clave-enviar').disabled = false;
+  }
+
   function enviarClave(ev) {
     ev.preventDefault();
     var entrada = $('clave'), boton = $('clave-enviar'), estado = $('clave-estado');
     var valor = entrada.value;
     if (!valor) { entrada.focus(); return; }
+    if (valor.length > MAX_TEXTO) valor = valor.slice(0, MAX_TEXTO);
     boton.disabled = true;
     estado.textContent = t('secret_confirm');
     pedir('text.offer', { value: valor }, PREGUNTA, true).then(function (r) {
-      boton.disabled = false;
-      estado.textContent = '';
+      // Aceptada, rechazada o sin respuesta: la clave se borra de la página.
+      olvidarClave();
       if (r.ok) {
-        entrada.value = '';
         decir(t('secret_done'));
         return;
       }
@@ -632,10 +704,7 @@
         decir(t('opening'));
         verEnLaTv(item.ref, pos).then(function (r) {
           ocupar(cuerpo, false);
-          if (!r.ok) {
-            if (r.e === 'parental') return decir(t('err_parental') + '. ' + t('err_parental_detail'), true);
-            return fallo(r);
-          }
+          if (!r.ok) return falloAlAbrir(r);
           retenidoHasta = 0;
           // Solo si esta hoja sigue a la vista (pudo abrirse otra entretanto).
           if (marca.parentNode) cerrarHojas();
@@ -718,7 +787,7 @@
         if (!estado.parentNode) return; // esa hoja ya no está a la vista
         estado.textContent = '';
         if (!r.ok) return fallo(r);
-        var items = Array.isArray(r.r.items) ? r.r.items : [];
+        var items = limpios(r.r.items).filter(function (it) { return it.ref && typeof it.ref === 'object'; });
         if (items.length === 0) { estado.textContent = t('episodes_none'); return; }
         var temporadas = [], porNumero = {};
         items.forEach(function (it) {
@@ -794,7 +863,7 @@
       var total = 0, error = null;
       rs.forEach(function (r, i) {
         if (!r.ok) { error = error || r.e; return; }
-        var items = Array.isArray(r.r.items) ? r.r.items : [];
+        var items = limpios(r.r.items);
         if (items.length === 0) return;
         total += items.length;
         caja.appendChild(grupo(q, GRUPOS[i], items, r.r.more === true, turno));
@@ -826,7 +895,7 @@
         pedir('search.query', { q: q, type: g[0], offset: cuantos, limit: 20 }, LENTA, true).then(function (r) {
           if (turno !== busqueda.turno) return;
           if (!r.ok) { boton.disabled = false; return fallo(r); }
-          var nuevos = Array.isArray(r.r.items) ? r.r.items : [];
+          var nuevos = limpios(r.r.items);
           cuantos += nuevos.length;
           var primero = null;
           nuevos.forEach(function (it) {
@@ -859,8 +928,8 @@
       pedir('library.continue', { limit: 20 }, LENTA, true),
       pedir('library.later', { limit: 40 }, LENTA, true),
     ]).then(function (rs) {
-      biblioteca.seguir = rs[0].ok ? (rs[0].r.items || []) : null;
-      biblioteca.despues = rs[1].ok ? (rs[1].r.items || []) : null;
+      biblioteca.seguir = rs[0].ok ? limpios(rs[0].r.items) : null;
+      biblioteca.despues = rs[1].ok ? limpios(rs[1].r.items) : null;
       biblioteca.fallo = !rs[0].ok ? rs[0].e : (!rs[1].ok ? rs[1].e : null);
       if (biblioteca.fallo === 'unreachable' || biblioteca.fallo === 'timeout') biblioteca.cargada = false;
       pintarBiblioteca();
@@ -951,7 +1020,7 @@
     var rotulo = pausado ? t('play') : t('pause');
     var icono = pausado ? '#i-play' : '#i-pausa';
     $('ahora-titulo').textContent = tituloDeVideo();
-    $('ahora-abrir').setAttribute('aria-label', t('now_open') + ': ' + tituloDeVideo());
+    $('ahora-abrir').setAttribute('aria-label', t('now_open_item', { title: tituloDeVideo() }));
     $('ahora-pausa').setAttribute('aria-label', rotulo);
     $('ahora-pausa-icono').setAttribute('href', icono);
     $('v-pausa').setAttribute('aria-label', rotulo);
@@ -1047,14 +1116,14 @@
 
   function opcion(texto, elegida, alPulsar) {
     return crear('li', {}, [crear('button', {
-      type: 'button', clase: 'opcion', role: 'radio', 'aria-checked': elegida ? 'true' : 'false',
+      type: 'button', clase: 'opcion', 'aria-pressed': elegida ? 'true' : 'false',
       texto: texto, pulsar: alPulsar,
     })]);
   }
 
   /** Lista de una sola elección dentro de una hoja. */
   function elegir(cuerpo, nombre, opciones, alElegir) {
-    var ul = crear('ul', { clase: 'lista', role: 'radiogroup', 'aria-label': nombre });
+    var ul = crear('ul', { clase: 'lista', 'aria-label': nombre });
     opciones.forEach(function (o) {
       ul.appendChild(opcion(o.texto, o.elegida, function () {
         var todos = ul.querySelectorAll('button');
@@ -1062,9 +1131,9 @@
         alElegir(o).then(function (r) {
           for (var j = 0; j < todos.length; j++) todos[j].disabled = false;
           if (!r.ok) return fallo(r);
-          for (var k = 0; k < todos.length; k++) todos[k].setAttribute('aria-checked', 'false');
-          todos[opciones.indexOf(o)].setAttribute('aria-checked', 'true');
-          decir(t('selected') + ': ' + o.texto);
+          for (var k = 0; k < todos.length; k++) todos[k].setAttribute('aria-pressed', 'false');
+          todos[opciones.indexOf(o)].setAttribute('aria-pressed', 'true');
+          decir(t('selected_item', { name: o.texto }));
         });
       }));
     });
@@ -1080,7 +1149,7 @@
         if (!estado.parentNode) return; // esa hoja ya no está a la vista
         estado.textContent = '';
         if (!r.ok) return fallo(r);
-        var pistas = (esAudio ? r.r.audio : r.r.subs) || [];
+        var pistas = limpios(esAudio ? r.r.audio : r.r.subs).filter(function (p) { return typeof p.id === 'string'; });
         if (esAudio && pistas.length < 2) {
           estado.textContent = t('audio_none');
           if (pistas.length === 0) return;
@@ -1107,7 +1176,7 @@
     var n = x / 100;
     var numero;
     try { numero = new Intl.NumberFormat(T.idioma, { maximumFractionDigits: 2 }).format(n); } catch (e) { numero = String(n); }
-    return numero + '×';
+    return t('speed_x', { n: numero });
   }
 
   function abrirVelocidad() {
@@ -1190,7 +1259,7 @@
         soltarTecla();
         tecla(cual);
         repeticion = setTimeout(function () {
-          repeticion = setInterval(function () { tecla(cual); }, 170);
+          repeticion = setInterval(function () { tecla(cual); }, REPETIR_TECLA);
         }, 450);
       });
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (e) {
@@ -1229,6 +1298,7 @@
       cuerpo.appendChild(crear('p', { texto: e.tv ? t('connected_to', { device: e.tv }) : t('connected') }));
       if (e.papel === 'guest') cuerpo.appendChild(crear('p', { clase: 'tenue', texto: t('guest_info') }));
       cuerpo.appendChild(crear('p', { clase: 'tenue', texto: t('plain_warning') }));
+      cuerpo.appendChild(crear('p', { clase: 'tenue', texto: t('more_in_app') }));
       var select = crear('select', { id: 'idioma-menu', clase: 'idioma' });
       cuerpo.appendChild(crear('p', { clase: 'idioma-fila' }, [
         crear('label', { for: 'idioma-menu', texto: t('language') }), select,
@@ -1306,16 +1376,37 @@
         video = null; videoSabido = false; campo = null; campoSabido = false;
         primeraVez = true; biblioteca.cargada = false;
         pintarVideo();
+        pintarEscribir(false);
+      }
+      if (fase !== FASE.lista) olvidarClave();
+      if (fase === FASE.codigo || fase === FASE.fuera || fase === FASE.anticuada) {
+        // Otro pase será otra visita: lo que quedó por mandar no le toca.
+        pendiente = null;
+        $('texto').value = '';
+        $('escribir-espera').textContent = '';
       }
       pintarFase();
     }
   }
 
   function alVolver() {
-    if (doc.hidden) { ritmo(); soltarTecla(); return; }
+    if (doc.hidden) {
+      ritmo();
+      soltarTecla();
+      olvidarClave();
+      // Oculta no escucha (la TV manda un aviso por segundo) ni reintenta.
+      if (suscrito) { suscrito = false; pedir('events.unsubscribe', {}); }
+      enlace.dormir();
+      return;
+    }
     // Volver de tener el teléfono bloqueado: se comprueba ya, sin esperar al
     // siguiente sondeo, y se reconecta si hace falta.
-    enlace.comprobar().then(function () { ritmo(); sondear(); });
+    enlace.comprobar().then(function () {
+      if (fase !== FASE.lista) return;
+      suscribir();
+      ritmo();
+      sondear();
+    });
   }
 
   function cablear() {

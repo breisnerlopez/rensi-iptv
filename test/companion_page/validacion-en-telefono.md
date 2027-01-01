@@ -95,3 +95,46 @@ un vídeo 4K disponible y el teléfono en la misma wifi.
     fuera de la dirección de la TV salvo `image.tmdb.org`; en Almacenamiento
     solo hay `rensi.idioma` y `rensi.pase = 1`; ninguna respuesta lleva la
     dirección ni la cuenta del proveedor.
+
+## 8. Casos que salieron de las revisiones (solo comprobables en aparato)
+30. **La clave no se guarda en el navegador.** Pegar una clave de prueba y
+    enviarla: Chrome/Safari NO ofrecen «¿Guardar contraseña?». Después, en
+    Ajustes del navegador › Contraseñas, no hay ninguna entrada de la dirección
+    de la TV. Límite conocido: el campo va marcado como código de un solo uso
+    y se vacía siempre, pero un gestor de contraseñas de terceros puede
+    ofrecerse igualmente; si lo hace, anotarlo con el nombre del gestor.
+31. **Tres pestañas y noveno aparato.** Abrir la página en tres pestañas del
+    mismo teléfono: la tercera dice «Hay demasiados móviles conectados» (no
+    «No encuentro la TV»); al cerrar una y pulsar Reintentar, entra. Con ocho
+    aparatos conectados, el noveno ve lo mismo.
+32. **Lector de QR con navegador interno** (cámara de Samsung/Xiaomi, lector
+    de una app): la página abre y conecta; si no, la pantalla de la TV debe
+    decir que se abra «en el navegador». Anotar con qué lector falla.
+33. **«Usar siempre conexiones seguras»** activado en Chrome (y «Solo HTTPS»
+    en Firefox): al escanear sale el aviso del navegador de que la página no
+    es segura; al aceptar «Continuar», la página funciona. Anotar el texto
+    exacto del aviso para la ayuda.
+34. **iPhone con «Red local» denegada** para Safari/Chrome (Ajustes ›
+    Privacidad › Red local): la página no carga; al permitirlo, carga. La
+    ayuda de la TV tiene que mencionarlo.
+35. **Wifi con aislamiento de clientes** (red de invitados del router): el
+    teléfono no llega a la TV; la página no abre. Comprobar que la pantalla
+    de la TV lo explica («el móvil tiene que estar en la misma wifi»).
+36. **iPhone antiguo** (iOS 14 o anterior, si hay uno): la página conecta,
+    escribe y busca; las hojas se abren sin fondo oscuro. Mínimo con todo el
+    diseño: iOS 15.4 y Chrome/Android WebView 90.
+37. **Flecha mantenida 60 s** en la pestaña Mando con un vídeo en marcha: el
+    foco de la TV se mueve todo el minuto y, al soltar, Pausa responde al
+    primer toque (no sale «Demasiado rápido»).
+38. **Pegado enorme**: copiar un texto de más de 10 000 caracteres y pegarlo
+    en Escribir → queda recortado y la página sigue conectada.
+39. **Deslizar hacia abajo no recarga** la página a mitad de uso (o, si el
+    navegador recarga, vuelve a entrar sola en menos de 3 s y no se pierde el
+    pase).
+40. **TalkBack no repite**: con los controles del vídeo abiertos en un canal
+    en directo, «En directo» se dice una vez, no cada pocos segundos; con una
+    película, la posición no se lee sola mientras avanza.
+41. **Atrás del navegador** desde la página y volver adelante (caché de
+    páginas): vuelve conectada, sin pedir código. **10 minutos en segundo
+    plano** (otra app delante) y volver: igual. **Modo privado/incógnito**:
+    conecta y funciona; al cerrar la pestaña hay que volver a escanear.

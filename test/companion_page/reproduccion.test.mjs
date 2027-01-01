@@ -84,7 +84,7 @@ test('reproducción: pausa al instante, salto, barra y siguiente', async () => {
   const tv = crearTv({ video: { ...pelicula(), st: 'Saga', s: 1, e: 2, next: true } });
   const p = await conectada(tv);
   assert.equal(p.$('ahora').hidden, false);
-  await p.pulsar('Abrir los controles de lo que se ve: Alien');
+  await p.pulsar('Abrir los controles de «Alien»');
   assert.equal(p.$('video').open, true);
   assert.match(p.texto(), /Alien\nSaga · T1 E2/);
   assert.equal(p.$('video-dur').textContent, '1:40:00');
@@ -122,7 +122,7 @@ test('reproducción: pausa al instante, salto, barra y siguiente', async () => {
 test('reproducción: si la pausa falla se deshace y se dice', async () => {
   const tv = crearTv({ video: pelicula() });
   const p = await conectada(tv);
-  await p.pulsar('Abrir los controles de lo que se ve: Alien');
+  await p.pulsar('Abrir los controles de «Alien»');
   tv.ordenes = { ...tv.ordenes };
   tv.video = null; // se cerró en la TV justo antes
   p.$('v-pausa').click();
@@ -138,11 +138,11 @@ test('audio y subtítulos con nombres legibles; velocidad', async () => {
     subs: [{ id: 's1', lang: 'es' }, { id: 's2', title: 'Comentarios del director' }],
   };
   const p = await conectada(tv);
-  await p.pulsar('Abrir los controles de lo que se ve: Alien');
+  await p.pulsar('Abrir los controles de «Alien»');
   await p.pulsar('Audio');
   await p.avanzar(50);
   assert.deepEqual(nombres(p).filter((n) => n !== 'Cerrar'), ['Español · 5.1', 'Inglés · 2.0', 'Pista 3']);
-  const elegidas = () => p.$('hoja').querySelectorAll('[role="radio"]').map((b) => b.getAttribute('aria-checked'));
+  const elegidas = () => p.$('hoja').querySelectorAll('.opcion').map((b) => b.getAttribute('aria-pressed'));
   assert.deepEqual(elegidas(), ['true', 'false', 'false']);
   await p.pulsar('Inglés · 2.0');
   await p.avanzar(50);
@@ -170,7 +170,7 @@ test('audio y subtítulos con nombres legibles; velocidad', async () => {
 test('en directo no hay barra, saltos ni velocidad', async () => {
   const tv = crearTv({ video: { playing: true, pos: 0, live: true, rate: 1, title: 'Alfa TV', ref: ref('live', 30) } });
   const p = await conectada(tv);
-  await p.pulsar('Abrir los controles de lo que se ve: Alfa TV');
+  await p.pulsar('Abrir los controles de «Alfa TV»');
   assert.match(p.texto(), /En directo/);
   assert.equal(p.$('video-tiempo').visible, false);
   const n = nombres(p);
@@ -181,13 +181,13 @@ test('en directo no hay barra, saltos ni velocidad', async () => {
 test('Detener pide confirmación antes de cerrar lo que se ve', async () => {
   const tv = crearTv({ video: pelicula() });
   const p = await conectada(tv);
-  await p.pulsar('Abrir los controles de lo que se ve: Alien');
+  await p.pulsar('Abrir los controles de «Alien»');
   await p.pulsar('Detener');
   assert.match(p.texto(), /¿Dejar de ver en la TV\?/);
   assert.equal(ordenes(tv, 'player.stop').length, 0);
   await p.pulsar('Cancelar');
   assert.ok(tv.video, 'cancelar no detiene');
-  await p.pulsar('Abrir los controles de lo que se ve: Alien');
+  await p.pulsar('Abrir los controles de «Alien»');
   await p.pulsar('Detener');
   await p.pulsar('Detener');
   await p.avanzar(50);
@@ -242,11 +242,11 @@ test('cruceta: mantener pulsada una flecha la repite y soltar la para', async ()
   await p.pulsar('Mando');
   const abajo = p.botones().find((b) => b.nombre === 'Abajo').nodo;
   abajo.dispatch('pointerdown');
-  await p.avanzar(1000);
+  await p.avanzar(2000);
   abajo.dispatch('pointerup');
   abajo.dispatch('click'); // el navegador manda también el clic: no cuenta doble
   const cuantas = tv.teclas.length;
-  assert.ok(cuantas >= 3 && cuantas <= 5, `repite a un ritmo razonable (${cuantas})`);
+  assert.ok(cuantas >= 5 && cuantas <= 8, `repite sin pasar de 4 por segundo (${cuantas} en 2 s)`);
   await p.avanzar(2000);
   assert.equal(tv.teclas.length, cuantas, 'al soltar se para');
 });
@@ -285,7 +285,7 @@ test('visita: solo lo que su pase permite, sin botones que no hacen nada', async
   assert.ok(!enHoja.includes('Abrir ficha') && !enHoja.includes('Ver después'));
   await p.pulsar('Cerrar');
 
-  await p.pulsar('Abrir los controles de lo que se ve: Alien');
+  await p.pulsar('Abrir los controles de «Alien»');
   const enVideo = nombres(p);
   assert.ok(enVideo.includes('Pausa') && enVideo.includes('Avanzar 10 segundos'));
   for (const fuera of ['Audio', 'Subtítulos', 'Velocidad', 'Detener', 'Ver después']) {
@@ -325,6 +325,8 @@ test('pegar una clave: rechazada, sin respuesta, y TV que aún no sabe preguntar
   tv.oferta.decir('rejected');
   await p.avanzar(50);
   assert.match(p.$('alerta').textContent, /En la TV han dicho que no/);
+  assert.equal(p.$('clave').value, '', 'rechazada: la clave no se queda en la página');
+  p.$('clave').value = 'x2';
   await p.pulsar('Enviar a la TV');
   tv.oferta.decir('timeout');
   await p.avanzar(50);

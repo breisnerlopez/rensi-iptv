@@ -110,8 +110,12 @@ test('toda clave que la página pide existe, y no sobra ninguna', () => {
   for (const m of HTML.matchAll(/data-t(?:-label|-ph)?="([\w]+)"/g)) pedidas.add(m[1]);
   for (const m of JS.matchAll(/\bt\('([\w]+)'/g)) pedidas.add(m[1]);
   for (const k of pedidas) assert.ok(k in juegos.es, `falta la frase «${k}»`);
+  // «Sin JavaScript» no puede salir del archivo de idioma (no hay script que
+  // lo lea): va escrito en el HTML, y tiene que ser la misma frase.
+  for (const l of IDIOMAS) assert.ok(HTML.includes(`lang="${l}"${l === 'ar' ? ' dir="rtl"' : ''}>${juegos[l].no_script}</p>`), `noscript ${l}`);
   // Las que se eligen por tabla aparecen en el código como literal.
   for (const k of claves) {
+    if (k === 'no_script') continue;
     assert.ok(pedidas.has(k) || JS.includes(`'${k}'`), `la frase «${k}» no se usa`);
   }
 });
@@ -160,7 +164,7 @@ test('los textos exactos del alcance de producción', () => {
   assert.equal(es.no_tv, 'No encuentro la TV. Comprueba que está encendida y que el móvil sigue en la misma wifi.');
   assert.equal(es.err_unreachable, 'La TV no responde');
   assert.ok(`${es.expired_title}. ${es.expired_body}`.startsWith('Este código caducó. Escanea el de la pantalla'));
-  assert.equal(es.err_parental, 'Desbloquea en la TV');
+  assert.equal(es.locked_title, 'Desbloquea en la TV');
   assert.equal(es.forgotten_title, 'Vuelve a escanear');
   assert.equal(es.reconnecting, 'Reconectando…');
   assert.deepEqual([es.tab_write, es.tab_search, es.tab_remote], ['Escribir', 'Buscar', 'Mando']);

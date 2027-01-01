@@ -34,8 +34,16 @@
 </svg>
 
 <noscript>
-  <p class="sin-script" lang="es">Esta página necesita JavaScript para manejar la TV. Actívalo en el navegador y recarga.</p>
-  <p class="sin-script" lang="en">This page needs JavaScript to control the TV. Turn it on in your browser and reload.</p>
+  <p class="sin-script" lang="es">Activa JavaScript en el navegador para usar esta página.</p>
+  <p class="sin-script" lang="en">Turn on JavaScript in your browser to use this page.</p>
+  <p class="sin-script" lang="fr">Activez JavaScript dans le navigateur pour utiliser cette page.</p>
+  <p class="sin-script" lang="de">Aktiviere JavaScript im Browser, um diese Seite zu nutzen.</p>
+  <p class="sin-script" lang="pt">Ative o JavaScript no navegador para usar esta página.</p>
+  <p class="sin-script" lang="ru">Включите JavaScript в браузере, чтобы пользоваться этой страницей.</p>
+  <p class="sin-script" lang="tr">Bu sayfayı kullanmak için tarayıcıda JavaScript’i açın.</p>
+  <p class="sin-script" lang="ar" dir="rtl">فعّل JavaScript في المتصفح لاستخدام هذه الصفحة.</p>
+  <p class="sin-script" lang="hi">यह पेज इस्तेमाल करने के लिए ब्राउज़र में JavaScript चालू करें।</p>
+  <p class="sin-script" lang="zh">请在浏览器中启用 JavaScript 以使用此页面。</p>
 </noscript>
 
 <main id="aviso" class="aviso">
@@ -70,7 +78,7 @@
       <div id="escribir-campo" hidden>
         <label id="escribir-rotulo" for="texto" class="rotulo"></label>
         <div class="campo-fila">
-          <input id="texto" type="text" class="campo" autocomplete="off" autocapitalize="sentences" spellcheck="false" dir="auto" data-t-ph="write_hint">
+          <input id="texto" type="text" class="campo" autocomplete="off" autocapitalize="sentences" autocorrect="off" spellcheck="false" maxlength="4096" dir="auto" data-t-ph="write_hint">
           <button id="texto-borrar" type="button" class="redondo" data-t-label="write_clear" hidden><svg aria-hidden="true" focusable="false"><use href="#i-cerrar"/></svg></button>
         </div>
         <p id="escribir-espera" class="tenue" role="status"></p>
@@ -80,10 +88,10 @@
       <div id="escribir-clave" hidden>
         <p id="clave-rotulo" class="rotulo"></p>
         <p class="advertencia" data-t="paste_warning"></p>
-        <form id="clave-form" hidden novalidate>
+        <form id="clave-form" autocomplete="off" hidden novalidate>
           <label for="clave" data-t="secret_label"></label>
           <div class="campo-fila">
-            <input id="clave" type="password" class="campo" autocomplete="off" autocapitalize="none" spellcheck="false" dir="ltr">
+            <input id="clave" type="password" class="campo" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="4096" dir="ltr">
           </div>
           <label class="casilla"><input id="clave-ver" type="checkbox"><span data-t="write_show"></span></label>
           <button id="clave-enviar" type="submit" class="boton primario" data-t="secret_send"></button>
@@ -102,7 +110,7 @@
     <section id="panel-buscar" class="panel" aria-labelledby="titulo-buscar" hidden>
       <h1 id="titulo-buscar" class="solo-lector" data-t="tab_search"></h1>
       <form id="buscar-form" class="campo-fila" role="search" novalidate>
-        <input id="q" type="search" class="campo" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" maxlength="120" data-t-ph="search_hint" data-t-label="tab_search">
+        <input id="q" type="search" class="campo" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" dir="auto" maxlength="120" data-t-ph="search_hint" data-t-label="tab_search">
         <button id="q-borrar" type="button" class="redondo" data-t-label="search_clear" hidden><svg aria-hidden="true" focusable="false"><use href="#i-cerrar"/></svg></button>
       </form>
       <p id="buscar-estado" class="tenue" role="status"></p>

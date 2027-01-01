@@ -327,7 +327,8 @@ export function crearTv(opciones = {}) {
         if (this.cerrado) return;
         if (!tv.encendida) return; // nunca contesta: el navegador espera
         const p = tv.pases.get(this.pase);
-        if (!tv.web || !p) return this.cerrarDesdeLaTv(1006);
+        // `llena`: la TV ya atiende a todos los que puede (503 al abrir).
+        if (!tv.web || !p || tv.llena) return this.cerrarDesdeLaTv(1006);
         this.papel = p.papel;
         tv.sockets.add(this);
         if (this.onopen) this.onopen({});
@@ -337,6 +338,8 @@ export function crearTv(opciones = {}) {
       if (this.cerrado) throw new Error('cerrado');
       if (!tv.encendida || this.muerto) return; // se pierde: la TV ya no está
       const m = JSON.parse(texto);
+      // Una trama mayor de 16 KiB la puerta la corta cerrando el canal.
+      if (texto.length > 16 * 1024) return this.cerrarDesdeLaTv(1008);
       const p = tv.pases.get(this.pase);
       if (!p) return this.cerrarDesdeLaTv(1008);
       Promise.resolve(tv.ejecutar(m.m, m.a || {}, p.papel, this)).then((r) => {
