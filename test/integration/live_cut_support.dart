@@ -31,7 +31,7 @@ class SeCorta extends DirectoDePrueba {
   final _clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
   final _reloj = Stopwatch();
   int _enviado = 0;
-  int aLaVez = 0, maxALaVez = 0;
+  int aLaVez = 0, maxALaVez = 0, silencios = 0;
   bool _fin = false;
 
   Future<void> para() async {
@@ -222,7 +222,26 @@ void pruebaHls(String nombre,
 /// [rafaga] s de contenido ya emitido (el reproductor va eso por detrás del
 /// directo) y sigue a tiempo real; y cierra cada [corte] s.
 class Proveedor extends DirectoDePrueba {
-  Proveedor(super.tester, {this.corte = 8, this.rafaga = 10, this.ritmo});
+  Proveedor(super.tester,
+      {this.corte = 8, this.rafaga = 10, this.ritmo, this.calla = 0});
+
+  /// Entrega a ráfagas: [pulso] s mandando y [pulso] s callado, sin cerrar.
+  int pulso = 0;
+
+  /// Al reconectar, lo que tarda el primer byte tras las cabeceras.
+  int primerByte = 0;
+
+  /// El canal se ha muerto: las conexiones abiertas dejan de mandar y las
+  /// nuevas contestan 200 y nada más.
+  bool muerto = false;
+
+  /// La primera conexión, a los [enmudece] s, deja de mandar y se queda
+  /// abierta 20 s (o hasta que la cierren).
+  int enmudece = 0;
+
+  /// Al reconectar, tras mandar la ráfaga se queda [calla] s sin mandar nada
+  /// (con la conexión abierta) antes de seguir.
+  final int calla;
 
   /// La ráfaga no llega de golpe sino a [ritmo] veces el tiempo real (una red
   /// lenta): mientras llega lo ya visto, al reproductor no le entra nada.
@@ -231,7 +250,7 @@ class Proveedor extends DirectoDePrueba {
   final int corte, rafaga;
   final _clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
   final _reloj = Stopwatch();
-  int aLaVez = 0, maxALaVez = 0;
+  int aLaVez = 0, maxALaVez = 0, silencios = 0;
   bool _fin = false;
 
   Future<void> para() async {
@@ -243,6 +262,10 @@ class Proveedor extends DirectoDePrueba {
   Future<void> sirve(HttpRequest r, Uint8List _) async {
     if (_fin) return r.response.close().catchError((_) {});
     peticiones++;
+    if (estado != HttpStatus.ok) {
+      r.response.statusCode = estado;
+      return r.response.close().catchError((_) {});
+    }
     aLaVez++;
     if (aLaVez > maxALaVez) maxALaVez = aLaVez;
     _reloj.start();
@@ -257,12 +280,30 @@ class Proveedor extends DirectoDePrueba {
     r.response.persistentConnection = false;
     final s = await r.response.detachSocket();
     var fuera = false;
-    s.listen((_) {}, onDone: () => fuera = true, onError: (_) => fuera = true);
+    // Se descuenta en cuanto el otro lado cierra, no cuando este bucle se
+    // entera: si no, un cierre y una apertura seguidos parecen dos a la vez.
+    var contada = true;
+    void sale() {
+      fuera = true;
+      if (contada) aLaVez--;
+      contada = false;
+    }
+
+    s.listen((_) {}, onDone: sale, onError: (_) => sale());
+    var callado = false;
+    final primera = peticiones == 1;
     final abierta = Stopwatch()..start();
     // Empieza en lo que se emitía hace [rafaga] s.
     var enviado = byte(_reloj.elapsedMilliseconds);
     try {
-      while (abierta.elapsed.inSeconds < corte && !fuera && !_fin) {
+      while ((abierta.elapsed.inSeconds < corte || muerto) && !fuera && !_fin) {
+        if (muerto ||
+            (pulso > 0 && (abierta.elapsed.inSeconds ~/ pulso).isOdd) ||
+            (!primera && abierta.elapsed.inSeconds < primerByte)) {
+          await Zone.root.run(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)));
+          continue;
+        }
         var hasta = byte(_reloj.elapsedMilliseconds + rafaga * 1000);
         if (ritmo != null) {
           final tope = enviado + (porSegundo * ritmo! / 10).round() ~/ 188 * 188;
@@ -273,12 +314,26 @@ class Proveedor extends DirectoDePrueba {
           enviado = hasta;
           await s.flush();
         }
+        final muda = enmudece > 0 &&
+            primera &&
+            abierta.elapsed.inSeconds >= enmudece;
+        if (!callado && (muda || (calla > 0 && !primera))) {
+          callado = true;
+          silencios++;
+          final mudo = Stopwatch()..start();
+          while (mudo.elapsed.inSeconds < (muda ? 20 : calla) && !fuera) {
+            await Zone.root.run(() =>
+                Future<void>.delayed(const Duration(milliseconds: 50)));
+          }
+          if (muda) break;
+        }
         await Zone.root.run(
             () => Future<void>.delayed(const Duration(milliseconds: 100)));
       }
     } catch (_) {
     } finally {
-      aLaVez--;
+      if (contada) aLaVez--;
+      contada = false;
       s.destroy();
     }
   }
