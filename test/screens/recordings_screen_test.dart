@@ -14,17 +14,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late Directory dir;
+  final realFree = DvrService.instance.freeSpace;
   final dvr = DvrService.instance;
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('grab');
     dvr.internalDirectory = () async => dir;
+    dvr.freeSpace = (_) async => 12 * 1024 * 1024 * 1024;
     SharedPreferences.setMockInitialValues({});
   });
   tearDown(() {
     dvr.internalDirectory = null;
+    dvr.freeSpace = realFree;
     if (dir.existsSync()) dir.deleteSync(recursive: true);
   });
+
+  /// Deja terminar lo que lee del disco o abre el servidor local (de verdad).
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 100; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump();
+      if (i > 1 && find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+        break;
+      }
+    }
+    await t.pumpAndSettle();
+  }
 
   Future<void> pump(WidgetTester t) async {
     await t.pumpWidget(MaterialApp(
@@ -33,8 +49,7 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       home: const RecordingsScreen(),
     ));
-    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await t.pumpAndSettle();
+    await settle(t);
   }
 
   void put(String name, int bytes) =>
@@ -68,8 +83,10 @@ void main() {
     await t.tap(find.text('Canal Uno'));
     await t.pumpAndSettle();
     await t.tap(find.text('Ver'));
-    await t.pumpAndSettle();
-    expect(opened.single.url, endsWith('.ts'));
+    await settle(t);
+    // Por el servidor local, como una película (ver RecordingServer).
+    expect(opened.single.url, startsWith('http://127.0.0.1:'));
+    expect(opened.single.url, endsWith('/g.ts'));
     expect(opened.single.name, 'Canal Uno');
     t.state<NavigatorState>(find.byType(Navigator)).pop();
     await t.pumpAndSettle();
@@ -80,12 +97,37 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('¿Borrar «Canal Uno»?'), findsOneWidget);
     await t.tap(find.text('Borrar').last);
-    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(t);
     await t.pumpAndSettle(const Duration(seconds: 1));
     expect(find.text('Canal Uno'), findsNothing);
     expect(find.text('Canal Dos'), findsOneWidget);
     expect(dir.listSync(), hasLength(1));
     await t.pump(const Duration(seconds: 8)); // el aviso se va solo
+  });
+
+  testWidgets('cada fila dice fecha, duración y tamaño; arriba, lo grabado y '
+      'lo libre', (t) async {
+    File('${dir.path}/Canal_Uno-20270101-210000.ts').writeAsBytesSync(
+        File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync());
+    put('Canal_Dos-20270101-220000.ts', 2 * 1024 * 1024); // sin relojes
+    await pump(t);
+    expect(
+        t.widget<Text>(find.byKey(const ValueKey('recordings_summary'))).data,
+        'Grabado: 3 MB · Libre: 12,0 GB');
+    final real = find.descendant(
+        of: find.byKey(ValueKey('recording:${dir.path}/Canal_Uno-20270101-210000.ts')),
+        matching: find.textContaining(RegExp(r'21:00 · \d\d:\d\d$')));
+    expect(real, findsOneWidget, reason: 'fecha · hora · duración');
+    // La que no se sabe cuánto dura: solo la fecha.
+    expect(
+        find.descendant(
+            of: find.byKey(
+                ValueKey('recording:${dir.path}/Canal_Dos-20270101-220000.ts')),
+            matching: find.textContaining(RegExp(r'22:00$'))),
+        findsOneWidget);
+    expect(recordingLength(const Duration(hours: 1, minutes: 2, seconds: 35)),
+        '1:02:35');
+    expect(recordingLength(const Duration(minutes: 2, seconds: 5)), '02:05');
   });
 
   testWidgets('con el mando: foco en la primera, OK abre, ATRÁS cierra sin '
@@ -155,8 +197,10 @@ void main() {
     // OK, y OK en «Ver» (la primera): el reproductor de la app con el archivo.
     await key(LogicalKeyboardKey.select);
     await key(LogicalKeyboardKey.select);
+    await settle(t);
     expect(opened.single.name, 'Canal Uno');
-    expect(opened.single.url, '${dir.path}/Canal_Uno-20270101-210000.ts');
+    expect(opened.single.id, '${dir.path}/Canal_Uno-20270101-210000.ts');
+    expect(opened.single.url, startsWith('http://127.0.0.1:'));
     expect(find.text('reproductor'), findsOneWidget);
     expect(AppState.currentPlaylist?.type, PlaylistType.m3u,
         reason: 'mientras se ve, sin lista del proveedor');

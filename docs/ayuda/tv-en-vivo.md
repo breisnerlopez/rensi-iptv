@@ -12,7 +12,8 @@ Viene encendido: la app guarda los últimos 15 minutos del canal que ves (Ajuste
 Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 
 - **◀ / ▶** retroceden y avanzan dentro de lo guardado; mantener pulsado va más rápido.
-- **OK** abre las opciones: Pausa, Volver al directo, **Canales** (la lista), **Último canal**, audio…
+- **OK** abre las opciones: Pausa, Volver al directo, **Canales** (la lista), **Anterior** (el último canal
+  que viste; la ficha dice cuál), audio…
 - **ATRÁS**, si vas por detrás del directo, vuelve al directo; otra vez, sale del canal.
 - La lista de canales también está en la tecla **GUÍA**, si tu mando la tiene.
 - Lo guardado se borra al cambiar de canal y al salir. Siempre quedan 1 GB libres y
@@ -21,6 +22,20 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 - Con el retroceso apagado, ◀ abre la lista de canales y ▶ vuelve al canal anterior.
 - Es cosa de la TV (con mando): en el móvil o la tableta todavía no se puede retroceder
   y no se guarda nada.
+
+## Grabar un canal
+
+- En un canal en directo: **OK › Grabar** empieza; otra vez, para. Mientras graba se ve **REC** y el tiempo.
+- Se graba lo que estás viendo, desde que lo pides. Al cambiar de canal o salir, la grabación se cierra y
+  queda guardada (la app te lo dice).
+- Para sola si queda poco espacio (siempre se deja 1 GB libre en la memoria del aparato) o al llegar a la
+  duración máxima: 3 horas, o lo que pongas en Ajustes › Reproducción › Duración máxima al grabar.
+- **Ajustes › Reproducción › Grabaciones**: la lista con fecha, duración y tamaño, y cuánto espacio queda.
+  OK sobre una: verla o borrarla.
+- **Carpeta de grabaciones**: la memoria del aparato o una unidad USB/SD.
+- Si la TV se apaga de golpe mientras graba, lo grabado hasta ese momento no se pierde.
+- Algunos canales no se pueden grabar (la ficha «Grabar» no aparece).
+- Las grabaciones se quedan en el aparato: no van en la copia de seguridad ni a Google Drive.
 
 **Un canal no tiene guía:** el proveedor no la da, o su identificador no coincide
 con el de la guía.

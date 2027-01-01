@@ -39,5 +39,11 @@
   "ret_rec_stopped_slow": "La grabación se paró: donde se guarda va demasiado lento. Lo grabado está guardado.",
   "ret_rec_stopped_error": "La grabación se paró por un fallo al escribir. Lo grabado hasta ahí está guardado.",
   "ret_rec_stopped_channel": "Grabación guardada: se cerró al cambiar de canal o salir.",
-  "ret_chip_last": "Anterior"
+  "ret_chip_last": "Anterior",
+  "ret_rec_max": "Duración máxima al grabar",
+  "ret_rec_max_help": "Una grabación se para sola al llegar a este tiempo, y queda guardada.",
+  "ret_rec_max_hours": "{hours} h",
+  "ret_rec_max_none": "Sin límite",
+  "ret_rec_stopped_limit": "La grabación llegó a la duración máxima. Está guardada.",
+  "ret_rec_summary": "Grabado: {used} · Libre: {free} GB"
 }

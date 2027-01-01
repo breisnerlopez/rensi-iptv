@@ -39,5 +39,11 @@
   "ret_rec_stopped_slow": "Die Aufnahme wurde beendet: Der Speicher ist zu langsam. Das Aufgenommene ist gespeichert.",
   "ret_rec_stopped_error": "Die Aufnahme wurde wegen eines Schreibfehlers beendet. Das bis dahin Aufgenommene ist gespeichert.",
   "ret_rec_stopped_channel": "Aufnahme gespeichert: Sie wurde beim Senderwechsel oder Verlassen beendet.",
-  "ret_chip_last": "Vorheriger"
+  "ret_chip_last": "Vorheriger",
+  "ret_rec_max": "Maximale Aufnahmedauer",
+  "ret_rec_max_help": "Eine Aufnahme stoppt von selbst bei dieser Dauer und bleibt gespeichert.",
+  "ret_rec_max_hours": "{hours} Std.",
+  "ret_rec_max_none": "Ohne Limit",
+  "ret_rec_stopped_limit": "Die Aufnahme hat die maximale Dauer erreicht. Sie ist gespeichert.",
+  "ret_rec_summary": "Aufgenommen: {used} · Frei: {free} GB"
 }

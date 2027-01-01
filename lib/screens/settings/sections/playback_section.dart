@@ -5,7 +5,9 @@ import 'package:rensi_iptv/services/downloads/download_storage.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
-import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart' show gbLabel;
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart'
+    show gbLabel, recordingMaxChoices, recordingMaxMinutes;
 import 'package:rensi_iptv/services/pip_service.dart';
 
 import '../registry/settings_category.dart';
@@ -61,6 +63,26 @@ Future<void> _chooseRecordingFolder(
   if (chosen != null) await store.write('rec_location', chosen);
 }
 
+String _maxLabel(AppLocalizations loc, int minutes) =>
+    minutes <= 0 ? loc.ret_rec_max_none : loc.ret_rec_max_hours(minutes ~/ 60);
+
+Future<void> _chooseRecordingMax(
+    BuildContext context, SettingsStore store) async {
+  final loc = context.loc;
+  final current = store.value('rec_max_minutes', recordingMaxMinutes.defaultValue);
+  final chosen = await askSettingChoice<int>(
+    context,
+    title: loc.ret_rec_max,
+    options: [
+      for (final m in recordingMaxChoices) (m, _maxLabel(loc, m)),
+    ],
+    current: current is int && recordingMaxChoices.contains(current)
+        ? current
+        : recordingMaxMinutes.defaultValue,
+  );
+  if (chosen != null) await store.write('rec_max_minutes', chosen);
+}
+
 final playbackEntries = <SettingsEntry>[
   ActionEntry(
     id: 'recordings',
@@ -89,6 +111,19 @@ final playbackEntries = <SettingsEntry>[
       return path == '' ? null : path;
     },
     onPressed: _chooseRecordingFolder,
+  ),
+  ActionEntry(
+    id: 'rec_max_minutes',
+    visibleWhen: (_) => DvrService.instance.offered,
+    category: SettingsCategory.of(_playback),
+    order: 44,
+    title: (loc) => loc.ret_rec_max,
+    help: (loc) => loc.ret_rec_max_help,
+    value: (loc, s) {
+      final v = s.value('rec_max_minutes', recordingMaxMinutes.defaultValue);
+      return _maxLabel(loc, v is int ? v : recordingMaxMinutes.defaultValue);
+    },
+    onPressed: _chooseRecordingMax,
   ),
   prefEntry(
     'video_decoder_mode',

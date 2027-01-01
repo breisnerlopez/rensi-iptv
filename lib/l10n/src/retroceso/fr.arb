@@ -39,5 +39,11 @@
   "ret_rec_stopped_slow": "L'enregistrement s'est arrêté : le stockage est trop lent. Ce qui a été enregistré est conservé.",
   "ret_rec_stopped_error": "L'enregistrement s'est arrêté à cause d'une erreur d'écriture. Ce qui a été enregistré jusque-là est conservé.",
   "ret_rec_stopped_channel": "Enregistrement sauvegardé : il s'est fermé au changement de chaîne ou à la sortie.",
-  "ret_chip_last": "Précédente"
+  "ret_chip_last": "Précédente",
+  "ret_rec_max": "Durée maximale d'enregistrement",
+  "ret_rec_max_help": "Un enregistrement s'arrête seul à cette durée et reste enregistré.",
+  "ret_rec_max_hours": "{hours} h",
+  "ret_rec_max_none": "Sans limite",
+  "ret_rec_stopped_limit": "L'enregistrement a atteint la durée maximale. Il est enregistré.",
+  "ret_rec_summary": "Enregistré : {used} · Libre : {free} Go"
 }

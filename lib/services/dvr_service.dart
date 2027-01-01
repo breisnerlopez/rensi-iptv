@@ -14,6 +14,7 @@ import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/services/dvr/ts_head.dart';
+import 'package:rensi_iptv/services/dvr/ts_info.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
 /// Una grabación guardada en este aparato.
@@ -24,7 +25,19 @@ class Recording {
     required this.title,
     required this.startedAt,
     required this.bytes,
+    this.duration,
   });
+
+  /// Lo que dura, leído del propio archivo; null si no se sabe.
+  final Duration? duration;
+
+  Recording withDuration(Duration? duration) => Recording(
+        path: path,
+        title: title,
+        startedAt: startedAt,
+        bytes: bytes,
+        duration: duration,
+      );
 
   final String path;
   final String title;
@@ -99,7 +112,8 @@ class Recording {
 
 /// Por qué no empezó (o se paró sola) una grabación. [slow]: la memoria donde
 /// se guarda no da abasto. [channelClosed]: el canal se cerró o se cambió.
-enum DvrProblem { noSpace, failed, slow, channelClosed }
+/// [maxDuration]: llegó a la duración máxima elegida en Ajustes.
+enum DvrProblem { noSpace, failed, slow, channelClosed, maxDuration }
 
 /// Quién escribe el archivo.
 enum DvrEngine {
@@ -232,19 +246,96 @@ class DvrService {
     return (own, true);
   }
 
-  /// Todas las grabaciones, la más reciente primero.
-  Future<List<Recording>> list() async {
+  /// Las carpetas donde puede haber grabaciones: la de la app y la elegida.
+  Future<Set<String>> _folders() async {
     final dirs = <String>{(await _internalDir()).path};
     final chosen = await recordingsLocation.read();
     if (chosen.isNotEmpty) dirs.add(chosen);
+    return dirs;
+  }
+
+  /// Marca de «se está grabando» junto al archivo. Si la app muere a media
+  /// grabación, la marca se queda: así se sabe qué archivo hay que cerrar
+  /// bien ([recover]).
+  static const markerSuffix = '.grabando';
+
+  /// Menos que esto no es una grabación: ni las tablas.
+  static const _minBytes = 188 * 3;
+
+  /// Archivos que se están cerrando ahora mismo (parar tarda un momento): no
+  /// son restos de un cierre a la fuerza.
+  final Set<String> _closing = {};
+
+  /// Cierra bien lo que dejó un cierre a la fuerza: cada archivo con marca (y
+  /// que no sea el que se graba ahora) se recorta a paquetes enteros y se le
+  /// ordenan los extremos, como al parar; si no tiene nada que ver, se borra.
+  /// Devuelve cuántas grabaciones recuperó. Nunca lanza.
+  Future<int> recover() async {
+    var recovered = 0;
+    try {
+      for (final path in await _folders()) {
+        final dir = Directory(path);
+        if (!dir.existsSync()) continue;
+        for (final m in dir.listSync()) {
+          if (m is! File || !m.path.endsWith(markerSuffix)) continue;
+          final ts = m.path.substring(0, m.path.length - markerSuffix.length);
+          if (ts == _activePath || _closing.contains(ts)) continue;
+          try {
+            final file = File(ts);
+            if (file.existsSync()) {
+              final length = file.lengthSync();
+              if (length < _minBytes) {
+                file.deleteSync();
+              } else {
+                if (length % 188 != 0) {
+                  final raf = file.openSync(mode: FileMode.append);
+                  raf.truncateSync(length ~/ 188 * 188);
+                  raf.closeSync();
+                }
+                await tidyTsHead(ts);
+                recovered++;
+              }
+            }
+            m.deleteSync();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return recovered;
+  }
+
+  void _mark(String path) {
+    try {
+      File('$path$markerSuffix').writeAsStringSync('');
+    } catch (_) {}
+  }
+
+  void _unmark(String path) {
+    try {
+      final m = File('$path$markerSuffix');
+      if (m.existsSync()) m.deleteSync();
+    } catch (_) {}
+  }
+
+  final Map<String, (int bytes, Duration? duration)> _durations = {};
+
+  /// Todas las grabaciones, la más reciente primero, con su duración.
+  Future<List<Recording>> list() async {
+    await recover();
     final out = <Recording>[];
-    for (final path in dirs) {
+    for (final path in await _folders()) {
       try {
         final dir = Directory(path);
         if (!dir.existsSync()) continue;
         for (final f in dir.listSync()) {
           if (f is! File || f.path == _activePath) continue;
-          if (Recording.fromFile(f) case final r?) out.add(r);
+          final r = Recording.fromFile(f);
+          if (r == null) continue;
+          var known = _durations[r.path];
+          if (known == null || known.$1 != r.bytes) {
+            known = _durations[r.path] = (r.bytes, await tsDuration(r.path));
+          }
+          out.add(r.withDuration(known.$2));
         }
       } catch (_) {}
     }
@@ -252,10 +343,21 @@ class DvrService {
     return out;
   }
 
+  /// Lo libre en la carpeta donde se graba ahora; null si no se sabe.
+  Future<int?> freeInTarget() async {
+    try {
+      return await freeSpace((await target()).$1.path);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> delete(Recording recording) async {
     try {
       final f = File(recording.path);
       if (f.existsSync()) f.deleteSync();
+      _unmark(recording.path);
+      _durations.remove(recording.path);
       return true;
     } catch (_) {
       return false;
@@ -351,16 +453,37 @@ class DvrService {
     _relayUrl = relayUrl;
     _activePath = path;
     _player = player;
+    _mark(path);
+    _startedAt = clock();
+    var max = 0;
+    try {
+      max = await recordingMaxMinutes.read();
+    } catch (_) {}
+    _maxDuration = max <= 0 ? null : Duration(minutes: max);
     since.value = begun;
     _watch?.cancel();
-    _watch = Timer.periodic(watchEvery, (_) => unawaited(_checkSpace()));
+    _watch = Timer.periodic(watchEvery, (_) => unawaited(_checkLimits()));
     return null;
   }
 
-  Future<void> _checkSpace() async {
+  /// En pruebas, otro reloj.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+  DateTime? _startedAt;
+  Duration? _maxDuration;
+
+  /// Cada pocos segundos: ¿queda sitio?, ¿ha llegado a la duración máxima?
+  Future<void> _checkLimits() async {
     final path = _activePath;
     final player = _player;
     if (path == null || player == null) return;
+    final limit = _maxDuration;
+    final started = _startedAt;
+    if (limit != null && started != null && clock().difference(started) >= limit) {
+      final saved = await stop(player);
+      onStopped?.call(DvrProblem.maxDuration, saved);
+      return;
+    }
     final free = await freeSpace(File(path).parent.path);
     if (_activePath != path) return;
     if (free != null && free >= dvrReserveFor(internal: _internal)) return;
@@ -382,8 +505,16 @@ class DvrService {
       _ => DvrProblem.failed,
     };
     final kept = _keep(path);
-    if (kept == null) return onStopped?.call(problem, null);
-    unawaited(tidyTsHead(kept).whenComplete(() => onStopped?.call(problem, kept)));
+    if (kept == null) {
+      _unmark(path);
+      return onStopped?.call(problem, null);
+    }
+    _closing.add(path);
+    unawaited(tidyTsHead(kept).whenComplete(() {
+      _unmark(path);
+      _closing.remove(path);
+      onStopped?.call(problem, kept);
+    }));
   }
 
   void _clear() {
@@ -419,6 +550,17 @@ class DvrService {
     final relayUrl = _relayUrl;
     _clear();
     if (path == null) return null;
+    _closing.add(path);
+    try {
+      return await _close(player, path, engine, relayUrl);
+    } finally {
+      _unmark(path);
+      _closing.remove(path);
+    }
+  }
+
+  Future<String?> _close(
+      Player player, String path, DvrEngine? engine, String? relayUrl) async {
     if (engine == DvrEngine.relay) {
       // Espera a que lo que estaba en cola quede escrito y el archivo cerrado.
       try {

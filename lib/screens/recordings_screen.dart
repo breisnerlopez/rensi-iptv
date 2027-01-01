@@ -1,4 +1,5 @@
 // «Grabaciones»: lo grabado de los canales en directo, para verlo o borrarlo.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,8 @@ import 'package:rensi_iptv/screens/downloads/play_download.dart'
 import 'package:rensi_iptv/screens/settings/settings_actions.dart';
 import 'package:rensi_iptv/screens/settings/settings_dialogs.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart' show gbLabel;
+import 'package:rensi_iptv/services/dvr/recording_server.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
@@ -21,6 +24,14 @@ String recordingSize(int bytes) {
   const mb = 1024 * 1024;
   if (bytes >= 1024 * mb) return '${(bytes / (1024 * mb)).toStringAsFixed(1)} GB';
   return '${(bytes / mb).ceil()} MB';
+}
+
+/// «1:02:35», «02:35».
+String recordingLength(Duration d) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final s = d.inSeconds;
+  final h = s ~/ 3600, m = (s % 3600) ~/ 60;
+  return h > 0 ? '$h:${two(m)}:${two(s % 60)}' : '${two(m)}:${two(s % 60)}';
 }
 
 /// Abre el reproductor con una grabación; las pruebas lo sustituyen.
@@ -39,6 +50,14 @@ class RecordingsScreen extends StatefulWidget {
 
 class _RecordingsScreenState extends State<RecordingsScreen> {
   List<Recording>? _items;
+  int? _free;
+  final _server = RecordingServer();
+
+  @override
+  void dispose() {
+    unawaited(_server.close());
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -48,7 +67,12 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
 
   Future<void> _load() async {
     final items = await DvrService.instance.list();
-    if (mounted) setState(() => _items = items);
+    final free = await DvrService.instance.freeInTarget();
+    if (!mounted) return;
+    setState(() {
+      _items = items;
+      _free = free;
+    });
   }
 
   String _when(BuildContext context, DateTime at) {
@@ -94,6 +118,10 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       createdAt: DateTime(2026),
     );
     try {
+      // Por `127.0.0.1`, como una película: así la abre el decodificador por
+      // hardware igual que cualquier otra (ver [RecordingServer]).
+      final url = await _server.serve(r.path);
+      if (!mounted) return;
       // Después de cambiar de lista: con una lista Xtream activa, la dirección
       // se montaría como la de una película del proveedor.
       final item = ContentItem(
@@ -105,7 +133,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
         m3uItem: M3uItem(
           id: r.path,
           playlistId: offlinePlaylistId,
-          url: r.path,
+          url: url,
           contentType: ContentType.vod,
           name: r.title,
         ),
@@ -116,6 +144,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       ));
     } finally {
       AppState.currentPlaylist = saved;
+      unawaited(_server.close());
     }
   }
 
@@ -138,11 +167,31 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
               : ListView(
                   padding: const EdgeInsets.only(bottom: 24),
                   children: [
+                    // Cuánto ocupa lo grabado y cuánto queda donde se graba.
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+                      child: Text(
+                        loc.ret_rec_summary(
+                          recordingSize(
+                              items.fold(0, (a, r) => a + r.bytes)),
+                          _free == null
+                              ? '?'
+                              : gbLabel(_free!, loc.localeName),
+                        ),
+                        key: const ValueKey('recordings_summary'),
+                        style: RensiType.of(context)
+                            .label
+                            .copyWith(color: RensiColors.of(context).text2),
+                      ),
+                    ),
                     for (final (i, r) in items.indexed)
                       RensiListRow(
                         key: ValueKey('recording:${r.path}'),
                         title: r.title,
-                        subtitle: _when(context, r.startedAt),
+                        subtitle: r.duration == null
+                            ? _when(context, r.startedAt)
+                            : '${_when(context, r.startedAt)} · '
+                                '${recordingLength(r.duration!)}',
                         value: recordingSize(r.bytes),
                         autofocus: i == 0,
                         chevron: true,

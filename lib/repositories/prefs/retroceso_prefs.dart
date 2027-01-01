@@ -64,7 +64,16 @@ const recordingsLocation = PrefKey<String>(
   scope: PrefScope.backupPerModel,
 );
 
+/// Minutos que puede durar una grabación; 0 = sin límite (solo el del espacio
+/// libre). Para la que se queda olvidada.
+const recordingMaxChoices = [60, 120, 180, 240, 0];
+final recordingMaxMinutes = PrefKey<int>(
+  'rec_max_minutes',
+  defaultValue: 180,
+  normalize: (v) => recordingMaxChoices.contains(v) ? v : null,
+);
+
 final retrocesoPrefs = PrefsFragment(
   'retroceso',
-  keys: [liveShiftLevel, recordingsLocation],
+  keys: [liveShiftLevel, recordingsLocation, recordingMaxMinutes],
 );

@@ -39,5 +39,11 @@
   "ret_rec_stopped_slow": "Kayıt durdu: kaydedilen depolama çok yavaş. Kaydedilen kısım saklandı.",
   "ret_rec_stopped_error": "Kayıt bir yazma hatası yüzünden durdu. O ana kadar kaydedilen kısım saklandı.",
   "ret_rec_stopped_channel": "Kayıt saklandı: kanal değiştirince veya çıkınca kapatıldı.",
-  "ret_chip_last": "Önceki"
+  "ret_chip_last": "Önceki",
+  "ret_rec_max": "En uzun kayıt süresi",
+  "ret_rec_max_help": "Kayıt bu süreye ulaşınca kendiliğinden durur ve saklanır.",
+  "ret_rec_max_hours": "{hours} sa",
+  "ret_rec_max_none": "Sınırsız",
+  "ret_rec_stopped_limit": "Kayıt en uzun süreye ulaştı. Kaydedildi.",
+  "ret_rec_summary": "Kaydedilen: {used} · Boş: {free} GB"
 }

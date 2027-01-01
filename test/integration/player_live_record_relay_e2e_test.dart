@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/services/dvr/recording_server.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
@@ -136,6 +137,51 @@ void main() {
     expect(dvr.isRecording, isFalse, reason: 'salir cierra la grabación');
     expect(File(second).existsSync(), isTrue);
     expect(File(second).lengthSync() % 188, 0);
-    expect((await t.runAsync(dvr.list))!, hasLength(2));
+    final shown = (await t.runAsync(dvr.list))!;
+    expect(shown, hasLength(2));
+    // «Grabaciones»: cada una con su duración, sin marcas de «grabando».
+    expect(shown.last.path, path);
+    expect(shown.last.duration, isNotNull);
+    expect(
+        (shown.last.duration! - duration).inMilliseconds.abs(), lessThan(1500),
+        reason: 'la duración de la lista es la del archivo');
+    expect(shown.first.duration, isNotNull);
+    // (La segunda se está acabando de cerrar: salir no espera más de 3 s.)
+    Iterable<FileSystemEntity> markers() =>
+        dir.listSync().where((e) => e.path.endsWith(DvrService.markerSuffix));
+    final closing = Stopwatch()..start();
+    while (markers().isNotEmpty && closing.elapsed.inSeconds < 8) {
+      await pumpReal(t, cycles: 1, ms: 100);
+    }
+    expect(markers(), isEmpty);
+    // Y se ve como la abre la app: por el servidor local.
+    final served = (await t.runAsync(() async {
+      final server = RecordingServer();
+      final player = Player();
+      try {
+        final mpv = player.platform as NativePlayer;
+        await mpv.setProperty('ao', 'null');
+        await mpv.setProperty('vo', 'null');
+        await player.open(Media(await server.serve(path)), play: true);
+        final wait = Stopwatch()..start();
+        while (player.state.duration == Duration.zero &&
+            wait.elapsed.inSeconds < 10) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        final total = player.state.duration;
+        // Un salto hacia el final: el servidor da trozos.
+        await player.seek(total - const Duration(seconds: 3));
+        while (!player.state.completed && wait.elapsed.inSeconds < 20) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        return (total, player.state.completed);
+      } finally {
+        await player.dispose();
+        await server.close();
+      }
+    }))!;
+    expect((served.$1 - duration).inMilliseconds.abs(), lessThan(1500));
+    expect(served.$2, isTrue, reason: 'llega al final tras el salto');
+    await t.pump(const Duration(seconds: 6)); // temporizadores del cierre
   }, timeout: const Timeout(Duration(seconds: 200)));
 }

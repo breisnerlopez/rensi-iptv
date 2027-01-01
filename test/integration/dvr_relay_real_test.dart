@@ -186,4 +186,30 @@ void main() {
     expect(dvr.engine, DvrEngine.relay);
     await dvr.stop(player);
   });
+
+  test('duración máxima (Ajustes): al llegar se para sola, queda guardada y '
+      'se dice; sin límite, sigue', () async {
+    SharedPreferences.setMockInitialValues({'rec_max_minutes': 60});
+    var now = DateTime(2027, 1, 1, 21);
+    dvr.clock = () => now;
+    addTearDown(() => dvr.clock = DateTime.now);
+    expect(await dvr.record(player, channelName: 'Canal', relayUrl: url), isNull);
+    now = now.add(const Duration(minutes: 59));
+    await wait(200);
+    expect(dvr.isRecording, isTrue);
+    expect(told, isEmpty);
+    now = now.add(const Duration(minutes: 1));
+    await wait(300);
+    expect(dvr.isRecording, isFalse);
+    expect(told.single.$1, DvrProblem.maxDuration);
+    expect(File(told.single.$2!).lengthSync(), 1000);
+
+    told.clear();
+    SharedPreferences.setMockInitialValues({'rec_max_minutes': 0});
+    expect(await dvr.record(player, channelName: 'Canal', relayUrl: url), isNull);
+    now = now.add(const Duration(hours: 30));
+    await wait(200);
+    expect(dvr.isRecording, isTrue);
+    expect(told, isEmpty);
+  });
 }

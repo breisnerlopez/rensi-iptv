@@ -5345,8 +5345,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
           DvrProblem.channelClosed =>
             saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
           DvrProblem.failed => loc.ret_rec_stopped_error,
+          DvrProblem.maxDuration => loc.ret_rec_stopped_limit,
         },
-        isError: problem != DvrProblem.channelClosed || saved == null);
+        isError: saved == null ||
+            (problem != DvrProblem.channelClosed &&
+                problem != DvrProblem.maxDuration));
   }
 
   /// Los avisos de grabar salen arriba: abajo taparían las fichas.

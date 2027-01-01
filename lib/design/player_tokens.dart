@@ -53,6 +53,9 @@ abstract final class PlayerTokens {
   static const double buttonSize = 44;
   static const double playSize = 52;
   static const double chipWidth = 132;
+
+  /// Lo más estrecha que puede quedar una ficha sin que su rótulo se apriete.
+  static const double chipMinWidth = 112;
   static const double chipHeight = 52;
 
   static const Duration fade = RensiMotion.fade;

@@ -307,18 +307,37 @@ void main() {
     await h.close();
   });
 
-  for (final lang in ['es', 'en', 'fr', 'de', 'pt', 'ru', 'tr', 'ar', 'hi', 'zh']) {
-    testWidgets('las ocho fichas del directo caben sin cortar su rótulo ($lang, '
-        '960 dp)', (t) async {
-      final d = FakeControlsDelegate.live()..liveShift.value = shift();
+  for (final (lang, full) in [
+    for (final full in [false, true])
+      for (final lang in ['es', 'en', 'fr', 'de', 'pt', 'ru', 'tr', 'ar', 'hi', 'zh'])
+        (lang, full),
+  ]) {
+    // [full]: además se puede grabar y se va por detrás del directo (la fila
+    // más larga que puede salir: diez fichas).
+    testWidgets('las ${full ? 'diez' : 'ocho'} fichas del directo caben sin '
+        'cortar su rótulo ($lang, 960 dp)', (t) async {
+      final d = FakeControlsDelegate.live()
+        ..liveShift.value = full ? shift(behind: 90) : shift();
+      if (full) {
+        d.canRecord = true;
+        d.push();
+      }
       final h = await ControlsHarness.pump(t, d, locale: Locale(lang));
       await send(t, [ok]);
       expect(h.c.layer, TvPlayerLayer.options);
-      expect(h.c.optionIds, hasLength(8));
+      expect(h.c.optionIds, hasLength(full ? 10 : 8),
+          reason: '${h.c.optionIds}');
       expect(h.c.optionIds, contains('last_channel'));
       expect(t.takeException(), isNull);
       final cut = <String>[];
       for (final id in h.c.optionIds) {
+        // Con el mando hasta ella: la que tiene el foco se ve entera.
+        for (var i = 0; i < 12 && h.c.focusId != id; i++) {
+          await send(t, [right]);
+        }
+        expect(h.c.focusId, id);
+        await t.pump();
+        await t.pump();
         final chip = find.byKey(ValueKey('f:player:opt:$id'));
         expect(chip, findsOneWidget);
         // Entera dentro de la pantalla.

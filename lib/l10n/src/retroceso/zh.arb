@@ -39,5 +39,11 @@
   "ret_rec_stopped_slow": "录制已停止：存储设备速度太慢。已录制的内容已保存。",
   "ret_rec_stopped_error": "录制因写入错误而停止。此前录制的内容已保存。",
   "ret_rec_stopped_channel": "录制已保存：切换频道或退出时已关闭。",
-  "ret_chip_last": "上一个"
+  "ret_chip_last": "上一个",
+  "ret_rec_max": "最长录制时长",
+  "ret_rec_max_help": "录制达到此时长后会自动停止并保存。",
+  "ret_rec_max_hours": "{hours} 小时",
+  "ret_rec_max_none": "不限",
+  "ret_rec_stopped_limit": "录制已达到最长时长，已保存。",
+  "ret_rec_summary": "已录制：{used} · 可用：{free} GB"
 }

@@ -175,7 +175,26 @@ mpv tiene abierto es una dirección suya (`LiveRelay.original`), y el aviso `dir
 - Destino: la memoria del aparato o la carpeta de la app en una unidad USB/SD, y solo si es una ruta de archivo
   normal en la que se puede escribir (`DvrService.usableFolder`); si no, no se ofrece.
 - Archivo: `Canal-AAAAMMDD-HHMMSS.ts`, solo con letras, cifras, `_` y `-`.
-- «Grabaciones» (Ajustes › Reproducción): ver con el reproductor de la app y borrar.
+- «Grabaciones» (Ajustes › Reproducción): cada fila con fecha, hora, duración y tamaño; arriba, lo que ocupa
+  todo lo grabado y lo libre en la carpeta donde se graba. OK: ver o borrar (borrar pide confirmación).
+- La duración sale del propio archivo (`lib/services/dvr/ts_info.dart`): la diferencia entre el primer reloj
+  (PCR) y el último, leyendo 1 MiB de cada extremo. No hay índice aparte que pueda quedarse desfasado: la
+  lista es lo que hay en la carpeta.
+- **Ver** una grabación: el reproductor normal de la app, con el archivo servido por `127.0.0.1`
+  (`lib/services/dvr/recording_server.dart`, con saltos por `Range`, una ruta con clave al azar y solo mientras
+  se ve). Es el camino que tiene medido el decodificador por hardware (una película por HTTP); un TS abierto
+  como archivo local se quedó sin imagen en el emulador.
+- **Duración máxima** (Ajustes › Reproducción › «Duración máxima al grabar»: 1, 2, 3 —de fábrica— o 4 h, o sin
+  límite): al llegar, la grabación se para sola, queda guardada y se dice. Es para la que se queda olvidada; el
+  límite por espacio sigue aparte.
+- **Cierre a la fuerza** (se va la luz, el sistema mata la app): mientras se graba hay una marca
+  `<archivo>.ts.grabando` al lado. Al arrancar la app y al abrir «Grabaciones», `DvrService.recover()` cierra
+  bien cada archivo con marca: lo recorta a paquetes enteros, ordena sus extremos como al parar y quita la
+  marca; si no llegó a tener nada, lo borra. Un TS no necesita cabecera final: lo escrito hasta el corte vale.
+- **Zapear o salir mientras se graba**: la grabación se cierra, queda guardada y se dice («Grabación guardada:
+  se cerró al cambiar de canal o salir»). Seguir grabando un canal mientras se ve otro costaría una segunda
+  conexión del proveedor; y seguir grabando fuera del reproductor exigiría mantener vivo el relevo sin nadie
+  mirando (no lo hace hoy). Se prefirió parar y decirlo.
 - Al cerrar el archivo se ordenan sus extremos (`lib/services/dvr/ts_head.dart`): el relevo empieza y acaba
   de copiar en cualquier paquete, así que el vídeo arrancaba a mitad de un grupo de imágenes y terminaba en un
   fotograma a medias (errores de decodificación al verlo). Se convierten en relleno los paquetes de vídeo
@@ -194,7 +213,13 @@ llega a crear su contexto gráfico.
 
 ## Sin hacer
 
-- **Grabar incluyendo lo ya visto en Android**: el relevo graba desde que se pide (`backlog` aún no hace nada).
+- **Grabar incluyendo lo ya visto en Android** («grabar desde hace N min»): no es viable hoy. Lo ya visto lo
+  guarda mpv en su caché del retroceso, en un formato propio que solo él sabe volcar (`dump-cache`), y el libmpv
+  de Android no tiene muxers; el relevo no guarda lo ya enviado (`backlog` aún no hace nada). Harían falta o un
+  libmpv con `--enable-muxer=mpegts`, o que el relevo guardase en disco los últimos minutos del TS (duplicando
+  lo que ya escribe el retroceso). Con el libmpv de escritorio sí se incluye (motor `cache`).
+- **Seguir grabando al salir del reproductor** (misma conexión, sin imagen): pide al relevo mantener la sesión
+  sin cliente.
 
 - **Subida a Google Drive** (diseño): al terminar una grabación, subirla con el permiso `drive.file` que ya usa
   la copia de seguridad, a una carpeta «Rensi/Grabaciones» creada por la app. Subida reanudable de Drive
