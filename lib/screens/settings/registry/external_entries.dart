@@ -44,6 +44,7 @@ const awaitingConsumer = <String>{
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
   'companion_control', // «Conectar el móvil»: la fila la pone la cara app
+  'companion_web', // la página del navegador: la fila la pone la cara web
 };
 
 /// La clave la aporta otra rama, y ya hay quien la lea.

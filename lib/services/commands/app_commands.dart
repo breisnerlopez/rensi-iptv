@@ -89,7 +89,12 @@ class CommandContext {
     this.urlKey,
     this.connection,
     this.send,
+    this.allowed,
   });
+
+  /// Lo que el dueño deja hacer a este pase (`HubPermission`). Null = todo lo
+  /// de su papel.
+  final Set<String>? allowed;
 
   final CommandRole role;
   final CommandFace face;
@@ -168,7 +173,11 @@ class AppCommand {
     this.mutates = true,
     this.args = const {},
     this.enabled,
+    this.permission,
   });
+
+  /// Permiso del pase que hace falta (`HubPermission`). Null = basta el papel.
+  final String? permission;
 
   /// `área.verbo`, estable: forma parte del contrato.
   final String name;
@@ -249,6 +258,10 @@ class AppCommands {
     final command = _all[name];
     if (command == null) return const CommandResult.error(CommandError.unknown);
     if (!command.roles.contains(context.role)) {
+      return const CommandResult.error(CommandError.forbidden);
+    }
+    final needs = command.permission, allowed = context.allowed;
+    if (needs != null && allowed != null && !allowed.contains(needs)) {
       return const CommandResult.error(CommandError.forbidden);
     }
     if (!(command.enabled?.call() ?? true)) {

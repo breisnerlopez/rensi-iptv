@@ -21,6 +21,9 @@ const castingPrefs = PrefsFragment(
     // «Conectar el móvil»: la app del teléfono maneja esta TV. Nace apagado.
     // La fila es de la cara app (lib/screens/companion/).
     PrefKey<bool>('companion_control', defaultValue: false),
+    // La página del navegador (QR) puede manejar esta TV. Nace apagado. La
+    // fila es de la cara web.
+    PrefKey<bool>('companion_web', defaultValue: false),
     // Lo elige el usuario, así que viaja; pero solo vuelve al mismo modelo:
     // dos aparatos con el mismo nombre no se distinguirían en la red.
     PrefKey<String>(

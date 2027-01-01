@@ -37,6 +37,7 @@ List<AppCommand> handoffCommands(
     AppCommand(
       name: HandoffCommands.open,
       roles: CommandRoles.everyone,
+      permission: 'send',
       enabled: enabled,
       args: const {
         'ref': CommandArg(ArgType.map, required: true, max: 16),
@@ -54,6 +55,7 @@ List<AppCommand> handoffCommands(
     AppCommand(
       name: HandoffCommands.now,
       roles: CommandRoles.members,
+      permission: 'bring',
       mutates: false,
       enabled: enabled,
       run: (c, _) async => _result(await host.nowPlaying(_urlKeyOf(c)) ??
@@ -62,6 +64,7 @@ List<AppCommand> handoffCommands(
     AppCommand(
       name: HandoffCommands.release,
       roles: CommandRoles.members,
+      permission: 'bring',
       enabled: enabled,
       run: (c, _) async {
         await host.release(to: who(c));
