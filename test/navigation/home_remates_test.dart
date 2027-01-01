@@ -601,6 +601,11 @@ void main() {
       }
       expect(focusedKey(), 'f:menu:0');
       expect(log, isEmpty, reason: 'mantener OK no reanuda');
+      // La última, «Quitar del historial», se alcanza bajando; y se vuelve.
+      await key(t, kDown, times: 4);
+      expect(focusedKey(), 'f:menu:4');
+      await key(t, kUp, times: 4);
+      expect(focusedKey(), 'f:menu:0');
       await key(t, kDown, times: 3);
       await key(t, kOk);
       await _still(t);

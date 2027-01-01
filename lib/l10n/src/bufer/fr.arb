@@ -1,5 +1,5 @@
 {
   "buf_live_title": "Tampon de la TV en direct",
-  "buf_live_hint": "Vous regardez les chaînes avec ce retard au maximum, en échange de quoi les coupures de connexion ne font pas perdre l’image. Avec 30 ou 60 s, après chaque changement de chaîne la lecture est un peu plus lente (4 %) pendant quelques minutes, le temps de gagner cette marge.",
+  "buf_live_hint": "Les chaînes ont au plus ce retard ; en échange, les coupures de connexion ne font pas perdre l’image. Avec 30 ou 60 s, après chaque changement de chaîne la lecture est un peu plus lente (4 %) quelques minutes, pour gagner cette marge.",
   "buf_live_seconds": "{n} s"
 }

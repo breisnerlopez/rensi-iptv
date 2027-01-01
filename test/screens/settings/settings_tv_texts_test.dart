@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
@@ -14,7 +15,7 @@ void main() {
   setUp(() => setUpHarness());
   tearDown(() => tearDownHarness());
 
-  testWidgets('la ayuda cabe entera en sus dos líneas, en los 10 idiomas',
+  testWidgets('las ayudas del retroceso y del búfer caben enteras, en los 10 idiomas',
       (tester) async {
     await seedSource(tester);
     await pumpTv(tester, const SettingsScreen());
@@ -31,17 +32,22 @@ void main() {
     // En la TV la letra real es algo más ancha que la de las pruebas, y el
     // margen de la imagen (overscan) estrecha el panel: se exige holgura.
     final width = shown.constraints.maxWidth * 0.82;
+    expect(shown.maxLines, 3, reason: 'la ayuda puede ocupar tres líneas');
     final cut = <String>[];
     for (final locale in AppLocalizations.supportedLocales) {
-      final painter = TextPainter(
-        text: TextSpan(
-            text: lookupAppLocalizations(locale).ret_setting_help,
-            style: shown.text.style),
-        maxLines: shown.maxLines,
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: width);
-      if (painter.didExceedMaxLines) cut.add('$locale');
-      painter.dispose();
+      final l = lookupAppLocalizations(locale);
+      for (final (name, text) in [
+        ('retroceso', l.ret_setting_help),
+        ('búfer', l.buf_live_hint),
+      ]) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: shown.text.style),
+          maxLines: shown.maxLines,
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: width);
+        if (painter.didExceedMaxLines) cut.add('$name $locale');
+        painter.dispose();
+      }
     }
     expect(cut, isEmpty, reason: 'ayuda cortada');
   });
@@ -54,5 +60,33 @@ void main() {
     expect(label('es'), isNot(contains('.')));
     expect(label('en'), contains(RegExp(r'\d\.\d GB')));
     expect(label('de'), contains(RegExp(r'\d,\d GB')));
+  });
+
+  testWidgets('Drive: «Añadir con enlace (vista previa)» sale entero en el '
+      'panel estrecho de la TV', (tester) async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final label = lookupAppLocalizations(locale).drv_link_action;
+      await pumpTv(
+        tester,
+        Scaffold(
+          body: Align(
+            alignment: AlignmentDirectional.topStart,
+            child: SizedBox(
+              width: RensiPanelWidth.categories,
+              child: RensiListRow(
+                  title: label,
+                  titleLines: 2,
+                  icon: RensiIcons.add,
+                  onPressed: () {}),
+            ),
+          ),
+        ),
+        locale: locale,
+      );
+      final p = tester.renderObject<RenderParagraph>(find.descendant(
+          of: find.text(label), matching: find.byType(RichText)));
+      expect(p.didExceedMaxLines, isFalse, reason: '$locale');
+      expect(tester.takeException(), isNull, reason: '$locale');
+    }
   });
 }
