@@ -294,7 +294,15 @@ class HandoffController extends ChangeNotifier {
     final HandoffReply reply;
     try {
       ref = await client.seal(draft);
-      reply = await client.push(ref, posMs: pos);
+      // La orden sola, sin la espera de `push` de la base: la confirmación
+      // («ya reproduce») es la de abajo, que además se corta con Atrás, y así
+      // hay una sola espera y una sola petición de soltar.
+      reply = ref.isValid
+          ? HandoffReply.fromResult(await client.call(HandoffCommands.open, {
+              'ref': ref.toJson(),
+              if (pos > 0) 'pos': pos,
+            }))
+          : const HandoffReply(HandoffCode.rejected);
     } catch (_) {
       resume();
       rethrow;

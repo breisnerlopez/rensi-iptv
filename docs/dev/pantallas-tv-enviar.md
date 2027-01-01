@@ -72,9 +72,10 @@ en `initState`, `remove` en `dispose` y `notifyChanged()` al cambiar con el
 mando; el `from` de `write` alimenta «Escribiendo desde {device}…»
 (`AppHandoffNotices.instance.info`, texto `env_phone_typing`).
 
-Con la cara web (página del navegador): al servir su página por la puerta
-HTTP, `RuntimeConectarMovil.webPageReady = true`. Hasta entonces «Conectar el
-móvil» no ofrece el interruptor del navegador ni el QR, que llevarían a una
+Con la cara web (página del navegador): «Conectar el móvil» ofrece el
+interruptor del navegador y el QR solo si la puerta ya sirve su página
+(`runtime.hub.gate.pages != null`, que la cara web registra con el enganche
+`CastReceiverRuntime.beforeStart`). Sin ella no se ofrecen: llevarían a una
 página que no existe.
 
 Pegar desde el móvil o la web solo con OK en la TV: el diálogo ya existe

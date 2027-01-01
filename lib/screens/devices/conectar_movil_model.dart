@@ -111,11 +111,6 @@ class RuntimeConectarMovil extends ChangeNotifier
   static const prefKey = 'companion_control';
   static const webPrefKey = 'companion_web';
 
-  /// La cara web pone esto a true al arrancar, cuando su página ya se sirve
-  /// por la puerta del navegador. Mientras no, su interruptor no se ofrece:
-  /// el QR llevaría a una página que no existe.
-  static bool webPageReady = false;
-
   final CastReceiverRuntime _runtime;
   SharedPreferences? _prefs;
   Timer? _tick;
@@ -190,7 +185,9 @@ class RuntimeConectarMovil extends ChangeNotifier
   }
 
   @override
-  bool get webAvailable => webPageReady;
+  // Solo si la puerta ya sirve la página del navegador (la registra la cara
+  // web al arrancar): sin ella el QR llevaría a una página que no existe.
+  bool get webAvailable => _runtime.hub.gate.pages != null;
 
   @override
   bool get webOn => _prefs?.getBool(webPrefKey) ?? false;
