@@ -5009,7 +5009,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final path = await DvrService.instance.stop(_player);
         if (!mounted) return;
         setState(() => _recording = false);
-        _showNotice(path != null ? loc.ret_rec_saved : loc.dvr_failed);
+        _tellRecording(path != null ? loc.ret_rec_saved : loc.dvr_failed,
+            isError: path == null);
       } else {
         final shift = _shift;
         final from = shift != null && shift.active ? shift.oldestPts : null;
@@ -5022,13 +5023,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
         );
         if (!mounted) return;
         if (problem != null) {
-          _showNotice(problem == DvrProblem.noSpace
-              ? loc.ret_rec_no_space
-              : loc.dvr_failed);
+          _tellRecording(
+              problem == DvrProblem.noSpace
+                  ? loc.ret_rec_no_space
+                  : loc.dvr_failed,
+              isError: true);
           return;
         }
         setState(() => _recording = true);
-        _showNotice(loc.dvr_recording);
+        _tellRecording(loc.dvr_recording);
       }
     } finally {
       _dvrBusy = false;
@@ -5040,13 +5043,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
     setState(() => _recording = false);
     _tvDelegate?.refresh();
     final loc = context.loc;
-    _showNotice(switch (problem) {
-      DvrProblem.noSpace => loc.ret_rec_stopped_space,
-      DvrProblem.slow => loc.ret_rec_stopped_slow,
-      DvrProblem.channelClosed =>
-        saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
-      DvrProblem.failed => loc.ret_rec_stopped_error,
-    });
+    _tellRecording(
+        switch (problem) {
+          DvrProblem.noSpace => loc.ret_rec_stopped_space,
+          DvrProblem.slow => loc.ret_rec_stopped_slow,
+          DvrProblem.channelClosed =>
+            saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
+          DvrProblem.failed => loc.ret_rec_stopped_error,
+        },
+        isError: problem != DvrProblem.channelClosed || saved == null);
+  }
+
+  /// Los avisos de grabar salen arriba: abajo taparían las fichas.
+  void _tellRecording(String text, {bool isError = false}) {
+    if (!mounted) return;
+    RensiToast.show(context, text, isError: isError);
   }
 
   /// Zapear o salir cierra la grabación: se dice, aunque esta pantalla ya no

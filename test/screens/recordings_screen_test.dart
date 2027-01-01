@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/screens/recordings_screen.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -101,6 +103,19 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    // Con una lista Xtream activa (lo normal): la grabación se abre como el
+    // archivo que es, no como una película del proveedor.
+    final before = AppState.currentPlaylist;
+    addTearDown(() => AppState.currentPlaylist = before);
+    AppState.currentPlaylist = Playlist(
+      id: 'x',
+      name: 'Panel',
+      type: PlaylistType.xtream,
+      url: 'http://panel.example:8080',
+      username: 'u',
+      password: 'p',
+      createdAt: DateTime(2026),
+    );
     put('Canal_Uno-20270101-210000.ts', 3 * 1024 * 1024);
     put('Canal_Dos-20270101-220000.ts', 2 * 1024 * 1024);
     await pump(t);
@@ -143,8 +158,11 @@ void main() {
     expect(opened.single.name, 'Canal Uno');
     expect(opened.single.url, '${dir.path}/Canal_Uno-20270101-210000.ts');
     expect(find.text('reproductor'), findsOneWidget);
+    expect(AppState.currentPlaylist?.type, PlaylistType.m3u,
+        reason: 'mientras se ve, sin lista del proveedor');
     // ATRÁS vuelve a la lista.
     await key(LogicalKeyboardKey.goBack);
     expect(find.text('Canal Uno'), findsOneWidget);
+    expect(AppState.currentPlaylist?.id, 'x', reason: 'y la lista vuelve');
   });
 }
