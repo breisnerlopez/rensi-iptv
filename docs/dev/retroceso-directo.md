@@ -208,7 +208,8 @@ static Future<int> stopRecording(String url);
 /// parte`.
 static Future<bool> rotateRecording(String url, String nextPath);
 
-/// Identificador del canal que se puede apuntar (no es la dirección).
+/// Identificador del canal que se puede apuntar: su número de orden en esta
+/// ejecución (`c1`, `c2`…). No se saca de la dirección ni vale en otra.
 static String channelKey(String url);
 
 /// El relevo graba ese canal (sin preguntar al aislado): tiene su conexión
@@ -268,9 +269,14 @@ static void Function(String event, Map<String, Object> data)? onRecording;
   y cada cambio se dice con `grabación parte`. El relevo no sabe de sistemas de archivos: el tope lo da la app
   (p. ej. 3,9 GB en FAT32). `rotateRecording` hace lo mismo a petición. `recording().path` y `stopRecording`
   hablan de la parte en curso.
-- **Rechazos al reconectar.** Grabando, un 401/403/404 suelto no acaba la grabación: hacen falta 3 seguidos,
-  cada uno en su intento (hay paneles que los dan de forma pasajera). Al ABRIR (`open`), el primero basta.
-- **Pedir grabar con el canal abriéndose** espera a que abra (o a que falle) en vez de devolver false.
+- **Rechazos al reconectar.** Grabando, un 401/403/404 pasajero no acaba la grabación: hacen falta 3 seguidos
+  en los intentos espaciados (tras los tres rápidos; unos 10 s rechazando). Al ABRIR (`open`), el primero
+  basta.
+- **Pedir grabar con el canal abriéndose** espera a que abra (o a que falle) en vez de devolver false. Si
+  mientras tanto se llama a `stopRecording` o la respuesta no llega a tiempo, no arranca después.
+- **`rotateRecording`** devuelve true cuando se acepta; el cambio real lo dice `grabación parte`.
+- **`isRecording(url)`** es cierto desde que se pide una grabación con `open` (la conexión ya es del relevo).
+- Parar antes de que haya pasado la primera imagen completa no deja archivo.
 - **Sitio libre.** Se mide con `df` al empezar y cada 8 MiB. Si no se puede medir, `reserveBytes` no se puede
   aplicar y se dice una vez: `grabación aviso` (`motivo: espacio_desconocido`).
 - **Si el relevo se muere** grabando, sale `grabación fin` con `motivo: error` (y los bytes que tenga el

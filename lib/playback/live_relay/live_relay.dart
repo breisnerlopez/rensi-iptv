@@ -297,6 +297,9 @@ abstract final class LiveRelay {
       Duration giveUpAfter = const Duration(minutes: 10),
       int maxPartBytes = 0,
       @visibleForTesting int? freeBytes}) async {
+    // Con `open` la conexión se toma ya: que conste desde ahora.
+    final before = _taping;
+    if (open && before == null) _taping = (url, path);
     final answer = await _ask(
         (
           'rec',
@@ -315,7 +318,11 @@ abstract final class LiveRelay {
     // Sin respuesta a tiempo: que no empiece después, cuando aquí ya se ha
     // dicho que no. Un `false` es que no hay grabación ni conexión suya.
     if (answer == null) _commands?.send(('reccancel', url, path));
-    if (answer == true) _taping = (url, path);
+    if (answer == true) {
+      _taping = (url, path);
+    } else if (before == null && _taping == (url, path)) {
+      _taping = null;
+    }
     return answer == true;
   }
 
@@ -343,19 +350,17 @@ abstract final class LiveRelay {
   /// completa, y el archivo nuevo empieza por las tablas (se abre solo). Para
   /// partir una grabación larga (FAT32 no admite archivos de 4 GB). Cuando se
   /// ha cambiado lo dice `grabación parte` (`path`: el que se cierra, sus
-  /// `bytes`, `siguiente`). Falso si ese canal no se está grabando.
+  /// `bytes`, `siguiente`). Falso si ese canal no se está grabando; verdadero
+  /// es que se ha aceptado, no que ya se haya cambiado (eso lo dice el aviso).
   static Future<bool> rotateRecording(String url, String nextPath) async =>
       await _ask(('recturn', url, nextPath)) == true;
 
-  /// Un identificador del canal [url] que se puede apuntar: no es la
-  /// dirección ni se saca de él. Lo llevan los avisos que van al registro.
-  static String channelKey(String url) {
-    var hash = 0xcbf29ce484222325;
-    for (final unit in url.codeUnits) {
-      hash = (hash ^ unit) * 0x100000001b3;
-    }
-    return hash.toRadixString(16).replaceFirst('-', 'n');
-  }
+  /// Un identificador del canal [url] que se puede apuntar: el número que le
+  /// da el relevo en esta ejecución (`c1`, `c2`…). No se saca de la dirección
+  /// ni dice nada de ella, y no vale de una ejecución a otra. Lo llevan los
+  /// avisos que van al registro.
+  static String channelKey(String url) =>
+      'c${_ids[url] ??= _ids.length + 1}';
 
   /// Lo que se está grabando ahora mismo, o `null`.
   static Future<LiveRecording?> recording() async {
@@ -481,12 +486,19 @@ abstract final class LiveRelay {
         }
         if (channel != null) {
           final found = channel;
-          // Aún abriéndose: se espera a saber si hay canal.
-          unawaited(found._ready.future
-              .then((ok) => ok
-                  ? found.startRecording(path, reserve, free,
-                      keep: keep, giveUp: giveUp, maxPart: maxPart)
-                  : false)
+          // Aún abriéndose: se espera a saber si hay canal. Con un testigo:
+          // si mientras tanto se pide parar, o quien pidió deja de esperar,
+          // no llega a empezar.
+          final token = found._pendingRec = Object();
+          found._pendingPath = path;
+          unawaited(found._ready.future.then((ok) {
+            final still = identical(found._pendingRec, token);
+            if (still) found._pendingRec = null;
+            return ok && still
+                ? found.startRecording(path, reserve, free,
+                    keep: keep, giveUp: giveUp, maxPart: maxPart)
+                : false;
+          })
               .then(reply.send, onError: (_) => reply.send(false)));
         } else if (openIt && !direct.contains(url)) {
           // Nadie lo tiene abierto: lo abre el relevo, sin reproductor.
@@ -520,6 +532,10 @@ abstract final class LiveRelay {
           // Aún arrancando: no llega a grabar, y se cierra su conexión.
           channel._end();
           reply.send(0);
+        } else if (channel._pendingRec != null) {
+          // Esperando a que el canal abra para empezar: ya no.
+          channel._pendingRec = null;
+          reply.send(0);
         } else {
           unawaited(channel
               .stopRecording(null)
@@ -531,6 +547,8 @@ abstract final class LiveRelay {
           if (c.url != url) continue;
           if (c._alone) {
             c._end();
+          } else if (c._pendingRec != null && c._pendingPath == path) {
+            c._pendingRec = null;
           } else if (c._recPath == path && c._recStarting) {
             c._recCancel = true;
           } else if (c._recPath == path && c._rec != null) {
@@ -601,10 +619,12 @@ abstract final class LiveRelay {
         unawaited(request.response.close().catchError((_) {}));
         return;
       }
-      final channel =
-          _Channel(session.$1, session.$2, main, direct, session.$3);
+      final channel = _Channel(
+          session.$1, session.$2, main, direct, session.$3, 'c${parts[1]}');
       live.add(channel);
       unawaited(channel.run(request).catchError((_) {}).whenComplete(() {
+        // No llegó a abrir (un rechazo, una página…): quien esperaba a saberlo.
+        if (!channel._ready.isCompleted) channel._ready.complete(false);
         live.remove(channel);
       }));
     });
@@ -620,7 +640,11 @@ bool Function(_Channel channel)? _otherKeeps;
 var _silenceMs = LiveRelay.silenceDefault;
 
 class _Channel {
-  _Channel(this.url, this.agent, this.main, this.direct, this.owner);
+  _Channel(this.url, this.agent, this.main, this.direct, this.owner,
+      [this.key = '']);
+
+  /// El identificador del canal que se puede apuntar ([LiveRelay.channelKey]).
+  final String key;
 
   /// El reproductor que lo abrió (o el último que se enganchó).
   int owner;
@@ -667,6 +691,10 @@ class _Channel {
 
   /// Se sabe ya si hay canal (verdadero) o se acabó sin llegar a abrir.
   final _ready = Completer<bool>();
+
+  /// Una grabación pedida con el canal aún abriéndose, y su archivo.
+  Object? _pendingRec;
+  String _pendingPath = '';
 
   /// Un aviso de la grabación, con de qué canal es.
   /// Siempre con `url` y `path`: quien lo oye descarta así lo que sea de otra.
@@ -787,7 +815,7 @@ class _Channel {
       // descarta así el tardío de otro.
       _note('directo', {
         'motivo': type.isEmpty ? 'no_es_ts' : type,
-        'canal': LiveRelay.channelKey(url),
+        'canal': key,
       });
       answer.statusCode = HttpStatus.found;
       answer.headers.set(HttpHeaders.locationHeader, url);
@@ -959,7 +987,9 @@ class _Channel {
   /// Sigue vivo sin reproductor.
   bool get _keeps => _survives || (!_gone && _taping && _parked);
 
-  bool get _recording => !_gone && (_alone || _rec != null || _recStarting);
+  bool get _recording =>
+      !_gone &&
+      (_alone || _rec != null || _recStarting || _pendingRec != null);
 
   Object get _info => (
         url,
@@ -1336,9 +1366,10 @@ class _Channel {
   static bool _final(int status) =>
       status == 401 || status == 403 || status == 404;
 
-  /// Rechazos seguidos al reconectar, grabando. Hay paneles que dan uno
-  /// suelto sin que pase nada: solo acaban la grabación [_refusalsToStop]
-  /// seguidos, cada uno en su intento.
+  /// Rechazos seguidos al reconectar, grabando. Hay paneles que los dan un
+  /// rato sin que pase nada: solo acaban la grabación [_refusalsToStop]
+  /// seguidos en los intentos espaciados de [_insist] (tras los rápidos, a 1,
+  /// 2 y 4 s: unos 10 s rechazando).
   int _refusals = 0;
   static const _refusalsToStop = 3;
 
@@ -1401,9 +1432,9 @@ class _Channel {
       // No deja o no lo tiene: que lo vea el reproductor al recargar.
       if (answer is int && answer >= 400 && answer < 500) {
         // Grabando para seguir sin nadie, solo acaba un rechazo de verdad.
-        if (_keeps && (!_final(answer) || ++_refusals < _refusalsToStop)) {
-          continue;
-        }
+        // Tampoco aquí, en los intentos rápidos: los cuenta, espaciados,
+        // [_insist].
+        if (_keeps) continue;
         _note('fin', {'motivo': 'estado', 'estado': answer});
         if (_keeps) await stopRecording('proveedor', answer);
         return null;
@@ -1698,6 +1729,12 @@ class _Channel {
     try {
       await file.close().timeout(const Duration(seconds: 2));
     } catch (_) {}
+    // Parada antes de la primera imagen completa: no queda un archivo vacío.
+    if (_recBytes == 0) {
+      try {
+        await File(_recPath).delete();
+      } catch (_) {}
+    }
     if (why != null) {
       _tell('fin', {
         'motivo': why,
