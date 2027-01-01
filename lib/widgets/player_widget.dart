@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:rensi_iptv/playback/live_audio_rescue.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
@@ -1959,6 +1960,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _watchHistoryTimer?.cancel();
     _periodicHistoryTimer?.cancel();
     _liveWatchdogTimer?.cancel();
+    _audioRescue.cancel();
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2846,36 +2848,38 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await MpvProperties.write(_player, 'mute', off ? 'yes' : 'no');
   }
 
-  int _audioRescue = 0;
+  int _rescueOpens = 0;
 
-  /// El canal ya se veía y solo se ha tocado el sonido: si en 5 s no avanzan la
-  /// imagen y el sonido, se reabre, una vez. Mientras carga o en pausa no cuenta.
-  Future<void> _rescueLiveAudio() async {
-    final turn = ++_audioRescue;
-    final opens = _opens;
-    Future<double?> heard() async => double.tryParse(
-        await MpvProperties.read(_player, 'audio-pts')
-            .timeout(const Duration(seconds: 1), onTimeout: () => ''));
-    var position = _player.state.position;
-    var sound = await heard();
-    for (var i = 0; i < 5; i++) {
-      await Future<void>.delayed(const Duration(seconds: 1));
-      if (!mounted || _playerDisposed || turn != _audioRescue) return;
+  /// Ver [LiveAudioRescue].
+  late final _audioRescue = LiveAudioRescue(
+    read: () async {
+      Future<double?> ask(String name) async => double.tryParse(
+          await MpvProperties.read(_player, name)
+              .timeout(const Duration(seconds: 1), onTimeout: () => ''));
+      if (!mounted || _playerDisposed) return null;
+      final sound = await ask('audio-pts');
+      final cache = await ask('demuxer-cache-duration');
+      if (!mounted || _playerDisposed) return null;
       final s = _player.state;
-      if (opens != _opens || _reopenInProgress || !s.playing || s.buffering) {
-        return; // de eso ya se ocupa el vigilante del directo
-      }
-      final now = await heard();
-      if (!mounted || _playerDisposed || turn != _audioRescue) return;
-      final moves = s.position > position;
-      final sounds = now != null && sound != null && now != sound;
-      if (moves && sounds) return;
-      position = s.position;
-      sound = now ?? sound;
-    }
-    debugPrint('RENSI_DIRECTO pista=colgada accion=reabrir');
-    LiveEvents.instance.note('pista colgada', {'accion': 'reabrir'});
-    await _reopenWhenFree();
+      return (
+        position: s.position,
+        audioPts: sound,
+        cache: cache ?? 0,
+        playing: s.playing,
+        buffering: s.buffering,
+        reopening: _reopenInProgress || _opens != _rescueOpens,
+      );
+    },
+    reopen: () {
+      debugPrint('RENSI_DIRECTO pista=colgada accion=reabrir');
+      LiveEvents.instance.note('pista colgada', {'accion': 'reabrir'});
+      unawaited(_reopenWhenFree());
+    },
+  );
+
+  Future<void> _rescueLiveAudio() {
+    _rescueOpens = _opens;
+    return _audioRescue.arm();
   }
 
   /// La pista, antes de abrir un canal: cambiarla después lo deja mudo.

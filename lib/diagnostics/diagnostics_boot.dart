@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/diagnostics/boot_guard.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/diagnostics/playback_recorder.dart';
@@ -71,6 +72,7 @@ abstract final class DiagnosticsBoot {
         'arranque ${await _version()} fallidos=${guard.failures}',
       );
       PlaybackRecorder.instance.start(File('${dir.path}/ultima.json'));
+      LiveEvents.instance.attach(dir);
       _watchLifecycle();
 
       if (guard.shouldEnterSafeMode && !_skipSafeMode) {
@@ -210,7 +212,10 @@ abstract final class DiagnosticsBoot {
     _capturing = true;
     final print = debugPrint;
     debugPrint = (String? message, {int? wrapWidth}) {
-      if (!_inside && message != null) log.debug('app', message);
+      if (!_inside && message != null) {
+        log.debug('app', message);
+        LiveEvents.instance.mirror(message);
+      }
       // Lo que un sitio olvidara tachar tampoco llega a logcat. En QA se deja
       // tal cual: sus guiones leen estas líneas.
       print(
