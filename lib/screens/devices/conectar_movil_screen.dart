@@ -14,6 +14,7 @@ import '../../services/commands/app_commands.dart';
 import '../../services/local_hub/hub_sessions.dart';
 import '../../widgets/cast/cast_receiver_runtime.dart';
 import '../../widgets/cast/handoff_sheet.dart';
+import '../../widgets/cast/tv_only_scope.dart';
 import 'conectar_movil_model.dart';
 
 /// Abre «Conectar el móvil» (desde Ajustes, desde «Mis aparatos» o desde la
@@ -169,8 +170,14 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
         icon: RensiIcons.check);
   }
 
+  // Toda la pantalla es de quien está delante: aquí se decide quién entra
+  // (interruptores), qué puede cada aparato y a quién se olvida. Un móvil ya
+  // conectado no la maneja con sus teclas.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyScope(reason: 'conectar-movil', child: _content(context));
+
+  Widget _content(BuildContext context) {
     final loc = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);

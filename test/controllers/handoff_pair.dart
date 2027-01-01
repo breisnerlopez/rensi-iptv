@@ -224,6 +224,9 @@ class PairDevice {
   final PairHost host;
   final trust = PairTrust();
   final requests = <String>[];
+
+  /// Avisos «puede que siga viéndose en…» que dio este aparato.
+  final stillThere = <String>[];
   final commands = AppCommands();
   late final CastReceiverServer server;
 
@@ -261,6 +264,8 @@ class PairDevice {
     Future<bool> Function()? playingHere,
     Duration confirmFor = const Duration(milliseconds: 1800),
     void Function(bool moved)? onLateParental,
+    Duration pinFor = const Duration(seconds: 2),
+    Duration lateFor = const Duration(seconds: 4),
   }) =>
       HandoffController(
         onLateParental: onLateParental,
@@ -278,7 +283,13 @@ class PairDevice {
         // Por debajo del freno del otro aparato (20 órdenes por segundo).
         confirmEvery: const Duration(milliseconds: 70),
         confirmFor: confirmFor,
-        pinFor: const Duration(seconds: 2),
+        pinFor: pinFor,
+        lateFor: lateFor,
+        lateEvery: const Duration(milliseconds: 150),
+        undoFor: const Duration(milliseconds: 1500),
+        undoTries: 5,
+        undoWatch: const Duration(milliseconds: 900),
+        onStillThere: stillThere.add,
       );
 
   /// Ya conectado con [other] (como tras escribir su código una vez).

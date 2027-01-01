@@ -481,6 +481,159 @@ void main() {
     });
   });
 
+  group('nunca dos flujos sin que se sepa', () {
+    Future<void> until(bool Function() ok, String why) async {
+      for (var i = 0; i < 600 && !ok(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(ok(), isTrue, reason: why);
+    }
+
+    test('la respuesta a «abre esto» se pierde y el destino SÍ abre: aquí se '
+        'sigue viendo y al destino se le hace soltar', () async {
+      dormitorio.onCall = (name) async {
+        if (name != HandoffCommands.open) return null;
+        // Abre de verdad, pero su respuesta no llega.
+        await dormitorio.host
+            .open(movie(), posMs: 90000, urlKey: (_) => '', from: 'Salón');
+        return {'ok': false, 'e': HandoffCode.unreachable};
+      };
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffCode.unreachable);
+      expect(salon.host.stops, 0);
+      expect(salon.host.streaming, isTrue);
+      await c.settled;
+      expect(dormitorio.host.released, greaterThanOrEqualTo(1));
+      expect(dormitorio.host.streaming, isFalse);
+      expect(provider.open, 1, reason: 'solo el salón');
+      expect(salon.stillThere, isEmpty);
+      c.dispose();
+    });
+
+    test('la respuesta se pierde y el destino arranca TARDE (después del '
+        'primer «suéltalo»): se le sigue pidiendo y acaba soltando', () async {
+      dormitorio.onCall = (name) async {
+        if (name != HandoffCommands.open) return null;
+        Timer(const Duration(milliseconds: 400),
+            () => dormitorio.host.watch(movie(), at: 90000));
+        return {'ok': false, 'e': HandoffCode.timeout};
+      };
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffCode.timeout);
+      expect(salon.host.streaming, isTrue);
+      await c.settled;
+      expect(dormitorio.host.streaming, isFalse);
+      expect(provider.open, 1);
+      expect(provider.max, 2, reason: 'llegó a abrir, y se cerró');
+      expect(salon.stillThere, isEmpty);
+      c.dispose();
+    });
+
+    test('abrió, no llegó a verse y al pedirle soltar no contesta: se '
+        'reconecta y se reintenta hasta que suelta', () async {
+      dormitorio.host
+        ..untold = true
+        ..untoldState = HandoffReply.opening;
+      var drops = 2;
+      dormitorio.onCall = (name) async {
+        if (name != HandoffCommands.release || drops == 0) return null;
+        drops--;
+        return {'ok': false, 'e': HandoffCode.unreachable};
+      };
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffLocal.noPlayback);
+      expect(salon.host.resumes, 1);
+      await c.settled;
+      expect(dormitorio.host.released, 1);
+      expect(dormitorio.host.streaming, isFalse);
+      expect(provider.open, 1);
+      expect(salon.stillThere, isEmpty);
+      c.dispose();
+    });
+
+    test('ni reintentando contesta: se dice aquí «puede que siga viéndose '
+        'en Dormitorio»', () async {
+      dormitorio.host
+        ..untold = true
+        ..untoldState = HandoffReply.opening;
+      dormitorio.onCall = (name) async => name == HandoffCommands.release
+          ? {'ok': false, 'e': HandoffCode.unreachable}
+          : null;
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffLocal.noPlayback);
+      expect(salon.host.streaming, isTrue);
+      await c.settled;
+      expect(salon.stillThere, ['Dormitorio']);
+      c.dispose();
+    });
+
+    test('PIN parental en el destino puesto TARDE (pasada la primera '
+        'espera): aun así aquí se suelta', () async {
+      dormitorio.host.parental = true;
+      final told = <bool>[];
+      salon.host.watch(movie(), at: 90000);
+      final c = salon.controller([salon, dormitorio],
+          draft: HandoffDraft(movie()),
+          onLateParental: told.add,
+          pinFor: const Duration(milliseconds: 500),
+          lateFor: const Duration(seconds: 5));
+      await c.start();
+      if (c.phase == HandoffPhase.devices) await c.choose(c.devices.single);
+      expect(c.outcome!.code, HandoffCode.parental);
+      c.dispose(); // el panel se cierra
+      await until(() => told.isNotEmpty, 'avisa de que venció');
+      expect(told, [false]);
+      expect(salon.host.stops, 0);
+      dormitorio.host.pendingPin!(); // lo ponen ahora
+      await c.settled;
+      expect(told, [false, true]);
+      expect(salon.host.stops, 1);
+      expect(provider.open, 1, reason: 'un solo flujo al acabar');
+      expect(provider.max, 2);
+    });
+
+    test('con el PIN pendiente aquí se pone OTRA cosa: cuando allí empieza '
+        'lo enviado, lo nuevo de aquí no se cierra', () async {
+      dormitorio.host.parental = true;
+      final told = <bool>[];
+      salon.host.watch(movie(), at: 90000);
+      final c = salon.controller([salon, dormitorio],
+          draft: HandoffDraft(movie()), onLateParental: told.add);
+      await c.start();
+      if (c.phase == HandoffPhase.devices) await c.choose(c.devices.single);
+      expect(c.outcome!.code, HandoffCode.parental);
+      salon.host.watch(channel());
+      dormitorio.host.pendingPin!();
+      await c.settled;
+      expect(told, [true]);
+      expect(salon.host.stops, 0, reason: 'el canal de ahora no se toca');
+      expect(salon.host.streaming, isTrue);
+      c.dispose();
+    });
+
+    test('traer con PIN parental AQUÍ puesto tarde: al empezar aquí, el otro '
+        'suelta', () async {
+      dormitorio.host.watch(movie(), at: 90000);
+      salon.host.parental = true;
+      final c = salon.controller([salon, dormitorio],
+          pinFor: const Duration(milliseconds: 400),
+          lateFor: const Duration(seconds: 5));
+      await c.start();
+      if (c.phase == HandoffPhase.devices) await c.choose(c.devices.single);
+      expect(c.outcome!.code, HandoffCode.parental);
+      c.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      expect(dormitorio.host.released, 0, reason: 'aún nadie ve nada aquí');
+      expect(dormitorio.host.streaming, isTrue);
+      salon.host.pendingPin!();
+      await c.settled;
+      expect(dormitorio.host.released, 1);
+      expect(salon.host.streaming, isTrue);
+      expect(provider.open, 1);
+      expect(provider.max, 2);
+    });
+  });
+
   test('sameHandoffRef: mismo tipo e id; en M3U, misma huella', () {
     expect(sameHandoffRef(movie(), movie()), isTrue);
     expect(sameHandoffRef(movie(), movie('9')), isFalse);

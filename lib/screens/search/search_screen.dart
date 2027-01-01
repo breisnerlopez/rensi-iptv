@@ -154,8 +154,18 @@ class _SearchScreenState extends State<SearchScreen>
         _goToResults = _isTv;
       }
       if (widget.startWithVoice) unawaited(_startVoice());
-      _offerRemoteText();
+      _started = true;
+      if (_routeIsCurrent) _offerRemoteText();
     });
+  }
+
+  bool _started = false;
+
+  void _withdrawRemoteText() {
+    final handle = _remoteText;
+    if (handle == null) return;
+    _remoteText = null;
+    RemoteTextTargets.remove(handle);
   }
 
   Object? _remoteText;
@@ -189,6 +199,13 @@ class _SearchScreenState extends State<SearchScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _model.locale = Localizations.localeOf(context);
+    // Con otra pantalla encima, lo que escriba el móvil no debe caer en esta
+    // búsqueda que ya no se ve: se retira y se vuelve a apuntar al volver.
+    if (ModalRoute.isCurrentOf(context) ?? true) {
+      if (_started) _offerRemoteText();
+    } else {
+      _withdrawRemoteText();
+    }
   }
 
   @override
@@ -201,8 +218,7 @@ class _SearchScreenState extends State<SearchScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    final remoteText = _remoteText;
-    if (remoteText != null) RemoteTextTargets.remove(remoteText);
+    _withdrawRemoteText();
     _injected?.cancel();
     if (voiceSearchService.searchOnTop == _isOnTop) {
       voiceSearchService.searchOnTop = null;

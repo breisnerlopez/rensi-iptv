@@ -92,6 +92,12 @@ class HandoffController extends ChangeNotifier {
     this.confirmFor = const Duration(seconds: 10),
     this.pinFor = const Duration(seconds: 90),
     this.onLateParental,
+    this.lateFor = const Duration(minutes: 10),
+    this.lateEvery = const Duration(seconds: 5),
+    this.undoFor = const Duration(seconds: 30),
+    this.undoTries = 5,
+    this.undoWatch = const Duration(seconds: 15),
+    this.onStillThere,
   }) : assert(mode == HandoffMode.bring || draft != null);
 
   final HandoffMode mode;
@@ -130,6 +136,24 @@ class HandoffController extends ChangeNotifier {
   /// su PIN, ya se ve allí y aquí se ha soltado; false = venció y aquí sigue.
   final void Function(bool moved)? onLateParental;
 
+  /// Tras [pinFor] se avisa de que venció, pero se sigue mirando (más
+  /// despacio, cada [lateEvery]) hasta [lateFor]: un PIN puesto tarde no debe
+  /// dejar dos flujos.
+  final Duration lateFor;
+  final Duration lateEvery;
+
+  /// Deshacer en el otro aparato lo que abrió (o pudo abrir): hasta
+  /// [undoTries] intentos en [undoFor], reconectando si no contesta. Si la
+  /// respuesta a «abre esto» se perdió, se insiste durante [undoWatch], lo
+  /// que tarda en arrancar un reproductor lento.
+  final Duration undoFor;
+  final int undoTries;
+  final Duration undoWatch;
+
+  /// No se ha podido confirmar que el otro aparato dejara de reproducir:
+  /// hay que decirlo aquí («Puede que siga viéndose en {aparato}»).
+  final void Function(String device)? onStillThere;
+
   HandoffPhase _phase = HandoffPhase.searching;
   HandoffPhase get phase => _phase;
 
@@ -160,7 +184,22 @@ class HandoffController extends ChangeNotifier {
 
   /// Traer con PIN parental: el panel se cierra y esto sigue hasta que aquí
   /// reproduzca (entonces el otro suelta) o se agote la espera.
-  Future<void>? _pinTail;
+  final List<Future<void>> _tails = [];
+  int _tailsOpen = 0;
+
+  /// Algo que sigue con el panel ya cerrado. Usa su propio canal y lo cuelga
+  /// al acabar.
+  void _tail(Future<void> Function() body) {
+    _tailsOpen++;
+    _tails.add(() async {
+      try {
+        await body();
+      } catch (_) {
+      } finally {
+        _tailsOpen--;
+      }
+    }());
+  }
 
   void _set(HandoffPhase p) {
     _phase = p;
@@ -276,7 +315,7 @@ class HandoffController extends ChangeNotifier {
         if (turn == _turn) return _finish(code);
         // Cerrado a medias: ya se deshizo lo hecho; ahora sí se cuelga (salvo
         // que lo esté usando la espera del PIN).
-        if (_pinTail == null) unawaited(client?.close());
+        if (_tailsOpen == 0) unawaited(client?.close());
     }
   }
 
@@ -313,11 +352,18 @@ class HandoffController extends ChangeNotifier {
     }
     if (reply.code != HandoffCode.opened) {
       resume();
+      final device = _device;
       // El otro pide su PIN parental: aquí se sigue viendo, pero si allí lo
       // ponen y empieza, habría dos flujos. Se le sigue mirando un rato (con
       // el panel ya cerrado, si hace falta) y entonces se suelta lo de aquí.
       if (reply.code == HandoffCode.parental && stop != null) {
-        _pinTail = _afterPinThere(client, ref, stop);
+        _tail(() => _afterPinThere(client, ref, stop));
+      } else if ((reply.code == HandoffCode.unreachable ||
+              reply.code == HandoffCode.timeout) &&
+          device != null) {
+        // La respuesta se perdió o tardó: puede que SÍ lo esté abriendo.
+        // Aquí se sigue viendo y al otro se le insiste en que lo deje.
+        _tail(() => _undoThere(client, device, lostReply: true));
       }
       return reply.code;
     }
@@ -332,8 +378,12 @@ class HandoffController extends ChangeNotifier {
     if (!playing || turn != _turn) {
       // Abrió y no reproduce (o se canceló aquí): que cierre lo suyo, para no
       // dejar dos flujos, y aquí se sigue.
-      await _releaseThere(client);
+      final released = await _releaseThere(client);
       resume();
+      final device = _device;
+      if (!released && device != null) {
+        _tail(() => _undoThere(client, device));
+      }
       return HandoffLocal.noPlayback;
     }
     if (stop != null) {
@@ -345,11 +395,54 @@ class HandoffController extends ChangeNotifier {
 
   /// Pide al otro que cierre lo suyo. Si contesta que vaya más despacio, se
   /// insiste un par de veces: dejarlo abierto son dos flujos.
-  Future<void> _releaseThere(HandoffClient client) async {
+  /// Pide al otro que suelte. true = lo ha hecho. Ante el freno o una orden a
+  /// medias se reintenta enseguida; si no contesta, lo sigue [_undoThere].
+  Future<bool> _releaseThere(HandoffClient client) async {
     for (var i = 0; i < 3; i++) {
       final reply = await client.release();
-      if (reply.code != 'rate' && reply.code != HandoffCode.busy) return;
+      if (reply.code == HandoffCode.released) return true;
+      if (reply.code != 'rate' && reply.code != HandoffCode.busy) return false;
       await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return false;
+  }
+
+  /// Insiste en que el otro deje lo que abrió: reconecta si no contesta y
+  /// reintenta hasta [undoTries] veces en [undoFor]. Con [lostReply] (no se
+  /// supo si llegó a abrir) se sigue pidiendo durante [undoWatch], por si su
+  /// reproductor arranca después del primer «suéltalo». Si no se consigue,
+  /// se dice aquí ([onStillThere]). Cuelga el canal al acabar.
+  Future<void> _undoThere(HandoffClient first, CastDevice device,
+      {bool lostReply = false}) async {
+    var client = first;
+    final every = undoFor ~/ undoTries;
+    final clock = Stopwatch()..start();
+    var sure = false;
+    for (var i = 0; i < undoTries && !sure; i++) {
+      if (i > 0) await Future<void>.delayed(every);
+      HandoffReply reply;
+      try {
+        reply = await client.release();
+      } catch (_) {
+        reply = const HandoffReply(HandoffCode.unreachable);
+      }
+      if (reply.code == HandoffCode.released) {
+        sure = !lostReply || clock.elapsed >= undoWatch;
+        continue;
+      }
+      if (reply.code == 'rate' || reply.code == HandoffCode.busy) continue;
+      // No contesta: canal nuevo (con el pase guardado no pide código).
+      unawaited(client.close().catchError((_) {}));
+      client = newClient();
+      try {
+        await client.connect(device);
+      } catch (_) {}
+    }
+    unawaited(client.close().catchError((_) {}));
+    if (!sure) {
+      try {
+        onStillThere?.call(device.name);
+      } catch (_) {}
     }
   }
 
@@ -423,7 +516,7 @@ class HandoffController extends ChangeNotifier {
     if (code == HandoffCode.parental) {
       // El PIN se escribe aquí; el otro sigue hasta que aquí reproduzca.
       _client = null;
-      _pinTail = _afterPinHere(client, ref, urlKey);
+      _tail(() => _afterPinHere(client, ref, urlKey));
       return code;
     }
     if (code != HandoffCode.opened) return code;
@@ -432,59 +525,110 @@ class HandoffController extends ChangeNotifier {
       await host.release(); // lo de aquí no arrancó: se cierra y allí sigue
       return HandoffLocal.noPlayback;
     }
-    await _releaseThere(client); // ahora sí suelta el otro
+    // Ahora sí suelta el otro; si no contesta, se le insiste aparte.
+    final device = _device;
+    if (!await _releaseThere(client) && device != null) {
+      _client = null;
+      _tail(() => _undoThere(client, device));
+    }
     return HandoffCode.opened;
   }
 
-  /// Tras un `parental` al enviar: hasta [pinFor], mira si el otro acaba
-  /// reproduciendo lo enviado; si sí, suelta lo de aquí. Avisa del final por
-  /// [onLateParental].
-  Future<void> _afterPinThere(HandoffClient client, HandoffRef ref,
+  /// Tras un `parental` al enviar: mira si el otro acaba reproduciendo lo
+  /// enviado; si sí, suelta lo de aquí (si aquí sigue siendo eso mismo). A
+  /// los [pinFor] avisa de que venció ([onLateParental] false) y sigue
+  /// mirando, más despacio, hasta [lateFor]; al acabar le pide que lo deje.
+  Future<void> _afterPinThere(HandoffClient first, HandoffRef ref,
       Future<void> Function() stop) async {
-    var moved = false;
+    var client = first;
+    final device = _device;
+    String Function(String url) urlKey = (_) => '';
     try {
-      final clock = Stopwatch()..start();
-      // Lo que ya reproducía sin contar qué no vale como «lo enviado»: solo
-      // si antes se le vio sin reproducir o abriendo.
-      var sawIdle = false;
-      while (clock.elapsed < pinFor && !moved) {
-        await Future<void>.delayed(confirmEvery);
-        final now = await client.playingNow();
-        if (now.code == HandoffCode.unreachable) break;
-        if (now.code != HandoffCode.playing) {
-          sawIdle = sawIdle || now.code == HandoffCode.nothing;
-          continue;
-        }
-        if (now.state == HandoffReply.opening) {
-          sawIdle = true;
-          continue;
-        }
-        final there = now.ref;
-        if (there == null) {
-          moved = sawIdle && now.state == HandoffReply.nowPlaying;
-        } else if (sameHandoffRef(ref, there)) {
-          moved = true;
-        }
-      }
-      if (moved) {
-        await stop(); // allí ya se ve: un solo flujo
-        _stoppedHere = true;
-      }
-    } catch (_) {/* aquí se sigue viendo */}
-    await client.close();
-    try {
-      onLateParental?.call(moved);
+      urlKey = await client.urlKeyer();
     } catch (_) {}
+    var moved = false, toldTimeout = false;
+    void tell(bool value) {
+      try {
+        onLateParental?.call(value);
+      } catch (_) {}
+    }
+
+    final clock = Stopwatch()..start();
+    // Lo que ya reproducía sin contar qué no vale como «lo enviado»: solo si
+    // antes se le vio sin reproducir o abriendo.
+    var sawIdle = false;
+    while (clock.elapsed < lateFor && !moved) {
+      final late = clock.elapsed >= pinFor;
+      if (late && !toldTimeout) {
+        toldTimeout = true;
+        tell(false);
+      }
+      await Future<void>.delayed(late ? lateEvery : confirmEvery);
+      HandoffReply now;
+      try {
+        now = await client.playingNow();
+      } catch (_) {
+        now = const HandoffReply(HandoffCode.unreachable);
+      }
+      if (now.code == HandoffCode.unreachable ||
+          now.code == HandoffCode.timeout) {
+        if (device == null) break;
+        unawaited(client.close().catchError((_) {}));
+        client = newClient();
+        try {
+          await client.connect(device);
+        } catch (_) {}
+        continue;
+      }
+      if (now.code != HandoffCode.playing) {
+        sawIdle = sawIdle || now.code == HandoffCode.nothing;
+        continue;
+      }
+      if (now.state == HandoffReply.opening) {
+        sawIdle = true;
+        continue;
+      }
+      final there = now.ref;
+      if (there == null) {
+        moved = sawIdle && now.state == HandoffReply.nowPlaying;
+      } else if (sameHandoffRef(ref, there)) {
+        moved = true;
+      }
+    }
+    if (moved) {
+      // Solo se cierra lo de aquí si sigue siendo lo que se envió: si
+      // entretanto se puso otra cosa, esa no se toca.
+      HandoffReply? here;
+      try {
+        here = await host.nowPlaying(urlKey);
+      } catch (_) {}
+      if (here != null && sameHandoffRef(ref, here.ref)) {
+        try {
+          await stop(); // allí ya se ve: un solo flujo
+          _stoppedHere = true;
+        } catch (_) {}
+      }
+      unawaited(client.close().catchError((_) {}));
+      return tell(true);
+    }
+    // Venció del todo. No se le manda soltar: cerraría lo que él esté viendo
+    // por su cuenta. Retirar su pregunta de PIN pendiente es cosa suya.
+    unawaited(client.close().catchError((_) {}));
+    if (!toldTimeout) tell(false);
   }
 
   Future<void> _afterPinHere(HandoffClient client, HandoffRef ref,
       String Function(String url) urlKey) async {
+    final device = _device;
+    var playing = false;
     try {
-      if (await _playsHere(ref, urlKey, pinFor, evenDisposed: true)) {
-        await _releaseThere(client);
-      }
-    } catch (_) {/* el otro sigue como estaba */}
-    await client.close();
+      playing = await _playsHere(ref, urlKey, lateFor, evenDisposed: true);
+    } catch (_) {}
+    if (!playing || device == null) {
+      return unawaited(client.close().catchError((_) {}));
+    }
+    // Aquí ya se ve: el otro suelta, insistiendo si hace falta.
+    await _undoThere(client, device);
   }
 
   Future<bool> _playsHere(
@@ -534,7 +678,7 @@ class HandoffController extends ChangeNotifier {
     _client = null;
     _set(HandoffPhase.done);
     // La espera del PIN sigue usando el canal: lo cuelga ella al acabar.
-    if (_pinTail == null) await client?.close();
+    if (_tailsOpen == 0) await client?.close();
   }
 
   /// Pone el panel en un estado concreto, para pintarlo en una prueba sin red.
@@ -558,7 +702,7 @@ class HandoffController extends ChangeNotifier {
 
   /// Lo que quede por hacer con el panel ya cerrado (traer con PIN).
   @visibleForTesting
-  Future<void> get settled => _pinTail ?? Future<void>.value();
+  Future<void> get settled => Future.wait(List.of(_tails));
 
   @override
   void dispose() {
@@ -568,7 +712,7 @@ class HandoffController extends ChangeNotifier {
     // cierre lo que abrió): lo cuelga quien lo está usando, al acabar.
     if (_phase != HandoffPhase.working &&
         _phase != HandoffPhase.confirming &&
-        _pinTail == null) {
+        _tailsOpen == 0) {
       unawaited(_client?.close());
     }
     super.dispose();

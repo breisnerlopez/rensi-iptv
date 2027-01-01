@@ -124,5 +124,6 @@
   "env_paste_secret": "C’est un mot de passe, il n’est pas affiché. Longueur : {n}.",
   "env_paste_note": "N’acceptez que si vous venez de l’envoyer vous-même. S’il vient de la page du navigateur, il a circulé sans chiffrement sur votre Wi-Fi.",
   "env_paste_ok": "Coller",
-  "env_phone_times": "Connexions enregistrées : {n}"
+  "env_phone_times": "Connexions enregistrées : {n}",
+  "env_maybe_there": "La lecture continue peut-être sur {device} : arrêtez-la là-bas."
 }

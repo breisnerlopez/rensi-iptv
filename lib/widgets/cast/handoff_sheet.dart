@@ -34,6 +34,7 @@ import '../tv/tv_pin_pad.dart';
 import 'cast_flow.dart' show CastPinField;
 import 'cast_receiver_runtime.dart';
 import 'handoff_host.dart';
+import 'handoff_notice.dart';
 
 /// Los aparatos ya conectados, en el mismo almacén que usa el envío del
 /// teléfono.
@@ -297,16 +298,27 @@ Future<void> showHandoffSheet(
   if (!context.mounted) return;
   final mode = draft == null ? HandoffMode.bring : HandoffMode.send;
   final to = target ?? (direct ? HandoffTargets.only : null);
+  final made = <HandoffController>[];
   final controller = _appController(
     identity,
     mode: mode,
     draft: draft,
     positionMs: positionMs,
     stopLocal: stopLocal,
+    // El otro puso su PIN más tarde y ya se ve allí: aquí se paró; se dice.
+    onLateParental: (moved) {
+      if (!moved) return;
+      final name = made.firstOrNull?.outcome?.device ?? to?.name ?? '';
+      if (name.isEmpty) return;
+      AppHandoffNotices.instance.info(
+          (c) => c.loc.env_moved_to(handoffName(name)),
+          showFor: const Duration(seconds: 10));
+    },
     discover: _discover,
     preferId: to?.id ?? '',
     preferName: to?.name ?? '',
   );
+  made.add(controller);
   final next = await showHandoffPanel(context, controller,
       overVideo: overVideo, offerBring: mode == HandoffMode.send);
   if (!context.mounted) return;
@@ -336,6 +348,11 @@ HandoffController _appController(
 }) =>
     HandoffController(
       onLateParental: onLateParental,
+      // No consta que el otro lo dejara: se dice aquí, sin tomar el foco.
+      onStillThere: (device) => AppHandoffNotices.instance.info(
+          (c) => c.loc.env_maybe_there(handoffName(
+              device.isEmpty ? c.loc.env_unknown_device : device)),
+          showFor: const Duration(seconds: 10)),
       mode: mode,
       draft: draft,
       positionMs: positionMs,

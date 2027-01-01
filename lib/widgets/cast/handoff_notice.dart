@@ -50,6 +50,13 @@ class AppHandoffNotices implements HandoffNotices {
     final r = runtime ?? CastReceiverRuntime.instance;
     // «Pasar a la otra TV» pedido desde la página o el móvil.
     registerHandoffSendArea();
+    // La página del navegador que trae la app: sin cargarla, su puerta
+    // contesta 404 y «Conectar el móvil» no ofrece el QR.
+    if (!_pagesHooked) {
+      _pagesHooked = true;
+      CastReceiverRuntime.beforeStart
+          .add((runtime) => unawaited(runtime.loadCompanionPages()));
+    }
     // Pegar desde el móvil o la web: solo con OK aquí, con el mando.
     RemoteTextTargets.confirmOffer = (o) => PasteOffers.ask(
         PasteOffer(
@@ -78,6 +85,7 @@ class AppHandoffNotices implements HandoffNotices {
     });
   }
 
+  static bool _pagesHooked = false;
   static StreamSubscription<HubNotice>? _noticesSub;
   static StreamSubscription<void>? _withdrawnSub;
 
@@ -214,10 +222,10 @@ class AppHandoffNotices implements HandoffNotices {
 
   @override
   void pinAsked({required String from, required String title}) {
+    // Sin el título: lo que pide PIN es justo lo que no se enseña a quien
+    // pase por delante.
     _show(
-      text: (c) => title.isEmpty
-          ? c.loc.env_received_from(handoffName(from))
-          : c.loc.env_received(handoffName(from), title),
+      text: (c) => c.loc.env_received_from(handoffName(from)),
       detail: (c) => c.loc.env_here_parental,
     );
   }

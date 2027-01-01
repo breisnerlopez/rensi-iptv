@@ -99,10 +99,16 @@ se leen igual y se ven aunque «Conectar el móvil» esté apagado.
 - `lib/screens/detail/{movie,series}_detail_screen.dart`: rótulo del botón.
 - `test/a11y/screen_walk.dart`: «Conectar el móvil» en el recorrido.
 - `docs/SETTINGS-INVENTORY.md`: regenerado.
-- Tests de otros autores ajustados a la ruta nueva, sin quitar aserciones:
-  `test/services/cast/handoff/handoff_e2e_test.dart`,
-  `test/screens/settings/settings_tv_test.dart`,
-  `test/widgets/cast/cast_receiver_runtime_test.dart`.
+- Tests de otros autores ajustados:
+  - `test/services/cast/handoff/handoff_e2e_test.dart`: se QUITÓ el test
+    «seguir viendo aquí también» (esa opción ya no existe: dejaba dos
+    flujos) y la aserción de «escribir la dirección» en «una TV no se envía
+    a sí misma» (el panel ya no tiene ese campo); `canStopLocal` pasó a
+    `stopsHere`; el test «si no llega a verse a tiempo» sondea a 70 ms en
+    vez de 20 ms (a 20 ms superaba el freno del receptor y era intermitente).
+  - `test/screens/settings/settings_tv_test.dart` y
+    `test/widgets/cast/cast_receiver_runtime_test.dart`: llegan a la lista de
+    teléfonos por «Conectar el móvil»; sin quitar aserciones.
 
 ## «Pasar a la otra TV» pedido desde fuera
 
@@ -136,3 +142,28 @@ hace la misma espera (`HandoffController.onLateParental`).
 - El camino real de `handoff.send` hasta el reproductor de la app está
   probado por piezas (dos aparatos en 127.0.0.1 con reproductor de prueba);
   falta validarlo en dos TV.
+
+## Nunca dos flujos sin que se sepa
+
+- **Respuesta a «abre esto» perdida o lenta** (`unreachable`/`timeout`):
+  aquí se sigue viendo y al otro se le pide soltar hasta 5 veces en 30 s,
+  reconectando; durante los primeros 15 s se insiste aunque conteste, por si
+  su reproductor arranca después del primer «suéltalo».
+- **Pedir soltar y que no conteste**: lo mismo. Si no se consigue, aviso
+  aquí: «Puede que siga viéndose en {aparato}: páralo allí.»
+- **PIN parental** (allí al enviar, aquí al traer): a los 90 s se avisa de
+  que venció, pero se sigue mirando 10 min (cada 5 s); si el PIN se pone
+  tarde, se suelta igual. Al enviar, lo de aquí solo se cierra si sigue
+  siendo lo que se envió.
+- **Solo delante de la TV**: «Conectar el móvil» entera, la sección de
+  Ajustes › Enviar a la TV y el paso del código de otra tele
+  (`TvOnlyScope` / `TvOnlyPrompts`).
+
+Lo que esto NO cubre y es de la base (`handoff_host.dart`):
+
+- La pregunta de PIN del destino no caduca: un PIN puesto pasados los
+  10 min deja dos flujos. Hace falta que caduque antes que la espera del
+  origen y una orden que la retire (no vale `player.release`: cerraría lo
+  que el destino esté viendo por su cuenta).
+- Destino con la app en segundo plano: `open` apila la ruta sin reproductor
+  y `release` no hace nada.

@@ -124,5 +124,6 @@
   "env_paste_secret": "Bu bir parola ve gösterilmez. Uzunluk: {n}.",
   "env_paste_note": "Yalnızca az önce kendin gönderdiysen kabul et. Tarayıcı sayfasından geldiyse Wi-Fi ağında şifrelenmeden iletildi.",
   "env_paste_ok": "Yapıştır",
-  "env_phone_times": "Bağlanma sayısı: {n}"
+  "env_phone_times": "Bağlanma sayısı: {n}",
+  "env_maybe_there": "{device} üzerinde hâlâ oynuyor olabilir: orada durdur."
 }

@@ -124,5 +124,6 @@
   "env_paste_secret": "这是密码，不会显示。长度：{n}。",
   "env_paste_note": "仅当这是你刚刚自己发送的内容时才接受。如果来自浏览器网页，它是以未加密方式经由你的 Wi-Fi 传输的。",
   "env_paste_ok": "粘贴",
-  "env_phone_times": "连接次数：{n}"
+  "env_phone_times": "连接次数：{n}",
+  "env_maybe_there": "{device}上可能仍在播放：请在那边停止。"
 }

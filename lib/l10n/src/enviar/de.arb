@@ -124,5 +124,6 @@
   "env_paste_secret": "Es ist ein Passwort und wird nicht angezeigt. Länge: {n}.",
   "env_paste_note": "Nimm nur an, wenn du es gerade selbst gesendet hast. Kam es von der Browserseite, lief es unverschlüsselt über dein WLAN.",
   "env_paste_ok": "Einfügen",
-  "env_phone_times": "Verbindungen: {n}"
+  "env_phone_times": "Verbindungen: {n}",
+  "env_maybe_there": "Auf {device} läuft es vielleicht noch: Stoppe es dort."
 }

@@ -484,5 +484,13 @@
         "type": "int"
       }
     }
+  },
+  "env_maybe_there": "It may still be playing on {device}: stop it there.",
+  "@env_maybe_there": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
   }
 }
