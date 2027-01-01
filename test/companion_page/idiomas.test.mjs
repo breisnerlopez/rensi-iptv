@@ -112,7 +112,7 @@ test('toda clave que la página pide existe, y no sobra ninguna', () => {
   for (const k of pedidas) assert.ok(k in juegos.es, `falta la frase «${k}»`);
   // «Sin JavaScript» no puede salir del archivo de idioma (no hay script que
   // lo lea): va escrito en el HTML, y tiene que ser la misma frase.
-  for (const l of IDIOMAS) assert.ok(HTML.includes(`lang="${l}"${l === 'ar' ? ' dir="rtl"' : ''}>${juegos[l].no_script}</p>`), `noscript ${l}`);
+  for (const l of IDIOMAS) assert.ok(HTML.includes(`<p lang="${l}"${l === 'ar' ? ' dir="rtl"' : ''}>${juegos[l].no_script}</p>`), `noscript ${l}`);
   // Las que se eligen por tabla aparecen en el código como literal.
   for (const k of claves) {
     if (k === 'no_script') continue;

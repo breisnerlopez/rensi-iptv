@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/handoff_send_commands.dart';
 import 'package:rensi_iptv/services/local_hub/hub_gate.dart';
 import 'package:rensi_iptv/services/local_hub/hub_pages.dart';
 import 'package:rensi_iptv/services/local_hub/hub_sessions.dart';
@@ -29,6 +30,23 @@ HubPages companionPages() => HubPages({
         path: HubPage(type, File('$pageRoot$path').readAsBytesSync()),
     });
 
+/// La otra TV de casa, para «Pasar a la otra TV»: siempre la misma y siempre
+/// contesta igual (la batería se compara orden a orden).
+class OtherTvs implements HandoffSendHost {
+  static final bedroom = handoffTargetId('tv-dormitorio');
+  final sent = <String>[];
+
+  @override
+  Future<List<HandoffSendTarget>> targets() async =>
+      [(id: bedroom, name: handoffTargetName('Dormitorio'))];
+
+  @override
+  Future<String> send(String id) async {
+    sent.add(id);
+    return id == bedroom ? HandoffSendCode.moved : HandoffSendCode.unreachable;
+  }
+}
+
 /// Una TV entera en 127.0.0.1.
 class PageTv {
   PageTv._(this.tv, this.commands, this.sessions, this.gate, this.lan);
@@ -47,6 +65,7 @@ class PageTv {
     final tv = FakeTv();
     final commands = AppCommands()..registerAll(tv.commands);
     commands.registerAll(eventCommands(commands.events));
+    commands.registerAll(handoffSendCommands(OtherTvs()));
     late final HubGate g;
     late final PageTv self;
     final sessions = HubSessions(onRevoked: (t) => g.dropToken(t));

@@ -208,7 +208,7 @@ test('un aviso de la TV actualiza la barra sin esperar al sondeo', async () => {
   const tv = crearTv({ video: pelicula() });
   const p = await conectada(tv);
   assert.equal(tv.suscritos.size, 1);
-  assert.deepEqual(ordenes(tv, 'events.subscribe'), [{ topics: ['player', 'text'] }]);
+  assert.deepEqual(ordenes(tv, 'events.subscribe'), [{ topics: ['player', 'text', 'notice'] }]);
   tv.video = null;
   tv.avisar('player', {});
   await p.avanzar(0);
@@ -417,4 +417,60 @@ test('Pasar a la otra TV: sin las órdenes (TV anterior) o de visita no hay bot�
   const q = await conectada(tv, 'guest');
   await q.pulsar('Abrir los controles de «Alien»');
   assert.ok(!nombres(q).includes('Pasar a la otra TV'));
+});
+
+test('Pasar a la otra TV: si la otra pide su PIN se espera, y el aviso dice cómo acabó', async () => {
+  const otras = [{ id: 'a1b2c3d4e5f60718', name: 'Dormitorio' }];
+  // Ponen el PIN allí: llega `moved`.
+  let tv = crearTv({ video: pelicula(), otras, alPasar: 'parental' });
+  let p = await conectada(tv);
+  await p.pulsar('Abrir los controles de «Alien»');
+  await p.pulsar('Pasar a la otra TV');
+  await p.avanzar(50);
+  await p.pulsar('Pasar a Dormitorio');
+  await p.avanzar(50);
+  assert.match(p.texto(), /Dormitorio pide el PIN: escríbelo allí\./);
+  await p.avanzar(30000);
+  assert.match(p.texto(), /Dormitorio pide el PIN: escríbelo allí\./, 'sigue esperando');
+  tv.video = null;
+  tv.avisar('notice', { kind: 'handoff', code: 'moved', name: 'Dormitorio' });
+  await p.avanzar(50);
+  assert.match(p.texto(), /Ya está en Dormitorio/);
+  assert.equal(p.$('hoja').hasAttribute('open'), false);
+
+  // Nadie lo pone: `parental_timeout`, y aquí se sigue viendo.
+  tv = crearTv({ video: pelicula(), otras, alPasar: 'parental' });
+  p = await conectada(tv);
+  await p.pulsar('Abrir los controles de «Alien»');
+  await p.pulsar('Pasar a la otra TV');
+  await p.avanzar(50);
+  await p.pulsar('Pasar a Dormitorio');
+  await p.avanzar(90000);
+  tv.avisar('notice', { kind: 'handoff', code: 'parental_timeout', name: 'Dormitorio' });
+  await p.avanzar(50);
+  assert.match(p.texto(), /Nadie puso el PIN en Dormitorio\. Se sigue viendo en esta TV\./);
+  assert.doesNotMatch(p.texto(), /pide el PIN/);
+  assert.ok(tv.video);
+
+  // Sin avisos (no llegan): si aquí deja de verse dentro de la espera, es que pasó.
+  tv = crearTv({ video: pelicula(), otras, alPasar: 'parental' });
+  p = await conectada(tv);
+  await p.pulsar('Abrir los controles de «Alien»');
+  await p.pulsar('Pasar a la otra TV');
+  await p.avanzar(50);
+  await p.pulsar('Pasar a Dormitorio');
+  await p.avanzar(5000);
+  tv.suscritos.clear();
+  tv.video = null;
+  await p.avanzar(3000);
+  assert.match(p.texto(), /Ya está en Dormitorio/);
+  assert.doesNotMatch(p.texto(), /No hay nada reproduciéndose/);
+
+  // Un aviso que nadie esperaba no hace nada.
+  tv = crearTv({ video: pelicula(), otras });
+  p = await conectada(tv);
+  tv.avisar('notice', { kind: 'handoff', code: 'moved', name: '<b>x</b>' });
+  tv.avisar('notice', null);
+  await p.avanzar(50);
+  assert.doesNotMatch(p.texto(), /Ya está en/);
 });

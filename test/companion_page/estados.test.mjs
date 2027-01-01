@@ -342,26 +342,6 @@ test('orden que esta TV no conoce (versión anterior): lo explica', async () => 
   assert.match(p.texto(), /La TV necesita actualizar Rensi para esto\./);
 });
 
-test('TV con las órdenes del relevo pero sin `item.watch`: «Ver en la TV» usa `item.open`', async () => {
-  const tv = crearTv();
-  tv.ordenes['item.open'] = tv.ordenes['item.watch'];
-  delete tv.ordenes['item.watch'];
-  const ejecutar = tv.ejecutar;
-  tv.ejecutar = (o, a, papel, s) => {
-    if (o !== 'item.open') return ejecutar(o, a, papel, s);
-    tv.recibidas.push([o, a]);
-    return { ok: true, r: { code: 'opened' } };
-  };
-  const p = await conectada(tv);
-  await p.escribir('q', 'alien');
-  await p.avanzar(400);
-  await p.pulsar('Alien Película');
-  await p.pulsar('Ver en la TV');
-  await p.avanzar(50);
-  assert.equal(ordenes(tv, 'item.open').length, 1);
-  assert.equal(ordenes(tv, 'item.watch').length, 0);
-});
-
 test('Desconectar este móvil: confirma, la TV lo olvida y queda cómo volver', async () => {
   const tv = crearTv();
   const p = await conectada(tv);

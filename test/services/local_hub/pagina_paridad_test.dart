@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/handoff_send_commands.dart';
 
 import '../commands/areas/companion_fakes.dart';
 import 'pagina_soporte.dart';
@@ -55,6 +56,11 @@ List<(String, Map<String, dynamic>)> battery() {
     ('nav.key', {'key': 'ok'}),
     ('nav.key', {'key': 'nada'}),
     ('item.detail', {'ref': movie}),
+    ('handoff.targets', {}),
+    ('handoff.send', {'id': OtherTvs.bedroom}),
+    ('handoff.send', {'id': 'ffffffffffffffff'}),
+    ('handoff.send', {'id': '192.0.2.7'}),
+    ('handoff.send', {}),
     ('player.stop', {}),
     ('player.state', {}),
     ('no.existe', {}),
@@ -82,6 +88,7 @@ void main() {
   Future<List<Map<String, dynamic>>> direct(CommandRole role) async {
     final twin = FakeTv();
     final commands = AppCommands()..registerAll(twin.commands);
+    commands.registerAll(handoffSendCommands(OtherTvs()));
     final out = <Map<String, dynamic>>[];
     for (final (name, args) in battery()) {
       final r = await commands.dispatch(
@@ -103,6 +110,25 @@ void main() {
     expect(names.containsAll(used), isTrue,
         reason: 'faltan: ${used.difference(names)}');
     expect(names, containsAll(['text.offer', 'events.subscribe']));
+    expect(names, containsAll(['handoff.targets', 'handoff.send']));
+  });
+
+  test('«Pasar a la otra TV»: lo que la página espera es lo que la TV contesta',
+      () async {
+    await browser.pair();
+    await browser.open();
+    final targets = await browser.call('handoff.targets', {});
+    expect(targets['ok'], true, reason: '$targets');
+    expect((targets['r'] as Map)['items'], [
+      {'id': OtherTvs.bedroom, 'name': 'Dormitorio'}
+    ]);
+    final moved = await browser.call('handoff.send', {'id': OtherTvs.bedroom});
+    expect(moved['ok'], true, reason: '$moved');
+    expect((moved['r'] as Map)['code'], 'moved');
+    expect((await browser.call('handoff.send', {'id': 'ffffffffffffffff'}))['e'],
+        'unreachable');
+    expect((await browser.call('handoff.send', {'id': '192.0.2.7'}))['e'],
+        CommandError.bad);
   });
 
   test('papel web: la misma batería contesta igual por la puerta HTTP',
@@ -144,6 +170,7 @@ void main() {
       'nav.key', 'item.detail', 'library.continue', 'library.later',
       'library.save', 'library.saved', 'player.stop', 'player.tracks',
       'player.audio', 'player.subtitle', 'player.speed',
+      'handoff.targets', 'handoff.send',
     ]));
     // Lo que la página enseña a una visita, sí puede.
     for (final name in [

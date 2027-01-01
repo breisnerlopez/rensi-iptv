@@ -95,7 +95,7 @@ svg { width: 1.5rem; height: 1.5rem; fill: currentColor; flex: none; }
   background: #2a2413;
 }
 
-.sin-script { padding: 1.5rem; }
+noscript p { padding: 1.5rem; }
 
 /* ── Botones ─────────────────────────────────────────────────────────────── */
 

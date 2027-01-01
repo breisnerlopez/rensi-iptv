@@ -53,6 +53,7 @@
   var arrastrando = false;
   var huellaDeAviso = '';
   var pasando = false;        // hay un «pasar a la otra TV» en marcha
+  var esperaPin = null;       // {nombre, hasta}: la otra TV pide su PIN; el final llega por aviso
   var pasarApagado = false;   // la TV dijo que «enviar entre aparatos» está apagado
 
   var busqueda = { turno: 0, q: '', reloj: null, grupos: [] };
@@ -166,28 +167,15 @@
     return enlace.llamar(orden, argumentos, tope || RAPIDA, paciente);
   }
 
-  /**
-   * «Ver en la TV». La orden de la cara del móvil es `item.watch`; una TV que
-   * solo tenga el relevo contesta a `item.open`. Único sitio que lo sabe.
-   */
+  /** «Ver en la TV»: único sitio que sabe con qué orden. */
   function verEnLaTv(ref, pos) {
     var a = { ref: ref };
     if (pos > 0) a.pos = Math.floor(pos);
-    var primera = enlace.puede('item.watch') ? 'item.watch' : 'item.open';
-    return pedir(primera, a, LENTA, true).then(function (r) {
-      if (r.e === 'unknown' && primera === 'item.watch') return pedir('item.open', a, LENTA, true);
-      return r;
-    });
+    return pedir('item.watch', a, LENTA, true);
   }
 
-  /** «Detener»: cierra lo que se ve en la TV. Mismo criterio que arriba. */
-  function detenerEnLaTv() {
-    var primera = enlace.puede('player.stop') ? 'player.stop' : 'player.release';
-    return pedir(primera, {}, LENTA, true).then(function (r) {
-      if (r.e === 'unknown' && primera === 'player.stop') return pedir('player.release', {}, LENTA, true);
-      return r;
-    });
-  }
+  /** «Detener»: cierra lo que se ve en la TV. */
+  function detenerEnLaTv() { return pedir('player.stop', {}, LENTA, true); }
 
   // ── Pantalla de estado (todo lo que no es «conectado») ────────────────────
 
@@ -326,7 +314,7 @@
 
   function suscribir() {
     if (suscrito || doc.hidden || !enlace.puede('events.subscribe') || enlace.estado.papel === 'guest') return;
-    pedir('events.subscribe', { topics: ['player', 'text'] }).then(function (r) {
+    pedir('events.subscribe', { topics: ['player', 'text', 'notice'] }).then(function (r) {
       suscrito = r.ok && !doc.hidden;
       ritmo();
     });
@@ -420,6 +408,18 @@
       if (huella !== huellaDeAviso) { huellaDeAviso = huella; sondear(); }
     } else if (tema === 'text') {
       if (!escribiendo()) tomarCampo(d);
+    } else if (tema === 'notice' && d.kind === 'handoff' && esperaPin) {
+      // Cómo acabó el «pide el PIN» de la otra TV.
+      var nombre = typeof d.name === 'string' && d.name ? d.name.slice(0, 40) : esperaPin.nombre;
+      if (d.code === 'moved') {
+        yaPaso(nombre);
+        sondear();
+      } else if (d.code === 'parental_timeout') {
+        esperaPin = null;
+        var e = $('hoja-pasar-estado');
+        if (e) e.textContent = '';
+        decir(t('move_pin_timeout', { device: nombre }), true);
+      }
     }
   }
 
@@ -978,7 +978,10 @@
         // La hoja de un vídeo que ya no está se cierra, y se dice por qué
         // (en la página: la hoja cerrada ya no se lee).
         // (Mientras se pasa a otra TV es lo esperado: lo dirá su respuesta.)
-        if (abierta && !pasando) { cerrarHojas(); decir(t('err_nothing')); }
+        if (esperaPin && ahora() < esperaPin.hasta) {
+          // Pusieron el PIN allí y ya se ve: aquí se ha parado.
+          yaPaso(esperaPin.nombre);
+        } else if (abierta && !pasando) { cerrarHojas(); decir(t('err_nothing')); }
         pintarVideo();
       }
       return;
@@ -1045,10 +1048,8 @@
     ver($('v-subs'), miembro && enlace.puede('player.tracks'));
     ver($('v-velocidad'), miembro && !video.live && enlace.puede('player.speed'));
     // Solo si la TV dijo que sabe hacerlo: sin las dos órdenes no hay botón.
-    var ordenes = enlace.estado.ordenes || [];
-    ver($('v-pasar'), miembro && !pasarApagado && ordenes.indexOf('handoff.targets') >= 0 &&
-      ordenes.indexOf('handoff.send') >= 0);
-    ver($('v-detener'), miembro && (enlace.puede('player.stop') || enlace.puede('player.release')));
+    ver($('v-pasar'), miembro && !pasarApagado && enlace.puede('handoff.targets') && enlace.puede('handoff.send'));
+    ver($('v-detener'), miembro && enlace.puede('player.stop'));
     var guardable = miembro && !!video.ref && video.saved != null && enlace.puede('library.save');
     ver($('v-guardar'), guardable);
     if (guardable) {
@@ -1135,9 +1136,9 @@
     opciones.forEach(function (o) {
       ul.appendChild(opcion(o.texto, o.elegida, function () {
         var todos = ul.querySelectorAll('button');
-        for (var i = 0; i < todos.length; i++) todos[i].disabled = true;
+        ocupar(ul, true);
         alElegir(o).then(function (r) {
-          for (var j = 0; j < todos.length; j++) todos[j].disabled = false;
+          ocupar(ul, false);
           if (!r.ok) return fallo(r);
           for (var k = 0; k < todos.length; k++) todos[k].setAttribute('aria-pressed', 'false');
           todos[opciones.indexOf(o)].setAttribute('aria-pressed', 'true');
@@ -1222,10 +1223,19 @@
     }, false);
   }
 
+  function yaPaso(nombre) {
+    esperaPin = null;
+    cerrarHojas();
+    video = null;
+    retenidoHasta = 0;
+    pintarVideo();
+    decir(t('moved', { device: nombre }));
+  }
+
   /** «Pasar a la otra TV»: lo hace la TV (ella ve a las otras); aquí se elige. */
   function abrirPasar() {
     abrirHoja(t('move_title'), function (cuerpo) {
-      var estado = crear('p', { clase: 'tenue', role: 'status', texto: t('tracks_loading') });
+      var estado = crear('p', { id: 'hoja-pasar-estado', clase: 'tenue', role: 'status', texto: t('tracks_loading') });
       cuerpo.appendChild(estado);
       pedir('handoff.targets', {}, LENTA, true).then(function (r) {
         if (!estado.parentNode) return;
@@ -1254,16 +1264,20 @@
                 ocupar(cuerpo, false);
                 estado.textContent = '';
                 if (s.ok) {
-                  cerrarHojas();
-                  video = null;
-                  pintarVideo();
-                  decir(t('moved', { device: nombre }));
-                  retenidoHasta = 0;
+                  yaPaso(nombre);
                   return sondear();
+                }
+                if (s.e === 'parental') {
+                  // Se sigue allí, con su mando: la TV espera 90 s y avisa del final.
+                  esperaPin = { nombre: nombre, hasta: ahora() + 95000 };
+                  suscribir();
+                  if (estado.parentNode) estado.textContent = t('move_parental', { device: nombre });
+                  else decir(t('move_parental', { device: nombre }));
+                  return;
                 }
                 if (!estado.parentNode) return;
                 var propias = {
-                  no_source: 'move_no_source', parental: 'move_parental', unreachable: 'move_unreachable',
+                  no_source: 'move_no_source', unreachable: 'move_unreachable',
                   timeout: 'move_unreachable', failed: 'move_failed', cannot_move: 'move_cannot', off: 'move_off',
                 };
                 decir(propias[s.e] ? t(propias[s.e], { device: nombre }) : fraseDe(s.e), true);
@@ -1429,6 +1443,7 @@
     if (fase === FASE.lista && antes !== FASE.lista) {
       estuvoLista = true;
       pasarApagado = false;
+      esperaPin = null;
       tapa = null;
       pintarFase();
       alConectar();

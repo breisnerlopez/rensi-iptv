@@ -202,7 +202,7 @@ export function crearTv(opciones = {}) {
         if (!tv.relevo) return mal('off');
         if (!tv.video) return mal('nothing');
         if (!tv.otras.some((o) => o.id === a.id)) return mal('bad');
-        if (tv.alPasar) return mal(tv.alPasar);
+        if (tv.alPasar) { tv.pasandoA = a.id; return mal(tv.alPasar); }
         tv.pasados.push(a.id);
         tv.video = null;
         return bien({ code: 'moved' });
