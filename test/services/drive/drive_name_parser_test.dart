@@ -110,6 +110,16 @@ void main() {
           all([for (var n = 1; n <= 10; n++) '${two(n)} - Piloto $n.mkv'],
               ['Puerto Gris']).map((e) => e.$3),
           [for (var n = 1; n <= 10; n++) n]);
+      // De 99 a 100 la anchura crece: sigue siendo la misma numeración.
+      final long = [for (var n = 1; n <= 120; n++) n];
+      for (final names in [
+        [for (final n in long) 'Naruto - ${two(n)}.mkv'],
+        [for (final n in long) '${two(n)}.mkv'],
+      ]) {
+        expect(all(names, ['Naruto']).map((e) => e.$3), long,
+            reason: names.first);
+      }
+      movies(['Rocky 1.mkv', 'Rocky 02.mkv', 'Rocky 100.mkv'], ['Rocky']);
       // Con tres cifras también.
       expect(
           all([for (final n in [1, 2, 3, 100, 101]) 'Naruto ${'$n'.padLeft(3, '0')}.mkv'],
@@ -162,8 +172,21 @@ void main() {
 
     test('números al inicio: la serie es la carpeta', () {
       const names = ['01 - Piloto.mkv', '02 - El faro.mkv', '03. La niebla.mkv'];
-      expect(all(names, ['Puerto Gris']),
+      // Títulos distintos tras el número: solo si duran lo que un capítulo.
+      expect(all(names, ['Puerto Gris'], min([41, 43, 40])),
           [('Puerto Gris', 1, 1), ('Puerto Gris', 1, 2), ('Puerto Gris', 1, 3)]);
+      movies(names, ['Puerto Gris']);
+      // Sin título, o con el mismo en todos, no hacen falta duraciones.
+      for (final same in [
+        ['01.mkv', '02.mkv', '03.mkv'],
+        ['01 - Capítulo 1.mkv', '02 - Capítulo 2.mkv', '03 - Capítulo 3.mkv'],
+        ['01 - Puerto Gris - Piloto.mkv', '02 - Puerto Gris - El faro.mkv',
+            '03 - Puerto Gris.mkv'],
+        ['01 El episodio uno.mkv', '02 El episodio dos.mkv', '03.mkv'],
+      ]) {
+        expect(all(same, ['Puerto Gris']).map((e) => e.$3), [1, 2, 3],
+            reason: '$same');
+      }
       expect(
           all(['1. Piloto.mkv', '2. El faro.mkv', '3. La niebla.mkv', '12 Monos.mkv'],
               ['Puerto Gris'], min([40, 41, 43, 129])).map((e) => e.$3),
@@ -185,6 +208,16 @@ void main() {
       movies(['1. Alien.mkv', '2. Aliens.mkv', '3. Alien 3.mkv'], ['Alien'],
           min([117, 137, 114]));
       movies(['007 - Skyfall.mkv', '12 - Monos.mkv'], ['Varios']);
+      // Películas numeradas en una carpeta cualquiera: títulos distintos.
+      movies(['01 - El Padrino.mkv', '02 - Casablanca.mkv', '03 - Vértigo.mkv'],
+          ['Varios']);
+      movies(['01 - El Padrino.mkv', '02 - El Padrino II.mkv',
+          '03 - El apartamento.mkv'], ['Varios']);
+      // Con año entre paréntesis, ni con duraciones de capítulo.
+      const years = ['01 - El Padrino (1972).mkv', '02 - Casablanca (1942).mkv',
+          '03 - Vértigo (1958).mkv'];
+      movies(years, ['Varios']);
+      movies(years, ['Varios'], min([45, 44, 46]));
       movies(['300.mkv', '21.mkv', '9.mkv'], ['Varios']);
       movies(['01 - Dune.mkv', 'Alien (1979).mkv'], ['Varios']);
       for (final folder in ['Top 100', 'Las mejores', 'Mi lista', 'Best of']) {

@@ -196,11 +196,13 @@ List<DriveVideoName> parseDriveFolderVideos(
   final show = _showFromFolders(folders);
   if (show.$1.isEmpty) return out;
   final leading = <(int, _Numbered)>[];
+  final rest = <int, String>{};
   for (final (i, name) in fileNames.indexed) {
     if (out[i].isEpisode) continue;
     final m = _leadingRaw
         .firstMatch(_stripExtension(name).replaceAll(_brackets, ''));
     if (m == null) continue;
+    rest[i] = m.input.substring(m.end);
     final digits = m.group(1)!;
     final padded = digits.length > 1 && digits.startsWith('0');
     final clear = m.group(2) != null || m.end == m.input.length;
@@ -226,12 +228,40 @@ List<DriveVideoName> parseDriveFolderVideos(
   if (!series(leading)) {
     leading.removeWhere((e) => e.$2.mark == _Mark.none);
   }
+  // «01 - El Padrino (1972)», «02 - Casablanca»: películas numeradas. Los
+  // capítulos no llevan año, y o no llevan título tras el número o comparten
+  // uno («01 - Capítulo 1»). Con títulos distintos solo se aceptan si las
+  // duraciones dicen que son capítulos («01 - Piloto», «02 - El faro»).
+  final texts = [for (final (i, _) in leading) rest[i]!];
+  if (texts.any(_yearParens.hasMatch)) return out;
+  final timed = leading.every((e) => duration(e.$1) != null);
+  if (!timed && !_shareBase(texts)) return out;
   if (series(leading)) {
     for (final (i, n) in leading) {
       out[i] = n.asEpisode(season);
     }
   }
   return out;
+}
+
+/// Lo que sigue al número es lo mismo en todos (o nada): empiezan por la
+/// misma palabra, sin contar artículos.
+bool _shareBase(List<String> texts) {
+  const articles = {'el', 'la', 'los', 'las', 'un', 'una', 'the', 'a', 'de'};
+  String? base;
+  for (final t in texts) {
+    final words = driveTitleKey(_title(_normalize(t)).$1)
+        .split(' ')
+        .where((w) => w.isNotEmpty && !articles.contains(w));
+    final first = words.firstOrNull;
+    if (first == null) {
+      if (_normalize(t).isNotEmpty) return false;
+      continue;
+    }
+    if (RegExp(r'^\d+$').hasMatch(first)) return false;
+    if ((base ??= first) != first) return false;
+  }
+  return true;
 }
 
 const _minEpisodes = 3;
@@ -257,8 +287,14 @@ bool _looksLikeSeries(List<_Numbered> group, List<Duration?> durations) {
   // Anchura fija en TODO el conjunto («01»…«24»): es lo que delata una
   // numeración de capítulos, no que cada número empiece por cero («10» no
   // empieza). Como el 1 está, con anchura 2 o más hay un «01».
-  final width = group.first.width;
-  final fixed = width >= 2 && group.every((g) => g.width == width);
+  // Al pasar de 99 a 100 la anchura crece sin dejar de ser numeración.
+  final width =
+      group.map((g) => g.width).reduce((a, b) => a < b ? a : b);
+  final fixed = width >= 2 &&
+      group.every((g) {
+        final natural = '${g.number}'.length;
+        return g.width == (natural > width ? natural : width);
+      });
   if (!fixed && group.any((g) => g.mark == _Mark.none)) return false;
 
   final known = durations.nonNulls.toList()..sort();
