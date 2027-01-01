@@ -281,8 +281,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _noteResponse(ProviderResponse? response) {
     if (response == null || !mounted || _playerDisposed) return;
     _response = response;
-    if (hasError || _waiting) setState(() {});
+    setState(() {});
   }
+
+  /// El proveedor ha contestado otra cosa en vez del canal y se sigue
+  /// probando: eso es lo que hay que leer, no «Preparando…» ni «El servidor
+  /// está tardando», que lo taparían.
+  bool get _providerNotice =>
+      _response != null &&
+      !hasError &&
+      contentItem.contentType == ContentType.liveStream;
+
+  /// Hay algo del proveedor que decir (esperando o ya en la pantalla de
+  /// error): ningún cartel de apertura se pone delante.
+  bool get _providerSpeaks => _response != null && (_providerNotice || hasError);
 
   void _forgetResponse() {
     _response = null;
@@ -309,6 +321,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       what = loc.res_missing;
     } else if (r.status >= 500) {
       what = loc.res_server_fails(r.status);
+    } else if (r.kind == ResponseKind.empty) {
+      what = r.live ? loc.res_empty_live : loc.res_empty;
     } else {
       what = loc.res_not_serving(
           r.status,
@@ -1436,7 +1450,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 CircularProgressIndicator(color: c.accent),
                 const SizedBox(height: 18),
                 Text(
-                  context.loc.vivo_conn_lost,
+                  switch (_response?.times ?? 0) {
+                    > 1 && final n => context.loc.vivo_conn_lost_n(n),
+                    _ => context.loc.vivo_conn_lost,
+                  },
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       color: c.text,
@@ -1508,6 +1525,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   Widget _buildPreBuffer(BuildContext context) {
     if (!_preBuffering || _preBuffer == null) return const SizedBox.shrink();
+    // Lo que dice el proveedor va delante de cualquier cartel de apertura.
+    if (_providerSpeaks) return const SizedBox.shrink();
     final loc = context.loc;
     if (_preBufferTooSlow) {
       return Positioned.fill(
@@ -2614,6 +2633,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
   int _emptySamples = 0;
 
   Future<void> _autoReopen() {
+    // Un reintento que vence con el reproductor ya cerrado.
+    if (!mounted || _playerDisposed) return Future<void>.value();
     _seen = Duration.zero;
     _lossTries++;
     _bufferHudTick.value++;
@@ -6479,7 +6500,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         child: Stack(
           fit: StackFit.passthrough,
           children: [
-            isLoading ? _buildLoadingIndicator(context) : _buildPlayerContent(),
+            isLoading && !_providerSpeaks
+                ? _buildLoadingIndicator(context)
+                : _buildPlayerContent(),
             // Gate de casting por encima (también durante la carga), para poder
             // enviar a la TV sin esperar a que cargue el stream.
             _buildCastGate(context),
@@ -6489,7 +6512,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               builder: (_, __, ___) => _buildPreBuffer(context),
             ),
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
-            if (_stuckBuffering && !isLoading && !hasError)
+            if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
           ],
         ),
@@ -6501,7 +6524,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         child: Stack(
           fit: StackFit.passthrough,
           children: [
-            isLoading ? _buildLoadingIndicator(context) : _buildPlayerContent(),
+            isLoading && !_providerSpeaks
+                ? _buildLoadingIndicator(context)
+                : _buildPlayerContent(),
             // Gate de casting por encima (también durante la carga), para poder
             // enviar a la TV sin esperar a que cargue el stream.
             _buildCastGate(context),
@@ -6511,7 +6536,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
               builder: (_, __, ___) => _buildPreBuffer(context),
             ),
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
-            if (_stuckBuffering && !isLoading && !hasError)
+            if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
           ],
         ),
@@ -6839,7 +6864,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
               sentMeta: widget.castMeta,
             ),
 
-          if (_waiting) Positioned.fill(child: _buildWaiting(context)),
+          if (_waiting || _providerNotice)
+            Positioned.fill(child: _buildWaiting(context)),
 
           // Transient seek progress bar (D-pad ±10s feedback).
           _buildSeekOverlay(),
@@ -6869,12 +6895,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
           ValueListenableBuilder<int>(
             valueListenable: _bufferHudTick,
             builder: (context, __, ___) => PlayerBufferingIndicator(
-              visible: _waitingForData ||
+              visible: !_providerSpeaks &&
+                  (_waitingForData ||
                   starved ||
                   ((_lossTries > 0 ||
                           _relayWaiting ||
                           (_liveBuffer?.notice ?? false)) &&
-                      _lossLabel(context.loc) != null),
+                      _lossLabel(context.loc) != null)),
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,
               label: _lossLabel(context.loc) ??
