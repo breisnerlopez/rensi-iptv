@@ -72,6 +72,25 @@ class FakeFirestore {
   /// Cuota diaria agotada: todo Firestore responde 429.
   bool exhausted = false;
 
+  /// Renovar el permiso falla con este código (un fallo pasajero, no una
+  /// identidad borrada).
+  int? refreshFails;
+
+  /// Firestore no reconoce ningún permiso (401), ni los recién renovados.
+  bool rejectAll = false;
+
+  /// A partir de esta petición, el servicio falla (503): la red se fue a
+  /// mitad de algo.
+  int? failAfter;
+
+  /// Los permisos ya emitidos dejan de valer; renovando se obtiene otro.
+  void revokeTokens() {
+    _tokens.clear();
+    _generation++;
+  }
+
+  var _generation = 0;
+
   /// Lo cobrado en total y cuántas peticiones llegaron a Firestore.
   int reads = 0, writes = 0, requests = 0;
 
@@ -145,6 +164,9 @@ class FakeFirestore {
         return FakeResponse(200, _renew(Uri.splitQueryString(body)), now);
       }
       requests++;
+      if (failAfter != null && requests > failAfter!) {
+        throw _Refused(503, 'UNAVAILABLE');
+      }
       if (exhausted) {
         throw _Refused(429, 'RESOURCE_EXHAUSTED', 'Quota exceeded.');
       }
@@ -153,6 +175,9 @@ class FakeFirestore {
               orElse: () => const MapEntry('', ''))
           .value;
       final uid = _tokens[auth.replaceFirst('Bearer ', '')];
+      if (auth.isNotEmpty && (uid == null || rejectAll)) {
+        throw _Refused(401, 'UNAUTHENTICATED');
+      }
       final json = body.isEmpty ? null : jsonDecode(body);
       final decoded = Uri.decodeComponent(path);
       if (decoded.endsWith('/documents:commit')) {
@@ -192,12 +217,17 @@ class FakeFirestore {
   }
 
   Map<String, dynamic> _renew(Map<String, String> form) {
+    if (refreshFails != null) {
+      throw _Refused(refreshFails!, 'INVALID_ARGUMENT', 'API key not valid.');
+    }
     final uid = _refresh[form['refresh_token']];
     if (uid == null) {
       throw _Refused(400, 'INVALID_ARGUMENT', 'INVALID_REFRESH_TOKEN');
     }
+    final token = _generation == 0 ? 't-$uid' : 't$_generation-$uid';
+    _tokens[token] = uid;
     return {
-      'id_token': 't-$uid',
+      'id_token': token,
       'refresh_token': 'r-$uid',
       'user_id': uid,
       'expires_in': '3600',
@@ -503,7 +533,7 @@ class FakeFirestore {
               (_bytesLength(d['meta']) ?? 1 << 30) <= 2048 &&
               _micros(d['created']) == r.now &&
               _str(r.getAfter('owners/$me')?['g']) == g &&
-              r.existsAfter(head(g, me));
+              entering(g);
         case 'update':
           final a = after!, b = before!;
           if (_int(a['gen']) != (_int(b['gen']) ?? 0) + 1) return false;
@@ -526,7 +556,8 @@ class FakeFirestore {
                 r.exists(head(g, out)) &&
                 !r.existsAfter(head(g, out));
           }
-          if (keys.every({'owner', 'gen'}.contains)) {
+          if (keys.every({'owner', 'gen', 'since'}.contains) &&
+              _micros(a['since']) == r.now) {
             final next = _str(a['owner']), old = _str(b['owner']);
             if (next == null ||
                 !r.exists(head(g, next)) ||
@@ -537,13 +568,22 @@ class FakeFirestore {
               return true;
             }
             if (next != me) return false;
+            const life = 45 * 24 * 3600 * 1000000;
             final theirs = r.get(head(g, old ?? ''));
             return theirs == null ||
-                _micros(theirs['at']) < r.now - 45 * 24 * 3600 * 1000000;
+                (_micros(theirs['at']) < r.now - life &&
+                    (!b.containsKey('since') ||
+                        _micros(b['since']) < r.now - life));
+          }
+          if (keys.every({'meta', 'gen'}.contains)) {
+            return _str(b['owner']) == me &&
+                (_bytesLength(a['meta']) ?? 1 << 30) <= 2048;
           }
           return false;
         case 'delete':
-          return before != null && _str(before['owner']) == me;
+          return before != null &&
+              _str(before['owner']) == me &&
+              _int(before['n']) == 1;
       }
       return false;
     }
@@ -590,7 +630,8 @@ class FakeFirestore {
           return (_int(before['n'])! <= 1 &&
                   leavingNow(g) &&
                   leavingPerson(g) == p) ||
-              !r.exists('groups/$g');
+              !r.exists('groups/$g') ||
+              !r.existsAfter('groups/$g');
       }
       return false;
     }
@@ -647,18 +688,24 @@ class FakeFirestore {
               _validPart(after!, r.now) &&
               _notTooSoon(before!, r.now);
         case 'delete':
-          if (isMyPart) return true;
+          if (isMyPart &&
+              (!r.existsAfter(head(g, me)) ||
+                  (before != null && _notTooSoon(before, r.now)))) {
+            return true;
+          }
           if (!r.exists('groups/$g') && (d == me || r.exists(head(g, me)))) {
             return true;
           }
+          if (d == me && !r.existsAfter('groups/$g')) return true;
           if (isPart) {
-            if (d == me) return false;
+            if (isMyPart) return false;
             if (ownerOf(g) == me) return true;
             return isMember(g) && !r.existsAfter(head(g, d.split('.').first));
           }
           if (before == null) return false;
           final p = _str(before['p']);
-          return (d == me || ownerOf(g) == me || myPerson(g) == p) &&
+          return _str(r.getAfter('groups/$g')?['out']) == d &&
+              (d == me || ownerOf(g) == me || myPerson(g) == p) &&
               p != null &&
               personShrinks(g, p);
       }
@@ -684,7 +731,10 @@ class FakeFirestore {
               valid(after!) &&
               r.now >= _micros(before!['at']) + 5 * 1000000;
         case 'delete':
-          return u == me ||
+          return (u == me &&
+                  (before == null ||
+                      !r.existsAfter(head(g, me)) ||
+                      r.now >= _micros(before['at']) + 5 * 1000000)) ||
               !r.exists('groups/$g') ||
               (isMember(g) && !r.existsAfter(head(g, u)));
       }
@@ -692,6 +742,7 @@ class FakeFirestore {
     }
 
     if (seg.length == 4 && seg[0] == 'groups' && seg[2] == 'banned') {
+      if (op == 'get' && seg[3] == me) return true;
       if (ownerOf(seg[1]) != me) return false;
       return switch (op) {
         'get' || 'list' || 'delete' => true,

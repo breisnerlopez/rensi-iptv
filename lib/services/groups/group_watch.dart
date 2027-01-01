@@ -34,6 +34,7 @@ class GroupWatcher {
     required this.isMe,
     required Duration position,
     required DateTime at,
+    this.rate = 1,
   })  : _position = position,
         _at = at;
 
@@ -50,13 +51,16 @@ class GroupWatcher {
   final Duration _position;
   final DateTime _at;
 
+  /// A qué velocidad reproduce (1 = normal).
+  final double rate;
+
   /// Por dónde va en [now] (hora de este aparato): si está reproduciendo, lo
   /// que dijo más lo que ha pasado desde entonces. No hace falta volver a
   /// preguntar para seguirle el paso.
   Duration positionAt(DateTime now) {
     if (!isPlaying) return _position;
     final passed = now.difference(_at);
-    return passed.isNegative ? _position : _position + passed;
+    return passed.isNegative ? _position : _position + passed * rate;
   }
 }
 
@@ -71,11 +75,27 @@ class GroupWatcher {
 /// - La cita y la cuenta atrás no pasan por aquí: van con la lista del grupo
 ///   ([GroupService.dates]) y no cuestan lecturas.
 class GroupWatch {
-  GroupWatch(this.service, {DateTime Function()? clock})
-      : _clock = clock ?? DateTime.now;
+  GroupWatch(
+    this.service, {
+    DateTime Function()? clock,
+    Future<void> Function(Duration)? wait,
+  })  : _clock = clock ?? DateTime.now,
+        _wait = wait ?? Future<void>.delayed;
 
   final GroupService service;
   final DateTime Function() _clock;
+  final Future<void> Function(Duration) _wait;
+
+  /// Lo más que este aparato escribe en una hora, pase lo que pase en el
+  /// reproductor (alguien saltando sin parar, un fallo de quien lo integra):
+  /// pasado el tope se calla hasta que la hora avance.
+  static const maxWritesPerHour = 40;
+  final _writes = <int>[];
+
+  bool _mayWrite(int here) {
+    _writes.removeWhere((t) => t > here || here - t >= 3600 * 1000);
+    return _writes.length < maxWritesPerHour;
+  }
 
   static const format = 1;
 
@@ -100,6 +120,7 @@ class GroupWatch {
   String? _key;
   bool _playing = false;
   int _position = 0, _shared = 0, _sentAt = 0;
+  double _rate = 1;
   bool _published = false;
 
   /// Hay un cambio que aún no se ha podido decir (demasiado seguido).
@@ -107,8 +128,9 @@ class GroupWatch {
   bool _pending = false;
 
   /// Lo que los demás calculan que llevo ahora con lo último que dije.
-  int _expected(int shared) =>
-      _playing ? _position + (shared - _shared) : _position;
+  int _expected(int shared) => _playing
+      ? _position + ((shared - _shared) * _rate).round()
+      : _position;
 
   /// Digo por dónde voy. Se puede llamar a menudo (cada segundo, con cada
   /// avance del reproductor): solo sale una escritura cuando cambia lo que
@@ -120,6 +142,7 @@ class GroupWatch {
     required String key,
     required Duration position,
     required bool playing,
+    double rate = 1,
   }) async {
     final channel = _channel;
     final m = service.membership;
@@ -130,16 +153,21 @@ class GroupWatch {
     }
     final shared = service.sharedNow;
     final ms = position.inMilliseconds < 0 ? 0 : position.inMilliseconds;
+    final speed = rate.isFinite && rate > 0 ? rate.clamp(0.25, 4.0) : 1.0;
     final changed = !_published ||
         key != _key ||
         playing != _playing ||
+        (playing && (speed - _rate).abs() > 0.01) ||
         (ms - _expected(shared)).abs() > jump.inMilliseconds;
     if (!changed) {
       _pending = false;
       return false;
     }
     final here = _clock().millisecondsSinceEpoch;
-    if (_published && here - _sentAt < channel.minWatchGap.inMilliseconds) {
+    final soon = _published &&
+        here >= _sentAt &&
+        here - _sentAt < channel.minWatchGap.inMilliseconds;
+    if (soon || !_mayWrite(here)) {
       // Enseguida se volverá a llamar con la posición al día.
       _pending = true;
       return false;
@@ -150,10 +178,13 @@ class GroupWatch {
       'p': ms,
       't': shared,
       's': playing ? 1 : 0,
+      if (speed != 1.0) 'r': (speed * 1000).round(),
     });
+    _writes.add(here);
     await service.request((_) => channel.putWatch(m.groupId, blob));
     _key = key;
     _playing = playing;
+    _rate = speed;
     _position = ms;
     _shared = shared;
     _sentAt = here;
@@ -171,6 +202,13 @@ class GroupWatch {
     _pending = false;
     _key = null;
     if (!was || channel == null || m == null) return;
+    // El servicio no deja retirar lo recién escrito (si dejara, borrar y
+    // volver a crear sería escribir sin espera): se aguarda lo que falte.
+    final here = _clock().millisecondsSinceEpoch;
+    final left = channel.minWatchGap.inMilliseconds - (here - _sentAt);
+    if (left > 0 && left <= channel.minWatchGap.inMilliseconds) {
+      await _wait(Duration(milliseconds: left));
+    }
     try {
       await service.request((_) => channel.clearWatch(m.groupId));
     } on GroupException {
@@ -195,9 +233,12 @@ class GroupWatch {
       final j = await service.openAs(d.memberId, _purpose, d.blob);
       if (j is! Map || j['v'] != format) continue;
       final k = j['k'], p = j['p'], t = j['t'];
-      if (k is! String || p is! int || t is! int || p < 0) continue;
+      if (k is! String || p is! int || t is! int) continue;
+      if (p < 0 || p > const Duration(days: 2).inMilliseconds) continue;
       if (!GroupContent.isValid(k) || (key != null && k != key)) continue;
       final playing = j['s'] == 1;
+      final r = j['r'];
+      final rate = r is int && r >= 250 && r <= 4000 ? r / 1000 : 1.0;
       // Ni del futuro ni de hace tanto que ya no puede ser verdad.
       if (t > shared + 60000) continue;
       if (playing && shared - t > stale.inMilliseconds) continue;
@@ -209,6 +250,7 @@ class GroupWatch {
         isMe: who.isMe,
         position: Duration(milliseconds: p),
         at: service.localOf(t),
+        rate: rate,
       );
       // Una persona con dos aparatos encendidos: vale el último.
       final old = latest[who.id];

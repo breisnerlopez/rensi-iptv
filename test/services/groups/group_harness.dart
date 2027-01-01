@@ -99,8 +99,9 @@ class GroupDevice {
   final MemoryGroupServer server;
   final GroupClock clock;
 
-  /// Cuánto va adelantado el reloj de este aparato.
-  final Duration skew;
+  /// Cuánto va adelantado el reloj de este aparato. Se puede cambiar: el
+  /// usuario (o la red) le pone otra hora.
+  Duration skew;
   final AppDatabase db;
   final String playlist;
   /// Sus preferencias: entre otras, las categorías que tiene ocultas.

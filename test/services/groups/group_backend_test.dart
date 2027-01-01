@@ -8,15 +8,91 @@ import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_endpoints.dart';
 
 import 'group_backend_contract.dart';
+import 'group_rules_scenario.dart';
 
 void main() {
   groupBackendContract('en memoria', MemoryWorld.new);
   groupBackendContract('Firestore por REST, simulado', FirestoreWorld.new);
   groupBackendContract('Firestore por REST, en 127.0.0.1', LoopbackWorld.new);
 
+  // El mismo guion que se lanza a mano contra el emulador oficial y el
+  // proyecto real (`group_real_rules_test.dart`), aquí contra el simulador:
+  // si este y las reglas publicadas dejan de decir lo mismo, uno falla.
+  group('las reglas, con el guion del emulador', () {
+    late _FakeLab lab;
+    setUp(() => lab = _FakeLab());
+    test('un grupo de principio a fin', () => wholeGroupScenario(lab));
+    test('lo que intentaría un cliente modificado, rechazado', () async {
+      await hostileScenario(lab);
+      expect(lab.world.server.docs, isEmpty, reason: 'no queda nada');
+    });
+    test('caben ocho personas, y cuatro aparatos por persona',
+        () => crowdScenario(lab));
+    test('una invitación caducada ya no sirve',
+        () => expiredInviteScenario(lab));
+  });
+
   group('Firestore por REST', () {
     late FirestoreWorld world;
     setUp(() => world = FirestoreWorld());
+
+    test('un fallo pasajero al renovar el permiso no me cambia de identidad',
+        () async {
+      final identity = MemoryIdentity();
+      final device = world.deviceWith(identity);
+      final me = await device.signIn();
+      await device.make('g1', bytes('meta'), bytes('ana'));
+      world.advance(const Duration(hours: 2));
+      for (final status in [400, 403]) {
+        world.server.refreshFails = status;
+        await expectLater(device.read('g1'), failsWith(GroupError.server));
+      }
+      world.server.refreshFails = null;
+      expect(await device.read('g1'), hasLength(1));
+      expect(await device.signIn(), me);
+      expect(world.server.log.where((l) => l.contains('accounts:signUp')),
+          hasLength(1));
+    });
+
+    test('si el servicio deja de aceptar el permiso antes de tiempo, se '
+        'renueva y se repite, sin que se note', () async {
+      final device = world.deviceWith(MemoryIdentity());
+      final me = await device.signIn();
+      await device.make('g1', bytes('meta'), bytes('ana'));
+      world.server.revokeTokens();
+      expect(await device.read('g1'), hasLength(1));
+      expect(await device.signIn(), me);
+      expect(world.server.log.where((l) => l.contains('/v1/token')),
+          hasLength(1));
+      // Si ni renovando vale, es un fallo del servicio, no una expulsión.
+      world.server.rejectAll = true;
+      await expectLater(device.read('g1'), failsWith(GroupError.server));
+    });
+
+    test('borrar el grupo a medias (se va la red) lo deja entero en lo que '
+        'importa: sigue existiendo y repetirlo lo termina', () async {
+      final ana = world.device(), beto = world.device(), caro = world.device();
+      await ana.make('g1', bytes('meta'), bytes('ana'));
+      await ana.putInvite(GroupInvite(
+        id: 'inv1',
+        groupId: 'g1',
+        wrappedKey: bytes('clave'),
+        expires: world.now.add(const Duration(hours: 1)),
+      ));
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
+      await ana.deleteInvite('inv1');
+      // Se corta tras sacar al primero.
+      world.server.failAfter = world.server.requests + 5;
+      await expectLater(ana.deleteGroup('g1'), failsSomehow);
+      world.server.failAfter = null;
+      final left = await ana.group('g1');
+      expect(left.devices, lessThan(3));
+      expect(left.devices, greaterThanOrEqualTo(1));
+      expect(world.server.membersOf('g1'), hasLength(left.devices));
+      await ana.deleteGroup('g1');
+      expect(world.server.docs, isEmpty);
+    });
 
     test('la identidad se guarda y se recupera: tras reiniciar la app soy el '
         'mismo, sin darme de alta otra vez', () async {
@@ -152,4 +228,20 @@ void main() {
       expect(identical(real.withQaBase('  '), real), isTrue);
     });
   });
+}
+
+class _FakeLab extends RulesLab {
+  final world = FirestoreWorld();
+  @override
+  FirestoreGroupBackend device() => world.deviceWith(MemoryIdentity());
+  @override
+  DateTime get now => world.now;
+  @override
+  Future<void> wait(Duration time) async => world.advance(time);
+  @override
+  bool get canWait => true;
+  @override
+  bool get canTravel => true;
+  @override
+  bool get canCrowd => true;
 }

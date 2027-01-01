@@ -595,6 +595,44 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       expect((await ana.group('g1')).ownerId, await ana.signIn());
     });
 
+    test('recién traspasado no se puede recoger, aunque la cabecera de quien '
+        'lo recibe sea vieja: tiene 45 días para dar señal', () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await caro.enter('g1', 'inv1', bytes('caro'));
+      // Un grupo con meses: las cabeceras de Beto y Caro son de entonces.
+      for (var week = 0; week < 9; week++) {
+        world.advance(const Duration(days: 7));
+        await ana.put('g1', GroupPart.head, bytes('ana sigue'));
+      }
+      await ana.transfer('g1', await beto.signIn());
+      // Antes de que Beto llegue a enterarse, nadie se lo queda.
+      await expectLater(caro.claim('g1'), failsWith(GroupError.notOwner));
+      await expectLater(ana.claim('g1'), failsWith(GroupError.notOwner));
+      world.advance(const Duration(days: 44));
+      await expectLater(caro.claim('g1'), failsWith(GroupError.notOwner));
+      // Si en 45 días no aparece, sí.
+      world.advance(const Duration(days: 2));
+      await caro.claim('g1');
+      expect((await ana.group('g1')).ownerId, await caro.signIn());
+      // Y a quien lo recoge tampoco se lo quitan al momento.
+      await expectLater(ana.claim('g1'), failsWith(GroupError.notOwner));
+    });
+
+    test('el nombre del grupo lo vuelve a cifrar solo quien lo lleva',
+        () async {
+      await casa();
+      await beto.enter('g1', 'inv1', bytes('beto'));
+      await expectLater(
+          beto.setMeta('g1', bytes('otro')), failsWith(GroupError.notOwner));
+      final gen = (await ana.group('g1')).gen;
+      await ana.setMeta('g1', bytes('con la clave nueva'));
+      final info = await beto.group('g1');
+      expect(utf8.decode(info.meta), 'con la clave nueva');
+      expect(info.gen, gen + 1);
+      await expectLater(ana.setMeta('no-existe', bytes('x')), failsSomehow);
+    });
+
     test('grupo sin dueño: mientras quien lo lleva da señal, nadie lo recoge; '
         'tras 45 días callado, un miembro sí', () async {
       await casa();
@@ -656,6 +694,10 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       world.advance(a.minWatchGap);
       await a.putWatch('g1', bytes('ahora sí'));
       expect(utf8.decode((await b.readWatch('g1')).single.blob), 'ahora sí');
+      // Retirarlo respeta el mismo ritmo: borrar y volver a crear no es una
+      // forma de escribir sin espera.
+      await expectLater(a.clearWatch('g1'), failsWith(GroupError.server));
+      world.advance(a.minWatchGap);
       await a.clearWatch('g1');
       await a.clearWatch('g1');
       expect(await b.readWatch('g1'), isEmpty);
@@ -800,9 +842,10 @@ void groupBackendContract(String name, GroupWorld Function() make) {
       await expectLater(
           caro.put('g1', GroupPart.progress, bytes('x')),
           failsWith(GroupError.expelled));
+      // Y al intentar volver se le dice por qué no entra.
       await expectLater(
           caro.enter('g1', 'inv1', bytes('caro')),
-          failsWith(GroupError.expelled));
+          failsWith(GroupError.banned));
       // Beto sigue.
       expect(await beto.read('g1'), hasLength(2));
     });

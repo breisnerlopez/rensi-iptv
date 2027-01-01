@@ -133,10 +133,35 @@ class GroupCrypto {
     final plain = await _decrypt(sealed, groupKey, context);
     if (plain == null) return null;
     try {
-      return jsonDecode(utf8.decode(gzip.decode(plain)));
+      final raw = inflate(plain);
+      return raw == null ? null : jsonDecode(utf8.decode(raw));
     } catch (_) {
       return null;
     }
+  }
+
+  /// Lo más que puede ocupar un documento ya descomprimido. Los de verdad no
+  /// llegan ni a la décima parte.
+  static const maxPlain = 4 * 1024 * 1024;
+
+  /// Descomprime sin fiarse: unos pocos kB bien elegidos se inflan hasta
+  /// cientos de MB, y cualquier miembro puede subirlos. Se corta en cuanto
+  /// pasa de [max]; null si pasa o si no es gzip.
+  static Uint8List? inflate(List<int> packed, {int max = maxPlain}) {
+    final out = _Capped(max);
+    try {
+      final input = gzip.decoder.startChunkedConversion(out);
+      // A trozos: así lo ya inflado se cuenta antes de seguir.
+      const step = 4096;
+      for (var i = 0; i < packed.length; i += step) {
+        input.add(packed.sublist(
+            i, i + step > packed.length ? packed.length : i + step));
+      }
+      input.close();
+    } catch (_) {
+      return null;
+    }
+    return out.bytes.takeBytes();
   }
 
   Future<Uint8List> _encrypt(
@@ -222,4 +247,22 @@ class GroupCrypto {
       return null;
     }
   }
+}
+
+/// Junta lo que se va inflando y se planta al pasar del tope.
+class _Capped implements Sink<List<int>> {
+  _Capped(this.max);
+  final int max;
+  final bytes = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    if (bytes.length + chunk.length > max) {
+      throw const FormatException('demasiado grande');
+    }
+    bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
 }
