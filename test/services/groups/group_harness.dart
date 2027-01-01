@@ -1,0 +1,153 @@
+import 'package:get_it/get_it.dart';
+import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/services/groups/group_progress.dart';
+import 'package:rensi_iptv/services/groups/group_service.dart';
+import 'package:rensi_iptv/services/groups/group_store.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/trakt/trakt_library.dart';
+import 'package:rensi_iptv/services/trakt/trakt_store.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../tool/fake_grupos/memory_group_backend.dart';
+import '../../fakes/trakt_harness.dart';
+import '../../helpers/test_database.dart';
+import 'group_crypto_test.dart' show fastCrypto;
+
+class MemoryGroupStore extends GroupStore {
+  GroupMemory data = const GroupMemory();
+  @override
+  Future<GroupMemory> read() async => data;
+  @override
+  Future<void> write(GroupMemory m) async => data = m;
+  @override
+  Future<void> clear() async => data = const GroupMemory();
+}
+
+class MemoryGroupSecrets extends GroupSecrets {
+  String? value;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String v) async => value = v;
+  @override
+  Future<void> delete() async => value = null;
+}
+
+/// Reloj que comparten el servicio y los aparatos.
+class GroupClock {
+  DateTime now = DateTime.utc(2027, 1, 10, 20);
+  void advance(Duration d) => now = now.add(d);
+}
+
+/// Una persona con su aparato, su proveedor y su catálogo. La app usa la base
+/// de datos como global, así que solo hay uno «encendido» cada vez: [use].
+class GroupDevice {
+  GroupDevice(this.name, this.server, this.clock, {this.skew = Duration.zero})
+      : db = createTestDatabase(),
+        playlist = 'lista-de-$name' {
+    backend = MemoryGroupBackend(server);
+    create();
+  }
+
+  final String name;
+  final MemoryGroupServer server;
+  final GroupClock clock;
+
+  /// Cuánto va adelantado el reloj de este aparato.
+  final Duration skew;
+  final AppDatabase db;
+  final String playlist;
+  /// Sus preferencias: entre otras, las categorías que tiene ocultas.
+  Map<String, Object> prefs = {};
+  final store = MemoryGroupStore();
+  final secrets = MemoryGroupSecrets();
+  late final MemoryGroupBackend backend;
+  late GroupService service;
+
+  DateTime get now => clock.now.add(skew);
+
+  /// Otro servicio sobre los mismos datos: cerrar y abrir la app.
+  GroupService create() => service = GroupService(
+        backend: backend,
+        progress: GroupProgress(
+          db,
+          TraktLibrary(db, TraktStore(MemoryTraktStorage())),
+          preferred: () => playlist,
+        ),
+        deviceName: () async => 'TV de $name',
+        crypto: fastCrypto(name.hashCode),
+        store: store,
+        secrets: secrets,
+        clock: () => now,
+      );
+
+  static GroupDevice? _on;
+
+  Future<void> use() async {
+    final last = _on;
+    if (last != null && last != this) {
+      final p = await SharedPreferences.getInstance();
+      last.prefs = {for (final k in p.getKeys()) k: p.get(k)!};
+    }
+    if (last != this) SharedPreferences.setMockInitialValues(prefs);
+    _on = this;
+    PlaylistService.invalidateCache();
+    await GetIt.instance.reset();
+    GetIt.instance.registerSingleton<AppDatabase>(db);
+  }
+
+  Future<void> setUp() => db.insertPlaylist(Playlist(
+        id: playlist,
+        name: 'Proveedor de $name',
+        type: PlaylistType.xtream,
+        url: 'http://proveedor-de-$name.example',
+        username: 'usuario-$name',
+        password: 'clave-$name',
+        createdAt: DateTime(2026),
+      ));
+
+  Future<void> movie(String id, String title, {int? tmdb}) =>
+      seedMovie(db, id, title, tmdb: tmdb, playlist: playlist);
+
+  Future<void> series(String id, String title,
+          {int? tmdb, int episodes = 3}) =>
+      seedSeries(db, id, title,
+          tmdb: tmdb, playlist: playlist, episodes: episodes);
+
+  /// Ve [fraction] de un título, ahora.
+  Future<void> watch(String streamId, double fraction,
+      {bool episode = false, String title = 'Título'}) async {
+    await use();
+    await WatchHistoryService().saveWatchHistory(historyRow(
+        streamId, fraction, now,
+        episode: episode, playlist: playlist, title: title));
+  }
+
+  Future<bool> sync({bool full = false}) async {
+    await use();
+    return service.sync(full: full);
+  }
+
+  Future<double?> fractionOf(String streamId) async {
+    await use();
+    final h = await WatchHistoryService().getWatchHistory(playlist, streamId);
+    if (h == null) return null;
+    return h.watchDuration!.inMilliseconds / h.totalDuration!.inMilliseconds;
+  }
+
+  Future<Duration?> positionOf(String streamId) async {
+    await use();
+    return (await WatchHistoryService().getWatchHistory(playlist, streamId))
+        ?.watchDuration;
+  }
+
+  /// El id con el que este aparato conoce a [other].
+  String idOf(GroupDevice other) => other.service.membership!.memberId;
+
+  Future<void> close() {
+    if (_on == this) _on = null;
+    return db.close();
+  }
+}

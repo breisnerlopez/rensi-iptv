@@ -60,7 +60,7 @@ rules_version = '2';
 // El servicio solo guarda bloques cifrados: estas reglas deciden QUIÉN puede
 // leer o escribir cada documento y CUÁNTO, nunca qué hay dentro.
 //
-// Límites: 10 miembros por grupo, un grupo creado por identidad, 200 kB por
+// Límites: 8 miembros por grupo, un grupo creado por identidad, 200 kB por
 // documento de miembro, invitaciones de 7 días como mucho.
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -136,9 +136,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
         && request.resource.data.n is int
         && (
-          // Entro: no estaba y quedo dentro. Máximo 10.
+          // Entro: no estaba y quedo dentro. Máximo 8.
           (request.resource.data.n == resource.data.n + 1
-            && request.resource.data.n <= 10
+            && request.resource.data.n <= 8
             && !exists(memberDoc(g, me()))
             && existsAfter(memberDoc(g, me())))
           // Salgo: estaba y ya no estoy.

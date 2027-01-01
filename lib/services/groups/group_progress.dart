@@ -3,8 +3,9 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/groups/group_store.dart';
 import 'package:rensi_iptv/services/history_received.dart';
-import 'package:rensi_iptv/services/sync/merge_rules.dart';
+import 'package:rensi_iptv/services/sync/merge_rules.dart' show SyncLocalItem;
 import 'package:rensi_iptv/services/trakt/trakt_library.dart';
 import 'package:rensi_iptv/services/trakt/trakt_match.dart';
 import 'package:rensi_iptv/services/trakt/trakt_models.dart';
@@ -190,54 +191,106 @@ class GroupProgress {
         orElse: () => found.first);
   }
 
-  /// Pone en mi historial los avances que llegan del grupo. Devuelve los que
-  /// quedaron puestos; lo que no está en mi catálogo se intentará otra vez.
-  /// Aquí nunca se borra: en un grupo nadie quita nada del historial de otro.
-  Future<Set<String>> apply(
-    SyncRecords changes,
-    Map<String, GroupLocalRow> current,
-    int skewMs,
-  ) async {
-    final wanted = {
-      for (final e in changes.entries)
-        if (e.value.isAlive) e.key: e.value,
-    };
-    final targets = await locate(
-        [for (final k in wanted.keys) if (!current.containsKey(k)) k]);
-    final service = WatchHistoryService();
-    final done = <String>{};
-    for (final MapEntry(:key, value: r) in wanted.entries) {
-      final d = r.data!, mine = current[key]?.row, target = targets[key];
-      if (mine == null && target == null) continue;
-      final position = d['p'], total = d['d'];
-      if (position is! int || total is! int || position < 0 || total < 0) {
-        continue;
-      }
-      final at = DateTime.fromMillisecondsSinceEpoch(r.at - skewMs);
-      final playlistId = mine?.playlistId ?? target!.playlistId;
-      // Antes de guardarla: quien la vea (Trakt) ya sabe que no es de aquí.
-      HistoryReceived([(playlistId: playlistId, at: at)]).emit();
-      await service.saveWatchHistory(WatchHistory(
-        playlistId: playlistId,
-        contentType: mine?.contentType ?? target!.type,
-        streamId: mine?.streamId ?? target!.streamId,
-        seriesId: mine?.seriesId ?? target?.seriesId,
-        watchDuration: Duration(milliseconds: position),
-        // La duración es la de MI copia si la conozco: otro proveedor puede
-        // tener otro montaje.
-        totalDuration: mine?.totalDuration ??
-            target?.duration ??
-            Duration(milliseconds: total),
-        lastWatched: at,
-        imagePath: mine?.imagePath ?? target?.image,
-        title: mine?.title ?? target!.title,
-        containerExtension: mine?.containerExtension,
-        providerId: mine?.providerId,
-        watchedAt: mine?.watchedAt ?? (d['w'] == 1 ? at : null),
-      ));
-      done.add(key);
+  /// De estos títulos de la lista (`movie|603`, `tv|1399`), cuáles están en mi
+  /// catálogo y se pueden abrir.
+  Future<Set<String>> available(Iterable<String> listKeys) async {
+    String flip(String k) {
+      final p = k.split('|');
+      return p.length == 2 ? '${p[1]}|${p[0]}' : k;
     }
-    return done;
+
+    final found = await _library.availableWishes({
+      for (final k in listKeys) flip(k),
+    });
+    return {for (final k in found) flip(k)};
+  }
+
+  /// Me pongo donde iba otro miembro en [key], porque lo he pedido. Null si el
+  /// título no está en mi catálogo. Guarda lo que había para deshacerlo.
+  Future<GroupFollow?> take(
+    String key,
+    Map<String, dynamic> data, {
+    required String from,
+    required DateTime now,
+  }) async {
+    final position = data['p'], total = data['d'];
+    if (position is! int || total is! int || position < 0 || total < 0) {
+      return null;
+    }
+    final mine = (await read())[key]?.row;
+    final target = mine == null ? (await locate([key]))[key] : null;
+    if (mine == null && target == null) return null;
+    final playlistId = mine?.playlistId ?? target!.playlistId;
+    final streamId = mine?.streamId ?? target!.streamId;
+    // Antes de guardarla: quien reenvía lo visto (Trakt) sabe que esto no se
+    // ha visto aquí.
+    HistoryReceived([(playlistId: playlistId, at: now)]).emit();
+    await WatchHistoryService().saveWatchHistory(WatchHistory(
+      playlistId: playlistId,
+      contentType: mine?.contentType ?? target!.type,
+      streamId: streamId,
+      seriesId: mine?.seriesId ?? target?.seriesId,
+      watchDuration: Duration(milliseconds: position),
+      // La duración es la de MI copia si la conozco: otro proveedor puede
+      // tener otro montaje.
+      totalDuration: mine?.totalDuration ??
+          target?.duration ??
+          Duration(milliseconds: total),
+      lastWatched: now,
+      imagePath: mine?.imagePath ?? target?.image,
+      title: mine?.title ?? target!.title,
+      containerExtension: mine?.containerExtension,
+      providerId: mine?.providerId,
+      watchedAt: mine?.watchedAt,
+    ));
+    announce();
+    return GroupFollow(
+      key: key,
+      from: from,
+      playlistId: playlistId,
+      streamId: streamId,
+      at: now.millisecondsSinceEpoch,
+      before: mine == null
+          ? null
+          : {
+              'p': mine.watchDuration?.inMilliseconds ?? 0,
+              'd': mine.totalDuration?.inMilliseconds ?? 0,
+              'at': mine.lastWatched.millisecondsSinceEpoch,
+              if (mine.watchedAt != null)
+                'w': mine.watchedAt!.millisecondsSinceEpoch,
+            },
+    );
+  }
+
+  /// Deshace [take]: vuelve mi avance de antes, o quita la fila si no había.
+  Future<void> restore(GroupFollow f) async {
+    final service = WatchHistoryService();
+    final now = await service.getWatchHistory(f.playlistId, f.streamId);
+    if (now == null) return;
+    // Borrar primero: guardar encima conservaría la posición y la marca nuevas.
+    await service.deleteWatchHistory(f.playlistId, f.streamId);
+    final before = f.before;
+    if (before != null) {
+      DateTime date(Object? ms) =>
+          DateTime.fromMillisecondsSinceEpoch(ms is int ? ms : 0);
+      final at = date(before['at']);
+      HistoryReceived([(playlistId: f.playlistId, at: at)]).emit();
+      await service.saveWatchHistory(WatchHistory(
+        playlistId: now.playlistId,
+        contentType: now.contentType,
+        streamId: now.streamId,
+        seriesId: now.seriesId,
+        watchDuration: Duration(milliseconds: before['p'] as int? ?? 0),
+        totalDuration: Duration(milliseconds: before['d'] as int? ?? 0),
+        lastWatched: at,
+        imagePath: now.imagePath,
+        title: now.title,
+        containerExtension: now.containerExtension,
+        providerId: now.providerId,
+        watchedAt: before['w'] is int ? date(before['w']) : null,
+      ));
+    }
+    announce();
   }
 
   void announce() => EventBus().emit('history_changed', null);

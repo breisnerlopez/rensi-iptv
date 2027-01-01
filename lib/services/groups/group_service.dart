@@ -4,11 +4,11 @@ import 'dart:math' show max;
 
 import 'package:crypto/crypto.dart' show md5;
 import 'package:flutter/foundation.dart';
-import 'package:rensi_iptv/services/drive/drive_sync.dart' show DriveSyncMemory;
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_crypto.dart';
 import 'package:rensi_iptv/services/groups/group_progress.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
+import 'package:rensi_iptv/services/groups/group_records.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 
 /// Un miembro, para enseñarlo.
@@ -16,8 +16,7 @@ class GroupMember {
   const GroupMember({
     required this.id,
     required this.name,
-    required this.device,
-    this.at,
+    this.devices = const [],
     this.isMe = false,
     this.isOwner = false,
     this.share = true,
@@ -25,10 +24,11 @@ class GroupMember {
   });
 
   final String id;
-  final String name, device;
+  final String name;
 
-  /// Su última escritura, en la hora de este aparato.
-  final DateTime? at;
+  /// Sus aparatos, por nombre comercial. Una persona es un miembro aunque
+  /// tenga varios.
+  final List<String> devices;
   final bool isMe, isOwner, share;
   final GroupPeerState state;
 }
@@ -38,7 +38,6 @@ class GroupActivity {
   const GroupActivity({
     required this.key,
     required this.title,
-    required this.at,
     this.year,
     this.position = Duration.zero,
     this.duration = Duration.zero,
@@ -49,10 +48,12 @@ class GroupActivity {
   final String key;
   final String title;
   final int? year;
-  final DateTime at;
   final Duration position, duration;
   final bool watched;
 }
+
+/// Lo que alguien dice de un título de la lista.
+enum GroupMark { seen, joining }
 
 /// Un título de la lista común.
 class GroupListItem {
@@ -63,6 +64,9 @@ class GroupListItem {
     this.year,
     this.poster = '',
     this.by = '',
+    this.mine,
+    this.seenBy = const [],
+    this.joining = const [],
   });
 
   /// `movie|603` o `tv|1399`: tipo e id de TMDb.
@@ -75,7 +79,18 @@ class GroupListItem {
 
   /// Apodo de quien lo añadió.
   final String by;
+
+  /// Cuándo se añadió, en la hora de este aparato.
   final DateTime at;
+
+  /// Mi marca, si la puse.
+  final GroupMark? mine;
+
+  /// Apodos de los demás que dicen «la vi» y «me apunto».
+  final List<String> seenBy, joining;
+
+  bool get isShow => key.startsWith('tv|');
+  int get tmdb => int.tryParse(key.substring(key.indexOf('|') + 1)) ?? 0;
 
   static String keyOf({required bool isShow, required int tmdb}) =>
       '${isShow ? 'tv' : 'movie'}|$tmdb';
@@ -125,7 +140,9 @@ class GroupService extends ChangeNotifier {
   final DateTime Function() _clock;
 
   static const format = 1;
-  static const maxMembers = 10;
+  static const maxMembers = 8;
+  static const maxNick = 20;
+  static const maxName = 30;
   static const inviteLife = Duration(hours: 48);
   static const maxProgress = 500;
   static const maxList = 500;
@@ -145,9 +162,6 @@ class GroupService extends ChangeNotifier {
   bool _loaded = false;
   Future<bool>? _running;
   GroupError? _error;
-
-  /// Mientras se ponen aquí avances ajenos, los avisos de cambio no son míos.
-  int applying = 0;
 
   bool get isConfigured => backend != null;
   bool get isRunning => _running != null;
@@ -186,18 +200,20 @@ class GroupService extends ChangeNotifier {
 
   // ── Lo que se enseña ──────────────────────────────────────────────────────
 
-  /// Yo primero; los demás, del más reciente al más antiguo.
+  /// Yo primero; los demás, por nombre. Cuándo se conectó cada uno no se
+  /// enseña: el grupo es para recomendar, no para vigilar.
   List<GroupMember> get members {
     final m = _membership;
     if (m == null) return const [];
     final others = _memory.peers.values.toList()
-      ..sort((a, b) => b.at.compareTo(a.at));
+      ..sort((a, b) {
+        final d = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return d != 0 ? d : a.id.compareTo(b.id);
+      });
     return [
       GroupMember(
         id: m.memberId,
         name: m.nick,
-        device: '',
-        at: lastAt,
         isMe: true,
         isOwner: m.isOwner,
         share: m.share,
@@ -206,8 +222,7 @@ class GroupService extends ChangeNotifier {
         GroupMember(
           id: p.id,
           name: p.name,
-          device: p.device,
-          at: p.at == 0 ? null : _local(p.at),
+          devices: [if (p.device.isNotEmpty) p.device],
           isOwner: p.id == _memory.ownerId,
           share: p.share,
           state: p.state,
@@ -218,32 +233,52 @@ class GroupService extends ChangeNotifier {
   /// Lo que ha visto un miembro, de lo más reciente a lo más antiguo.
   List<GroupActivity> activityOf(String memberId, {int limit = 50}) {
     final records = memberId == _membership?.memberId
-        ? _mine(_memory.progress)
+        ? _memory.progress.records
         : _memory.peers[memberId]?.progress ?? const <String, SyncRecord>{};
-    final out = [
+    final recent = [
       for (final e in records.entries)
-        if (e.value.isAlive && GroupContent.isValid(e.key))
-          GroupActivity(
-            key: e.key,
-            title: '${e.value.data!['n'] ?? ''}',
-            year: e.value.data!['y'] is int ? e.value.data!['y'] as int : null,
-            at: _local(e.value.at),
-            position: _ms(e.value.data!['p']),
-            duration: _ms(e.value.data!['d']),
-            watched: e.value.data!['w'] == 1,
-          ),
-    ]..sort((a, b) => b.at.compareTo(a.at));
-    return out.length > limit ? out.sublist(0, limit) : out;
+        if (e.value.isAlive && GroupContent.isValid(e.key)) e,
+    ]..sort((a, b) {
+        final d = b.value.at.compareTo(a.value.at);
+        return d != 0 ? d : a.key.compareTo(b.key);
+      });
+    return [
+      for (final e in recent.take(limit))
+        GroupActivity(
+          key: e.key,
+          title: '${e.value.data!['n'] ?? ''}',
+          year: e.value.data!['y'] is int ? e.value.data!['y'] as int : null,
+          position: _ms(e.value.data!['p']),
+          duration: _ms(e.value.data!['d']),
+          watched: e.value.data!['w'] == 1,
+        ),
+    ];
   }
 
   static Duration _ms(Object? v) =>
       Duration(milliseconds: v is int && v > 0 ? v : 0);
+
+  static GroupMark? _markOf(SyncRecord? r) => r == null || !r.isAlive
+      ? null
+      : switch (r.data!['m']) {
+          's' => GroupMark.seen,
+          'i' => GroupMark.joining,
+          _ => null,
+        };
+
+  List<String> _who(String key, GroupMark mark) => [
+        for (final p in _memory.peers.values)
+          if (p.name.isNotEmpty && _markOf(p.marks[key]) == mark) p.name,
+      ]..sort();
 
   /// La lista común, lo último añadido primero.
   List<GroupListItem> get list => [
         for (final e in _memory.list.entries)
           if (e.value.isAlive)
             GroupListItem(
+              mine: _markOf(_memory.marks[e.key]),
+              seenBy: _who(e.key, GroupMark.seen),
+              joining: _who(e.key, GroupMark.joining),
               key: e.key,
               title: '${e.value.data!['n'] ?? ''}',
               year:
@@ -265,6 +300,7 @@ class GroupService extends ChangeNotifier {
     GroupMembership m, {
     SyncRecords progress = const {},
     SyncRecords list = const {},
+    SyncRecords marks = const {},
   }) async =>
       {
         'v': format,
@@ -274,8 +310,9 @@ class GroupService extends ChangeNotifier {
           'share': m.share,
         },
         'records': {
-          'progress': DriveSyncMemory.encode(progress),
-          'list': DriveSyncMemory.encode(list),
+          'progress': encodeRecords(progress),
+          'list': encodeRecords(list),
+          'marks': encodeRecords(marks),
         },
       };
 
@@ -307,8 +344,8 @@ class GroupService extends ChangeNotifier {
       groupId: crypto.randomId(),
       key: crypto.newGroupKey(),
       memberId: me,
-      name: name.trim(),
-      nick: nick.trim(),
+      name: _short(name, maxName),
+      nick: _short(nick, maxNick),
       isOwner: true,
     );
     await _backend.createGroup(
@@ -391,7 +428,7 @@ class GroupService extends ChangeNotifier {
       key: key,
       memberId: me,
       name: meta is Map && meta['name'] is String ? meta['name'] as String : '',
-      nick: nick.trim(),
+      nick: _short(nick, maxNick),
     );
     await _backend.join(m.groupId, keys.inviteId, await _seal(m, await _doc(m)));
     // Las reglas del servicio no saben contar: el límite lo pone la app.
@@ -418,7 +455,7 @@ class GroupService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Salgo del grupo. Lo que ya adopté se queda en mi historial. Quien lo
+  /// Salgo del grupo. Lo que seguí de otros se queda en mi historial. Quien lo
   /// creó no sale: lo borra ([deleteGroup]).
   Future<void> leave() async {
     final m = _membership;
@@ -469,16 +506,61 @@ class GroupService extends ChangeNotifier {
     await _save(m.copyWith(share: on));
   }
 
-  Future<void> setAdopt(bool on) async {
-    final m = _membership;
-    if (m == null || m.adopt == on) return;
-    await _save(m.copyWith(adopt: on));
+  Future<void> setNick(String nick) async {
+    final m = _membership, next = _short(nick, maxNick);
+    if (m == null || next.isEmpty || m.nick == next) return;
+    await _save(m.copyWith(nick: next));
   }
 
-  Future<void> setNick(String nick) async {
-    final m = _membership;
-    if (m == null || nick.trim().isEmpty || m.nick == nick.trim()) return;
-    await _save(m.copyWith(nick: nick.trim()));
+  static String _short(String text, int max) {
+    final t = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    return t.length > max ? t.substring(0, max).trim() : t;
+  }
+
+  // ── Seguir donde lo dejó otro ─────────────────────────────────────────────
+
+  /// Me pongo en [key] donde iba [memberId]. Solo cuando lo pido y título a
+  /// título: nada de otros llega solo a mi «Seguir viendo». Null si ese
+  /// título no está en mi catálogo.
+  Future<GroupFollow?> follow(String memberId, String key) async {
+    final peer = _memory.peers[memberId];
+    final record = peer?.progress[key];
+    if (peer == null || record == null || !record.isAlive) return null;
+    final old = _memory.follows[key];
+    final taken = await progress.take(
+      key,
+      record.data!,
+      from: peer.name,
+      now: _clock(),
+    );
+    if (taken == null) return null;
+    // Seguir dos veces el mismo título deshace hasta lo que había al principio.
+    final kept = old == null
+        ? taken
+        : GroupFollow(
+            key: key,
+            from: taken.from,
+            playlistId: taken.playlistId,
+            streamId: taken.streamId,
+            at: taken.at,
+            before: old.before,
+          );
+    _memory = _memory.copyWith(follows: {..._memory.follows, key: kept});
+    await store.write(_memory);
+    notifyListeners();
+    return kept;
+  }
+
+  /// De quién tomé el avance de [key], si lo tomé y aún se puede deshacer.
+  GroupFollow? followOf(String key) => _memory.follows[key];
+
+  Future<void> undoFollow(String key) async {
+    final f = _memory.follows[key];
+    if (f == null) return;
+    await progress.restore(f);
+    _memory = _memory.copyWith(follows: {..._memory.follows}..remove(key));
+    await store.write(_memory);
+    notifyListeners();
   }
 
   // ── Lista común ───────────────────────────────────────────────────────────
@@ -522,6 +604,30 @@ class GroupService extends ChangeNotifier {
       key: old.copyWith(del: max(_now, old.stamp + 1)),
     });
   }
+
+  /// «La vi» o «Me apunto» sobre un título de la lista; null la quita.
+  Future<void> setMark(String key, GroupMark? mark) async {
+    final old = _memory.marks[key];
+    if (_markOf(old) == mark) return;
+    final now = _now;
+    _memory = _memory.copyWith(marks: {
+      ..._memory.marks,
+      key: mark == null
+          ? old!.copyWith(del: max(now, old.stamp + 1))
+          : SyncRecord(
+              at: max(now, (old?.at ?? 0) + 1),
+              data: {'m': mark == GroupMark.seen ? 's' : 'i'},
+              del: old?.del ?? 0,
+              rev: old == null ? 0 : max(now, old.del + 1),
+            ),
+    });
+    await store.write(_memory);
+    notifyListeners();
+  }
+
+  /// De la lista, lo que está en mi catálogo y se puede abrir.
+  Future<Set<String>> openable() =>
+      progress.available([for (final i in list) i.key]);
 
   Future<void> _setList(SyncRecords next) async {
     _memory = _memory.copyWith(list: next);
@@ -584,12 +690,16 @@ class GroupService extends ChangeNotifier {
     final j = await crypto.open(
         doc.blob, m.key, _context(m.groupId, doc.id));
     final old = _memory.peers[doc.id];
+    // Lo que no se entiende se ignora sin borrar lo que ya se sabía.
     GroupPeer keep(GroupPeerState state) => GroupPeer(
           id: doc.id,
           name: old?.name ?? '',
           device: old?.device ?? '',
+          share: old?.share ?? false,
           at: doc.at,
           state: state,
+          progress: old?.progress ?? const {},
+          list: old?.list ?? const {},
         );
     if (j is! Map) return keep(GroupPeerState.damaged);
     final v = j['v'], member = j['member'], records = j['records'];
@@ -603,7 +713,7 @@ class GroupService extends ChangeNotifier {
     }
 
     SyncRecords valid(Object? raw, bool Function(String) ok) => {
-          for (final e in DriveSyncMemory.decode(raw).entries)
+          for (final e in decodeRecords(raw).entries)
             if (ok(e.key)) e.key: e.value,
         };
     return GroupPeer(
@@ -612,11 +722,16 @@ class GroupService extends ChangeNotifier {
       device: text(member['device']),
       share: member['share'] == true,
       at: doc.at,
-      progress: valid(records['progress'], GroupContent.isValid),
-      list: valid(records['list'],
-          (k) => RegExp(r'^(movie|tv)\|\d+$').hasMatch(k)),
+      // Quien no comparte no tiene actividad, diga lo que diga su documento.
+      progress: member['share'] == true
+          ? valid(records['progress'], GroupContent.isValid)
+          : const {},
+      list: valid(records['list'], _isListKey),
+      marks: valid(records['marks'], _isListKey),
     );
   }
+
+  static bool _isListKey(String k) => RegExp(r'^(movie|tv)\|\d+$').hasMatch(k);
 
   Future<void> _sync(GroupMembership m, bool full) async {
     final b = _backend;
@@ -646,7 +761,8 @@ class GroupService extends ChangeNotifier {
       peers[d.id] = await _read(m, d);
     }
 
-    // Mis avances, y los del grupo si los adopto.
+    // Mis avances: solo lo que hay en este aparato. Lo de los demás no se
+    // mezcla con lo mío; se enseña aparte y se toma título a título ([follow]).
     final current = await progress.read();
     final items = {
       for (final e in current.entries)
@@ -658,35 +774,11 @@ class GroupService extends ChangeNotifier {
       now: now,
       same: GroupContent.same,
     );
-    final theirs = [
-      if (m.adopt)
-        for (final p in peers.values)
-          if (p.share) p.progress,
-    ];
-    final merged = withoutOldTombstones(
-        mergeRecords([seen.records, ...theirs]), theirs, now);
-    final changes = changesToApply(
-      merged: merged,
-      local: seen,
-      current: items,
-      same: GroupContent.same,
-    );
-    var applied = const <String>{};
-    if (changes.isNotEmpty) {
-      applying++;
-      try {
-        applied = await progress.apply(changes, current, skew);
-        if (applied.isNotEmpty) progress.announce();
-      } finally {
-        // Los avisos se reparten después de este turno.
-        Timer.run(() => applying--);
-      }
-    }
     final after = memoryAfter(
-      merged: merged,
+      merged: seen.records,
       local: seen,
-      changes: changes,
-      applied: applied,
+      changes: const {},
+      applied: const {},
     );
 
     // La lista es de todos: siempre se fusiona.
@@ -708,8 +800,14 @@ class GroupService extends ChangeNotifier {
 
     final doc = await _doc(
       m,
-      progress: m.share ? _newest(_mine(after), maxProgress) : const {},
+      progress: m.share ? _newest(after.records, maxProgress) : const {},
       list: _newest(list, maxList),
+      // Solo de lo que sigue en la lista.
+      marks: {
+        for (final e in _memory.marks.entries)
+          if (e.value.isAlive && (list[e.key]?.isAlive ?? false))
+            e.key: e.value,
+      },
     );
     final hash = md5.convert(utf8.encode(jsonEncode(doc))).toString();
     if (hash != _memory.uploaded ||
@@ -720,13 +818,6 @@ class GroupService extends ChangeNotifier {
     _memory = _memory.copyWith(lastAt: here);
     await store.write(_memory);
   }
-
-  /// Lo que es mío de verdad: lo que está en este aparato. Lo que conozco de
-  /// otros y no tengo en mi catálogo no lo he visto yo.
-  static SyncRecords _mine(SyncMemory memory) => {
-        for (final e in memory.records.entries)
-          if (!memory.pending.contains(e.key)) e.key: e.value,
-      };
 
   /// Los [limit] más recientes, siempre en el mismo orden: el mismo contenido
   /// en otro orden no es un cambio.

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/repositories/prefs/grupos_prefs.dart';
-import 'package:rensi_iptv/services/drive/drive_sync.dart' show DriveSyncMemory;
+import 'package:rensi_iptv/services/groups/group_records.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 
 /// El grupo de este aparato y lo que hace falta para hablar en él. Es un
@@ -18,7 +18,6 @@ class GroupMembership {
     required this.nick,
     this.isOwner = false,
     this.share = true,
-    this.adopt = false,
     this.inviteCode = '',
     this.inviteId = '',
     this.inviteExpires = 0,
@@ -40,9 +39,6 @@ class GroupMembership {
   /// Cuento al grupo lo que veo.
   final bool share;
 
-  /// Los avances del grupo pasan a mi «Continuar viendo».
-  final bool adopt;
-
   /// La invitación viva, si la creé yo. Solo se guarda aquí.
   final String inviteCode, inviteId;
 
@@ -53,7 +49,6 @@ class GroupMembership {
     String? name,
     String? nick,
     bool? share,
-    bool? adopt,
     String? inviteCode,
     String? inviteId,
     int? inviteExpires,
@@ -66,7 +61,6 @@ class GroupMembership {
         nick: nick ?? this.nick,
         isOwner: isOwner,
         share: share ?? this.share,
-        adopt: adopt ?? this.adopt,
         inviteCode: inviteCode ?? this.inviteCode,
         inviteId: inviteId ?? this.inviteId,
         inviteExpires: inviteExpires ?? this.inviteExpires,
@@ -80,7 +74,6 @@ class GroupMembership {
         'nick': nick,
         'owner': isOwner,
         'share': share,
-        'adopt': adopt,
         'code': inviteCode,
         'invite': inviteId,
         'exp': inviteExpires,
@@ -98,7 +91,6 @@ class GroupMembership {
         nick: j['nick'] as String,
         isOwner: j['owner'] == true,
         share: j['share'] != false,
-        adopt: j['adopt'] == true,
         inviteCode: j['code'] as String? ?? '',
         inviteId: j['invite'] as String? ?? '',
         inviteExpires: j['exp'] as int? ?? 0,
@@ -139,6 +131,7 @@ class GroupPeer {
     this.state = GroupPeerState.ok,
     this.progress = const {},
     this.list = const {},
+    this.marks = const {},
   });
 
   final String id;
@@ -150,6 +143,9 @@ class GroupPeer {
   final GroupPeerState state;
   final SyncRecords progress, list;
 
+  /// Lo que dice de cada título de la lista: «la vi» o «me apunto».
+  final SyncRecords marks;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
@@ -157,8 +153,9 @@ class GroupPeer {
         'share': share,
         'at': at,
         'state': state.name,
-        'progress': DriveSyncMemory.encode(progress),
-        'list': DriveSyncMemory.encode(list),
+        'progress': encodeRecords(progress),
+        'list': encodeRecords(list),
+        'marks': encodeRecords(marks),
       };
 
   static GroupPeer? tryParse(Object? j) {
@@ -171,8 +168,57 @@ class GroupPeer {
       at: j['at'] is int ? j['at'] as int : 0,
       state: GroupPeerState.values.asNameMap()['${j['state']}'] ??
           GroupPeerState.ok,
-      progress: DriveSyncMemory.decode(j['progress']),
-      list: DriveSyncMemory.decode(j['list']),
+      progress: decodeRecords(j['progress']),
+      list: decodeRecords(j['list']),
+      marks: decodeRecords(j['marks']),
+    );
+  }
+}
+
+/// Un avance que tomé de otro miembro porque lo pedí, con lo que había antes
+/// para poder deshacerlo.
+class GroupFollow {
+  const GroupFollow({
+    required this.key,
+    required this.from,
+    required this.playlistId,
+    required this.streamId,
+    required this.at,
+    this.before,
+  });
+
+  final String key;
+
+  /// Apodo de quien iba por ahí.
+  final String from;
+  final String playlistId, streamId;
+
+  /// Cuándo lo tomé (hora de aquí, ms).
+  final int at;
+
+  /// Mi avance de antes (`p` posición, `d` duración, `at` fecha, `w` visto);
+  /// null si no lo había empezado.
+  final Map<String, dynamic>? before;
+
+  Map<String, dynamic> toJson() => {
+        'key': key,
+        'from': from,
+        'p': playlistId,
+        's': streamId,
+        'at': at,
+        if (before != null) 'before': before,
+      };
+
+  static GroupFollow? tryParse(Object? j) {
+    if (j is! Map || j['key'] is! String || j['p'] is! String) return null;
+    final before = j['before'];
+    return GroupFollow(
+      key: j['key'] as String,
+      from: '${j['from'] ?? ''}',
+      playlistId: j['p'] as String,
+      streamId: '${j['s'] ?? ''}',
+      at: j['at'] is int ? j['at'] as int : 0,
+      before: before is Map ? before.cast<String, dynamic>() : null,
     );
   }
 }
@@ -183,7 +229,9 @@ class GroupMemory {
   const GroupMemory({
     this.progress = const SyncMemory(),
     this.list = const {},
+    this.marks = const {},
     this.peers = const {},
+    this.follows = const {},
     this.ownerId = '',
     this.since = 0,
     this.fullAt = 0,
@@ -200,7 +248,13 @@ class GroupMemory {
 
   /// La lista común, ya fusionada.
   final SyncRecords list;
+
+  /// Mis marcas sobre la lista.
+  final SyncRecords marks;
   final Map<String, GroupPeer> peers;
+
+  /// Lo que seguí de otros, por clave de contenido.
+  final Map<String, GroupFollow> follows;
   final String ownerId;
 
   /// Hasta qué hora del servicio se han leído documentos.
@@ -222,7 +276,9 @@ class GroupMemory {
   GroupMemory copyWith({
     SyncMemory? progress,
     SyncRecords? list,
+    SyncRecords? marks,
     Map<String, GroupPeer>? peers,
+    Map<String, GroupFollow>? follows,
     String? ownerId,
     int? since,
     int? fullAt,
@@ -234,7 +290,9 @@ class GroupMemory {
       GroupMemory(
         progress: progress ?? this.progress,
         list: list ?? this.list,
+        marks: marks ?? this.marks,
         peers: peers ?? this.peers,
+        follows: follows ?? this.follows,
         ownerId: ownerId ?? this.ownerId,
         since: since ?? this.since,
         fullAt: fullAt ?? this.fullAt,
@@ -247,12 +305,14 @@ class GroupMemory {
   Map<String, dynamic> toJson() => {
         'v': version,
         'progress': {
-          'records': DriveSyncMemory.encode(progress.records),
+          'records': encodeRecords(progress.records),
           'ignored': progress.ignored,
           'pending': progress.pending.toList(),
         },
-        'list': DriveSyncMemory.encode(list),
+        'list': encodeRecords(list),
+        'marks': encodeRecords(marks),
         'peers': [for (final p in peers.values) p.toJson()],
+        'follows': [for (final f in follows.values) f.toJson()],
         'owner': ownerId,
         'since': since,
         'full': fullAt,
@@ -267,14 +327,20 @@ class GroupMemory {
     final p = j['progress'] as Map;
     return GroupMemory(
       progress: SyncMemory(
-        records: DriveSyncMemory.decode(p['records']),
+        records: decodeRecords(p['records']),
         ignored: (p['ignored'] as Map).cast<String, int>(),
         pending: (p['pending'] as List).cast<String>().toSet(),
       ),
-      list: DriveSyncMemory.decode(j['list']),
+      list: decodeRecords(j['list']),
+      marks: decodeRecords(j['marks']),
       peers: {
         for (final raw in j['peers'] as List)
           if (GroupPeer.tryParse(raw) case final peer?) peer.id: peer,
+      },
+      follows: {
+        if (j['follows'] is List)
+          for (final raw in j['follows'] as List)
+            if (GroupFollow.tryParse(raw) case final f?) f.key: f,
       },
       ownerId: j['owner'] as String,
       since: j['since'] as int,

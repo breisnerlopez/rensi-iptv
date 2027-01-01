@@ -1,10 +1,10 @@
 # Grupos con otras personas
 
-Estado: **diseño + cimientos contra servicio simulado**. Decidido por el dueño: **Firebase, plan gratuito**.
-El alcance, los nombres y las pantallas los cierra la síntesis del equipo de producto
-(`estado/ideas/grupos.md`); lo que sigue en el apartado 1 es la propuesta de partida, no lo acordado. La
-función está apagada de fábrica y no aparece hasta compilar con los datos del servicio
-(`docs/dev/grupos-pasos-del-dueno.md`). Nada se ha desplegado.
+Estado: **motor hecho y probado contra un servicio en memoria; sin pantallas**. Servicio decidido por el
+dueño: Firebase, plan gratuito (proyecto creado; ver `docs/dev/grupos-pasos-del-dueno.md`). El alcance es el
+de `estado/ideas/grupos-produccion.md`; el apartado 1 de este documento es la propuesta inicial y se conserva
+como referencia del modelo, no del alcance. La función está apagada de fábrica: sin los dos valores del
+servicio al compilar, no existe.
 
 Relación con «Mis aparatos» (`feat/sincronia-aparatos`): aquella une los aparatos de **una** persona a través
 de **su** Google Drive. Esta une a **varias** personas, cada una con su proveedor. Comparten el formato de
@@ -17,7 +17,7 @@ registro y las reglas de fusión (`lib/services/sync/merge_rules.dart`); no comp
 | Crear grupo | Ajustes › Cuentas › Grupo › «Crear grupo». Se pide un nombre de grupo y un apodo. |
 | Invitar | Pantalla con un **código de 8 caracteres** (`K7QM-2XRD`) y su **QR**. Caduca a las 48 h; se puede generar otro o anularlo. |
 | Unirse desde la TV | «Unirme a un grupo» → teclado de 32 teclas con el mando (sin O, I, L ni U) → apodo. En el móvil, el mismo teclado o pegar el código. |
-| Miembros | Lista con apodo, aparato y «visto por última vez». Cada instalación que se une es un miembro. Máximo 10 (lo hacen cumplir las reglas del servicio). |
+| Miembros | Lista con apodo, aparato y «visto por última vez». Cada instalación que se une es un miembro. Máximo 8 (lo hacen cumplir las reglas del servicio). |
 | Actividad del grupo | Qué está viendo y qué ha visto cada miembro, con su avance. «Abrir» lo busca en **mi** catálogo. |
 | Seguir donde lo dejó otro | Opción por aparato, apagada: «Adoptar los avances del grupo». Pensada para una casa con varias TV y varias cuentas: el avance más reciente de cualquier miembro pasa a mi «Continuar viendo». |
 | Lista común | Una lista de películas y series (fichas de TMDb) que cualquiera añade o quita. «Recomendar al grupo» desde una ficha = añadirla, con el apodo de quien la puso. |
@@ -120,6 +120,60 @@ Implementaciones: `MemoryGroupBackend` (`tool/fake_grupos`, en memoria, con las 
 reglas; varios sobre un mismo `MemoryGroupServer` son varios aparatos) y `FirestoreGroupBackend` (REST, sin
 SDK), que se prueba contra un servidor local en 127.0.0.1 que imita las rutas de Firestore.
 
+### API pública de `GroupService` (congelada para las pantallas)
+
+`lib/services/groups/group_service.dart`. Es un `ChangeNotifier`: las pantallas escuchan y leen. Todo lo que
+falla lanza `GroupException(GroupError)`; cada `GroupError` tiene su texto en pantalla.
+
+```dart
+// Estado
+bool get isConfigured;            // false = la función no existe en esta compilación
+bool get hasGroup;
+bool get isRunning;               // hay una sincronización en curso
+GroupMembership? get membership;  // .name (grupo) .nick .isOwner .share
+GroupError? get error;            // por qué falló el último intento (offline, quota…)
+GroupError? ended;                // expelled | gone: se enseña una vez y se pone a null
+DateTime? get lastAt;             // última sincronización buena, para «datos de hace 2 h»
+Future<void> load();
+
+// Crear, invitar, unirse
+Future<void> create({required String name, required String nick});
+Future<GroupInviteCode> invite();          // .code (8 caracteres) .expires; anula la anterior
+GroupInviteCode? get liveInvite;
+Future<void> revokeInvite();
+Future<void> join({required String code, required String nick});   // acepta guion, minúsculas y el texto del QR
+// GroupCode.format(code) → «K7QM-2XRD»; GroupCode.parse(texto); GroupCode.alphabet (32 teclas);
+// GroupCode.qrPrefix. Constantes: GroupService.maxMembers (8), maxNick (20), maxName (30).
+
+// Personas
+List<GroupMember> get members;   // yo primero; .id .name .devices .isMe .isOwner .share .state
+Future<void> setNick(String nick);
+Future<void> setShare(bool on);  // «Pausar lo que comparto»
+Future<void> leave();            // quien creó el grupo no sale: deleteGroup()
+Future<void> expel(String memberId);
+Future<void> deleteGroup();
+
+// Actividad y «Seguir donde lo dejó Ana»
+List<GroupActivity> activityOf(String memberId, {int limit = 50});  // .key .title .year .position .duration .watched
+Future<GroupFollow?> follow(String memberId, String key);  // null = no está en mi proveedor
+GroupFollow? followOf(String key);                         // .from = de quién; hay deshacer
+Future<void> undoFollow(String key);
+
+// Lista del grupo y «Recomendar al grupo»
+List<GroupListItem> get list;    // .key .isShow .tmdb .title .year .poster .by .mine .seenBy .joining
+Future<void> addToList({required bool isShow, required int tmdb, required String title, int? year, String poster});
+Future<void> removeFromList(String key);                   // también es el «Deshacer» de recomendar
+Future<void> setMark(String key, GroupMark? mark);         // «La vi» / «Me apunto» / quitar
+Future<Set<String>> openable();                            // claves de la lista que están en MI proveedor
+
+// Sincronizar
+Future<bool> sync({bool full = false});
+```
+
+Lo que se añadirá sin cambiar lo anterior: contadores y estado de cuota (`usage`, `quotaUntil`), traspaso de
+creador, «Ver a la vez», «No compartir este título». Para probar pantallas sin red:
+`MemoryGroupBackend` y el arnés `test/services/groups/group_harness.dart`.
+
 ## 4. Opciones de alojamiento
 
 Comparación hecha para 1–50 grupos. La cuenta fina con el plan elegido está en el apartado 6.
@@ -197,7 +251,7 @@ El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
 3. `invites`: leer **una** por su id, nunca listar. Crear solo quien creó el grupo, con caducidad de 7 días
    como mucho. Borrar, quien la creó.
 4. `groups/{g}`: crear con `n = 1` junto a mi documento de miembro. Después solo cambia `n`, de uno en uno
-   y en la misma escritura en que alguien entra o sale. **Máximo 10.** Borrar, solo quien lo creó.
+   y en la misma escritura en que alguien entra o sale. **Máximo 8.** Borrar, solo quien lo creó.
 5. `members/{uid}`: leer si soy miembro. **Crear** solo el mío, con una invitación viva de este grupo, sin
    veto y sumando uno al contador. **Actualizar** solo el mío. **Borrar** el mío o, quien creó el grupo,
    cualquiera, restando uno.
@@ -252,7 +306,7 @@ Con esto, la misma cuota da para unos **1 000 miembros activos al día**.
 - **Presupuesto por aparato:** 150 lecturas y 40 escrituras al día. Al 80 % la consulta periódica baja a una
   por hora; al 100 % solo se sincroniza al abrir la pantalla del grupo y al pausar o terminar un título.
   Ningún aparato, ni uno con un fallo, puede gastar la cuota de todos.
-- **Por grupo** no hace falta más tope: son 10 miembros como mucho, cada uno con su presupuesto.
+- **Por grupo** no hace falta más tope: son 8 miembros como mucho, cada uno con su presupuesto.
 
 ### Al agotarse la cuota del servicio
 
@@ -274,7 +328,7 @@ lecturas, 0,09 $ por 100 000 escrituras, 0,12 $ por GiB de salida pasados 10). C
 
 ### Abuso en un producto público
 
-- Acotado por las reglas: tamaño de cada documento, 10 miembros, un grupo creado por identidad,
+- Acotado por las reglas: tamaño de cada documento, 8 miembros, un grupo creado por identidad,
   invitaciones de 7 días. Acotado por Google: 100 identidades nuevas por hora y por IP.
 - **No acotado:** alguien con la clave pública puede gastar lecturas a propósito y dejar el servicio sin
   cuota ese día. No puede leer ni borrar nada de nadie.
