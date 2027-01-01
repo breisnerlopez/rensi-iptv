@@ -76,18 +76,9 @@ class _Host implements HandoffHost {
     return code;
   }
 
-  /// Lo que se ve avanza: quien envía solo suelta cuando ve que el minuto
-  /// se mueve aquí.
   @override
-  Future<HandoffReply?> nowPlaying(String Function(String) urlKey) async {
-    final now = playing;
-    if (now == null || stuck) return now;
-    playing = HandoffReply(now.code, ref: now.ref, posMs: now.posMs + 1000);
-    return now;
-  }
-
-  /// Abre pero no llega a reproducir.
-  bool stuck = false;
+  Future<HandoffReply?> nowPlaying(String Function(String) urlKey) async =>
+      playing;
 
   @override
   Future<void> release({String to = ''}) async {

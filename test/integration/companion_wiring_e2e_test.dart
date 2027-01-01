@@ -16,6 +16,8 @@ import '../services/commands/areas/companion_tv_harness.dart' show MemoryTrust;
 import 'harness.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  CastReceiverRuntime? tv0;
   late CastReceiverRuntime tv;
   HubClient? phone;
 
@@ -24,7 +26,7 @@ void main() {
     HttpOverrides.global = null;
     registerCompanionArea(); // la línea de main.dart (repetirla no hace nada)
     registerCompanionArea();
-    tv = CastReceiverRuntime(
+    tv = tv0 = CastReceiverRuntime(
       navigator: () => null,
       advertise: false,
       useTls: false,
@@ -54,7 +56,10 @@ void main() {
   tearDown(() async {
     await phone?.close();
     phone = null;
-    await tv.stop();
+    final started = tv0;
+    tv0 = null;
+    if (started == null) return;
+    await started.stop();
     await tearDownHarness();
   });
 

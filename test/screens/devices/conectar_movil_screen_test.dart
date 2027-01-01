@@ -57,7 +57,7 @@ class _Model extends ChangeNotifier implements ConectarMovilModel {
     webAvailable = true;
     webOn = true;
     offered = (
-      uri: Uri.parse('http://192.168.1.50:48656/#s=0123456789abcdef'),
+      uri: Uri.parse('http://192.0.2.50:48656/#s=0123456789abcdef'),
       code: '654321',
       expires: _now.add(const Duration(minutes: 5)),
     );
@@ -268,7 +268,7 @@ void main() {
         'Código QR para conectar el móvil a ${handoffName('Salón')}');
     expect(tester.widget<QrImageView>(find.byType(QrImageView)), isNotNull);
     final address = find.byKey(const ValueKey('conectar-movil:direccion'));
-    expect(tester.widget<Text>(address).data, 'http://192.168.1.50:48656');
+    expect(tester.widget<Text>(address).data, 'http://192.0.2.50:48656');
     expect(Directionality.of(tester.element(address)), TextDirection.ltr);
     expect(find.text('654 321'), findsOneWidget);
     expect(find.textContaining('Vale 5 minutos'), findsOneWidget);

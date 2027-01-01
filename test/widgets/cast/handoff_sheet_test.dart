@@ -71,9 +71,9 @@ class _Ctl extends HandoffController {
 }
 
 final _dorm = CastDevice(
-    name: 'Dormitorio', host: '10.0.0.2', port: 1, tvId: 'tv-dormitorio');
+    name: 'Dormitorio', host: '192.0.2.2', port: 1, tvId: 'tv-dormitorio');
 final _cocina =
-    CastDevice(name: 'Cocina', host: '10.0.0.3', port: 1, tvId: 'tv-cocina');
+    CastDevice(name: 'Cocina', host: '192.0.2.3', port: 1, tvId: 'tv-cocina');
 
 const _open = ValueKey('abrir');
 Key _k(String id) => ValueKey('f:enviar:$id');
