@@ -25,6 +25,7 @@ import '../../services/cast/handoff_client.dart';
 import '../../services/cast/phone_sender_service.dart';
 import '../../services/commands/app_commands.dart';
 import '../../services/commands/areas/handoff_send_commands.dart';
+import '../../services/commands/areas/text_commands.dart' show TvOnlyPrompts;
 import '../../services/local_hub/hub_events.dart';
 import '../../services/local_hub/hub_sessions.dart' show HubPermission;
 import '../../services/player_state.dart';
@@ -579,8 +580,24 @@ class _HandoffPanelState extends State<HandoffPanel> {
     _onChange();
   }
 
+  /// El paso del código de otra tele es solo de quien está delante: un móvil
+  /// no conecta dos televisores por su cuenta. El resto del panel sí se
+  /// recorre desde el móvil.
+  Object? _tvOnly;
+
+  void _markTvOnly(bool on) {
+    final open = _tvOnly;
+    if (on && open == null) {
+      _tvOnly = TvOnlyPrompts.enter('codigo-tv');
+    } else if (!on && open != null) {
+      _tvOnly = null;
+      TvOnlyPrompts.leave(open);
+    }
+  }
+
   void _onChange() {
     if (!mounted) return;
+    _markTvOnly(c.phase == HandoffPhase.pin);
     if (_shown != c.phase) {
       _shown = c.phase;
       _pin = '';
@@ -636,6 +653,7 @@ class _HandoffPanelState extends State<HandoffPanel> {
 
   @override
   void dispose() {
+    _markTvOnly(false);
     _closing?.cancel();
     c.removeListener(_onChange);
     for (final node in _firsts.values) {

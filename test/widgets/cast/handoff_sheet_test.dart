@@ -12,6 +12,8 @@ import 'package:rensi_iptv/l10n/supported_languages.dart';
 import 'package:rensi_iptv/services/cast/cast_handoff.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/cast/handoff_client.dart';
+import 'package:rensi_iptv/services/commands/areas/text_commands.dart'
+    show TvOnlyPrompts;
 import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 
@@ -216,6 +218,29 @@ void main() {
       await press(tester, LogicalKeyboardKey.select);
       expect(results, [null]);
       expect(_focusIn(tester, _open), isTrue);
+    });
+
+    testWidgets('el paso del código de otra tele es solo de quien está '
+        'delante: mientras se ve, las teclas del móvil no entran; en el resto '
+        'del panel sí, y al cerrarlo no queda marcado', (tester) async {
+      addTearDown(TvOnlyPrompts.reset);
+      final c = _Ctl(draft: HandoffDraft(_ref()));
+      await _mount(tester, c);
+      await _state(tester, c, HandoffPhase.devices, devices: [_dorm, _cocina]);
+      expect(TvOnlyPrompts.active, isFalse, reason: 'elegir aparato');
+      await _state(tester, c, HandoffPhase.pin, device: _dorm);
+      expect(find.byType(TvPinPad), findsOneWidget);
+      expect(TvOnlyPrompts.active, isTrue, reason: 'escribiendo el código');
+      await _state(tester, c, HandoffPhase.connecting, device: _dorm);
+      expect(TvOnlyPrompts.active, isFalse, reason: 'ya no se pide');
+      await _state(tester, c, HandoffPhase.pin, device: _dorm, wrongPin: true);
+      expect(TvOnlyPrompts.active, isTrue, reason: 'código equivocado');
+      // Atrás cierra el panel con el código a medias.
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(TvPinPad), findsNothing);
+      expect(TvOnlyPrompts.active, isFalse, reason: 'panel cerrado');
     });
 
     testWidgets('código: teclado propio de la TV (ninguno del sistema), se '
