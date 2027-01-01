@@ -1,0 +1,10 @@
+{
+  "rks_title": "Kaydediliyor",
+  "rks_text": "Rensi arka plandayken kayıt sürüyor.",
+  "rks_count": "Süren kayıtlar: {count}",
+  "rks_stop": "Durdur",
+  "rks_channel": "Kayıtlar",
+  "rks_channel_desc": "Bir kanal kaydedilirken gösterilir",
+  "rks_no_notice": "Bildirimler kapalı: Rensi dışında “Kaydediliyor” bildirimini ve Durdur düğmesini göremezsiniz.",
+  "rks_not_kept": "Kayıt yalnızca Rensi ekranda kaldığı sürece devam eder."
+}
