@@ -53,6 +53,41 @@ class TsSplicer {
   /// Último contador de continuidad entregado por PID (255: ninguno).
   final _cc = Uint8List(8192)..fillRange(0, 8192, 255);
 
+  final _pmts = <int>{};
+  final _tables = <int, Uint8List>{};
+
+  /// Las últimas tablas entregadas (PAT y PMT), tal como salieron: con ellas
+  /// por delante, un archivo que empiece a mitad de emisión se abre desde el
+  /// primer byte. Vacío si aún no ha pasado ninguna.
+  Uint8List get tables {
+    final pat = _tables[0];
+    if (pat == null) return Uint8List(0);
+    final out = BytesBuilder()..add(pat);
+    for (final pid in _pmts) {
+      final pmt = _tables[pid];
+      if (pmt != null) out.add(pmt);
+    }
+    return out.toBytes();
+  }
+
+  void _keepTable(Uint8List d, int at, int pid) {
+    _tables[pid] = Uint8List.fromList(Uint8List.sublistView(d, at, at + packet));
+    if (pid != 0) return;
+    // PAT: de qué PID cuelga cada programa.
+    var p = at + 4;
+    if (d[at + 3] & 0x20 != 0) p += 1 + d[at + 4];
+    if (p >= at + packet) return;
+    p += 1 + d[p]; // puntero
+    if (p + 8 > at + packet || d[p] != 0) return;
+    final length = ((d[p + 1] & 0x0f) << 8) | d[p + 2];
+    final end = p + 3 + length - 4;
+    _pmts.clear();
+    for (var e = p + 8; e + 4 <= end && e + 4 <= at + packet; e += 4) {
+      final program = (d[e] << 8) | d[e + 1];
+      if (program != 0) _pmts.add(((d[e + 2] & 0x1f) << 8) | d[e + 3]);
+    }
+  }
+
   /// Hay con qué comparar al reconectar.
   bool get hasClock => _lastPcr != null;
   bool get seeking => _seeking;
@@ -137,6 +172,7 @@ class TsSplicer {
       if (pid == _pcrPid) _lastPcr = pcr;
     }
     _remember(_sent, _print(d, at));
+    final psi = pid == 0 || _pmts.contains(pid);
     final payload = control & 0x10 != 0;
     if (_rewrite) {
       final last = _cc[pid];
@@ -150,6 +186,7 @@ class TsSplicer {
     } else if (payload || _cc[pid] == 255) {
       _cc[pid] = control & 0x0f;
     }
+    if (psi && d[at + 1] & 0x40 != 0) _keepTable(d, at, pid);
     return true;
   }
 
