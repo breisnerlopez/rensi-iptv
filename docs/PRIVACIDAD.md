@@ -98,7 +98,9 @@ Solo si conectas tu cuenta. Son dos permisos distintos:
    selector de Google, o, si lo prefieres, `drive.readonly`, que permite a Rensi leer todo
    tu Drive. Se usa para listar y reproducir tus vídeos y sus subtítulos. Nunca los
    cambia ni los borra, aunque el permiso `drive.file` de Google lo permitiría
-   técnicamente con lo que eliges.
+   técnicamente con lo que eliges. Ver carpetas enteras
+   requiere el permiso de lectura de todo tu Drive (`drive.readonly`), que solo se pide
+   si lo eliges.
 
 Rensi también lee el correo o el nombre de la cuenta conectada para enseñarte cuál está
 en uso.
@@ -154,6 +156,9 @@ el título o el identificador, la temporada, el episodio y los idiomas de subtí
   reconocimiento lo hace el servicio de voz de tu aparato (normalmente el de Google),
   según su propia política. Rensi recibe solo el texto reconocido y lo usa únicamente
   para buscar en tu lista.
+- Al pulsar Tráiler, Rensi pregunta a YouTube (Google) si el vídeo sigue existiendo,
+  enviando solo el identificador del vídeo, y después abre YouTube con ese vídeo o con
+  una búsqueda del título y el año.
 - Al abrir un tráiler, compartir algo o reproducir en otra app, esa app recibe lo que
   necesita; un reproductor externo recibe la dirección del vídeo, que puede llevar tus
   credenciales.
