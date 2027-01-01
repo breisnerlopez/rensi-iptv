@@ -2,7 +2,6 @@
 // definitivo, no.
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
@@ -37,10 +36,12 @@ List<Duration> _cuentaPreguntas(PlayerBench b) {
   return plazos;
 }
 
-void _red(PlayerBench b, String red) {
-  const canal = 'dev.fluttercommunity.plus/connectivity_status';
-  b.t.binding.defaultBinaryMessenger.handlePlatformMessage(canal,
-      const StandardMethodCodec().encodeSuccessEnvelope([red]), (_) {});
+/// Se va la red y vuelve, con la reproducción parada.
+Future<void> _vuelveLaRed(PlayerBench b) async {
+  await b.cambiaRed('wifi'); // el primer aviso solo toma nota
+  await b.cambiaRed('none');
+  b.motor.emitePlaying(false);
+  await b.cambiaRed('wifi');
 }
 
 void main() {
@@ -165,9 +166,8 @@ void main() {
       b.motor.emiteError(_noAbre);
       await b.avanza(const Duration(milliseconds: 300));
       b.motor.ordenes.clear();
-      _red(b, 'none');
-      await b.avanza(const Duration(milliseconds: 100));
-      _red(b, 'wifi');
+      await _vuelveLaRed(b);
+      expect(_aperturas(b), 1, reason: 'sin esperar al reintento');
       await b.avanza(_s * 8);
       expect(_aperturas(b), 1);
     });
@@ -177,17 +177,13 @@ void main() {
       (b) async {
     await serieReproduciendo(b);
     final parada = b.motor.paradaColgada = Completer<void>();
-    b.motor.cargaSolo = false;
     b.motor.emiteError(_noAbre);
     b.motor.avanzaSolo(2); // para, y esa orden tarda
-    await b.avanza(const Duration(milliseconds: 1500)); // ya espera a que pare
+    await b.avanza(const Duration(milliseconds: 300));
     b.motor.ordenes.clear();
-    b.motor.cargaSolo = true;
-    b.motor.emiteError(_noAbre);
-    _red(b, 'none');
-    await b.avanza(const Duration(milliseconds: 100));
-    _red(b, 'wifi');
+    await _vuelveLaRed(b); // reabre en cuanto pare
     await b.avanza(const Duration(milliseconds: 1500));
+    expect(_aperturas(b), 0);
     parada.complete();
     b.motor.paradaColgada = null;
     await b.avanza(_s * 8);
