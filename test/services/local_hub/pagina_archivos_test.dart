@@ -1,0 +1,115 @@
+// La puerta HTTP sirve la página del móvil (`assets/companion`) tal como va
+// empaquetada: cada archivo con su tipo, nada más que esos archivos, con una
+// política que no deja cargar nada de fuera, y dentro del peso acordado.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'pagina_soporte.dart';
+
+void main() {
+  late PageTv tv;
+  late PageBrowser browser;
+
+  setUp(() async {
+    tv = await PageTv.start();
+    browser = PageBrowser(tv);
+  });
+
+  tearDown(() async {
+    await browser.close();
+    await tv.stop();
+  });
+
+  Future<(int, String, HttpHeaders)> get(String path) async {
+    final res = await browser.get(path);
+    return (res.statusCode, await utf8.decodeStream(res), res.headers);
+  }
+
+  test('el manifiesto nombra exactamente los archivos que hay', () {
+    final onDisk = Directory(pageRoot)
+        .listSync(recursive: true)
+        .whereType<File>()
+        .map((f) => f.path.substring(pageRoot.length).replaceAll('\\', '/'))
+        .where((p) => p != '/manifest.json')
+        .toSet();
+    expect(pageManifest().keys.toSet(), onDisk);
+  });
+
+  test('pubspec.yaml empaqueta la página y sus idiomas', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('    - assets/companion/\n'));
+    expect(pubspec, contains('    - assets/companion/i18n/\n'));
+  });
+
+  test('sirve cada archivo con su tipo y su contenido, y `/` es la página',
+      () async {
+    for (final MapEntry(key: path, value: type) in pageManifest().entries) {
+      final (status, body, headers) = await get(path);
+      expect(status, 200, reason: path);
+      expect(headers.value('content-type'), type, reason: path);
+      expect(body, File('$pageRoot$path').readAsStringSync(), reason: path);
+    }
+    final (status, body, _) = await get('/');
+    expect(status, 200);
+    expect(body, File('$pageRoot/index.html').readAsStringSync());
+  });
+
+  test('cabeceras: sin caché, sin marcos, y nada de fuera salvo carátulas',
+      () async {
+    final (_, _, headers) = await get('/');
+    expect(headers.value('cache-control'), 'no-store');
+    expect(headers.value('x-content-type-options'), 'nosniff');
+    expect(headers.value('referrer-policy'), 'no-referrer');
+    expect(headers.value('x-frame-options'), 'DENY');
+    final csp = headers.value('content-security-policy')!;
+    expect(csp, contains("default-src 'none'"));
+    expect(csp, contains("script-src 'self'"));
+    expect(csp, isNot(contains('unsafe')));
+    final outside = RegExp(r'https?://[^\s;]+')
+        .allMatches(csp)
+        .map((m) => m.group(0))
+        .toSet();
+    expect(outside, {'https://image.tmdb.org'});
+  });
+
+  test('lo que no es de la página no existe: ni rutas vecinas ni del proyecto',
+      () async {
+    for (final path in [
+      '/manifest.json',
+      '/pubspec.yaml',
+      '/i18n/',
+      '/i18n/xx.json',
+      '/%2e%2e/pubspec.yaml',
+      '/i18n/%2e%2e/%2e%2e/%2e%2e/pubspec.yaml',
+      '/index.html/',
+      '/INDEX.HTML',
+    ]) {
+      final (status, body, _) = await get(path);
+      expect(status, 404, reason: path);
+      expect(body, isEmpty, reason: path);
+    }
+  });
+
+  test('con la función apagada no se sirve ni la página', () async {
+    tv.on = false;
+    for (final path in ['/', '/app.js', '/version.json', '/i18n/es.json']) {
+      expect((await get(path)).$1, 404, reason: path);
+    }
+  });
+
+  test('peso: un teléfono descarga menos de 150 kB (su idioma y el inglés)',
+      () {
+    int size(String p) => File('$pageRoot$p').lengthSync();
+    final files = pageManifest().keys;
+    final common =
+        files.where((p) => !p.startsWith('/i18n/')).fold(0, (a, p) => a + size(p));
+    final languages = files.where((p) => p.startsWith('/i18n/')).toList();
+    expect(languages, hasLength(10));
+    for (final lang in languages) {
+      final total = common + size(lang) + size('/i18n/en.json');
+      expect(total, lessThan(150 * 1000), reason: '$lang: $total bytes');
+    }
+  });
+}

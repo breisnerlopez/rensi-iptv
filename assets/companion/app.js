@@ -1034,7 +1034,7 @@
 
   /** Lista de una sola elección dentro de una hoja. */
   function elegir(cuerpo, nombre, opciones, alElegir) {
-    var ul = crear('ul', { clase: 'lista opciones-lista', role: 'radiogroup', 'aria-label': nombre });
+    var ul = crear('ul', { clase: 'lista', role: 'radiogroup', 'aria-label': nombre });
     opciones.forEach(function (o) {
       ul.appendChild(opcion(o.texto, o.elegida, function () {
         var todos = ul.querySelectorAll('button');
@@ -1174,7 +1174,12 @@
         }, 450);
       });
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (e) {
-        b.addEventListener(e, soltarTecla);
+        b.addEventListener(e, function () {
+          soltarTecla();
+          // Si el clic de este toque no llega (el dedo se fue fuera), que el
+          // siguiente clic, venga de donde venga, cuente.
+          setTimeout(function () { porPuntero = false; }, 400);
+        });
       });
       b.addEventListener('click', function () {
         // El toque ya mandó la tecla al bajar el dedo; el teclado y el lector

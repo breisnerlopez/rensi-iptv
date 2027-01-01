@@ -118,6 +118,8 @@ flutter:
     # Textos de licencia de lo que viaja fuera de los paquetes Dart
     # (lib/legal/rensi_licenses.dart).
     - assets/licencias/
+    - assets/companion/
+    - assets/companion/i18n/
     - assets/fonts/OFL-BricolageGrotesque.txt
     - assets/fonts/OFL-HankenGrotesk.txt
   fonts:
