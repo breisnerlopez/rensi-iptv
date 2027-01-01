@@ -476,5 +476,13 @@
     }
   },
   "env_paste_note": "Accept only if you just sent it yourself. If it came from the browser page, it travelled unencrypted over your Wi-Fi.",
-  "env_paste_ok": "Paste"
+  "env_paste_ok": "Paste",
+  "env_phone_times": "Times connected: {n}",
+  "@env_phone_times": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

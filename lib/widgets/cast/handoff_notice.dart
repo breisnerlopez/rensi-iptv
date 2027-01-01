@@ -48,6 +48,8 @@ class AppHandoffNotices implements HandoffNotices {
   static void install({CastReceiverRuntime? runtime}) {
     AppHandoffHost.notices = instance;
     final r = runtime ?? CastReceiverRuntime.instance;
+    // «Pasar a la otra TV» pedido desde la página o el móvil.
+    registerHandoffSendArea();
     // Pegar desde el móvil o la web: solo con OK aquí, con el mando.
     RemoteTextTargets.confirmOffer = (o) => PasteOffers.ask(
         PasteOffer(

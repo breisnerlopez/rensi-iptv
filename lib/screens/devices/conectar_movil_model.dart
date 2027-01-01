@@ -87,6 +87,24 @@ abstract class ConectarMovilModel implements Listenable {
 /// teléfono: su sitio es «Mis aparatos».
 bool isTvSession(HubSession s) => s.face == CommandFace.tv;
 
+/// Dos pases del mismo aparato (un teléfono que volvió a conectarse con el
+/// código deja otro pase). Solo para pintarlos juntos: nada se retira solo.
+bool sameDevice(HubSession a, HubSession b) =>
+    a.token == b.token ||
+    (a.deviceId.isNotEmpty &&
+        a.deviceId == b.deviceId &&
+        a.role == b.role &&
+        a.face == b.face);
+
+/// Un pase por aparato (el primero de [sessions] que lo nombra), en su orden.
+List<HubSession> onePerDevice(List<HubSession> sessions) {
+  final out = <HubSession>[];
+  for (final s in sessions) {
+    if (!out.any((o) => sameDevice(o, s))) out.add(s);
+  }
+  return out;
+}
+
 /// Lo que puede un pase: sin lista, todo.
 Set<String> allowedOf(HubSession s) => s.allowed ?? HubPermission.all;
 

@@ -355,27 +355,31 @@ class HandoffController extends ChangeNotifier {
     var seen = 0;
     while (clock.elapsed < confirmFor && !_disposed) {
       await Future<void>.delayed(confirmEvery);
-      final raw = await client.call(HandoffCommands.now);
-      if (raw['ok'] != true) {
-        final e = wireString(raw['e']);
-        if (e == HandoffCode.unreachable) return false;
+      final now = await client.playingNow();
+      if (now.code == HandoffCode.unreachable) return false;
+      if (now.code != HandoffCode.playing) {
         seen = 0;
         lastPos = null;
         continue;
       }
-      final r = wireMap(raw['r']) ?? const <String, dynamic>{};
-      final there = HandoffRef.fromJson(wireMap(r['ref']));
-      if (wireString(r['code']) != HandoffCode.playing ||
-          !sameHandoffRef(ref, there)) {
+      final there = now.ref;
+      if (there == null) {
+        // Reproduce sin decir qué (oculto por privacidad allí, incógnito):
+        // no se le puede pedir más. Vale en cuanto dice que ya se ve; si
+        // tampoco dice eso, a la tercera respuesta seguida.
+        if (now.state == HandoffReply.nowPlaying) return true;
+        if (now.state.isEmpty && ++seen >= 3) return true;
+        continue;
+      }
+      if (!sameHandoffRef(ref, there)) {
         seen = 0;
         lastPos = null;
         continue;
       }
-      final st = wireString(r['st']);
-      if (st == 'playing') return true;
-      if (st.isNotEmpty) continue; // lo dice él: aún abriendo
+      if (now.state == HandoffReply.nowPlaying) return true;
+      if (now.state.isNotEmpty) continue; // lo dice él: aún abriendo
       seen++;
-      final pos = wireInt(r['pos']);
+      final pos = now.posMs;
       if (ref.contentType == 'live') {
         if (seen >= 3) return true;
       } else {
@@ -451,6 +455,9 @@ class HandoffController extends ChangeNotifier {
         if (await check()) return true;
         continue;
       }
+      // Sin reproductor al que preguntar: lo que diga el anfitrión.
+      if (now.state == HandoffReply.nowPlaying) return true;
+      if (now.state.isNotEmpty) continue; // aún abriendo
       seen++;
       if (ref.contentType == 'live') {
         if (seen >= 3) return true;

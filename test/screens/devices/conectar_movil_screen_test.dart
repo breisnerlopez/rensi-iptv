@@ -217,6 +217,51 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('un teléfono que volvió a conectarse (dos pases): una sola '
+      'fila que lo dice, con el uso más reciente, y «Olvidar» quita los dos '
+      'tras confirmar', (tester) async {
+    HubSession pass(String token, Duration ago) => HubSession(
+          token: token,
+          pairedAt: _now.subtract(const Duration(days: 3)),
+          name: 'Pixel de Ana',
+          deviceId: 'movil-ana',
+          lastSeen: _now.subtract(ago),
+        );
+    final model = _Model(sessions: [
+      pass('pase-nuevo', const Duration(minutes: 5)),
+      _phone('iPhone de Luis', const Duration(hours: 3)),
+      pass('pase-viejo', const Duration(days: 2)),
+    ]);
+    await _mount(tester, model);
+    expect(find.text('Pixel de Ana'), findsOneWidget);
+    expect(find.text('Último uso: hace 5 min · Veces conectado: 2'),
+        findsOneWidget);
+    expect(model.sessions, hasLength(3), reason: 'nada se retira solo');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.select);
+    // Un permiso se cambia en los dos pases.
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(
+        model.sessions
+            .where((s) => s.deviceId == 'movil-ana')
+            .map(allowedOf)
+            .toList(),
+        [
+          {'send', 'control'},
+          {'send', 'control'}
+        ]);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(model.forgotten, isEmpty, reason: 'pide confirmación');
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(model.forgotten, ['Pixel de Ana', 'Pixel de Ana']);
+    expect(model.sessions.single.name, 'iPhone de Luis');
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('migración: un teléfono emparejado con la versión publicada '
       '(pase sin último uso ni permisos) se ve con el interruptor apagado, '
       'puede todo lo de antes y se puede olvidar', (tester) async {

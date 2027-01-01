@@ -66,6 +66,34 @@ void main() {
       c.dispose();
     });
 
+    test('el destino reproduce pero no cuenta qué (oculto allí por '
+        'privacidad): se da por bueno, el salón suelta y NO se le manda '
+        'soltar', () async {
+      dormitorio.host.untold = true;
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffCode.opened);
+      expect(c.outcome!.stoppedHere, isTrue);
+      expect(dormitorio.host.released, 0);
+      expect(salon.host.stops, 1);
+      expect(salon.host.resumes, 0);
+      expect(provider.log, ['abre Salón', 'abre Dormitorio', 'cierra Salón']);
+      expect(provider.max, 2);
+      c.dispose();
+    });
+
+    test('reproduce sin contar qué pero aún «abriendo»: el salón no suelta',
+        () async {
+      dormitorio.host
+        ..untold = true
+        ..untoldState = HandoffReply.opening;
+      final c = await send(movie());
+      expect(c.outcome!.code, HandoffLocal.noPlayback);
+      expect(salon.host.stops, 0);
+      expect(salon.host.resumes, 1);
+      expect(dormitorio.host.released, 1);
+      c.dispose();
+    });
+
     test('pasa por «esperando a que empiece» antes de darlo por hecho',
         () async {
       salon.host.watch(movie());

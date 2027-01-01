@@ -123,5 +123,6 @@
   "env_paste_field": "Dónde: {label}",
   "env_paste_secret": "Es una clave y no se muestra. Longitud: {n}.",
   "env_paste_note": "Acepta solo si lo acabas de enviar tú. Si salió de la página del navegador, ha viajado sin cifrar por tu wifi.",
-  "env_paste_ok": "Pegar"
+  "env_paste_ok": "Pegar",
+  "env_phone_times": "Veces conectado: {n}"
 }

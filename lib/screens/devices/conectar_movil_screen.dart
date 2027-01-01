@@ -87,9 +87,16 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
 
   String _lineOf(BuildContext context, HubSession s) {
     final loc = context.loc;
-    final used = _model.isConnected(s)
+    final twins = _twins(s);
+    final last = twins
+        .map((t) => t.lastUsedAt)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    final when = twins.any(_model.isConnected)
         ? loc.env_phone_now
-        : phoneLastUsed(context, s.lastUsedAt, now: _now);
+        : phoneLastUsed(context, last, now: _now);
+    final used = twins.length > 1
+        ? '$when · ${loc.env_phone_times(twins.length)}'
+        : when;
     return switch (s.role) {
       CommandRole.guest => '${loc.env_phone_kind_guest(TimeOfDay.fromDateTime(
             s.pairedAt.add(const Duration(hours: 12)),
@@ -98,6 +105,10 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
       _ => used,
     };
   }
+
+  /// Todos los pases de ese aparato.
+  List<HubSession> _twins(HubSession s) =>
+      [for (final o in _model.sessions) if (sameDevice(o, s)) o];
 
   /// Lo que puede ese aparato y «Olvidar», en un panel.
   Future<void> _open(HubSession s) async {
@@ -127,7 +138,10 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
       ],
     );
     if (ok != true) return;
-    await _model.forget(s);
+    // Con todos sus pases: si quedara uno, seguiría entrando.
+    for (final t in _twins(s)) {
+      await _model.forget(t);
+    }
     if (!mounted) return;
     RensiToast.show(context, loc.env_phone_forgotten(name),
         icon: RensiIcons.check);
@@ -163,8 +177,10 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
     final m = RensiMetrics.of(context);
     final state = _model.state;
     final all = _model.sessions;
-    final phones = [for (final s in all) if (!isTvSession(s)) s];
-    final tvs = [for (final s in all) if (isTvSession(s)) s];
+    // Una fila por aparato: sus pases repetidos se pintan juntos.
+    final devices = onePerDevice(all);
+    final phones = [for (final s in devices) if (!isTvSession(s)) s];
+    final tvs = [for (final s in devices) if (isTvSession(s)) s];
     final myDevices = HandoffLinks.openMyDevices;
 
     final rows = Column(
@@ -520,8 +536,16 @@ class _DevicePanel extends StatelessWidget {
               title: title,
               autofocus: first,
               on: can.contains(permission),
-              onChanged: (on) => model.setAllowed(session,
-                  on ? {...can, permission} : ({...can}..remove(permission))),
+              onChanged: (on) {
+                final next =
+                    on ? {...can, permission} : ({...can}..remove(permission));
+                // A todos los pases del aparato: uno con más permiso que
+                // otro sería una puerta que no se ve.
+                for (final t in model.sessions.where(
+                    (o) => sameDevice(o, session)).toList()) {
+                  model.setAllowed(t, next);
+                }
+              },
             );
         return ListView(
           shrinkWrap: true,

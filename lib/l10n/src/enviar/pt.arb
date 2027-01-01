@@ -123,5 +123,6 @@
   "env_paste_field": "Onde: {label}",
   "env_paste_secret": "É uma palavra-passe e não é mostrada. Comprimento: {n}.",
   "env_paste_note": "Aceita só se acabaste de o enviar tu. Se saiu da página do navegador, viajou sem cifra pelo teu Wi-Fi.",
-  "env_paste_ok": "Colar"
+  "env_paste_ok": "Colar",
+  "env_phone_times": "Vezes ligado: {n}"
 }

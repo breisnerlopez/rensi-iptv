@@ -10,10 +10,12 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../controllers/handoff_controller.dart';
+import '../../controllers/handoff_remote_send.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/localization_extension.dart';
 import '../../models/playlist_content_model.dart';
 import '../../repositories/user_preferences.dart';
+import '../../services/app_lock.dart';
 import '../../services/app_state.dart';
 import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_handoff.dart';
@@ -21,6 +23,8 @@ import '../../services/cast/cast_sender_channel.dart' show CastDevice;
 import '../../services/cast/cast_trust_store.dart';
 import '../../services/cast/handoff_client.dart';
 import '../../services/cast/phone_sender_service.dart';
+import '../../services/commands/app_commands.dart';
+import '../../services/commands/areas/handoff_send_commands.dart';
 import '../../services/player_state.dart';
 import '../../utils/responsive_helper.dart';
 import '../tv/tv_pin_pad.dart';
@@ -290,24 +294,13 @@ Future<void> showHandoffSheet(
   if (!context.mounted) return;
   final mode = draft == null ? HandoffMode.bring : HandoffMode.send;
   final to = target ?? (direct ? HandoffTargets.only : null);
-  final controller = HandoffController(
+  final controller = _appController(
+    identity,
     mode: mode,
     draft: draft,
     positionMs: positionMs,
     stopLocal: stopLocal,
-    playingHere: _playingHere,
     discover: _discover,
-    newClient: () => HandoffClient(
-      newChannel: PhoneSenderService.new,
-      trust: const AppHandoffTrust(),
-      identity: identity,
-      // Ninguna espera pasa de 12 s: dos intentos de 4 s para dar con el
-      // aparato (uno dormido tarda en contestar) y 10 s por respuesta.
-      attempts: 2,
-      replyTimeout: const Duration(seconds: 10),
-    ),
-    host: AppHandoffHost.instance,
-    ownId: CastReceiverRuntime.instance.tvId,
     preferId: to?.id ?? '',
     preferName: to?.name ?? '',
   );
@@ -323,6 +316,99 @@ Future<void> showHandoffSheet(
     case null:
       break;
   }
+}
+
+/// El controlador de la app: el mismo para el panel y para «Pasar a la otra
+/// TV» pedido desde fuera.
+HandoffController _appController(
+  HandoffIdentity identity, {
+  required HandoffMode mode,
+  required Future<List<CastDevice>> Function() discover,
+  HandoffDraft? draft,
+  int Function()? positionMs,
+  Future<void> Function()? stopLocal,
+  String preferId = '',
+  String preferName = '',
+}) =>
+    HandoffController(
+      mode: mode,
+      draft: draft,
+      positionMs: positionMs,
+      stopLocal: stopLocal,
+      playingHere: _playingHere,
+      discover: discover,
+      newClient: () => HandoffClient(
+        newChannel: PhoneSenderService.new,
+        trust: const AppHandoffTrust(),
+        identity: identity,
+        // Ninguna espera pasa de 12 s: dos intentos de 4 s para dar con el
+        // aparato (uno dormido tarda en contestar) y 10 s por respuesta.
+        attempts: 2,
+        replyTimeout: const Duration(seconds: 10),
+      ),
+      host: AppHandoffHost.instance,
+      ownId: CastReceiverRuntime.instance.tvId,
+      preferId: preferId,
+      preferName: preferName,
+    );
+
+bool _sendAreaAdded = false;
+CastReceiverRuntime? _sendRuntime;
+
+/// Apunta en el receptor las órdenes `handoff.targets` y `handoff.send`
+/// («Pasar a la otra TV» pedido desde la página o el móvil). Una vez al
+/// arrancar; repetirlo no hace nada. Valen solo con «Conectar el móvil» Y
+/// «Enviar a otro aparato» encendidos, y nunca con la app cerrada con PIN.
+void registerHandoffSendArea() {
+  if (_sendAreaAdded) return;
+  _sendAreaAdded = true;
+  CastReceiverRuntime.beforeStart.add((runtime) => _sendRuntime = runtime);
+  HandoffIdentity? identity;
+  final host = HandoffRemoteSend(
+    discover: _discover,
+    trustedIds: const AppHandoffTrust().ids,
+    ownId: () => (_sendRuntime ?? CastReceiverRuntime.instance).tvId,
+    playing: () async {
+      final item = PlayerState.currentContent;
+      if (item == null || !PlayerState.isPlayerActive) {
+        return (draft: null, block: RemoteSendBlock.nothing);
+      }
+      if (handoffBlockerOf(item) != HandoffBlocker.none) {
+        return (draft: null, block: RemoteSendBlock.cannotMove);
+      }
+      identity = await handoffIdentity();
+      final draft = await handoffDraftOfPlaying();
+      return (
+        draft: draft,
+        block: draft == null ? RemoteSendBlock.nothing : RemoteSendBlock.none,
+      );
+    },
+    newController: (draft, to) => _appController(
+      identity!,
+      mode: HandoffMode.send,
+      draft: draft,
+      positionMs: () => draft.ref.contentType == 'live'
+          ? 0
+          : PlayerState.activePlayer?.state.position.inMilliseconds ?? 0,
+      // Cierra el reproductor de aquí y deja dicho «Ahora se ve en…», con
+      // «Seguir aquí» a mano.
+      stopLocal: () => AppHandoffHost.instance.release(to: to.name),
+      discover: () async => [to],
+      preferId: to.tvId,
+      preferName: to.name,
+    ),
+  );
+  CastReceiverRuntime.areas.add(CommandArea(
+    HandoffSendCommands.names,
+    () => handoffSendCommands(
+      host,
+      enabled: () {
+        final r = _sendRuntime ?? CastReceiverRuntime.instance;
+        return r.companionOn && r.handoffOn;
+      },
+      locked: () => AppLock.locked.value,
+    ),
+  ));
 }
 
 /// El panel sobre [controller], que se destruye al cerrarlo.

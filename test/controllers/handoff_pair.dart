@@ -139,10 +139,20 @@ class PairHost implements HandoffHost {
     streaming = provider.tryOpen(name);
   }
 
+  /// Lo que abre no se le cuenta a nadie.
+  bool untold = false;
+  String? untoldState;
+
   @override
   Future<HandoffReply?> nowPlaying(String Function(String) urlKey) async {
     final r = ref;
     if (r == null) return null;
+    // Aquí no deja rastro (oculto, incógnito): se dice que reproduce y nada
+    // más, como hace la app.
+    if (untold) {
+      return HandoffReply(HandoffCode.playing,
+          state: untoldState ?? HandoffReply.nowPlaying);
+    }
     final at = posMs;
     if (streaming && !paused && r.contentType != 'live') posMs += 1000;
     return HandoffReply(HandoffCode.playing, ref: r, posMs: at);
