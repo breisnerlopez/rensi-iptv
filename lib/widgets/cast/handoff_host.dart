@@ -462,12 +462,17 @@ class AppHandoffHost implements HandoffHost {
 
   @override
   Future<HandoffReply?> nowPlaying(String Function(String url) urlKey) async {
+    if (!PlayerState.isPlayerActive) return null;
+    // Se reproduce algo que no se cuenta (oculto, sin rastro, otro tipo de
+    // envío): se dice SOLO que hay algo y si ya se ve, sin referencia. Quien
+    // acaba de enviar lo necesita para saber que llegó; no hay qué traerse.
+    final untold = HandoffReply(HandoffCode.playing, state: _playState());
     final draft = _playingDraft();
-    if (draft == null) return null;
+    if (draft == null) return untold;
     final ref = draft.needsUrlKey
         ? draft.ref.withUrlKey(urlKey(draft.url))
         : draft.ref;
-    if (!ref.isValid) return null;
+    if (!ref.isValid) return untold;
     // Lo que aquí no deja rastro tampoco se le cuenta a otro aparato.
     if (await CastPrivacy.hides(
       playlistId: catalog.active?.id ?? '',
@@ -476,7 +481,7 @@ class AppHandoffHost implements HandoffHost {
       seriesId: ref.seriesId,
       title: '${ref.seriesTitle} ${ref.title}',
     )) {
-      return null;
+      return untold;
     }
     return HandoffReply(HandoffCode.playing,
         ref: ref, posMs: _position(), state: _playState());

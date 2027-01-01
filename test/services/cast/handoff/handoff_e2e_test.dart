@@ -44,6 +44,9 @@ class _Host implements HandoffHost {
 
   /// Abre pero no llega a verse nada.
   bool stuck = false;
+
+  /// Lo reproduce pero no lo cuenta (título oculto).
+  bool hidden = false;
   final opened = <({HandoffRef ref, int posMs, String from})>[];
   int released = 0, paused = 0, resumed = 0;
   String releasedTo = '';
@@ -70,8 +73,8 @@ class _Host implements HandoffHost {
     if (parental) return HandoffCode.parental;
     opened.add((ref: ref, posMs: posMs, from: from));
     playing = HandoffReply(HandoffCode.playing,
-        ref: ref,
-        posMs: posMs,
+        ref: hidden ? null : ref,
+        posMs: hidden ? 0 : posMs,
         state: stuck ? HandoffReply.opening : HandoffReply.nowPlaying);
     return code;
   }
@@ -693,6 +696,26 @@ void main() {
           ref: _movie(), state: HandoffReply.nowPlaying);
       expect((await sent).code, HandoffCode.opened);
       expect(salon.host.released, 0);
+      await client.close();
+    });
+
+    test('el destino reproduce lo enviado pero no lo cuenta (lo tiene oculto): '
+        'dice «reproduce» sin referencia, y el envío se da por hecho sin '
+        'pedirle que lo suelte', () async {
+      final client = dormitorio.client();
+      await client.connect(salon.asDevice);
+      await client.pair('111111');
+      salon.host.hidden = true;
+      final r = await client.push(_movie(),
+          confirmWithin: const Duration(milliseconds: 300),
+          every: const Duration(milliseconds: 20));
+      expect(r.code, HandoffCode.opened);
+      expect(salon.host.released, 0);
+      // Y no hay nada que traerse de ahí.
+      expect((await client.pull()).code, HandoffCode.nothing);
+      final raw = await client.playingNow();
+      expect(raw.untold, isTrue);
+      expect(raw.reallyPlaying, isTrue);
       await client.close();
     });
 
