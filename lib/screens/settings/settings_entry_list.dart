@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 
+import 'parental_visit_scope.dart';
+import 'registry/settings_category.dart';
 import 'registry/settings_entry.dart';
 import 'settings_store.dart';
 
@@ -33,7 +35,14 @@ class SettingsEntryList extends StatelessWidget {
   final GlobalKey<GradualColumnState>? gradual;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      entries.isNotEmpty &&
+              entries.every((e) => e.category == SettingsCategory.parental)
+          // Las filas buscan la visita desde su contexto: va por encima.
+          ? ParentalVisitScope(child: Builder(builder: _rows))
+          : _rows(context);
+
+  Widget _rows(BuildContext context) {
     final loc = context.loc;
     final c = RensiColors.of(context);
     final t = RensiType.of(context);

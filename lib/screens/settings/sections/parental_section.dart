@@ -1,8 +1,8 @@
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
-import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
+import '../parental_visit_scope.dart';
 import '../registry/settings_category.dart';
 import '../registry/settings_entry.dart';
 import '../settings_actions.dart';
@@ -32,7 +32,7 @@ SettingsEntry _scope(
       // Sin PIN no protege nada, tampoco lo que trajera una copia.
       value: (s) => s.hasPin && s.parentalScope.contains(scope.name),
       onChanged: (context, store, on) async {
-        if (!await confirmParentalPin(context)) return;
+        if (!await ParentalVisitScope.confirm(context)) return;
         await parentalScopePref.write([
           for (final s in ParentalScope.values)
             if (s == scope ? on : store.parentalScope.contains(s.name)) s.name,
@@ -98,7 +98,7 @@ final parentalEntries = <SettingsEntry>[
     ],
     value: (s) => s.read(parentalGraceMinutes),
     onChanged: (context, store, v) async {
-      if (!await confirmParentalPin(context)) return;
+      if (!await ParentalVisitScope.confirm(context)) return;
       await store.write(parentalGraceMinutes.name, v);
       // El plazo en marcha era el de antes.
       ParentalService.instance.relock();

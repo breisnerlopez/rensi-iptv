@@ -1,8 +1,11 @@
 // Sin ninguna lista guardada no hay raíl: Ajustes y «Restaurar una copia»
 // tienen que estar a mano, en la TV y en el teléfono.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiDisplay;
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
@@ -106,6 +109,58 @@ void main() {
       await real(tester);
       expect(find.byType(SettingsScreen), findsOneWidget);
       await _backTo(tester, before!);
+    });
+
+    testWidgets('primer arranque: al volver de Ajustes, el foco sigue en su fila', (
+      tester,
+    ) async {
+      await pumpOn(tester, const AppInitializerScreen(), tv: true);
+      await real(tester);
+      for (var i = 0; i < 3; i++) {
+        await ok(tester);
+        await real(tester);
+      }
+      expect(focusKey(), 'bienvenida:telefono');
+      await down(tester, times: 3);
+      for (var i = 0; i < 2; i++) {
+        await ok(tester);
+        await real(tester);
+        expect(find.byType(SettingsScreen), findsOneWidget);
+        await _backTo(tester, 'bienvenida:ajustes');
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('las explicaciones de la bienvenida se leen enteras', (
+      tester,
+    ) async {
+      addTearDown(RensiDisplay.instance.debugSet);
+      final cut = <String>[];
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final scale in [1.0, 1.3]) {
+          RensiDisplay.instance.debugSet(tvTextScale: scale);
+          await pumpOn(
+            tester,
+            WelcomeScreen(key: ValueKey('$locale$scale'), onlySource: true),
+            tv: true,
+            locale: locale,
+          );
+          await real(tester);
+          for (final id in ['telefono', 'restaurar', 'escribir', 'ajustes']) {
+            for (final p in tester.renderObjectList<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(ValueKey('f:bienvenida:$id')),
+                matching: find.byType(RichText),
+              ),
+            )) {
+              if (p.didExceedMaxLines) {
+                cut.add('$locale $scale: ${p.text.toPlainText()}');
+              }
+            }
+          }
+        }
+      }
+      expect(cut, isEmpty);
     });
 
     testWidgets('con envíos: siguen ahí, y arriba añadir, restaurar y Ajustes', (
