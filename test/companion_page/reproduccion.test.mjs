@@ -217,7 +217,9 @@ test('un aviso de la TV actualiza la barra sin esperar al sondeo', async () => {
   await p.avanzar(0);
   assert.equal(p.$('tab-escribir-marca').hidden, false, 'marca en la pestaña: hay un campo esperando');
   assert.match(p.texto(), /La TV espera texto/);
-  await p.pulsar('Escribir');
+  // La marca no es solo un punto de color: el lector de pantalla la lee.
+  await p.pulsar('Escribir La TV espera texto: escríbelo en la pestaña Escribir.');
+  assert.equal(p.$('tab-escribir-marca').hidden, true, 'al entrar se quita');
   assert.equal(p.$('texto').value, 'AB');
 });
 
