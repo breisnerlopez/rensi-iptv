@@ -592,7 +592,9 @@ class _Proxy {
           } else {
             t.cachedHead = piece;
           }
-          _written = cache.write(t.url, piece, tail: tail);
+          _written = cache
+              .write(t.url, piece, tail: tail)
+              .then((_) => main.send(('saved', tail)));
         },
       );
 
