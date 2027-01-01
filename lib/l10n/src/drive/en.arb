@@ -428,5 +428,6 @@
       }
     }
   },
-  "drv_dev_forgetting": "Removing the device from your Drive…"
+  "drv_dev_forgetting": "Removing the device from your Drive…",
+  "drv_dev_unfit": "A video setting from another device does not work on this one: this device keeps its own."
 }

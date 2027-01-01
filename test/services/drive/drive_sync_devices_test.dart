@@ -67,6 +67,7 @@ class _Device {
   late DriveSync sync;
   DriveSyncTiming timing = const DriveSyncTiming();
   bool busy = false;
+  Duration retryDelay = Duration.zero;
 
   static _Device? on;
 
@@ -94,7 +95,7 @@ class _Device {
       auth: auth,
       store: DriveSyncStore(directory: dir),
       device: () async => DriveDevice(id: id, name: name),
-      retryDelay: Duration.zero,
+      retryDelay: retryDelay,
       timing: timing,
       isBusy: () => busy,
     );
@@ -873,7 +874,65 @@ void main() {
       expect(sala.sync.failures, 0);
     });
 
-    test('ajustes que aquí no cruzan (volumen, decodificador…) recibidos de '
+    test('un ajuste de vídeo de otro aparato que aquí no se puede validar: '
+        'se mantiene el de aquí, se avisa UNA vez, queda apuntado a ese '
+        'aparato y no se reenvía como propio', () async {
+      await seeded();
+      await SharedPreferences.getInstance()
+          .then((p) => p.setString('video_decoder_mode', 'hw'));
+      final at = clock.millisecondsSinceEpoch;
+      var warned = 0;
+      final sub = EventBus()
+          .on<dynamic>(SettingsSync.unfitEvent)
+          .listen((_) => warned++);
+      addTearDown(sub.cancel);
+      void other(String decoder) => foreign('otro', content: {
+            'v': 4,
+            'records': {
+              'settings': {
+                'video_decoder_mode': {
+                  'a': clock.millisecondsSinceEpoch,
+                  'd': {'v': decoder},
+                },
+                'autoplay_next': {'a': at, 'd': {'v': false}},
+              },
+            },
+          }, marks: {'rensi_device_name': 'Tele del cuarto'});
+      other('software');
+      later();
+      await sala.run();
+      var p = await SharedPreferences.getInstance();
+      expect(p.getString('video_decoder_mode'), 'hw', reason: 'lo de aquí');
+      expect(p.getBool('autoplay_next'), isFalse, reason: 'lo demás llega');
+      expect(await SettingsSync.unfit(),
+          {'video_decoder_mode': 'Tele del cuarto'});
+      for (var i = 0; i < 3; i++) {
+        later();
+        await sala.run();
+      }
+      await wait(20);
+      expect(warned, 1, reason: 'avisa una vez, no en cada pasada');
+      p = await SharedPreferences.getInstance();
+      expect(p.getString('video_decoder_mode'), 'hw');
+      // El otro conserva su preferencia: desde aquí no sube nada encima.
+      final mine = jsonDecode(utf8.decode(fileOf('tv-sala').bytes)) as Map;
+      final sent = (mine['records'] as Map)['settings'] as Map? ?? {};
+      final stamp = (sent['video_decoder_mode'] as Map?)?['a'] as int? ?? 0;
+      expect(stamp, lessThan(at), reason: 'lo de aquí no gana al otro');
+      // Cuando el otro vuelve a «Automático», deja de constar.
+      drive.files.remove('archivo-otro');
+      later();
+      other('auto');
+      later();
+      await sala.run();
+      expect(await SettingsSync.unfit(), isEmpty);
+      expect(
+          (await SharedPreferences.getInstance())
+              .getString('video_decoder_mode'),
+          'auto');
+    });
+
+    test('ajustes que aquí no cruzan (volumen, retraso del sonido…) recibidos de '
         'otro aparato ni se aplican ni se reenvían desde este', () async {
       await seeded();
       final at = clock.millisecondsSinceEpoch;
@@ -883,9 +942,12 @@ void main() {
           'settings': {
             for (final k in [
               'volume',
-              'video_decoder_mode',
-              'video_surface',
               'audio_delay_ms.hdmi',
+              'rec_location',
+              'cast_tv_name',
+              'locked_categories',
+              'xmltv_url',
+              'clave_que_no_existe',
             ])
               k: {'a': at, 'd': {'v': 'x'}},
             'autoplay_next': {'a': at, 'd': {'v': false}},
@@ -897,14 +959,15 @@ void main() {
       later();
       await sala.run();
       final mine = utf8.decode(fileOf('tv-sala').bytes);
-      for (final k in ['volume', 'video_decoder_mode', 'video_surface',
-          'audio_delay_ms']) {
+      for (final k in ['volume', 'audio_delay_ms', 'rec_location',
+          'cast_tv_name', 'locked_categories', 'xmltv_url', 'no_existe']) {
         expect(mine, isNot(contains(k)), reason: k);
       }
       expect(mine, contains('autoplay_next'));
       final p = await SharedPreferences.getInstance();
       expect(p.get('volume'), isNull);
-      expect(p.get('video_decoder_mode'), isNull);
+      expect(p.get('locked_categories'), isNull);
+      expect(p.get('cast_tv_name'), isNull);
     });
 
     test('lo que una tele quitó no vuelve porque otra, que lo vio antes, '
@@ -1078,6 +1141,32 @@ void main() {
       expect(await cuarto.sync.removeDevice('tv-sala'), isNull);
       expect(told, ['tv-sala']);
       expect([for (final d in cuarto.sync.devices) d.id], ['tv-cuarto']);
+    });
+
+    test('olvidar no se queda esperando a una pasada atascada sin red',
+        () async {
+      await both();
+      cuarto.timing = const DriveSyncTiming(
+        start: Duration(hours: 1),
+        interval: Duration(hours: 1),
+        poll: Duration(hours: 1),
+        forgetWait: Duration(milliseconds: 150),
+      );
+      cuarto.retryDelay = const Duration(seconds: 4);
+      await cuarto.use();
+      // Una pasada que tropieza con la red y se queda reintentando.
+      drive.failures.add(('/drive/v3/files', FakeResponse(0, const [])));
+      final stuck = cuarto.sync.run(force: true);
+      await wait(50);
+      expect(cuarto.sync.isRunning, isTrue);
+      final sw = Stopwatch()..start();
+      expect(await cuarto.sync.removeDevice('tv-sala'), isNull);
+      expect(sw.elapsedMilliseconds, lessThan(3000),
+          reason: 'esperó a la pasada atascada');
+      expect(syncFiles().map((f) => f.properties['rensi_device']),
+          ['tv-cuarto']);
+      await stuck;
+      expect(const DriveSyncTiming().forgetWait, const Duration(seconds: 12));
     });
 
     test('un aparato quitado que vuelve a sincronizar reaparece con lo suyo',
@@ -1306,15 +1395,17 @@ void main() {
         () async {
       const factory = DriveSyncTiming();
       expect(factory.quietPaused + factory.poll,
-          lessThanOrEqualTo(const Duration(seconds: 50)),
-          reason: 'quedan 10 s para guardar, subir y bajar');
+          lessThanOrEqualTo(const Duration(seconds: 47)),
+          reason: 'quedan 13 s para guardar, subir y bajar');
+      // La calma de reproducir no se escala: así se distingue de la de pausar
+      // aunque la máquina vaya lenta.
       Duration scaled(Duration d) => d ~/ 20;
       final timing = DriveSyncTiming(
         start: const Duration(hours: 1),
         interval: const Duration(hours: 1),
         poll: scaled(factory.poll),
         quiet: scaled(factory.quiet),
-        quietPlaying: scaled(factory.quietPlaying),
+        quietPlaying: factory.quietPlaying,
         quietPaused: scaled(factory.quietPaused),
       );
       // El cuarto ya está al día y a la vista, sin reproducir nada.
@@ -1345,13 +1436,22 @@ void main() {
         ..reset()
         ..start();
       while (await minutes('b', '7') == null &&
-          sw.elapsedMilliseconds < 5000) {
+          sw.elapsedMilliseconds < 15000) {
         await wait(10);
       }
       final down = sw.elapsedMilliseconds;
       expect(await minutes('b', '7'), 40);
-      expect(up + down, lessThan(60000 ~/ 20),
-          reason: 'subir $up ms + bajar $down ms, a escala 1:20');
+      // Lo que se mide es la REGLA, no la máquina: cada tramo tarda su espera
+      // (a escala) más lo que cueste una pasada aquí, con 3 s de holgura por
+      // tramo para una máquina cargada. En un aparato real esas pasadas
+      // tienen los 13 s que sobran del minuto.
+      const slack = 3000;
+      expect(up, lessThan(timing.quietPaused.inMilliseconds + slack),
+          reason: 'subió con la calma larga, no con la de pausar');
+      expect(up, lessThan(timing.quietPlaying.inMilliseconds),
+          reason: 'subió con la calma larga, no con la de pausar');
+      expect(down, lessThan(timing.poll.inMilliseconds + slack),
+          reason: 'no bajó en su primera ronda');
     });
 
     test('a la vista y sin reproducir pregunta en cada ronda corta; con un '

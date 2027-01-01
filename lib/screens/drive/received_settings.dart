@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/theme_provider.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -15,11 +17,24 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 /// se leen cada vez que se usan.
 abstract final class ReceivedSettings {
   static StreamSubscription<void>? _listening;
+  static StreamSubscription<void>? _unfit;
 
   static void listen() {
     _listening ??= EventBus()
         .on<dynamic>(SettingsSync.receivedEvent)
         .listen((_) => unawaited(refresh()));
+    _unfit ??= EventBus()
+        .on<dynamic>(SettingsSync.unfitEvent)
+        .listen((_) => warnUnfit());
+  }
+
+  /// Una vez por ajuste: lo de otro aparato no vale aquí y se mantiene lo de
+  /// aquí. Después queda a la vista en la ficha de ese aparato.
+  @visibleForTesting
+  static void warnUnfit([BuildContext? from]) {
+    final context = from ?? appNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    RensiToast.show(context, context.loc.drv_dev_unfit);
   }
 
   @visibleForTesting

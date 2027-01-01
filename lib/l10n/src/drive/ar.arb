@@ -189,5 +189,6 @@
   "drv_ago_min": "قبل {n} د",
   "drv_ago_h": "قبل {n} س",
   "drv_ago_days": "قبل {n} ي",
-  "drv_dev_forgetting": "جارٍ إزالة الجهاز من Drive…"
+  "drv_dev_forgetting": "جارٍ إزالة الجهاز من Drive…",
+  "drv_dev_unfit": "إعداد فيديو من جهاز آخر لا يصلح لهذا الجهاز: يبقى إعداد هذا الجهاز."
 }

@@ -9,6 +9,7 @@ import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -951,6 +952,50 @@ class SettingsSync extends SyncCollection {
 
   static bool _scalar(Object? v) => v is bool || v is num || v is String;
 
+  /// Se emite la primera vez que un ajuste de otro aparato no vale en este.
+  static const unfitEvent = 'settings_unfit';
+
+  /// Ajustes de vídeo de otro aparato que aquí no valen y por eso se mantiene
+  /// el de aquí: clave → nombre del aparato que lo tiene puesto.
+  static Future<Map<String, String>> unfit() async {
+    try {
+      final raw = await driveSyncUnfit.read();
+      if (raw.isEmpty) return {};
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Apunta lo que no vale y olvida lo que ya vale. Avisa una sola vez por
+  /// ajuste.
+  Future<void> _noteUnfit(Set<String> arrived, Set<String> bad) async {
+    final noted = await unfit();
+    var changed = false, fresh = false;
+    for (final key in DeviceFit.keys) {
+      if (!arrived.contains(key)) continue;
+      if (bad.contains(key)) {
+        final from = origins[key] ?? noted[key] ?? '';
+        fresh = fresh || !noted.containsKey(key);
+        if (noted[key] != from) {
+          noted[key] = from;
+          changed = true;
+        }
+      } else if (noted.remove(key) != null) {
+        changed = true;
+      }
+    }
+    if (changed) {
+      noted.isEmpty
+          ? await driveSyncUnfit.remove()
+          : await driveSyncUnfit.write(jsonEncode(noted));
+    }
+    if (fresh) EventBus().emit(unfitEvent, null);
+  }
+
   /// Un aparato que se suma adopta los ajustes de los demás en vez de
   /// imponerles los suyos.
   @override
@@ -991,6 +1036,7 @@ class SettingsSync extends SyncCollection {
     // y tampoco pasa por un cambio de aquí, así que el otro conserva su
     // preferencia.
     final unfit = await DeviceFit.apply({...values}, current: before);
+    await _noteUnfit(values.keys.toSet(), unfit.toSet());
     unfit.forEach(values.remove);
     await UserPreferences.importSettings(values);
     // Una versión distinta de la app puede no admitir un valor: entonces no

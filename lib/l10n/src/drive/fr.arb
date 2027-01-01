@@ -189,5 +189,6 @@
   "drv_ago_min": "il y a {n} min",
   "drv_ago_h": "il y a {n} h",
   "drv_ago_days": "il y a {n} j",
-  "drv_dev_forgetting": "Suppression de l'appareil de votre Drive…"
+  "drv_dev_forgetting": "Suppression de l'appareil de votre Drive…",
+  "drv_dev_unfit": "Un réglage vidéo d'un autre appareil ne convient pas à celui-ci : il garde le sien."
 }

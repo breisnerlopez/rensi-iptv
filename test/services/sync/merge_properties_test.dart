@@ -473,9 +473,14 @@ void main() {
       for (var seed = 0; seed < 400; seed++) {
         final r = Random(seed);
         Object? any() => values[r.nextInt(values.length)](r);
+        // La mitad de los campos, válidos: así lo extremo se mezcla con
+        // registros que por lo demás pasarían.
         final raw = <String, dynamic>{
           for (final field in ['a', 'd', 'x', 'r', 'otro'])
-            if (r.nextInt(4) > 0) field: any(),
+            if (r.nextInt(4) > 0)
+              field: r.nextBool()
+                  ? (field == 'd' ? good : r.nextInt(1 << 31))
+                  : any(),
         };
         final SyncRecord? record;
         try {
@@ -495,7 +500,7 @@ void main() {
         final again = SyncRecord.tryParse(jsonDecode(jsonEncode(merged.toJson())));
         expect(again?.toJson(), merged.toJson(), reason: '$seed');
       }
-      expect(accepted, greaterThan(5), reason: 'la prueba no ejercita nada');
+      expect(accepted, greaterThan(20), reason: 'la prueba no ejercita nada');
     });
   });
 }

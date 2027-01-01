@@ -10,6 +10,12 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:clock/clock.dart';
+import 'package:provider/provider.dart';
+import 'package:rensi_iptv/controllers/locale_provider.dart';
+import 'package:rensi_iptv/controllers/theme_provider.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
+import 'package:rensi_iptv/screens/drive/received_settings.dart';
+import 'package:rensi_iptv/utils/app_themes.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
@@ -610,6 +616,66 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('la ficha de un aparato dice si un ajuste de vídeo suyo no vale '
+      'aquí', (tester) async {
+    otherTv();
+    await grant();
+    await enable(tester);
+    await driveSyncUnfit.write('{"video_decoder_mode":"Tele del cuarto"}');
+    await show(tester, DriveDevicesScreen(service: service), tvSurface);
+    await idle(tester);
+    await tester.tap(row(other));
+    await settle(tester);
+    await idle(tester);
+    expect(find.byKey(const ValueKey('drive-aparato:no-vale')), findsOneWidget);
+    expect(
+        find.text('Un ajuste de vídeo de otro aparato no vale en este: '
+            'se mantiene el de aquí.'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await finish(tester);
+  });
+
+  testWidgets('tema, color e idioma recibidos de otro aparato se ven sin '
+      'reabrir la app; el aviso de «no vale» sale como mensaje',
+      (tester) async {
+    final theme = ThemeProvider();
+    final locale = LocaleProvider();
+    late BuildContext inside;
+    await pumpDesign(
+      tester,
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: theme),
+          ChangeNotifierProvider.value(value: locale),
+        ],
+        child: Builder(builder: (context) {
+          inside = context;
+          return const SizedBox();
+        }),
+      ),
+      raw: true,
+    );
+    await idle(tester);
+    expect(theme.amoled, isFalse);
+    // Lo que deja escrito la sincronización al recibir.
+    await tester.runAsync(() => UserPreferences.importSettings({
+          'amoled_enabled': true,
+          'locale': 'fr',
+          'accent_id': AppThemes.accents.last.id,
+        }));
+    await tester.runAsync(() => ReceivedSettings.refresh(inside));
+    expect(theme.amoled, isTrue);
+    expect(theme.accent.id, AppThemes.accents.last.id);
+    expect(locale.locale, const Locale('fr'));
+
+    ReceivedSettings.warnUnfit(inside);
+    await tester.pump();
+    expect(find.textContaining('no vale en este'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await finish(tester);
+  });
+
   group('«Seguir viendo»', () {
     WatchHistory entry(DateTime at) => WatchHistory(
           playlistId: 'p',
@@ -674,6 +740,7 @@ void main() {
       loc.drv_dev_forget_body,
       loc.drv_dev_forgotten('x'),
       loc.drv_dev_forgetting,
+      loc.drv_dev_unfit,
       loc.drv_dev_privacy,
       loc.drv_dev_settings_note,
       loc.drv_dev_connect_first,

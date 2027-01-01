@@ -59,6 +59,15 @@ const driveSyncOrigins = PrefKey<String>(
   reason: 'qué recibió ESTE aparato de los demás: en otro no sería verdad',
 );
 
+/// Ajustes de vídeo de otro aparato que en este no valen (clave → aparato):
+/// JSON. Para avisar una vez y dejarlo a la vista en su ficha.
+const driveSyncUnfit = PrefKey<String>(
+  'drive_sync_unfit',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'lo que no vale en ESTE aparato: en otro no sería verdad',
+);
+
 /// Cómo fue la última sincronización y qué aparatos había: JSON.
 const driveSyncState = PrefKey<String>(
   'drive_sync_state',
@@ -91,6 +100,7 @@ final drivePrefs = PrefsFragment(
     driveDeviceName,
     driveSyncState,
     driveSyncOrigins,
+    driveSyncUnfit,
     driveSyncJournal,
   ],
   secrets: const [

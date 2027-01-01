@@ -267,7 +267,11 @@ class DriveSyncTiming {
     this.retry = const Duration(seconds: 30),
     this.retryMax = const Duration(minutes: 15),
     this.heartbeat = const Duration(hours: 1),
+    this.forgetWait = const Duration(seconds: 12),
   });
+
+  /// Cuánto espera «Olvidar este aparato» a la pasada en curso.
+  final Duration forgetWait;
 
   /// Tras abrir la app.
   final Duration start;
@@ -358,9 +362,6 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   final bool Function() _isBusy;
 
   static const kind = 'sync';
-
-  /// Cuánto espera «Olvidar este aparato» a la pasada en curso.
-  static const forgetWait = Duration(seconds: 12);
 
   /// Quien guarda algo más de un aparato (el pase de la red de casa) se
   /// apunta aquí: «Olvidar este aparato» es uno solo. Recibe su id.
@@ -558,6 +559,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     await driveSyncJournal.remove();
     await driveSyncState.remove();
     await HistoryOrigin.clear();
+    await driveSyncUnfit.remove();
     _status = const DriveSyncStatus();
   }
 
@@ -665,7 +667,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     // que un rato. Borrar un archivo ajeno no choca con ella.
     await _running
         ?.catchError((_) => false)
-        .timeout(forgetWait, onTimeout: () => false);
+        .timeout(timing.forgetWait, onTimeout: () => false);
     try {
       if ((await _device()).id == deviceId) return DriveError.forbidden;
       final grant = await auth.backupGrant();

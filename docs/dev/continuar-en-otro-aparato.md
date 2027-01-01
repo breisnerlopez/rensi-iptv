@@ -59,13 +59,55 @@ convierte (`SyncSources.current`). Una lista sin dirección conserva la anterior
 Salen del registro de preferencias, no de una lista propia (`docs/AJUSTES-ENTRE-APARATOS.md`): cruza toda clave
 que la copia lleva a cualquier aparato (`PrefScope.backup`) y que sea un valor suelto, ni familia ni cuenta.
 Hoy son 85, fijadas en `test/services/sync/synced_settings_test.dart`: una clave nueva del registro obliga a
-decidirlo. No cruzan las de `SettingsSync.notPersonal` (39, cada una con su porqué): datos atados a una lista o
+decidirlo. No cruzan las de `SettingsSync.notPersonal` (38, cada una con su porqué): datos atados a una lista o
 a un título de ese aparato, control parental, direcciones, Trakt y copia automática, y la instalación.
 
+| Clave | Por qué no cruza |
+|---|---|
+| `last_playlist` | Identificador de una lista de este aparato |
+| `source_order` | Identificadores de listas de este aparato |
+| `home_rows` | Filas que dependen de las listas de este aparato |
+| `live_hidden_channels` | Canales de una lista de este aparato |
+| `live_locked_channels` | Canales de una lista de este aparato |
+| `live_list_order` | Canales de una lista de este aparato |
+| `live_recent_channels` | Canales vistos en este aparato |
+| `epg_overrides` | Canales de una lista de este aparato |
+| `subtitle_delay_by_title` | Títulos de una lista de este aparato |
+| `skip_intro_by_series` | Series de una lista de este aparato |
+| `trakt_matches` | Títulos de una lista de este aparato |
+| `tmdb.matches` | Títulos de una lista de este aparato |
+| `tmdb.wishlist` | Mi lista viaja como colección propia |
+| `recent.searches` | Lo buscado en este aparato |
+| `discovery_dismissed` | Avisos ya vistos en este aparato |
+| `remote_hint_counts` | Avisos ya vistos en este aparato |
+| `setup_card_dismissed` | Avisos ya vistos en este aparato |
+| `update_skipped_tag` | Una versión descartada en este aparato |
+| `hidden_categories` | Control parental de este aparato |
+| `locked_categories` | Control parental de este aparato |
+| `parental_grace_min` | Control parental de este aparato |
+| `parental_scope` | Control parental de este aparato |
+| `xmltv_url` | Dirección de la guía |
+| `epg_sources` | Direcciones de la guía |
+| `user_agent_global` | Cómo se presenta este aparato al proveedor |
+| `trakt_enabled` | Trakt se vincula en cada aparato |
+| `trakt_send` | Trakt se vincula en cada aparato |
+| `trakt_sync_scrobble` | Trakt se vincula en cada aparato |
+| `trakt_sync_history` | Trakt se vincula en cada aparato |
+| `trakt_sync_progress` | Trakt se vincula en cada aparato |
+| `trakt_sync_watchlist` | Trakt se vincula en cada aparato |
+| `backup_auto` | La copia automática es de cada aparato |
+| `backup_auto_target` | La copia automática es de cada aparato |
+| `drive_backup_auto` | La copia automática es de cada aparato |
+| `update_check` | Las actualizaciones son de cada instalación |
+| `update_channel` | Las actualizaciones son de cada instalación |
+| `tv_standalone_allowed` | Permiso dado en este aparato |
+| `dvr_experimental_enabled` | Función experimental activada en este aparato |
+
 «Decodificación de vídeo» y «Salida de vídeo» cruzan, y el aparato que las recibe las valida (`DeviceFit`). Si
-aquí no valen o el aparato no sabe decir qué es, **se queda con lo suyo** (no se fuerza «Automático» ni se
-avisa): así no consta como cambio de este aparato y el otro conserva su preferencia. Es más conservador que la
-restauración de una copia, que sí pone «Automático» y avisa.
+aquí no valen o el aparato no sabe decir qué es, **se queda con lo suyo** (no se fuerza «Automático»): así no
+consta como cambio de este aparato y el otro conserva su preferencia. Avisa una vez («Un ajuste de vídeo de
+otro aparato no vale en este: se mantiene el de aquí.») y queda a la vista en la ficha de ese aparato hasta que
+el otro lo cambie (`SettingsSync.unfit`).
 
 Un aparato que se suma adopta los ajustes de los demás; no impone los suyos. Tema, color e idioma recibidos se
 ven sin reabrir la app (`ReceivedSettings`).
@@ -90,13 +132,22 @@ pausar la acorta a 2 s. Pausar en una tele → visible en otra abierta y sin rep
 una subida y una bajada, por debajo del minuto (`drive_sync_devices_test.dart`, a escala 1:20 con temporizadores
 reales; no hay reloj simulado porque la pasada escribe en disco y en la base de datos).
 
-**Cuota de Drive.** Una ronda en reposo es una consulta (`files.list`). A 45 s son 80 por hora y 1.920 al día
-por aparato que pasara las 24 h con la app a la vista sin reproducir; en un uso de 4 h diarias, unas 320. El
-límite publicado de la API de Drive es por minuto (12.000 consultas por minuto por proyecto y por usuario), no
-diario: un aparato gasta 1,3 por minuto. El tope de proyecto se alcanzaría con unos 9.000 aparatos a la vista a
-la vez; la cifra del proyecto hay que confirmarla en la consola de Google, no se ha comprobado aquí.
-En reposo una ronda cuesta **una consulta**: lo de los demás no se vuelve a bajar si no cambió y lo propio no se
-sube. Una vez por hora se actualiza una marca para que los demás vean que el aparato sigue vivo.
+**Cuota de Drive.** Cifras oficiales (https://developers.google.com/workspace/drive/api/guides/limits, leídas
+el 2027-01-01): la cuota se mide en unidades por minuto, 1.000.000 por proyecto y 325.000 por usuario y
+proyecto; «mientras no se superen las cuotas por minuto, no hay límite de peticiones al día». Una consulta
+`files.list` cuesta 100 unidades, una descarga 200 y una subida o un cambio de marcas 50.
+
+| | Peticiones | Unidades |
+|---|---|---|
+| Ronda en reposo (una `files.list`) | 1 | 100 |
+| Un aparato a la vista sin reproducir, por minuto (cada 45 s) | 1,33 | 133 |
+| Ese aparato, 24 h seguidas | 1.920 | 192.000 (sin tope diario) |
+| Pasada con un cambio propio y otro ajeno (lista + descarga + subida) | 3 | 350 |
+
+Por usuario no hay problema (325.000 por minuto contra 133 por aparato). El tope es el del proyecto, común a
+todos los usuarios de la app: 1.000.000 / 133 ≈ 7.500 aparatos con la app a la vista y sin reproducir **a la
+vez**. Al superarlo Drive responde 403 o 429 y la app reintenta con espera creciente (30 s… 15 min), sin perder
+nada. Si el uso se acercara, la palanca es `DriveSyncTiming.poll`.
 
 Lo recibido se guarda 10 s antes (`HistorySync.resumeBack`) y se recuerda de qué aparato llegó
 (`HistoryOrigin`): «Desde Salón · hace 5 min» en «Seguir viendo», hasta que se vea algo aquí.

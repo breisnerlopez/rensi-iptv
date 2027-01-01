@@ -286,6 +286,16 @@ void main() {
             auth: auth, device: () async => device, retryDelay: Duration.zero)
         .backupNow(automatic: true);
 
+    // Con categorías ocultas o bloqueadas solo sale lo que se puede
+    // clasificar: estos dos favoritos están en el catálogo, en una abierta.
+    for (final id in ['77', '78']) {
+      await env.db.customStatement(
+        'INSERT OR REPLACE INTO vod_streams (stream_id, name, stream_icon, '
+        'category_id, rating, rating5based, container_extension, '
+        "playlist_id) VALUES (?, 'Libre', '', 'abierta', '0', 0, 'mp4', 'x')",
+        [id],
+      );
+    }
     await PrefKey.writeRaw(
         await SharedPreferences.getInstance(), 'drive_sync_enabled', true);
     final sync = DriveSync(

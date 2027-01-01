@@ -97,8 +97,12 @@ const _clavesQueNoViajan = <String, String>{
   'dl_cooldowns': 'freno temporal, caduca en una hora',
   // Drive: el estado de la subida y la sincronización son de cada aparato.
   'drive_backup_state': 'última subida de este aparato',
+  'drive_device_name': 'cómo se llama ESTE aparato: dos iguales no se distinguen',
   'drive_sync_enabled': 'una copia no enciende la sincronización en otro',
   'drive_sync_journal': 'bajas aún sin sincronizar de aquí',
+  'drive_sync_origins': 'qué recibió ESTE aparato de los demás',
+  'drive_sync_state': 'cómo le fue a ESTE aparato la última vez',
+  'drive_sync_unfit': 'lo que no vale en ESTE aparato',
   // Se reconstruye solo.
   'lastSync_': 'fecha del catálogo de aquí',
   'empty_answer:': 'respuesta vacía del servidor, se aclara sola',

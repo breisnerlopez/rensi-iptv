@@ -189,5 +189,6 @@
   "drv_ago_min": "há {n} min",
   "drv_ago_h": "há {n} h",
   "drv_ago_days": "há {n} d",
-  "drv_dev_forgetting": "A retirar o aparelho do teu Drive…"
+  "drv_dev_forgetting": "A retirar o aparelho do teu Drive…",
+  "drv_dev_unfit": "Uma definição de vídeo de outro aparelho não serve neste: mantém-se a deste."
 }

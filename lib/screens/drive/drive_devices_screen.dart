@@ -14,6 +14,7 @@ import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
+import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Una línea para Ajustes y para la cabecera: apagado, al día o qué falla.
@@ -285,6 +286,20 @@ class _OtherDeviceScreen extends StatefulWidget {
 
 class _OtherDeviceScreenState extends State<_OtherDeviceScreen> {
   bool _working = false;
+  bool _unfit = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadUnfit());
+  }
+
+  /// ¿Tiene este aparato un ajuste de vídeo que aquí no vale?
+  Future<void> _loadUnfit() async {
+    final noted = await SettingsSync.unfit();
+    if (!mounted || !noted.containsValue(widget.device.name)) return;
+    setState(() => _unfit = true);
+  }
 
   Future<void> _forget() async {
     final l = context.loc;
@@ -328,6 +343,13 @@ class _OtherDeviceScreenState extends State<_OtherDeviceScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: RensiSpace.s4),
               child: Text(widget.line, style: t.bodyLarge),
+            ),
+          if (_unfit)
+            Padding(
+              padding: const EdgeInsets.only(bottom: RensiSpace.s4),
+              child: Text(l.drv_dev_unfit,
+                  key: const ValueKey('drive-aparato:no-vale'),
+                  style: t.label.copyWith(color: c.text2)),
             ),
           RensiRowGroup(children: [
             RensiListRow(

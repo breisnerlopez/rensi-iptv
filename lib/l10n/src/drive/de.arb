@@ -189,5 +189,6 @@
   "drv_ago_min": "vor {n} Min.",
   "drv_ago_h": "vor {n} Std.",
   "drv_ago_days": "vor {n} T.",
-  "drv_dev_forgetting": "Gerät wird aus deinem Drive entfernt…"
+  "drv_dev_forgetting": "Gerät wird aus deinem Drive entfernt…",
+  "drv_dev_unfit": "Eine Videoeinstellung eines anderen Geräts passt hier nicht: Dieses Gerät behält seine eigene."
 }
