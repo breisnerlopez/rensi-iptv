@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/live_reconnect.dart';
+import 'package:rensi_iptv/playback/live_audio_choice.dart';
 import 'package:rensi_iptv/playback/live_audio_rescue.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
@@ -2845,7 +2846,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         .timeout(const Duration(seconds: 1), onTimeout: () => '');
     if (!mounted || _playerDisposed) return;
     final auto = track.id == 'auto';
-    final same = auto ? _liveAudio == null : track.id == now;
+    // «Automático» que acaba en la pista que ya suena no cambia nada: reabrir
+    // serían dos segundos de negro para oír lo mismo.
+    final same = auto
+        ? _liveAudio == null || await _autoAudioId() == now
+        : track.id == now;
+    if (!mounted || _playerDisposed) return;
     _liveAudio = auto ? null : (PlayerLinks.recallKey(contentItem), track.id);
     // Reabrir partiría la grabación en curso.
     if (same || DvrService.instance.isRecording) {
@@ -2856,6 +2862,22 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     LiveEvents.instance.note('pista reabre');
     await _reopenWhenFree();
+  }
+
+  /// Ver [autoAudioTrackId]; se pregunta a mpv, que es quien elige.
+  Future<String?> _autoAudioId() async {
+    Future<String> ask(String name) => MpvProperties.read(_player, name)
+        .timeout(const Duration(seconds: 1), onTimeout: () => '');
+    final count = int.tryParse(await ask('track-list/count')) ?? 0;
+    final audio = <({String id, bool isDefault})>[];
+    for (var i = 0; i < count; i++) {
+      if (await ask('track-list/$i/type') != 'audio') continue;
+      audio.add((
+        id: await ask('track-list/$i/id'),
+        isDefault: await ask('track-list/$i/default') == 'yes',
+      ));
+    }
+    return autoAudioTrackId(audio);
   }
 
   Future<void> _silenceLive(bool off) async {

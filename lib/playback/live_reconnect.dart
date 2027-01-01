@@ -13,8 +13,12 @@ import 'package:flutter/foundation.dart';
 /// como siempre y el reproductor recarga. Un 4xx no se reintenta, y un servidor
 /// que calla sin cerrar no es un fin de archivo: eso sigue como estaba.
 abstract final class LiveReconnect {
+  // Sin `reconnect=1`: ese repone también tras un tiempo de espera agotado, y
+  // FFmpeg abre la conexión nueva con la vieja aún abierta (`http_seek_internal`):
+  // dos a la vez, que muchos proveedores rechazan. Del servidor colgado se
+  // sigue ocupando el vigilante, como siempre.
   static const standard =
-      'reconnect=1,reconnect_at_eof=1,reconnect_streamed=1,reconnect_delay_max=2';
+      'reconnect_at_eof=1,reconnect_streamed=1,reconnect_delay_max=2';
 
   static String _options = standard;
   static String get options => _options;
