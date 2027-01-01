@@ -5,10 +5,12 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:rensi_iptv/diagnostics/live_events.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/playback/live_reconnect.dart';
 
 import 'harness.dart';
 import 'live_server_support.dart';
+import 'player_e2e_support.dart';
 
 /// Un canal que emite a su ritmo y CIERRA la conexión cada [corte] segundos,
 /// como hacen muchos proveedores. La conexión siguiente sigue por donde iba.
@@ -102,6 +104,7 @@ void preparaCortes() {
     await setUpHarness();
     LiveEvents.instance.clear();
     LiveReconnect.options = LiveReconnect.standard;
+    LiveReconnect.forgetSession();
   });
   tearDown(() async {
     LiveReconnect.options = LiveReconnect.standard;
@@ -120,4 +123,95 @@ Future<Duration> ve(SeCorta d, int segundos) async {
     if (d.posicion < minima) minima = d.posicion;
   }
   return minima;
+}
+
+/// Un canal HLS: una lista de diez trozos de 6 s, sin fin, y sus trozos.
+class CanalHls extends DirectoDePrueba {
+  CanalHls(super.tester, {required this.ruta, required this.conLongitud});
+
+  /// Por dónde se pide la lista (con o sin `.m3u8`).
+  final String ruta;
+
+  /// La lista lleva `Content-Length`; si no, va a trozos.
+  final bool conLongitud;
+  final _clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
+  int listas = 0, trozos = 0;
+
+  @override
+  ContentItem contenido(String base) => liveItem('$base/$ruta', 'Canal');
+
+  @override
+  Future<void> sirve(HttpRequest r, Uint8List _) async {
+    final res = r.response;
+    try {
+      if (r.uri.path == '/${ruta.split('?').first}') {
+        listas++;
+        final lista = [
+          '#EXTM3U',
+          '#EXT-X-VERSION:3',
+          '#EXT-X-TARGETDURATION:6',
+          '#EXT-X-MEDIA-SEQUENCE:0',
+          for (var i = 0; i < 10; i++) ...['#EXTINF:6.0,', '/t$i.ts'],
+          '',
+        ].join('\n').codeUnits;
+        res.headers.contentType =
+            ContentType('application', 'vnd.apple.mpegurl');
+        if (conLongitud) {
+          res.contentLength = lista.length;
+        } else {
+          res.headers.chunkedTransferEncoding = true;
+        }
+        res.add(lista);
+        return await res.close();
+      }
+      final n = int.tryParse(
+          RegExp(r'^/t(\d+)\.ts$').firstMatch(r.uri.path)?[1] ?? '');
+      if (n == null) {
+        res.statusCode = HttpStatus.notFound;
+        return await res.close();
+      }
+      trozos++;
+      final trozo = _clip.length ~/ 10 ~/ 188 * 188;
+      final parte = Uint8List.sublistView(_clip, trozo * n, trozo * (n + 1));
+      res.headers.contentType = ContentType('video', 'mp2t');
+      res.contentLength = parte.length;
+      res.add(parte);
+      await res.close();
+    } catch (_) {}
+  }
+}
+
+/// El canal HLS abre, baja trozos y no pide la lista sin parar. [red]: la
+/// dirección parece un flujo continuo y hace falta la red de seguridad.
+void pruebaHls(String nombre,
+    {required String ruta, required bool conLongitud, bool red = false}) {
+  preparaCortes();
+  testWidgets(nombre, (t) async {
+    final d = CanalHls(t, ruta: ruta, conLongitud: conLongitud);
+    final reloj = Stopwatch()..start();
+    await d.abre();
+    await d.hasta(() => d.posicion.inSeconds >= 3, 45);
+    final abre = reloj.elapsedMilliseconds;
+    final antes = d.listas;
+    await d.hasta(() => false, 6);
+    // ignore: avoid_print
+    print('HLS ruta=$ruta longitud=$conLongitud abre_ms=$abre '
+        'listas=${d.listas} listas_en_6s=${d.listas - antes} trozos=${d.trozos}'
+        ' pos=${d.posicion.inMilliseconds}'
+        ' internas=${lineas('reconexion_interna n=').length}'
+        ' agotada=${lineas('reconexion_interna agotada').length}');
+    expect(d.posicion.inSeconds, greaterThanOrEqualTo(3));
+    expect(d.trozos, greaterThan(0));
+    expect(d.listas - antes, lessThanOrEqualTo(4));
+    expect(d.error(), isFalse);
+    if (red) {
+      expect(lineas('reconexion_interna agotada'), hasLength(1));
+    } else {
+      // (Con la lista a trozos FFmpeg apunta alguna reposición suya al
+      // refrescarla, con o sin nuestras opciones: lo que importa es el total.)
+      expect(lineas('reconexion_interna agotada'), isEmpty);
+      expect(d.listas, lessThanOrEqualTo(8));
+    }
+    await disposePlayerCleanly(t);
+  }, timeout: const Timeout(Duration(seconds: 120)));
 }

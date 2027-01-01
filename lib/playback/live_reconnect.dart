@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 /// Muchos proveedores cierran la conexión de un canal cada pocos segundos o
@@ -24,7 +26,100 @@ abstract final class LiveReconnect {
   static String _options = standard;
   static String get options => _options;
 
+  static final _plainHosts = <String>{}, _plainUrls = <String>{};
+
+  /// Las opciones con las que abrir [url]. SOLO un flujo continuo: la ruta
+  /// acaba en `.ts`. Nunca una lista HLS: para FFmpeg, acabar de leer la lista
+  /// es un fin de archivo, y con `reconnect_at_eof` la vuelve a pedir sin parar
+  /// y no llega a abrir. Lo que no se sabe qué es (sin extensión, otra) se abre
+  /// como siempre. Y como una dirección `.ts` puede acabar siendo una lista
+  /// (redirección), [LiveReconnectGuard] vigila y [givenUp] lo recuerda.
+  static String optionsFor(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.path.toLowerCase().endsWith('.ts')) return '';
+    if (_plainHosts.contains(uri.authority) || _plainUrls.contains(url)) {
+      return '';
+    }
+    return _options;
+  }
+
+  /// Reponer la conexión de [url] no trajo datos: hasta cerrar la app se abre
+  /// como siempre. [neverPlayed]: ni llegó a verse (lo que pasa con una lista),
+  /// y entonces vale para todo su servidor.
+  static void givenUp(String url, {required bool neverPlayed}) {
+    final host = Uri.tryParse(url)?.authority;
+    if (neverPlayed && host != null) _plainHosts.add(host);
+    _plainUrls.add(url);
+  }
+
+  @visibleForTesting
+  static void forgetSession() {
+    _plainHosts.clear();
+    _plainUrls.clear();
+  }
+
   /// Las pruebas miden también cómo era sin esto.
   @visibleForTesting
   static set options(String value) => _options = value;
+}
+
+/// Tope a las reconexiones internas: si FFmpeg repone la conexión y en [limit]
+/// no entra nada, avisa UNA vez para volver al reintento de siempre. Que nunca
+/// quede un bucle callado (una lista HLS pedida sin parar, un servidor que
+/// acepta y no manda).
+class LiveReconnectGuard {
+  LiveReconnectGuard({
+    required this.marker,
+    required this.onStuck,
+    this.limit = const Duration(seconds: 10),
+    this.every = const Duration(seconds: 1),
+  });
+
+  /// Algo que cambia cuando entran datos (hasta dónde llega lo descargado).
+  final Future<String> Function() marker;
+  final void Function() onStuck;
+  final Duration limit, every;
+
+  Timer? _timer;
+  String? _mark;
+  int _still = 0, _quiet = 0, _turn = 0;
+
+  /// FFmpeg acaba de reponer la conexión.
+  void reconnected() {
+    _quiet = 0;
+    if (_timer != null) return;
+    _mark = null;
+    _still = 0;
+    _timer = Timer.periodic(every, (_) => unawaited(_tick()));
+  }
+
+  Future<void> _tick() async {
+    final turn = _turn;
+    String now;
+    try {
+      now = await marker();
+    } catch (_) {
+      now = '';
+    }
+    if (turn != _turn || _timer == null) return;
+    final max = limit.inMilliseconds ~/ every.inMilliseconds;
+    if (_mark != null && now != _mark) {
+      _still = 0; // entran datos
+    } else {
+      _still++;
+    }
+    _mark = now;
+    if (_still >= max) {
+      cancel();
+      return onStuck();
+    }
+    // Hace rato que no repone nada: el canal va bien.
+    if (++_quiet > max) cancel();
+  }
+
+  void cancel() {
+    _turn++;
+    _timer?.cancel();
+    _timer = null;
+  }
 }
