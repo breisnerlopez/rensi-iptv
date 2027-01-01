@@ -105,6 +105,7 @@ Con `"type": "m3u"` bastan `url` y `name`.
 | `--es qa_surface plano` | salida de vídeo en TV (`plano`, `textura`, `auto`); **queda guardada** y vale desde el **siguiente arranque**: la ventana se crea transparente o no antes de que corra Dart |
 | `--es qa_pref 'clave=valor,…'` | preferencias; tipo deducido, `s:` fuerza texto |
 | `--es qa_pref qa_letras=false` | remedio automático de letras en blanco (de fábrica, solo en TV MediaTek); `true` o `false` lo fuerzan desde el siguiente arranque, y `s:aviso` detecta sin recrear. Logcat: `RENSI_LETRAS sanas`, `detectado`, `curado` o `sin-curar` |
+| `--es qa_pref qa_free_mb=900` | espacio libre **fingido** (MB) para el retroceso en directo: con menos de 1174 (1 GB + 150 MB) el canal guarda solo en memoria; `-1` vuelve al de verdad. Vale desde el siguiente canal abierto |
 | `--es qa_pref qa_letras_rotas=true` | cada arranque empieza con la hoja de control rota, para ver actuar el remedio; no toca lo que guarda el motor |
 | `--es qa_pref qa_letras_perder=400` | el motor pierde **de verdad** las letras que suba en los primeros 400 ms de cada arranque: faltan en pantalla. Con `0`, solo deja listo `glyphs-lose`. Logcat: `RENSI_QA_LETRAS: enganche=2` |
 | `--es qa_pref qa_motor=skia` | motor de dibujo: `skia` o `impeller` (el de fábrica); vale desde el **siguiente arranque**. Logcat: `RENSI_NATIVE: motor=…` |

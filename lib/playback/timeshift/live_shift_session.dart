@@ -9,6 +9,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/diagnostics/system_bridge.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
 import 'hole_punch.dart';
@@ -65,6 +67,13 @@ enum LiveShiftNotice {
 
 /// Espacio libre en [path], o null si no se sabe.
 Future<int?> liveShiftFreeBytes(String path) async {
+  // La app de pruebas puede fingir poco sitio; en la real esto no existe.
+  if (kRensiQa) {
+    try {
+      final mb = await qaFreeMb.read();
+      if (mb >= 0) return mb * 1024 * 1024;
+    } catch (_) {}
+  }
   if (Platform.isAndroid) {
     try {
       final free = await SystemBridge.instance.freeBytes(path);
