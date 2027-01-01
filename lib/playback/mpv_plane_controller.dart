@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart' show BoxFit;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
@@ -253,9 +254,11 @@ class MpvPlaneController {
       case 'enganchado':
         await c._onAttached(ok: args?['ok'] == true);
       case 'soltado':
+        c._note('plano soltado');
         c._attached = false;
         c._newEpoch();
       case 'plano_nuevo':
+        c._note('plano nuevo');
         await c._open();
       case 'contenedor':
         c._setWindow(args);
@@ -272,6 +275,7 @@ class MpvPlaneController {
       return;
     }
     _attached = true;
+    _note('plano enganchado');
     _newEpoch();
     final first = !_attachedOnce.isCompleted;
     if (first) _attachedOnce.complete();
@@ -291,6 +295,10 @@ class MpvPlaneController {
   /// reproduce no debe enseñarlo ni reintentar por su cuenta.
   bool absorbs(String error) =>
       !_disposed && !hasFrame.value && _isCodecError(error);
+
+  void _note(String event, [Map<String, Object?> data = const {}]) {
+    if (_isLive) LiveEvents.instance.note(event, data);
+  }
 
   void _newEpoch() {
     _epoch++;
@@ -395,7 +403,9 @@ class MpvPlaneController {
   Future<void> _applyFrameRate() async {
     final p = await _read(const ['container-fps']);
     final fps = double.tryParse(p['container-fps'] ?? '') ?? 0;
-    if (fps > 0) await _invoke('cadencia', fps);
+    if (fps <= 0) return;
+    _note('cadencia', {'fps': fps.toStringAsFixed(2)});
+    await _invoke('cadencia', fps);
   }
 
   void _keepScreenOn(bool playing) =>
@@ -578,6 +588,7 @@ class MpvPlaneController {
           ' motivo=${noPicture ? 'sin_imagen' : 'posicion'}'
           ' cache=${cache.toStringAsFixed(1)}'
           ' pos=${s.position.inMilliseconds}');
+      _note('plano reabre', {'motivo': noPicture ? 'sin_imagen' : 'posicion'});
       reopenRequests.value++;
     } else {
       _loseTitle(noPicture
@@ -610,12 +621,14 @@ class MpvPlaneController {
   void _loseTitle(PlaneFallbackReason reason) {
     debugPrint('RENSI_DEC respaldo salida=plano motivo=${reason.name}'
         ' pos=${player.state.position.inMilliseconds}');
+    _note('plano respaldo', {'motivo': reason.name});
     _requestFallback(reason);
   }
 
   void _setBlocked(bool now) {
     if (blocked.value == now) return;
     blocked.value = now;
+    _note(now ? 'plano bloqueado' : 'plano desbloqueado');
     debugPrint(now
         ? 'RENSI_DEC bloqueado salida=plano motivo=mpv_mudo'
             ' pos=${player.state.position.inMilliseconds}'

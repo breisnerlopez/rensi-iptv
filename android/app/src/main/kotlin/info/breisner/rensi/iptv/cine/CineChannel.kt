@@ -62,6 +62,15 @@ class CineChannel(private val actividad: Activity, mensajero: BinaryMessenger) :
             "sesion" -> result.success(sesionDeAudio())
             "noche" -> result.success(ponNoche(call.arguments == true))
             "modos" -> result.success(modos())
+            "modo_activo" -> result.success(
+                pantalla()?.mode?.let {
+                    "${it.modeId} ${it.physicalWidth}x${it.physicalHeight} hz=${"%.2f".format(java.util.Locale.US, it.refreshRate)}"
+                },
+            )
+            "anota" -> {
+                Log.i(call.argument<String>("etiqueta") ?: "RENSI_LIVE", call.argument<String>("linea") ?: "")
+                result.success(true)
+            }
             "pon_modo" -> {
                 ponModo((call.arguments as? Number)?.toInt() ?: 0)
                 result.success(null)
