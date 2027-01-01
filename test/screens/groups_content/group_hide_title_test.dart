@@ -84,7 +84,8 @@ void main() {
 
       expect(ana.service.hidden, hasLength(1));
       expect(find.text('«Solo de Ana» ya no se comparte'), findsOneWidget);
-      expect(find.text('Deshacer'), findsOneWidget);
+      // El aviso lleva «Deshacer» al tacto; en la TV no tiene botones.
+      expect(find.text('Deshacer'), tv ? findsNothing : findsOneWidget);
       // Ya no está en mi actividad; en su sitio, cuántos no comparto.
       expect(find.text('Solo de Ana'), findsNothing);
       expect(find.text('No compartes 1 título'), findsOneWidget);
@@ -95,9 +96,15 @@ void main() {
       });
       expect(seenByBeto(), hasLength(1));
 
-      // Deshacer desde el aviso.
-      await tester.tap(find.text('Deshacer'));
-      await wait(tester);
+      if (tv) {
+        // En la TV se recupera desde la fila de lo que no comparto.
+        expect(find.textContaining('todos a la vez'), findsOneWidget);
+        await tap(tester, 'f:grp:act:ocultos');
+        await tap(tester, 'f:dialogo:1');
+      } else {
+        await tester.tap(find.text('Deshacer'));
+        await wait(tester);
+      }
       expect(ana.service.hidden, isEmpty);
       expect(find.text('Solo de Ana'), findsOneWidget);
       expect(find.byKey(const ValueKey('f:grp:act:ocultos')), findsNothing);

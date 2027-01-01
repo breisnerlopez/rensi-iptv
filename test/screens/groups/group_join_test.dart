@@ -199,7 +199,7 @@ void main() {
       await beto.service.join(code: code, nick: 'Beto');
       await ana.device.use();
       await ana.service.sync(full: true);
-      await ana.service.expel(beto.service.membership!.memberId);
+      await ana.service.expel(beto.service.membership!.person);
       final again = (await ana.service.invite()).code;
       await beto.device.use();
       await beto.service.sync(full: true);

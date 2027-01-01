@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/screens/groups/group_sensitive.dart';
 import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
@@ -92,6 +93,8 @@ class _GroupDeviceScreenState extends State<GroupDeviceScreen> {
       final now = _s.devicesOf(me);
       final added = now.where((d) => !_devices.contains(d.id)).firstOrNull;
       if (added != null) {
+        // Una sola vez, aunque el servicio avise varias.
+        _invite = null;
         final l = context.loc;
         final text = l.grupos_device_joined(added.name);
         RensiToast.show(context, text, icon: RensiIcons.check);
@@ -223,9 +226,12 @@ class _GroupDeviceScreenState extends State<GroupDeviceScreen> {
         if (!tv) ...[const SizedBox(height: RensiSpace.s4), done],
       ]);
     }
-    return PopScope(
-      canPop: !_busy,
-      child: GroupPage(title: l.grupos_device_add, child: body),
+    // El código es una llave de mi sitio: solo en este aparato.
+    return GroupSensitiveScope(
+      child: PopScope(
+        canPop: !_busy,
+        child: GroupPage(title: l.grupos_device_add, child: body),
+      ),
     );
   }
 }

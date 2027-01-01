@@ -106,7 +106,7 @@ void main() {
       await world.together(ana, [beto]);
       await ana.device.use();
       await show(tester, home(ana), tvSurface);
-      final betoId = beto.service.membership!.memberId;
+      final betoId = beto.service.membership!.person;
       await downTo(tester, 'f:grupo:miembro:$betoId');
       await key(tester, ok);
       expect(find.text('Actividad de Beto'), findsOneWidget);
@@ -211,7 +211,7 @@ void main() {
         await show(tester, home(ana), surface);
         expect(find.text('Casa'), findsOneWidget);
         expect(section('Personas: 3 de 8'), findsOneWidget);
-        expect(find.text('Tú · Creó el grupo'), findsOneWidget);
+        expect(find.textContaining('Tú · Lleva el grupo'), findsOneWidget);
         expect(find.text('TV de Beto'), findsOneWidget);
         expect(find.text('TV de Caro'), findsOneWidget);
         final rows = [
@@ -235,7 +235,7 @@ void main() {
         final anaId = beto.service.members.firstWhere((m) => !m.isMe).id;
         await tapKey(tester, 'f:grupo:miembro:$anaId');
         expect(find.text('Quitar del grupo'), findsNothing);
-        expect(find.textContaining('Solo quien creó el grupo puede quitar'),
+        expect(find.textContaining('Solo quien lleva el grupo puede quitar'),
             findsOneWidget);
         if (tv) expect(focused(), 'f:grupo-miembro:actividad');
         // Las acciones, una debajo de otra y a todo lo ancho.
@@ -257,7 +257,7 @@ void main() {
         await world.together(ana, [beto, caro]);
         await ana.device.use();
         await show(tester, home(ana), surface);
-        final betoId = beto.service.membership!.memberId;
+        final betoId = beto.service.membership!.person;
         await tapKey(tester, 'f:grupo:miembro:$betoId');
         if (tv) expect(focused(), 'f:grupo-miembro:actividad');
         await tester.tap(find.text('Quitar del grupo'));
@@ -282,7 +282,8 @@ void main() {
         expect(ana.service.members.length, 2);
         expect(section('Personas: 2 de 8'), findsOneWidget);
         expect(find.text('Beto ya no está en el grupo'), findsOneWidget);
-        expect(world.server.banned.values.single, contains(betoId));
+        // El veto es al aparato: el de Beto no vuelve a entrar.
+        expect(world.server.banned.values.single, hasLength(1));
         if (tv) expect(hasLiveFocus(), isTrue);
         await finish(tester);
       });
@@ -292,7 +293,7 @@ void main() {
         await ana.device.use();
         await show(tester, home(ana), surface);
         ana.net.fail = GroupError.offline;
-        final betoId = beto.service.membership!.memberId;
+        final betoId = beto.service.membership!.person;
         await tapKey(tester, 'f:grupo:miembro:$betoId');
         await tester.tap(find.text('Quitar del grupo'));
         await settle(tester);
@@ -354,7 +355,7 @@ void main() {
       testWidgets('a quien quitaron se le dice al abrir', (tester) async {
         await world.together(ana, [beto]);
         await ana.device.use();
-        await ana.service.expel(beto.service.membership!.memberId);
+        await ana.service.expel(beto.service.membership!.person);
         await beto.device.use();
         await show(tester, home(beto), surface);
         expect(find.text('Ya no estás en este grupo.'), findsOneWidget);
@@ -509,7 +510,7 @@ void main() {
           surface,
         );
         await tapKey(tester, 'f:grupo:lista');
-        final betoId = beto.service.membership!.memberId;
+        final betoId = beto.service.membership!.person;
         await tapKey(tester, 'f:grupo:miembro:$betoId');
         await tester.tap(find.text('Actividad de Beto'));
         await settle(tester);
@@ -530,12 +531,12 @@ void main() {
         seen.add(focused() ?? '?');
         await key(tester, down);
       }
-      final betoId = beto.service.membership!.memberId;
+      final betoId = beto.service.membership!.person;
       expect(
           seen,
           containsAllInOrder([
             'f:grupo:invitar',
-            'f:grupo:miembro:${ana.service.membership!.memberId}',
+            'f:grupo:miembro:${ana.service.membership!.person}',
             'f:grupo:apodo',
             'f:grupo:pausar',
             'f:grupo:privacidad',
@@ -553,12 +554,14 @@ void main() {
       await world.together(ana, [beto]);
       await ana.device.use();
       await show(tester, home(ana), tvSurface);
-      final betoId = beto.service.membership!.memberId;
+      final betoId = beto.service.membership!.person;
       while (focused() != 'f:grupo:miembro:$betoId') {
         await key(tester, down);
       }
       await key(tester, ok); // ficha: foco en «Actividad de Beto»
       expect(focused(), 'f:grupo-miembro:actividad');
+      await key(tester, down);
+      expect(focused(), 'f:grupo-miembro:traspasar');
       await key(tester, down);
       expect(focused(), 'f:grupo-miembro:quitar');
       await key(tester, down);
@@ -570,6 +573,7 @@ void main() {
       await back(tester);
       expect(focused(), 'f:grupo:miembro:$betoId');
       await key(tester, ok);
+      await key(tester, down);
       await key(tester, down);
       expect(focused(), 'f:grupo-miembro:quitar');
       await key(tester, ok); // confirmación: foco en «Cancelar»

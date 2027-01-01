@@ -9,6 +9,7 @@ import 'package:rensi_iptv/screens/groups/group_device_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_fields.dart';
 import 'package:rensi_iptv/screens/groups/group_invite_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_join_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_sensitive.dart';
 import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/screens/groups_content/group_activity_screen.dart';
 import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
@@ -309,7 +310,11 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     groupAnnounce(context, text);
   }
 
-  Future<void> _expel(GroupMember member) async {
+  Future<void> _expel(GroupMember member) =>
+      // La confirmación, solo en este aparato.
+      GroupSensitive.during(() => _expelConfirmed(member));
+
+  Future<void> _expelConfirmed(GroupMember member) async {
     final l = context.loc;
     final name = _nameOf(l, member);
     final ok = await showRensiDialog<bool>(
@@ -333,7 +338,8 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
 
   Future<void> _leave() async {
     final l = context.loc;
-    final name = _s.membership?.name ?? '';
+    final group = _s.membership?.name ?? '';
+    final name = group.isEmpty ? l.grupos_title : group;
     final ok = await showRensiDialog<bool>(
       context,
       title: l.grupos_leave_title,
@@ -352,7 +358,11 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
         done: l.grupos_left_done(name), task: GroupTask.leave);
   }
 
-  Future<void> _delete() async {
+  Future<void> _delete() =>
+      // La confirmación, solo en este aparato.
+      GroupSensitive.during(() => _deleteConfirmed());
+
+  Future<void> _deleteConfirmed() async {
     final l = context.loc;
     final others = _s.members.length - 1;
     final ok = await showRensiDialog<bool>(
@@ -379,7 +389,11 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
   }
 
   /// Quita un aparato que ya no se usa. No es una expulsión.
-  Future<void> _removeDevice(GroupMember member, GroupMemberDevice d) async {
+  Future<void> _removeDevice(GroupMember member, GroupMemberDevice d) =>
+      // La confirmación, solo en este aparato.
+      GroupSensitive.during(() => _removeDeviceConfirmed(member, d));
+
+  Future<void> _removeDeviceConfirmed(GroupMember member, GroupMemberDevice d) async {
     final l = context.loc;
     final ok = await showRensiDialog<bool>(
       context,
@@ -402,7 +416,11 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
   }
 
   /// Pasa el grupo a otra persona, o a otro aparato mío ([device]).
-  Future<void> _transfer(GroupMember member, {String? device}) async {
+  Future<void> _transfer(GroupMember member, {String? device}) =>
+      // La confirmación, solo en este aparato.
+      GroupSensitive.during(() => _transferConfirmed(member, device: device));
+
+  Future<void> _transferConfirmed(GroupMember member, {String? device}) async {
     final l = context.loc;
     final name = _nameOf(l, member);
     final ok = await showRensiDialog<bool>(

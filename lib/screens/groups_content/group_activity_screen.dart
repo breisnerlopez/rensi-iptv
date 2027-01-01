@@ -726,7 +726,7 @@ class _GroupMemberActivityScreenState
       context,
       loc.grupos_hide_done(title),
       icon: RensiIcons.lock,
-      actionLabel: loc.grupos_hide_undo,
+      actionLabel: loc.grp_undo,
       onAction: () => unawaited(_service.setHidden(a.key, false)),
     );
   }

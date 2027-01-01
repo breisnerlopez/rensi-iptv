@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/screens/groups/group_device_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_home_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_sensitive.dart';
 import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
@@ -83,6 +84,7 @@ void main() {
 
         expect(find.byType(GroupDeviceScreen), findsNothing);
         expect(find.text('«Móvil de Ana» ya está en el grupo'), findsOneWidget);
+        expect(find.byType(GroupHomeScreen), findsOneWidget);
         // Sigue habiendo dos personas, y Ana tiene dos aparatos.
         expect(ana.service.members, hasLength(2));
         expect(movil.service.membership!.nick, 'Ana');
@@ -250,6 +252,46 @@ void main() {
     await key(tester, ok);
     expect(ana.service.membership!.isOwner, isFalse);
     expect(hasLiveFocus(), isTrue);
+    await finish(tester);
+  });
+
+  testWidgets('el código de aparato y las confirmaciones delicadas se marcan '
+      '«solo en este aparato» mientras están en pantalla', (tester) async {
+    final log = <String>[];
+    GroupSensitive.onEnter = () => log.add('entra');
+    GroupSensitive.onLeave = () => log.add('sale');
+    addTearDown(GroupSensitive.reset);
+    await world.together(ana, [beto]);
+    await ana.device.use();
+    await show(tester, home(ana), phoneSurface);
+    expect(GroupSensitive.open, 0);
+
+    await tapKey(tester, 'f:grupo:aparato');
+    expect(find.byType(GroupCodeView), findsOneWidget);
+    expect(GroupSensitive.open, 1);
+    await back(tester);
+    expect(GroupSensitive.open, 0);
+    expect(log, ['entra', 'sale']);
+
+    final betoId = ana.service.members.firstWhere((m) => !m.isMe).id;
+    for (final (row, confirm) in [
+      ('f:grupo-miembro:traspasar', '¿Traspasar el grupo a Beto?'),
+      ('f:grupo-miembro:quitar', '¿Quitar a Beto del grupo?'),
+    ]) {
+      await tapKey(tester, 'f:grupo:miembro:$betoId');
+      expect(GroupSensitive.open, 0, reason: 'la ficha no es delicada');
+      await tapKey(tester, row);
+      expect(find.text(confirm), findsOneWidget);
+      expect(GroupSensitive.open, 1, reason: confirm);
+      await tapKey(tester, 'f:dialogo:0');
+      expect(GroupSensitive.open, 0, reason: confirm);
+    }
+    await tapKey(tester, 'f:grupo:borrar');
+    expect(find.text('¿Borrar el grupo para todos?'), findsOneWidget);
+    expect(GroupSensitive.open, 1);
+    await tapKey(tester, 'f:dialogo:0');
+    expect(GroupSensitive.open, 0);
+    expect(log, hasLength(8));
     await finish(tester);
   });
 

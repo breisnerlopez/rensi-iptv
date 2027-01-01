@@ -77,6 +77,9 @@ class FlakyBackend extends GroupBackend {
   @override
   Future<void> claim(String g) async => _go(() => inner.claim(g));
   @override
+  Future<void> setMeta(String groupId, Uint8List meta) async =>
+      _go(() => inner.setMeta(groupId, meta));
+  @override
   Future<GroupInfo> group(String g) async => _go(() => inner.group(g));
   @override
   Future<void> putInvite(GroupInvite i) async => _go(() => inner.putInvite(i));
