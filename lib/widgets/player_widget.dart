@@ -4901,6 +4901,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             !_held &&
             !_errorHandler.hasPending &&
             _lossTries == 0 &&
+            _vodResume == null &&
             !_showPausePanel) {
           setState(() => _showPausePanel = true);
         }

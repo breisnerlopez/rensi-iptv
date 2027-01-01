@@ -3,8 +3,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:rensi_iptv/models/content_type.dart' as app;
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/utils/app_themes.dart';
 
 import 'live_server_support.dart';
 
@@ -45,6 +47,10 @@ class PeliculaDePrueba extends DirectoDePrueba {
   /// A la app, que pregunta el código, no se le contesta.
   bool callaALaApp = false;
   int preguntas = 0;
+
+  // El panel de pausa de un episodio usa los colores de la app.
+  @override
+  ThemeData? get tema => episodios == 0 ? null : AppThemes.darkTheme;
 
   @override
   ContentItem contenido(String base) => episodios == 0
