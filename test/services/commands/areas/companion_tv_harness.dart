@@ -42,6 +42,9 @@ class TvDevice {
       ..registerAll(app.commands)
       ..registerAll(eventCommands(registry.events))
       ..registerAll(extra);
+    for (final topic in HubTopic.all) {
+      registry.events.define(topic, (c) => app.switchOn);
+    }
     _maxPerSecond = maxCallsPerSecond;
     _maxPerMinute = maxCallsPerMinute;
   }

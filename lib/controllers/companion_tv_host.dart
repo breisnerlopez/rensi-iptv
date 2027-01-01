@@ -42,9 +42,10 @@ bool _areaAdded = false;
 StreamSubscription<void>? _textChanges;
 Timer? _textDebounce;
 
-/// Apunta las órdenes del compañero en el receptor de la TV. Se llama UNA vez
-/// al arrancar la app, antes de `CastReceiverRuntime.instance.ensureStarted()`;
-/// el receptor las instala en cada arranque suyo.
+/// Engancha el compañero al receptor de la TV. Se llama UNA vez al arrancar
+/// la app (repetirlo no hace nada): apunta el área de órdenes y, antes de cada
+/// arranque del receptor ([CastReceiverRuntime.beforeStart]), declara quién
+/// puede escuchar sus avisos.
 ///
 /// También empieza a avisar a los móviles suscritos de qué campo de texto
 /// tiene el foco (tema `text`).
@@ -56,7 +57,20 @@ void registerCompanionArea() {
     () => appCompanionCommands(
         enabled: () => CastReceiverRuntime.instance.companionOn),
   ));
+  CastReceiverRuntime.beforeStart.add((runtime) => defineCompanionTopics(
+      AppCommands.instance.events,
+      enabled: () => runtime.companionOn));
   publishTextChanges();
+}
+
+/// Quién escucha los avisos del compañero (el campo con foco y la pantalla):
+/// quien puede manejar, y solo con «Conectar el móvil» encendido. Se mira al
+/// suscribirse y en cada envío.
+void defineCompanionTopics(HubEvents events, {required bool Function() enabled}) {
+  bool rule(CommandContext c) => enabled() && c.can(companionPermission);
+  events
+    ..define(HubTopic.text, rule)
+    ..define(HubTopic.state, rule);
 }
 
 /// Avisa del campo enfocado cada vez que cambia (otro campo, o lo escrito con
