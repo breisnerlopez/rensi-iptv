@@ -416,6 +416,21 @@ void main() {
       await closePlayer(tester);
     });
 
+    testWidgets('con las opciones abiertas, rebobinar no es de esta capa ni '
+        'mueve el retroceso', (tester) async {
+      await openPlayer(tester, isLive: true, shift: saved(behind: 120));
+      await tester.tapKey(RemoteKeys.ok);
+      expect(c.layer, TvPlayerLayer.options);
+      final rewind = RemoteButton.of(RemoteKeys.rewind);
+      expect(rewind.down(), isFalse, reason: 'no se consume sin hacer nada');
+      rewind.up();
+      await tester.pump(const Duration(seconds: 2));
+      expect(c.isShifting, isFalse);
+      expect(shifts(), isEmpty);
+      expect(c.layer, TvPlayerLayer.options);
+      await closePlayer(tester);
+    });
+
     testWidgets('sin retroceso, rebobinar en directo no hace nada',
         (tester) async {
       await openPlayer(tester, isLive: true);

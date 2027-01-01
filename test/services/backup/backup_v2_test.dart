@@ -316,7 +316,8 @@ void main() {
       DeviceModel.override = 'Pixel 9';
       final report = await BackupService.importBackupBytes(fromTv);
       expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
-      expect(await UserPreferences.getVolume(), 30);
+      expect(await UserPreferences.getVolume(), 100,
+          reason: 'el volumen es de cada aparato');
       expect(report.waitingForModels, ['Hisense 65']);
       expect(await recordingsLocation.read(), '');
       await UserPreferences.setVideoDecoder('software');

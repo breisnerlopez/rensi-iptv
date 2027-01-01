@@ -256,7 +256,6 @@ void main() {
         'nombre en la red, de cada aparato', () {
       // docs/AJUSTES-ENTRE-APARATOS.md
       for (final name in [
-        'volume',
         'video_surface',
         'afr_mode',
         'afr_scope',
@@ -267,7 +266,13 @@ void main() {
         expect(PrefsRegistry.find(name)?.scope, PrefScope.backup,
             reason: name);
       }
-      for (final name in ['dl_location', 'rec_location', 'cast_tv_name']) {
+      for (final name in [
+        'dl_location',
+        'rec_location',
+        'cast_tv_name',
+        'volume',
+        'audio_delay_ms.',
+      ]) {
         expect(PrefsRegistry.find(name)?.scope, PrefScope.backupPerModel,
             reason: name);
       }

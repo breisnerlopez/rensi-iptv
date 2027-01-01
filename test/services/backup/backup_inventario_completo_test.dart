@@ -7,6 +7,7 @@
 //
 // Un ajuste nuevo que no viaje ROMPE este archivo hasta que alguien lo apunte
 // en la lista de excepciones de abajo con su motivo.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -148,12 +149,18 @@ const _deCadaAparato = <String, String>{
   'rec_location': 'ruta del almacenamiento de ese aparato',
   'dl_location': 'unidad conectada a ese aparato',
   'cast_tv_name': 'nombre de ese aparato en la red',
+  'volume': 'el aparato no tiene otro control para subirlo: un 0 ajeno lo '
+      'dejaría mudo',
+  'audio_delay_ms.': 'medida con las salidas de ese aparato, que se llaman '
+      'igual en todos (altavoces, ARC, HDMI)',
 };
+
+/// [name] (con su sufijo, si es de una familia) es de los de arriba.
+bool _esDeAparato(String name) => _deCadaAparato.keys.any(name.startsWith);
 
 /// Hasta la 2.24.2 viajaban «por modelo». Son ajustes de la aplicación: hoy
 /// se aplican en cualquier aparato (`docs/AJUSTES-ENTRE-APARATOS.md`).
 const _antesPorModelo = [
-  'volume',
   'video_decoder_mode',
   'video_surface',
   'interlaced_copy',
@@ -163,7 +170,6 @@ const _antesPorModelo = [
   'audio_passthrough',
   'audio_night_mode',
   'audio_dialogue_boost',
-  'audio_delay_ms.',
   'live_shift_level',
   'launch_on_boot',
   'cast_receive',
@@ -570,6 +576,9 @@ void main() {
       // escribe (solo la orden de pruebas), así que no hay nada que copiar.
       // Cuando pase a ser interruptor de Ajustes tiene que declararse: lo
       // exige `test/repositories/backup_coverage_test.dart`.
+      // Lo mismo `live_relay_silence_ms`, que solo leen las compilaciones de
+      // pruebas. Ninguna de las dos se escribe desde la app.
+      expect(PrefsRegistry.find('live_relay_silence_ms'), isNull);
       expect(
         PrefsRegistry.find('live_relay'),
         isNull,
@@ -718,7 +727,8 @@ void main() {
         'otro: queda guardado y vuelve al suyo', () async {
       DeviceModel.override = 'Marca TV-65';
       final escrito = await rellenar(solo: deAparato);
-      expect(escrito.keys.toSet(), _deCadaAparato.keys.toSet());
+      expect(escrito.keys.where((k) => !_esDeAparato(k)), isEmpty);
+      expect(escrito, hasLength(_deCadaAparato.length));
       final deLa65 = await BackupService.exportBackupBytes();
 
       await env.wipe();
@@ -755,6 +765,74 @@ void main() {
       await BackupService.importBackupBytes(delTelefono,
           strategy: BackupMergeStrategy.replace);
       await comprobar(propios, donde: 'los de esta TV');
+    });
+
+    test('el volumen es de cada aparato, y un 0 no se restaura ni en el '
+        'suyo', () async {
+      // Lo único que mueve el volumen de la app es el deslizador del envío:
+      // con un 0 restaurado la TV quedaría muda sin forma de subirlo.
+      DeviceModel.override = 'Marca TV-65';
+      await UserPreferences.setVolume(35);
+      final con35 = await BackupService.exportBackupBytes();
+      await UserPreferences.setVolume(0);
+      final con0 = await BackupService.exportBackupBytes();
+
+      await env.wipe();
+      DeviceModel.override = 'Marca TV-55';
+      await BackupService.importBackupBytes(con35);
+      expect(await UserPreferences.getVolume(), 100, reason: 'otro aparato');
+      await BackupService.importBackupBytes(con0);
+      expect(await UserPreferences.getVolume(), 100);
+
+      for (final strategy in BackupMergeStrategy.values) {
+        await env.wipe();
+        DeviceModel.override = 'Marca TV-65';
+        await BackupService.importBackupBytes(con35, strategy: strategy);
+        expect(await UserPreferences.getVolume(), 35, reason: strategy.name);
+        await BackupService.importBackupBytes(con0, strategy: strategy);
+        expect(await UserPreferences.getVolume(), isNot(0),
+            reason: 'un 0 no entra (${strategy.name})');
+      }
+    });
+
+    test('el retraso del sonido no pasa a los altavoces de otro aparato',
+        () async {
+      DeviceModel.override = 'Marca TV-65';
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('audio_delay_ms.speaker', 120);
+      await prefs.setInt('audio_delay_ms.arc', -80);
+      final bytes = await BackupService.exportBackupBytes();
+      await env.wipe();
+      DeviceModel.override = 'Marca TV-55';
+      await BackupService.importBackupBytes(bytes);
+      final other = await SharedPreferences.getInstance();
+      expect(other.getKeys().where((k) => k.startsWith('audio_delay_ms.')),
+          isEmpty);
+      final back = await BackupService.exportBackupBytes();
+      await env.wipe();
+      DeviceModel.override = 'Marca TV-65';
+      await BackupService.importBackupBytes(back);
+      final own = await SharedPreferences.getInstance();
+      expect(own.getInt('audio_delay_ms.speaker'), 120);
+      expect(own.getInt('audio_delay_ms.arc'), -80);
+    });
+
+    test('la copia escribe también en la sección por modelo lo que una app '
+        'antigua busca allí', () async {
+      DeviceModel.override = 'Marca TV-65';
+      final escrito = await rellenar(solo: deLaApp);
+      final made =
+          await BackupCodec.decode(await BackupService.exportBackupBytes());
+      final own = (made.payload['deviceSettings']
+          as Map<String, dynamic>)['Marca TV-65'] as Map<String, dynamic>;
+      expect(own.keys.toSet(), DeviceFit.formerlyPerModel);
+      expect(DeviceFit.formerlyPerModel, _antesPorModelo.toSet());
+      for (final name in DeviceFit.formerlyPerModel) {
+        expect(own[name], escrito[name], reason: name);
+        expect((made.payload['settings'] as Map<String, dynamic>)[name],
+            escrito[name],
+            reason: name);
+      }
     });
 
     group('vídeo forzado a mano en otro aparato', () {
@@ -873,6 +951,27 @@ void main() {
         expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
       });
 
+      for (final (caso, facts) in <(String, Future<DeviceVideoFacts?> Function())>[
+        ('no contesta', () async => null),
+        ('falla', () async => throw StateError('sin canal')),
+        ('tarda', () => Completer<DeviceVideoFacts?>().future),
+      ]) {
+        test('si el aparato $caso al preguntarle qué es, no se fuerza nada: '
+            '«Automático» con aviso', () async {
+          final bytes = await copiaDe('Pixel 9',
+              decoder: 'hw_direct', surface: 'textura');
+          DeviceModel.override = 'TV muda';
+          DeviceFit.expectsFacts = () => true;
+          DeviceFit.facts = facts;
+          final report = await BackupService.importBackupBytes(bytes);
+          expect(await UserPreferences.getVideoDecoder(), 'auto');
+          expect(await UserPreferences.getVideoSurface(), 'auto');
+          expect(report.adjustedForDevice,
+              ['video_decoder_mode', 'video_surface']);
+          expect(await UserPreferences.getLocale(), 'fr');
+        }, timeout: const Timeout(Duration(seconds: 30)));
+      }
+
       test('sin datos del aparato solo se rechaza lo que no se conoce', () {
         expect(
             DeviceFit.unsuitable(
@@ -924,29 +1023,28 @@ void main() {
       DeviceModel.override = 'Marca TV-55';
       final report = await BackupService.importBackupBytes(bytes);
       final deApp = {...viejos}
-        ..removeWhere((name, _) => _deCadaAparato.containsKey(name));
+        ..removeWhere((name, _) => _esDeAparato(name));
       expect(deApp, hasLength(_antesPorModelo.length));
       await comprobar(deApp, donde: 'copia antigua de la 65 en la 55');
       final prefs = await SharedPreferences.getInstance();
-      for (final name in _deCadaAparato.keys) {
-        expect(prefs.containsKey(name), isFalse, reason: name);
-      }
+      expect(prefs.getKeys().where(_esDeAparato), isEmpty);
       expect(report.ignoredKeys, isEmpty);
       expect(report.invalidItems, 0);
       // Para la 65 solo queda guardado lo que es de ella; lo demás, ya
       // aplicado, no vuelve como valor viejo en las copias siguientes.
       expect(BackupCollector.otherModels(prefs), {
         'Marca TV-65': {
-          for (final name in _deCadaAparato.keys) name: viejos[name],
+          for (final e in viejos.entries)
+            if (_esDeAparato(e.key)) e.key: e.value,
         },
       });
-      await prefs.remove('volume');
+      await prefs.remove('tv_overscan');
       final nueva = await BackupService.exportBackupBytes();
       await env.wipe();
       DeviceModel.override = 'Marca TV-65';
       await BackupService.importBackupBytes(nueva);
-      expect(await UserPreferences.getVolume(), 100,
-          reason: 'el volumen de la copia antigua no resucita');
+      expect((await SharedPreferences.getInstance()).get('tv_overscan'), isNull,
+          reason: 'el margen de la copia antigua no resucita');
     });
 
     test('hecha en este modelo: entra entera, con lo del aparato', () async {
@@ -965,15 +1063,19 @@ void main() {
       final bytes = await v2({
         'settings': <String, Object>{},
         'deviceSettings': {
-          'Pixel 9': {'volume': 10, 'afr_mode': 'always', 'tv_overscan': 2},
-          'Marca TV-55': {'volume': 55},
-          'Tercero': {'volume': 33, 'audio_night_mode': true},
+          'Pixel 9': {
+            'live_shift_level': 2,
+            'afr_mode': 'always',
+            'tv_overscan': 2,
+          },
+          'Marca TV-55': {'live_shift_level': 3},
+          'Tercero': {'live_shift_level': 0, 'audio_night_mode': true},
         },
       }, model: 'Pixel 9', appVersion: '2.24.2+1082');
       DeviceModel.override = 'Marca TV-55';
       await BackupService.importBackupBytes(bytes);
-      expect(await UserPreferences.getVolume(), 55);
       final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('live_shift_level'), 3);
       expect(prefs.getString('afr_mode'), 'always');
       expect(prefs.getDouble('tv_overscan'), 2);
       expect(prefs.containsKey('audio_night_mode'), isFalse);
@@ -982,14 +1084,15 @@ void main() {
     test('lo que la copia ya trae entre los generales manda sobre lo '
         'etiquetado', () async {
       final bytes = await v2({
-        'settings': {'volume': 70},
+        'settings': {'live_shift_level': 3},
         'deviceSettings': {
-          'Marca TV-65': {'volume': 10, 'afr_mode': 'always'},
+          'Marca TV-65': {'live_shift_level': 0, 'afr_mode': 'always'},
         },
       }, model: 'Marca TV-65');
       DeviceModel.override = 'Marca TV-55';
       await BackupService.importBackupBytes(bytes);
-      expect(await UserPreferences.getVolume(), 70);
+      expect((await SharedPreferences.getInstance()).getInt('live_shift_level'),
+          3);
       expect((await SharedPreferences.getInstance()).getString('afr_mode'),
           'always');
     });
@@ -999,14 +1102,15 @@ void main() {
       final bytes = await v2({
         'settings': {'locale': 'fr'},
         'deviceSettings': {
-          'Pixel 9': {'video_decoder_mode': 'hw_copy', 'volume': 20},
+          'Pixel 9': {'video_decoder_mode': 'hw_copy', 'tv_overscan': 3},
         },
       }, model: 'Pixel 9', appVersion: '2.24.2+1082');
       DeviceModel.override = 'TV sin datos';
       DeviceFit.facts = () async => _tvDesconocida;
       final report = await BackupService.importBackupBytes(bytes);
       expect(await UserPreferences.getVideoDecoder(), 'auto');
-      expect(await UserPreferences.getVolume(), 20);
+      expect((await SharedPreferences.getInstance()).getDouble('tv_overscan'),
+          3);
       expect(report.adjustedForDevice, ['video_decoder_mode']);
     });
 
@@ -1024,7 +1128,7 @@ void main() {
       await BackupService.importBackupBytes(bytes,
           strategy: BackupMergeStrategy.replace);
       await comprobar({...viejos}
-        ..removeWhere((name, _) => _deCadaAparato.containsKey(name)));
+        ..removeWhere((name, _) => _esDeAparato(name)));
     });
   });
 

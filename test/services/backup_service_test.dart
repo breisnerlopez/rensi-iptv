@@ -68,8 +68,8 @@ void main() {
       expect(playlists.single['username'], 'user');
       expect(playlists.single['password'], 'pass');
       expect(settings['last_playlist'], 'playlist-1');
-      expect(settings['volume'], 75.5,
-          reason: 'es un ajuste de la aplicación: va con los demás');
+      expect(settings, isNot(contains('volume')),
+          reason: 'va aparte, con el modelo del aparato');
       expect(settings['background_play'], isFalse);
     });
 

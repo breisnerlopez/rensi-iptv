@@ -17,8 +17,8 @@ La pregunta es **de quién es el dato**, no en qué archivo está:
 
 | El dato es… | `scope` | Ejemplos |
 |---|---|---|
-| Una elección del usuario: vale en cualquier aparato, también las de vídeo, sonido y pantalla | `backup` (por defecto) | idioma, favoritos, sesión de Trakt, `video_decoder_mode`, `volume`, `tv_overscan` |
-| Algo que es físicamente de ese aparato: una ruta de su almacenamiento, su nombre en la red | `backupPerModel` | `rec_location`, `dl_location`, `cast_tv_name` |
+| Una elección del usuario: vale en cualquier aparato, también las de vídeo, sonido y pantalla | `backup` (por defecto) | idioma, favoritos, sesión de Trakt, `video_decoder_mode`, `afr_mode`, `tv_overscan` |
+| Algo que es físicamente de ese aparato: una ruta de su almacenamiento, su nombre en la red, una medida hecha con sus salidas, un valor que allí no se podría deshacer | `backupPerModel` | `rec_location`, `dl_location`, `cast_tv_name`, `audio_delay_ms.`, `volume` |
 | Algo que el aparato aprendió, midió o es: identidad, último canal, foco, avisos ya vistos | `device`, con `reason` | `video_decoder_auto_memory`, `cast_device_id` |
 | Algo que se vuelve a obtener solo | `cache`, con `reason` | respuestas de TMDb |
 

@@ -15,7 +15,12 @@ final corePrefs = PrefsFragment(
     const PrefKey<String>('last_playlist', defaultValue: ''),
     // El mismo número suena muy distinto en una TV y en un teléfono.
     const PrefKey<double>('volume',
-        defaultValue: 100),
+        defaultValue: 100,
+        // Es de cada aparato: solo lo mueven el deslizador del envío y la
+        // atenuación por avisos, y ni la TV ni el teléfono tienen otro control
+        // para subirlo. Un 0 llegado de otro lo dejaría mudo sin remedio (y
+        // un 0 no se restaura nunca: `BackupRestorer`).
+        scope: PrefScope.backupPerModel),
     const PrefKey<String>('audio_track',
         defaultValue: 'auto', normalize: trackPreference),
     const PrefKey<String>('subtitle_track',

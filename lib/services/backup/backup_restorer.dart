@@ -93,6 +93,12 @@ class ParsedBackup {
     }..removeWhere(
         (name, _) => PrefsRegistry.find(name)?.scope != PrefScope.backup);
     final general = {...tagged, ...map(payload['settings'])};
+    // El formato 1 llevaba el volumen entre los demás, sin decir de qué
+    // aparato era: se da por elegido en este.
+    final untaggedVolume =
+        header.formatVersion == 1 && general.containsKey(_volume)
+            ? {_volume: general.remove(_volume)}
+            : null;
     final untrusted = header.formatVersion == 1 &&
         general.containsKey(_decoderMode) &&
         !_decoderTravels(general);
@@ -102,7 +108,7 @@ class ParsedBackup {
     invalid += settings.invalid.length;
 
     // Lo que sigue siendo de cada aparato (rutas, nombre en la red).
-    final own = models.remove(model);
+    final own = models.remove(model) ?? untaggedVolume;
     ImportedPrefs? ownParsed;
     if (own is Map<String, dynamic>) {
       ownParsed = PrefsRegistry.parse(
@@ -209,6 +215,7 @@ class ParsedBackup {
   }
 
   static const _decoderMode = 'video_decoder_mode';
+  static const _volume = 'volume';
 
   /// El decodificador de una copia de formato 1. `hw_copy` no: ninguna versión
   /// publicada con ese formato lo ofrecía, y en algunas TV deja la imagen
@@ -323,6 +330,9 @@ class BackupRestorer {
 
   /// Ajustes de vídeo de otro aparato que aquí se han dejado en «Automático».
   List<String> _adjusted = const [];
+
+  /// Modelos de la copia con algo suyo que aquí queda guardado sin aplicar.
+  List<String> _waiting = const [];
 
   /// Listas de la copia que aquí ya están dadas de alta con otro id (se
   /// volvieron a añadir a mano). Se queda el de aquí y todo lo que la copia
@@ -439,7 +449,7 @@ class BackupRestorer {
       otherRows: (rows..remove('reminders')).values.fold(0, (a, b) => a + b),
       ignoredKeys: backup.ignoredKeys,
       invalidItems: backup.invalidItems,
-      waitingForModels: backup.otherModels.keys.toList(),
+      waitingForModels: _waiting,
       adjustedForDevice: _adjusted,
     );
   }
@@ -467,6 +477,11 @@ class BackupRestorer {
         values['trakt_send'] = false;
       }
     }
+
+    // El volumen de la app no tiene mando propio en el aparato: restaurar un
+    // 0 lo dejaría mudo sin forma de subirlo.
+    final volume = values['volume'];
+    if (volume is num && volume <= 0) values.remove('volume');
 
     // Lo elegido a mano en otro aparato puede dejar este sin imagen.
     if (backup.header.deviceModel != await DeviceModel.current()) {
@@ -513,6 +528,10 @@ class BackupRestorer {
         others[entry.key] = kept;
       }
     }
+    _waiting = [
+      for (final model in backup.otherModels.keys)
+        if (others.containsKey(model)) model,
+    ];
 
     for (final name in drop) {
       _oldPrefs[name] = prefs.get(name);

@@ -13,8 +13,8 @@ String? Function(String) _oneOf(Set<String> valid) =>
 ///
 /// Viajan a cualquier aparato. El envolvente directo solo se usa si el motor
 /// de este aparato lo admite (`EngineFeatures`) y el equipo de sonido no ha
-/// fallado aquí (`audio_surround_failed`, que no viaja); el retraso va por
-/// aparato de salida, así que solo actúa donde esté conectado el mismo.
+/// fallado aquí (`audio_surround_failed`, que no viaja). El retraso del
+/// sonido es una medida de cada aparato con sus salidas: solo vuelve a él.
 ///
 /// `auto`: multicanal si el equipo lo admite · `stereo` · `passthrough`.
 final audioPassthroughPref = PrefKey<String>(
@@ -33,7 +33,12 @@ const audioDialoguePref = PrefKey<int>('audio_dialogue_boost',
 
 /// Retraso del sonido en ms, uno por aparato de salida (`audio_delay_ms.arc`).
 const audioDelayPref = PrefKey<int>('audio_delay_ms.',
-    defaultValue: 0, family: true, normalize: _delay);
+    defaultValue: 0,
+    family: true,
+    // `speaker`, `arc` y `hdmi` se llaman igual en todos los aparatos, y el
+    // retraso de los altavoces de uno no vale para los de otro.
+    scope: PrefScope.backupPerModel,
+    normalize: _delay);
 
 const audioSurroundFailedPref = PrefKey<List<String>>(
   'audio_surround_failed',

@@ -1018,15 +1018,15 @@ class TvPlayerController extends ChangeNotifier {
     if (changed || _layer != TvPlayerLayer.none || live == false) _notify();
   }
 
-  /// IZQUIERDA y DERECHA (y las teclas de rebobinar y avanzar), con el vídeo
-  /// limpio o el banner: saltar en lo guardado. Con el retroceso encendido,
-  /// la cruceta deja su oficio de fábrica (lista y último canal); si el
-  /// usuario le puso OTRA cosa en «Mando», manda lo que eligió.
   /// Rebobinar y avanzar del mando (o el botón al que el usuario le puso
-  /// «Retroceder» o «Avanzar») con el retroceso encendido. Sin él, en directo
-  /// siguen sin ser de esta capa.
+  /// «Retroceder» o «Avanzar») con el retroceso encendido y el vídeo limpio o
+  /// el banner, que es donde [_shiftKey] las atiende. Sin retroceso, o con un
+  /// panel abierto, en directo siguen sin ser de esta capa.
   PlayerKeyBinding? _liveSeekKey(LogicalKeyboardKey key) {
     if (shift == null && !shiftEnabled) return null;
+    if (_layer != TvPlayerLayer.none && _layer != TvPlayerLayer.banner) {
+      return null;
+    }
     if (key == LogicalKeyboardKey.mediaRewind) {
       return const PlayerKeyBinding(PlayerAction.seekBackLarge);
     }
@@ -1042,6 +1042,10 @@ class TvPlayerController extends ChangeNotifier {
     return null;
   }
 
+  /// IZQUIERDA y DERECHA (y las teclas de rebobinar y avanzar), con el vídeo
+  /// limpio o el banner: saltar en lo guardado. Con el retroceso encendido,
+  /// la cruceta deja su oficio de fábrica (lista y último canal); si el
+  /// usuario le puso OTRA cosa en «Mando», manda lo que eligió.
   bool _shiftKey(LogicalKeyboardKey key, PlayerAction? tap, bool repeat) {
     final s = shift;
     if (s == null && !shiftEnabled) return false;

@@ -119,6 +119,7 @@ class UserPreferences {
 
   static const List<String> _backupKeys = [
     _keyLastPlaylist,
+    // De cada aparato (el registro manda: `backupPerModel`).
     _keyVolume,
     // La preferencia viaja; el aparato que la recibe la valida (DeviceFit).
     _keyVideoDecoder,
