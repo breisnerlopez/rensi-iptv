@@ -89,12 +89,18 @@ void main() {
     for (final f in Directory('tool/motor/parches').listSync()) {
       expect(notice, contains('parches/${f.uri.pathSegments.last}'));
     }
-    // Una suma por arquitectura: Gradle no acepta otra cosa.
+    for (final f in Directory('tool/motor/ffmpeg').listSync()) {
+      expect(notice, contains('ffmpeg/${f.uri.pathSegments.last}'));
+    }
+    // Una suma por arquitectura que lleva el motor propio (solo la de 32 bits):
+    // Gradle no acepta otra cosa.
     expect(
         File('tool/motor/sumas.txt')
             .readAsLinesSync()
             .map((l) => RegExp(r'^[0-9a-f]{64}  rensi-(.+)\.jar$').firstMatch(l)![1]),
-        unorderedEquals(['armeabi-v7a', 'arm64-v8a', 'x86_64']));
+        ['armeabi-v7a']);
+    expect(File('android/app/build.gradle.kts').readAsStringSync(),
+        contains('listOf("armeabi-v7a").forEach'));
   });
 
   test('la biblioteca de desugaring citada es la que se compila', () {

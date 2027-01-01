@@ -25,13 +25,18 @@ and then rebuild and re-sign this open source app with your copy.
 
 Builds made with RENSI_MOTOR_PROPIO=true (none published so far) carry a libmpv.so
 MODIFIED by Rensi in December 2026 instead: same versions, same licenses, still built
-without GPL components, with these changes, all of them in tool/motor/ of this
+without GPL components and only for armeabi-v7a, with these changes, all of them in tool/motor/ of this
 repository at the tag of the release:
   - parches/rensi_subs_export.patch: mpv hands image subtitles over to the app
     (LGPL-2.1-or-later);
   - parches/ffmpeg_dvbsub_256_colores.patch: two later FFmpeg fixes for DVB
     subtitles (LGPL-2.1-or-later);
   - ffmpeg.txt: extra FFmpeg components (PGS decoder, DVB and DVD subtitle parsers);
+  - parches/rensi_vd_bsf.patch: mpv can put FFmpeg bitstream filters in front of
+    the video decoder (option vd-lavc-bsf);
+  - parches/ffmpeg_h264_rensi_campos.patch and ffmpeg/h264_rensi_campos_bsf.c: a new
+    FFmpeg bitstream filter (LGPL-2.1-or-later, like FFmpeg) that makes the
+    interlaced marking of an H.264 channel the same in every picture;
   - parches/receta.patch: changes to the build scripts.
 tool/motor/compilar.sh rebuilds that exact file. The complete source code is attached
 to every release that carries it (tool/motor/fuentes.sh).

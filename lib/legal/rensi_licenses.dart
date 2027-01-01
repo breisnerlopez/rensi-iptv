@@ -53,8 +53,9 @@ const _lgplNote = kOwnEngine ? _ownNote : _stockNote;
 /// La libmpv de `tool/motor/`: la misma, con cambios nuestros.
 const _ownNote =
     'Dynamically linked as libmpv.so, built without GPL components. MODIFIED by '
-    'Rensi in December 2026: mpv hands image subtitles over to the app and FFmpeg '
-    'has extra components. The patches, build options and script are in '
+    'Rensi in December 2026: mpv hands image subtitles over to the app and can '
+    'filter the stream before decoding, and FFmpeg has extra components and one '
+    'new bitstream filter. The patches, build options and script are in '
     'https://github.com/breisnerlopez/rensi-iptv, folder tool/motor, at the tag '
     'of this version; the complete source code is attached to the release. They '
     'are based on $libmpvBuildScripts. You may replace the library with your own '
