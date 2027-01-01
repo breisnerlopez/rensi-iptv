@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -9,6 +10,7 @@ import 'package:get_it/get_it.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/global_search_result.dart';
@@ -22,6 +24,8 @@ import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_link_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_pair_screen.dart';
+import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/screens/drive/drive_title_screen.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
@@ -94,22 +98,8 @@ void main() {
 
   setUpAll(loadDesignFonts);
 
-  setUp(() async {
-    // Su caché es un futuro, y no avanza fuera de la prueba que lo creó.
-    DeviceModel.override = 'Hisense 65';
-    addTearDown(() => DeviceModel.override = null);
-    resetDriveStorage();
-    // La memoria del foco es de toda la app: cada prueba empieza sin ella.
-    for (final g in ['secciones', 'resume', 'movies', 'series', 'others']) {
-      RensiFocusMemory.forget('drive:$g');
-    }
-    PlaylistService.invalidateCache();
-    await GetIt.instance.reset();
-    db = createTestDatabase();
-    GetIt.instance.registerSingleton<AppDatabase>(db);
-    drive = FakeGoogleDrive();
-    auth = fakeAuth(drive);
-    service = DriveService(
+  /// El servicio sobre [auth], con almacenes en memoria.
+  DriveService newService() => DriveService(
       auth: auth,
       backup: DriveBackup(
         auth: auth,
@@ -131,6 +121,24 @@ void main() {
         device: () async => const DriveDevice(id: 'tv-1', name: 'Hisense 65'),
       ),
     );
+
+
+  setUp(() async {
+    // Su caché es un futuro, y no avanza fuera de la prueba que lo creó.
+    DeviceModel.override = 'Hisense 65';
+    addTearDown(() => DeviceModel.override = null);
+    resetDriveStorage();
+    // La memoria del foco es de toda la app: cada prueba empieza sin ella.
+    for (final g in ['secciones', 'resume', 'movies', 'series', 'others']) {
+      RensiFocusMemory.forget('drive:$g');
+    }
+    PlaylistService.invalidateCache();
+    await GetIt.instance.reset();
+    db = createTestDatabase();
+    GetIt.instance.registerSingleton<AppDatabase>(db);
+    drive = FakeGoogleDrive();
+    auth = fakeAuth(drive);
+    service = newService();
   });
 
   tearDown(() async {
@@ -1149,6 +1157,629 @@ void main() {
           expect(tester.takeException(), isNull, reason: '$lang $surface');
         }
       }
+      await finish(tester);
+    });
+  });
+
+  group('vincular con código y QR, sin pegar', () {
+    final opened = <Uri>[];
+    var pageUp = true;
+    bool? result;
+
+    setUp(() {
+      opened.clear();
+      pageUp = true;
+      result = null;
+      auth = fakeAuth(drive, config: pairConfig);
+      service = newService();
+      void v(String id, String name) => drive.add(FakeFile(
+          id: id, name: name, parents: const ['root'], bytes: List.filled(9, 0)));
+      v('v1', 'Night Harbor (2019).mkv');
+      v('v2', 'Ocean Drive (2004).mkv');
+      v('v3', 'Quiet River (2011).mp4');
+    });
+
+    Widget pair({VoidCallback? other}) => DrivePairScreen(
+          service: service,
+          pageResponds: (_) async => pageUp,
+          openBrowser: (u) async {
+            opened.add(u);
+            return true;
+          },
+          onOtherWays: other,
+          countEvery: const Duration(seconds: 2),
+        );
+
+    /// Abre la pantalla sobre otra y apunta con qué vuelve.
+    Future<void> open(WidgetTester tester, Widget screen, Size surface,
+        {Locale locale = const Locale('es'), double scale = 1}) async {
+      await pumpDesign(
+        tester,
+        MediaQuery.withClampedTextScaling(
+          minScaleFactor: scale,
+          maxScaleFactor: scale,
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => result = await Navigator.of(context)
+                  .push<bool>(MaterialPageRoute(builder: (_) => screen)),
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+        surface: surface,
+        raw: true,
+        locale: locale,
+      );
+      addTearDown(() => service.scheduler.stop());
+      await tester.tap(find.text('abrir'));
+      await settle(tester);
+    }
+
+    String qr(WidgetTester tester) =>
+        tester.widget<DriveQr>(find.byType(DriveQr)).data;
+
+    Future<void> accept(WidgetTester tester) async {
+      drive.approveDevices();
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    }
+
+    String count(WidgetTester tester) => tester
+        .widget<Text>(find.byKey(const ValueKey('drive-vincular:cuenta')))
+        .data!;
+
+    testWidgets('TV: código y QR, se vincula sola y cuenta los vídeos elegidos',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      final code = drive.lastUserCode;
+      expect(find.text(code), findsOneWidget);
+      // El QR lleva a la página con el código puesto; nada más.
+      expect(qr(tester), '$pairPage#c=$code&l=es');
+      // Nada que escribir en la tele.
+      expect(find.byType(EditableText), findsNothing);
+      expect(find.textContaining('Conectar la tele'), findsOneWidget);
+      expect(find.textContaining('Elegir mis vídeos'), findsOneWidget);
+      expect(find.textContaining('misma wifi'), findsOneWidget);
+      expect(find.textContaining('caduca en 29:'), findsOneWidget);
+      expect(focused(), 'f:drive-vincular:cancelar');
+
+      await accept(tester);
+      expect(find.text('Tele vinculada'), findsOneWidget);
+      expect(find.text('Cuenta: ${drive.account}'), findsOneWidget);
+      expect(count(tester), 'Aún no has elegido ningún vídeo.');
+      expect(focused(), 'f:drive-vincular:listo');
+      // Ya vinculada el QR solo sirve para elegir: no lleva código.
+      expect(qr(tester), '$pairPage#l=es');
+      final t = (await auth.tokens(DriveGrant.library))!;
+      expect(t.viaDevice, isTrue);
+      expect(service.libraryConnected, isTrue);
+      expect(service.picksFiles, isTrue);
+      expect(service.backupConnected, isFalse);
+
+      // La persona marca dos vídeos en la página; la tele lo ve sola.
+      drive.webPick(['v1', 'v2']);
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(count(tester), 'Vídeos encontrados: 2');
+      drive.webPick(['v3']);
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(count(tester), 'Vídeos encontrados: 3');
+
+      await key(tester, _ok); // «Listo»
+      expect(find.byType(DrivePairScreen), findsNothing);
+      expect(result, isTrue);
+      await finish(tester);
+    });
+
+    testWidgets('TV: el mando recorre los botones y OK pide otro código',
+        (tester) async {
+      var others = 0;
+      await open(tester, pair(other: () => others++), tvSurface);
+      final first = drive.lastUserCode;
+      expect(focused(), 'f:drive-vincular:cancelar');
+      await key(tester, _right);
+      expect(focused(), 'f:drive-vincular:otro');
+      await key(tester, _right);
+      expect(focused(), 'f:drive-vincular:otras');
+      await key(tester, _ok);
+      expect(others, 1);
+      await key(tester, _left);
+      expect(focused(), 'f:drive-vincular:otro');
+      await key(tester, _ok);
+      expect(drive.lastUserCode, isNot(first));
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      expect(find.text(first), findsNothing);
+      expect(qr(tester), contains('c=${drive.lastUserCode}'));
+      await finish(tester);
+    });
+
+    testWidgets('ATRÁS cancela: deja de preguntar a Google y no vincula',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      await tester.pump(const Duration(seconds: 3));
+      await back(tester);
+      expect(find.byType(DrivePairScreen), findsNothing);
+      expect(result, isNot(true));
+      final polls = drive.devicePolls.length;
+      expect(polls, greaterThan(0));
+      drive.approveDevices();
+      await tester.pump(const Duration(seconds: 30));
+      expect(drive.devicePolls, hasLength(polls));
+      expect(await auth.tokens(DriveGrant.library), isNull);
+      await finish(tester);
+    });
+
+    testWidgets('ATRÁS ya vinculada cuenta como hecho y para de contar',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      await accept(tester);
+      await back(tester);
+      expect(find.byType(DrivePairScreen), findsNothing);
+      expect(result, isTrue);
+      final lists = drive.log.where((l) => l.endsWith('/files')).length;
+      await tester.pump(const Duration(minutes: 2));
+      expect(drive.log.where((l) => l.endsWith('/files')).length, lists);
+      await finish(tester);
+    });
+
+    testWidgets('permiso denegado: lo explica y OK da otro código',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      drive.denyDevices();
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.text('No se dio permiso en Google.'), findsOneWidget);
+      expect(find.byType(DriveQr), findsNothing);
+      await key(tester, _ok);
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      expect(find.byType(DriveQr), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('código caducado: lo dice y OK da otro', (tester) async {
+      await open(tester, pair(), tvSurface);
+      final first = drive.lastUserCode;
+      drive.expireDevices();
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.text('El código caducó. Pide otro.'), findsOneWidget);
+      expect(find.text(first), findsNothing);
+      await key(tester, _ok);
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      // Y el segundo sí vincula.
+      await accept(tester);
+      expect(find.text('Tele vinculada'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('aceptar sin la casilla de Drive: lo dice y no vincula',
+        (tester) async {
+      drive.deviceWithoutDrive = true;
+      await open(tester, pair(), tvSurface);
+      await accept(tester);
+      expect(find.text('Tele vinculada'), findsNothing);
+      expect(find.byType(DriveQr), findsNothing);
+      expect(service.libraryConnected, isFalse);
+      drive.deviceWithoutDrive = false;
+      await key(tester, _ok); // «Generar otro código» tiene el foco
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('sin red al pedir el código: lo dice y reintenta',
+        (tester) async {
+      drive.failures.add(('/device/code', FakeResponse(0, const [])));
+      await open(tester, pair(), tvSurface);
+      expect(find.text('Sin conexión con Google. Revisa la red.'),
+          findsOneWidget);
+      await key(tester, _ok);
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('sin red mientras espera: avisa, sigue sola y se recupera',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      const note = ValueKey('drive-vincular:sin-red');
+      expect(find.byKey(note), findsNothing);
+      drive.failures.addAll([
+        for (var i = 0; i < 3; i++) ('/token', FakeResponse(0, const [])),
+      ]);
+      await tester.pump(const Duration(seconds: 2));
+      await settle(tester);
+      expect(find.byKey(note), findsOneWidget);
+      expect(find.text(drive.lastUserCode), findsOneWidget,
+          reason: 'el código sigue valiendo');
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(find.byKey(note), findsNothing);
+      await accept(tester);
+      expect(find.text('Tele vinculada'), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('sin red ya vinculada: avisa y conserva la última cuenta',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      await accept(tester);
+      drive.webPick(['v1']);
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(count(tester), 'Vídeos encontrados: 1');
+      drive.failures.addAll([
+        for (var i = 0; i < 40; i++) ('/drive/v3/files', FakeResponse(0, const [])),
+      ]);
+      await tester.pump(const Duration(seconds: 20));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('drive-vincular:sin-red')),
+          findsOneWidget);
+      expect(count(tester), 'Vídeos encontrados: 1');
+      drive.failures.clear();
+      drive.webPick(['v2']);
+      await tester.pump(const Duration(seconds: 40));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('drive-vincular:sin-red')),
+          findsNothing);
+      expect(count(tester), 'Vídeos encontrados: 2');
+      await finish(tester);
+    });
+
+    testWidgets('sin cambios, cada vez se pregunta más despacio (tope 30 s)',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      await accept(tester);
+      int lists() => drive.log.where((l) => l.endsWith('/files')).length;
+      final start = lists();
+      await tester.pump(const Duration(minutes: 5));
+      final quiet = lists() - start;
+      // A ritmo fijo de 2 s serían 150; con retroceso, una cada 30 s al final.
+      expect(quiet, inInclusiveRange(9, 20));
+      await finish(tester);
+    });
+
+    testWidgets('página no disponible: el QR va a Google con el código puesto',
+        (tester) async {
+      pageUp = false;
+      await open(tester, pair(), tvSurface);
+      const note = ValueKey('drive-vincular:sin-pagina');
+      expect(find.byKey(note), findsOneWidget);
+      expect(qr(tester),
+          'https://www.google.com/device?user_code=${drive.lastUserCode}');
+      expect(find.textContaining('Elegir mis vídeos'), findsNothing);
+      await accept(tester);
+      expect(find.text('Tele vinculada'), findsOneWidget);
+      // Sin página no hay dónde elegir: se dice y se puede reintentar.
+      expect(find.byType(DriveQr), findsNothing);
+      expect(find.byKey(note), findsOneWidget);
+      pageUp = true;
+      await tester.tap(find.byKey(const ValueKey('f:drive-vincular:reintentar')));
+      await settle(tester);
+      expect(find.byKey(note), findsNothing);
+      expect(qr(tester), '$pairPage#l=es');
+      await finish(tester);
+    });
+
+    testWidgets('si no se sabe si la página responde, se confía en ella',
+        (tester) async {
+      await open(
+        tester,
+        DrivePairScreen(
+          service: service,
+          pageResponds: (_) async => throw const SocketException('x'),
+        ),
+        tvSurface,
+      );
+      expect(qr(tester), startsWith(pairPage));
+      await finish(tester);
+    });
+
+    testWidgets('cuenta equivocada: se ve cuál es y se puede vincular otra',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      await accept(tester);
+      expect(find.text('Cuenta: ${drive.account}'), findsOneWidget);
+      expect(find.textContaining('misma cuenta de Google'), findsOneWidget);
+      final first = (await auth.tokens(DriveGrant.library))!.refreshToken;
+      drive.account = 'otra@example.org';
+      await key(tester, _right);
+      expect(focused(), 'f:drive-vincular:otra-cuenta');
+      await key(tester, _ok);
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      expect(qr(tester), contains('c=${drive.lastUserCode}'));
+      await accept(tester);
+      expect(find.text('Cuenta: otra@example.org'), findsOneWidget);
+      expect((await auth.tokens(DriveGrant.library))!.refreshToken,
+          isNot(first));
+      // Con vídeos ya no hace falta la pista.
+      drive.webPick(['v1']);
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(find.textContaining('misma cuenta de Google'), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('ya vinculada: se abre para elegir más, sin otro código',
+        (tester) async {
+      // Como quedó tras vincular con código otro día.
+      final g = drive.grant();
+      await auth.save(
+        DriveGrant.library,
+        DriveTokens(
+          accessToken: g['access_token'] as String,
+          refreshToken: g['refresh_token'] as String,
+          expiresAt: drive.now().add(const Duration(hours: 1)),
+          scopes: const {DriveScopes.file},
+          account: drive.account,
+          viaDevice: true,
+        ),
+      );
+      await service.refresh();
+      drive.webPick(['v1']);
+      final asked = drive.log.where((l) => l.contains('device/code')).length;
+      await open(tester, pair(), tvSurface);
+      expect(find.text('Tele vinculada'), findsOneWidget);
+      expect(count(tester), 'Vídeos encontrados: 1');
+      expect(qr(tester), '$pairPage#l=es');
+      expect(drive.log.where((l) => l.contains('device/code')).length, asked);
+      expect(focused(), 'f:drive-vincular:listo');
+      await finish(tester);
+    });
+
+    testWidgets('permiso retirado en Google mientras se elige: pide reconectar',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      await accept(tester);
+      drive.revokeAll();
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      expect(find.text('Tele vinculada'), findsNothing);
+      expect(service.libraryConnected, isFalse);
+      await key(tester, _ok); // otro código
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('teléfono: abre la página con el código; sin QR',
+        (tester) async {
+      await open(tester, pair(), phoneSurface);
+      expect(find.byType(DriveQr), findsNothing);
+      expect(find.text(drive.lastUserCode), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('f:drive-vincular:abrir')));
+      await settle(tester);
+      expect('${opened.single}', '$pairPage#c=${drive.lastUserCode}&l=es');
+      await accept(tester);
+      expect(find.text('Cuenta vinculada'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('f:drive-vincular:elegir')));
+      expect('${opened.last}', '$pairPage#l=es');
+      await finish(tester);
+    });
+
+    testWidgets('lector de pantalla: código letra a letra, QR y estado',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester, pair(), tvSurface);
+      expect(
+          find.bySemanticsLabel(drive.lastUserCode.split('').join(' ')),
+          findsOneWidget);
+      expect(find.bySemanticsLabel('Código QR para abrir en el teléfono'),
+          findsOneWidget);
+      await accept(tester);
+      expect(
+          find.bySemanticsLabel(
+              'Código QR para elegir más vídeos en el teléfono'),
+          findsOneWidget);
+      final live = tester.getSemantics(
+          find.byKey(const ValueKey('drive-vincular:cuenta')));
+      expect(live.flagsCollection.isLiveRegion, isTrue);
+      handle.dispose();
+      await finish(tester);
+    });
+
+    testWidgets('a tres metros: código enorme y pasos en letra grande',
+        (tester) async {
+      await open(tester, pair(), tvSurface);
+      final code = tester.widget<Text>(find.text(drive.lastUserCode));
+      expect(code.style!.fontSize, greaterThanOrEqualTo(44));
+      final step = tester.widget<Text>(
+          find.textContaining('Escanea el código con la cámara'));
+      final large = RensiType.of(tester.element(find.byType(DrivePairScreen)))
+          .bodyLarge
+          .fontSize!;
+      expect(step.style!.fontSize, large);
+      expect(tester.getSize(find.byType(DriveQr)).shortestSide,
+          greaterThanOrEqualTo(240));
+      await finish(tester);
+    });
+
+    testWidgets(
+        'los diez idiomas, al 130 %, TV y teléfono, en cada estado: sin desbordes',
+        (tester) async {
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final surface in [tvSurface, phoneSurface]) {
+          for (final down in [false, true]) {
+            pageUp = !down;
+            final why = '${locale.languageCode} $surface página=$pageUp';
+            resetDriveStorage();
+            auth = fakeAuth(drive, config: pairConfig);
+            service = newService();
+            await open(tester, pair(other: () {}), surface,
+                locale: locale, scale: 1.3);
+            expect(tester.takeException(), isNull, reason: 'código · $why');
+            expect(
+                Directionality.of(tester.element(find.byType(DrivePairScreen))),
+                locale.languageCode == 'ar'
+                    ? TextDirection.rtl
+                    : TextDirection.ltr);
+            await accept(tester);
+            expect(tester.takeException(), isNull, reason: 'vinculada · $why');
+            drive.denyDevices();
+            await tester.tap(
+                find.byKey(const ValueKey('f:drive-vincular:otra-cuenta')));
+            await settle(tester);
+            drive.denyDevices();
+            await tester.pump(const Duration(seconds: 2));
+            await settle(tester);
+            expect(tester.takeException(), isNull, reason: 'error · $why');
+            service.scheduler.stop();
+            service.sync.stop();
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 1));
+          }
+        }
+      }
+      await finish(tester);
+    });
+
+    testWidgets('derecha a izquierda: el QR pasa al otro lado', (tester) async {
+      await open(tester, pair(), tvSurface);
+      final ltr = tester.getCenter(find.byType(DriveQr)).dx;
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, pair(), tvSurface, locale: const Locale('ar'));
+      final rtl = tester.getCenter(find.byType(DriveQr)).dx;
+      expect(ltr, greaterThan(tvSurface.width / 2));
+      expect(rtl, lessThan(tvSurface.width / 2));
+      await finish(tester);
+    });
+
+    group('por dónde se entra', () {
+      _FakeConsentServer? server;
+      Widget connect({bool fullOnly = false}) => DriveLibraryConnectScreen(
+            service: service,
+            fullOnly: fullOnly,
+            createServer: (texts) =>
+                server = _FakeConsentServer(auth: auth, texts: texts),
+            openBrowser: (_) async => false,
+          );
+      setUp(() => server = null);
+
+      testWidgets('TV con página: código y QR; el camino anterior, de reserva',
+          (tester) async {
+        await open(tester, connect(), tvSurface);
+        expect(find.byType(DrivePairScreen), findsOneWidget);
+        expect(server, isNull, reason: 'no se abre el servidor local');
+        expect(find.text(drive.lastUserCode), findsOneWidget);
+        await tester
+            .tap(find.byKey(const ValueKey('f:drive-vincular:otras')));
+        await settle(tester);
+        expect(find.byType(DrivePairScreen), findsNothing);
+        expect(server, isNotNull);
+        expect(find.textContaining('http://192.168.1.20:41235/drive'),
+            findsOneWidget);
+        // Y el código que quedó atrás deja de sondearse.
+        final polls = drive.devicePolls.length;
+        await tester.pump(const Duration(seconds: 10));
+        expect(drive.devicePolls, hasLength(polls));
+        await finish(tester);
+      });
+
+      testWidgets('leer el Drive entero no cabe en el código: camino anterior',
+          (tester) async {
+        await open(tester, connect(fullOnly: true), tvSurface);
+        expect(find.byType(DrivePairScreen), findsNothing);
+        expect(server, isNotNull);
+        await finish(tester);
+      });
+
+      testWidgets('teléfono: sigue con su navegador, que ya vuelve solo',
+          (tester) async {
+        await open(tester, connect(), phoneSurface);
+        expect(find.byType(DrivePairScreen), findsNothing);
+        expect(find.text('Elegir vídeos en Google'), findsOneWidget);
+        await finish(tester);
+      });
+
+      testWidgets('sin la dirección de la página la opción no aparece',
+          (tester) async {
+        auth = fakeAuth(drive);
+        service = newService();
+        await open(tester, connect(), tvSurface);
+        expect(find.byType(DrivePairScreen), findsNothing);
+        expect(server, isNotNull);
+        await finish(tester);
+      });
+
+      testWidgets('sin cliente de escritorio: solo código, en TV y en teléfono',
+          (tester) async {
+        for (final surface in [tvSurface, phoneSurface]) {
+          resetDriveStorage();
+          auth = fakeAuth(drive,
+              config: const DriveConfig(
+                tvClient: DriveOAuthClient(id: 'tv', secret: 's'),
+                apiBase: 'http://fake',
+                oauthBase: 'http://fake',
+                linkPage: pairPage,
+              ));
+          service = newService();
+          await open(tester, connect(), surface);
+          expect(find.byType(DrivePairScreen), findsOneWidget);
+          expect(find.byKey(const ValueKey('f:drive-vincular:otras')),
+              findsNothing);
+          service.scheduler.stop();
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 1));
+        }
+        await finish(tester);
+      });
+
+      testWidgets('de punta a punta: vincular, elegir y ver la biblioteca',
+          (tester) async {
+        await show(
+          tester,
+          DriveLibraryScreen(
+            service: service,
+            onPlay: (_, __) {},
+            connectScreen: (fullOnly) => connect(fullOnly: fullOnly),
+          ),
+          tvSurface,
+        );
+        await key(tester, _ok); // «Conectar» tiene el foco
+        expect(find.byType(DrivePairScreen), findsOneWidget);
+        await accept(tester);
+        drive.webPick(['v1', 'v2']);
+        await tester.pump(const Duration(seconds: 4));
+        await settle(tester);
+        expect(count(tester), 'Vídeos encontrados: 2');
+        await key(tester, _ok);
+        await settleReal(tester, () => !service.library.isIndexing);
+        expect([for (final v in service.library.videos) v.id]..sort(),
+            ['v1', 'v2']);
+        expect(find.textContaining('Night Harbor'), findsWidgets);
+        await finish(tester);
+      });
+    });
+
+    test('copia y restauración: el permiso no viaja; la cuenta y lo elegido, sí',
+        () {
+      final secret = PrefsRegistry.findSecret('drive.tokens.library')!;
+      expect(secret.scope.travels, isFalse);
+      expect(PrefsRegistry.find('drive_folders')!.scope.travels, isTrue);
+      expect(PrefsRegistry.find('drive_account_label')!.scope.travels, isTrue);
+    });
+
+    testWidgets('tras restaurar en otra tele: reconectar es otro código y QR',
+        (tester) async {
+      // Lo que trae la copia: la cuenta y «lo elegido en Google», sin permiso.
+      await UserPreferences.setDriveAccountLabel(drive.account);
+      drive.webPick(['v1']);
+      await service.library.load();
+      await service.library.setFolders(const [DriveFolderRef.picked]);
+      await service.refresh();
+      expect(service.lostAccount, drive.account);
+      expect(service.libraryConnected, isFalse);
+
+      await open(
+          tester,
+          DriveLibraryConnectScreen(
+              service: service, openBrowser: (_) async => false),
+          tvSurface);
+      expect(find.byType(DrivePairScreen), findsOneWidget);
+      await accept(tester);
+      // Misma cuenta, mismo proyecto: lo elegido antes se ve sin volver a elegir.
+      await tester.pump(const Duration(seconds: 4));
+      await settle(tester);
+      expect(count(tester), 'Vídeos encontrados: 1');
+      expect(service.lostAccount, isEmpty);
       await finish(tester);
     });
   });

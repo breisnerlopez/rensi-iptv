@@ -167,5 +167,10 @@
   "drv_pair_open_phone": "Abrir en este teléfono",
   "drv_pair_other_account": "Vincular otra cuenta",
   "drv_pair_qr_more": "Código QR para elegir más vídeos en el teléfono",
-  "drv_pair_phone_intro": "Se abrirá una página en el navegador. Toca «Conectar la tele», acepta en Google y después elige tus vídeos."
+  "drv_pair_phone_intro": "Se abrirá una página en el navegador. Toca «Conectar la tele», acepta en Google y después elige tus vídeos.",
+  "drv_pair_any_network": "Sirve cualquier conexión: el teléfono no tiene que estar en la misma wifi.",
+  "drv_pair_offline": "Sin conexión a internet. Rensi lo sigue intentando sola.",
+  "drv_pair_step_accept_direct": "Acepta con tu cuenta de Google.",
+  "drv_pair_page_down": "La página para elegir los vídeos no responde ahora. Este código solo conecta tu cuenta; los vídeos podrás elegirlos más tarde.",
+  "drv_pair_page_down_linked": "La página para elegir los vídeos no responde ahora. Tu cuenta ya está vinculada: inténtalo más tarde."
 }

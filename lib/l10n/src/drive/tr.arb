@@ -167,5 +167,10 @@
   "drv_pair_open_phone": "Bu telefonda aç",
   "drv_pair_other_account": "Başka bir hesap bağla",
   "drv_pair_qr_more": "Telefonda daha fazla video seçmek için QR kodu",
-  "drv_pair_phone_intro": "Tarayıcıda bir sayfa açılacak. “TV’yi bağla”ya dokunun, Google’da onaylayın ve ardından videolarınızı seçin."
+  "drv_pair_phone_intro": "Tarayıcıda bir sayfa açılacak. “TV’yi bağla”ya dokunun, Google’da onaylayın ve ardından videolarınızı seçin.",
+  "drv_pair_any_network": "Her bağlantı olur: telefonun aynı Wi-Fi ağında olması gerekmez.",
+  "drv_pair_offline": "İnternet bağlantısı yok. Rensi kendiliğinden denemeye devam ediyor.",
+  "drv_pair_step_accept_direct": "Google hesabınızla onaylayın.",
+  "drv_pair_page_down": "Video seçme sayfası şu anda yanıt vermiyor. Bu kod yalnızca hesabınızı bağlar; videoları daha sonra seçebilirsiniz.",
+  "drv_pair_page_down_linked": "Video seçme sayfası şu anda yanıt vermiyor. Hesabınız zaten bağlı: daha sonra yeniden deneyin."
 }

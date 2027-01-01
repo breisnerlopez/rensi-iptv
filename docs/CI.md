@@ -153,7 +153,9 @@ Se instala encima de la app real porque lleva la misma firma; el flujo falla si 
 - **Claves de servicios**: se leen de los secretos del repositorio con el mismo nombre que el
   `--dart-define` (`TRAKT_CLIENT_ID`, `TMDB_DEFAULT_KEY`, `GOOGLE_OAUTH_TV_CLIENT_ID`…). Si falta
   alguno, la app compila igual y ese servicio sale sin configurar. El registro solo dice qué
-  nombres hay. `release.yml` las pasa igual.
+  nombres hay. `release.yml` las pasa igual. `DRIVE_LINK_PAGE_URL` (la página pública para
+  vincular Drive con código y QR, ver `docs/dev/drive-sin-pegar.md`) no es un secreto: se lee de
+  una **variable** del repositorio con ese nombre.
 - Los artefactos de un repositorio público los puede bajar cualquiera con cuenta de GitHub.
 - Ensayo de la actualización con la firma real, en un emulador con root:
   `TELE=1 OFICIAL=<apk 2.23.0 publicado> scripts/qa-migracion.sh <serie> <apk firmado>`.

@@ -147,6 +147,9 @@ vinculada para «Elegir más vídeos».
    así por naturaleza): se limita a nuestro sitio y a la API del selector.
 5. El relleno del código en `google.com/device` no está documentado (hay reserva:
    el código siempre se ve).
+6. **[sin probar] La política de contenido (CSP) de la página** contra las
+   bibliotecas reales de Google. Está escrita con los orígenes que Google
+   documenta; si bloqueara algo, el selector no abriría (paso 5 del guion).
 
 ### Ensayo (1–2 h, con los valores del dueño; lo hace el coordinador)
 
@@ -172,6 +175,126 @@ vinculada para «Elegir más vídeos».
 - **Sin página publicada o sin `DRIVE_LINK_PAGE_URL`**: la opción no aparece y
   todo queda como hoy.
 
+## Estados de la pantalla
+
+| Situación | Qué se ve | Qué puede hacer la persona |
+|---|---|---|
+| Pidiendo el código | «Pidiendo un código a Google…» | ATRÁS |
+| Esperando | Pasos 1-2-3, código grande, QR, «caduca en mm:ss» | Cancelar · Generar otro código · Otras formas de conectar |
+| Sin red al pedir el código | «Sin conexión con Google. Revisa la red.» | Generar otro código · Cancelar |
+| Sin red mientras espera | El código sigue en pantalla + «Sin conexión a internet. Rensi lo sigue intentando sola.» Se quita solo al volver la red | Lo mismo que esperando |
+| Google pide ir más despacio (`slow_down`) | Nada: se alarga 5 s la espera entre sondeos | — |
+| Código caducado (30 min) | «El código caducó. Pide otro.» | Generar otro código · Cancelar |
+| Permiso denegado | «No se dio permiso en Google.» | Generar otro código · Cancelar |
+| Aceptó sin la casilla de Drive | Mensaje de permiso incompleto | Generar otro código · Cancelar |
+| Demasiados códigos pedidos | Mensaje de límite de Google | Generar otro código · Cancelar |
+| Página del selector no disponible (sin publicar, caída) | El QR va derecho a Google con el código puesto; aviso «La página para elegir los vídeos no responde ahora…»; sin paso 3 | Conecta la cuenta igual; elige los vídeos más tarde |
+| Vinculada | «Tele vinculada», la cuenta, «Vídeos encontrados: N» o «Aún no has elegido ningún vídeo», QR para elegir (sin código) | Listo · Vincular otra cuenta |
+| Vinculada, página no disponible | Aviso y sin QR | Reintentar · Listo |
+| Vinculada, sin red | Conserva el último número + aviso de sin conexión; reintenta sola | Listo |
+| Cuenta equivocada (0 vídeos tras elegir) | La cuenta vinculada a la vista + «¿No aparecen? Elige en el teléfono con la misma cuenta de Google.» | Vincular otra cuenta |
+| Permiso retirado en Google mientras se elige | Mensaje de reconectar | Generar otro código |
+| Tele y teléfono en redes distintas | Funciona igual: nada pasa por la red local. El paso 1 lo dice («Sirve cualquier conexión…») | — |
+
+ATRÁS cancela siempre: deja de sondear en el acto. Si la tele ya estaba
+vinculada, ATRÁS vale como «Listo».
+
+El recuento de vídeos se pide cada 4 s y, mientras no cambie, cada vez más
+despacio (×1,5) hasta una vez cada 30 s; cualquier cambio lo devuelve a 4 s.
+
+**Qué no puede saber la tele:** si el teléfono llegó a abrir la página, ni con
+qué cuenta se eligió allí. Por eso la comprobación de la página la hace la tele
+por su cuenta (una petición a la propia página; solo una respuesta de error la
+da por caída) y por eso la pista de «misma cuenta» sale cuando hay 0 vídeos.
+
+## Accesibilidad
+
+- **Foco:** al abrir, en «Cancelar» (TV) o «Abrir en este teléfono» (móvil);
+  al vincular, en «Listo»; en un error, en «Generar otro código». Todo se
+  alcanza con el mando; no hay ningún campo de texto.
+- **Lector de pantalla:** el código se lee letra a letra; el QR tiene
+  descripción; la cuenta atrás, el aviso de red y el recuento son regiones
+  vivas (se anuncian al cambiar).
+- **A tres metros:** código a 44 pt, pasos en el cuerpo grande, QR de 260.
+- **Derecha a izquierda:** en árabe el QR pasa a la izquierda; el código
+  siempre se escribe de izquierda a derecha (también en la página).
+- **Página:** botones de 52 px de alto, `lang`/`dir` según idioma, estados con
+  `role="status"`, contraste alto, sin animaciones.
+
+## Copia y restauración
+
+| Dato | ¿Viaja en la copia? |
+|---|---|
+| Permiso de Google (`drive.tokens.*`, incluido el de vídeos vinculado por código) | **No, en ninguna.** Es de cada aparato |
+| Nombre de la cuenta (`drive_account_label`) | Sí, en la copia con contraseña: sirve para ofrecer «Reconectar» |
+| Qué se eligió (`drive_folders`; aquí, «lo elegido en Google») | Sí, igual |
+| Dirección de la página e identificadores | No: van en la compilación |
+
+Tras restaurar en otra tele sale «Reconectar»: es un código y un QR nuevos. Al
+aceptar con la **misma cuenta**, los vídeos que ya estaban elegidos aparecen sin
+volver a marcarlos (el permiso sobre esos archivos lo guarda Google, por cuenta
+y proyecto) **[sin probar contra Google real]**.
+
+Un permiso guardado por una versión anterior (sin la marca `device`) se sigue
+renovando con su cliente de siempre.
+
+## Guion de validación en la TV
+
+Requisitos: página publicada, app compilada con `DRIVE_LINK_PAGE_URL`, un
+teléfono Android y, si se puede, un iPhone. Apuntar en cada paso ✔/✘.
+
+1. **Entrada.** Ajustes → Google Drive → vídeos → conectar. Sale «Vincular
+   Google Drive» con pasos, código, QR y cuenta atrás. El foco está en
+   «Cancelar». No hay ningún campo para escribir.
+2. **Mando.** Derecha/izquierda recorren Cancelar → Generar otro código →
+   Otras formas de conectar. OK en «Generar otro código» cambia el código y el QR.
+3. **Redes distintas.** Quitar la wifi del teléfono (datos móviles). Escanear el
+   QR: la página abre, en el idioma de la tele, con el mismo código que la tele.
+4. **Sin teclear.** «Conectar la tele» abre Google **con el código ya puesto**.
+   Elegir cuenta y aceptar. En ≤10 s la tele dice «Tele vinculada» y enseña la
+   cuenta correcta.
+5. **Elegir.** Volver a la página → «Elegir mis vídeos» → misma cuenta → entrar
+   en una carpeta, marcar 2 vídeos y un subtítulo → «Seleccionar». La página
+   dice «Archivos compartidos con Rensi: 3»; la tele, en ≤10 s, «Vídeos
+   encontrados: 2». **(Decide el riesgo principal.)**
+6. **Carpetas.** En el selector, una carpeta no se puede marcar; sí abrir.
+7. **Listo.** OK en «Listo»: la biblioteca enseña los 2 vídeos. Reproducir uno
+   10 s, con su subtítulo.
+8. **Elegir más.** En la biblioteca, «Elegir más en Google»: sale la pantalla
+   ya vinculada, con QR sin código. Elegir 1 vídeo más: el número sube.
+9. **ATRÁS.** Pedir un código y pulsar ATRÁS: vuelve a la pantalla anterior.
+   Aceptar después ese código en Google no vincula nada.
+10. **Denegado.** Pedir código, en Google pulsar «Cancelar»: la tele dice «No
+    se dio permiso en Google.»; OK da otro código.
+11. **Sin red.** Con el código en pantalla, desconectar la tele de la red 20 s:
+    sale el aviso de sin conexión y se quita solo al volver. Aceptar: vincula.
+12. **Caducado.** Dejar un código 30 min: «El código caducó. Pide otro.»
+13. **Cuenta equivocada.** Vincular con la cuenta A y elegir en la página con la
+    B: la tele sigue en «Aún no has elegido ningún vídeo» y enseña la pista de
+    la misma cuenta. «Vincular otra cuenta» da un código nuevo.
+14. **Reinicio.** Cerrar la app y abrirla al día siguiente: sigue vinculada y
+    reproduce (renovación del permiso con el cliente de TV).
+15. **Una semana.** Repetir el paso 14 a los 8 días: si pidiera reconectar, el
+    proyecto sigue en «Prueba».
+16. **Restaurar.** Copia con contraseña en la tele A, restaurar en la B: sale
+    «Reconectar»; tras vincular con la misma cuenta aparecen los vídeos sin
+    volver a elegirlos.
+17. **Idiomas.** Poner la app en árabe: QR a la izquierda, página de derecha a
+    izquierda. Probar otro idioma más.
+18. **Lector de pantalla.** Con TalkBack en la tele: lee los pasos, el código
+    letra a letra y anuncia «Tele vinculada».
+19. **iPhone.** Repetir 3-5 en Safari. Si «Elegir mis vídeos» no abre la ventana
+    de Google, apuntar el mensaje que sale.
+20. **Reserva.** «Otras formas de conectar» lleva al camino anterior, que sigue
+    funcionando. Compilada sin `DRIVE_LINK_PAGE_URL`, la pantalla nueva no existe.
+21. **Copia de seguridad.** Ajustes → copia en Drive → conectar: el QR abre
+    Google con el código ya puesto.
+
+Si el paso 5 falla con la consola del navegador mostrando errores de
+«Content-Security-Policy», el fallo es de la cabecera de `index.html` (no se ha
+podido probar contra el selector real): ampliar la política con el origen que
+indique el error.
+
 ## Qué hay en el repo
 
 - App: `lib/screens/drive/drive_pair_screen.dart` (pantalla),
@@ -179,11 +302,13 @@ vinculada para «Elegir más vídeos».
   sirve ahora a los dos permisos), `DriveTokens.viaDevice` (con qué cliente
   renovar), `DriveConfig.linkPage` + `DrivePairLink` (dirección del QR).
 - Página: `docs/vincular/` (`index.html`, `app.js`, `textos.js`, `config.js`,
-  `privacidad.html`, `estilo.css`). Sin dependencias salvo las dos bibliotecas de
+  `logica.js`, `privacidad.html`, `estilo.css`). Sin dependencias salvo las dos bibliotecas de
   Google (`accounts.google.com/gsi/client`, `apis.google.com/js/api.js`).
-- Pruebas: `test/services/drive/drive_pair_test.dart`,
-  `test/screens/drive/drive_pair_screen_test.dart`,
-  `docs/vincular/prueba/*.test.mjs` (`node --test docs/vincular/prueba/`).
+- Pruebas: `test/services/drive/drive_pair_test.dart` (servicio),
+  `test/screens/drive/drive_screens_test.dart`, grupo «vincular con código y
+  QR, sin pegar» (pantalla, mando, estados, idiomas, restauración),
+  `docs/vincular/prueba/*.test.mjs` (`node --test docs/vincular/prueba/`; la
+  suite las corre desde `test/services/drive/drive_pair_page_test.dart`).
 - Google simulado: `tool/fake_drive/fake_google_drive.dart` (dispositivo
   pendiente / lento / denegado / caducado; selector con archivos y carpetas).
 
@@ -268,7 +393,10 @@ funciona.
    en un teléfono: debe salir «Elegir mis vídeos».
 5. Compilar la app con
    `--dart-define=DRIVE_LINK_PAGE_URL=https://breisnerlopez.github.io/rensi-iptv/vincular/`
-   (en `env.sh`/el script de compilación privado, junto a los otros).
+   (en el script de compilación privado, junto a los otros). Para las
+   compilaciones de GitHub: crear la **variable** del repositorio
+   `DRIVE_LINK_PAGE_URL` con ese valor (Settings → Secrets and variables →
+   Actions → Variables); `scripts/ci/opciones_entrega.py` ya la pasa.
 6. Hacer el «Ensayo».
 
 ## Prueba manual de la página (sin Google real)

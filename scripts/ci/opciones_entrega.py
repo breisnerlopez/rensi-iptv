@@ -15,6 +15,9 @@ SERVICIOS = (
     "GOOGLE_OAUTH_TV_CLIENT_ID", "GOOGLE_OAUTH_TV_CLIENT_SECRET",
     "GOOGLE_OAUTH_DESKTOP_CLIENT_ID", "GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET",
     "OPENSUBTITLES_API_KEY",
+    # No es un secreto: la dirección pública de la página «vincular» (variable
+    # del repositorio). Sin ella no se ofrece vincular Drive con código y QR.
+    "DRIVE_LINK_PAGE_URL",
 )
 
 
@@ -48,7 +51,7 @@ def main():
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf8") as f:
         f.write("OPCIONES_ENTREGA=%s\n" % " ".join(out))
     lineas = ["| Servicio | En este APK |", "|---|---|"]
-    lineas += ["| %s | %s |" % (k, "sí" if k in claves else "no: sin secreto") for k in SERVICIOS]
+    lineas += ["| %s | %s |" % (k, "sí" if k in claves else "no: sin valor") for k in SERVICIOS]
     print("\n".join(lineas))
     resumen = os.environ.get("GITHUB_STEP_SUMMARY")
     if resumen:

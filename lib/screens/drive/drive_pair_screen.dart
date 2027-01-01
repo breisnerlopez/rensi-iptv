@@ -27,6 +27,7 @@ class DrivePairScreen extends StatefulWidget {
     required this.service,
     this.onOtherWays,
     this.openBrowser,
+    this.pageResponds,
     this.countEvery = const Duration(seconds: 4),
   });
 
@@ -37,6 +38,10 @@ class DrivePairScreen extends StatefulWidget {
 
   /// Sustituible en los tests.
   final Future<bool> Function(Uri url)? openBrowser;
+
+  /// Si la página del selector responde. Sustituible en los tests; de fábrica
+  /// se le pide a la propia página.
+  final Future<bool> Function(Uri page)? pageResponds;
 
   /// Cada cuánto se mira, ya vinculada, si hay vídeos nuevos. Se alarga
   /// mientras no cambia nada.
@@ -59,6 +64,13 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
   Timer? _counter;
   late Duration _countEvery = widget.countEvery;
 
+  /// Google no responde: se sigue intentando y se dice.
+  bool _offline = false;
+
+  /// La página del selector contesta con un error (sin publicar, caída). El
+  /// código sigue sirviendo para conectar la cuenta, directamente en Google.
+  bool _pageDown = false;
+
   DriveAuth get _auth => widget.service.auth;
 
   @override
@@ -80,6 +92,7 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
 
   /// Si la tele ya se vinculó así, no hace falta otro código: solo elegir más.
   Future<void> _init() async {
+    unawaited(_checkPage());
     final t = await _auth.tokens(DriveGrant.library);
     if (!mounted) return;
     if (t != null && t.viaDevice && t.canReadLibrary) {
@@ -88,6 +101,25 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     } else {
       await _start();
     }
+  }
+
+  /// Solo una respuesta de error cuenta como «no disponible»: si es la tele la
+  /// que no tiene red, ya lo dirá la petición del código.
+  Future<void> _checkPage() async {
+    final page = widget.service.config.linkPageUri;
+    if (page == null) return;
+    bool ok;
+    try {
+      ok = await (widget.pageResponds ?? _pageResponds)(page);
+    } catch (_) {
+      ok = true;
+    }
+    if (mounted && _pageDown == ok) setState(() => _pageDown = !ok);
+  }
+
+  Future<bool> _pageResponds(Uri page) async {
+    final r = await _auth.client.get(page).timeout(const Duration(seconds: 10));
+    return r.statusCode < 400;
   }
 
   Future<void> _start() async {
@@ -99,19 +131,28 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
       _error = null;
       _linked = false;
       _videos = null;
+      _offline = false;
     });
+    unawaited(_checkPage());
     try {
       final code = await _auth.requestDeviceCode();
       if (cancel.isCancelled || !mounted) return;
       setState(() => _code = code);
-      await _auth.waitForDevice(code,
-          cancel: cancel, grant: DriveGrant.library);
+      await _auth.waitForDevice(
+        code,
+        cancel: cancel,
+        grant: DriveGrant.library,
+        onNetwork: (down) {
+          if (mounted && !cancel.isCancelled) setState(() => _offline = down);
+        },
+      );
       await widget.service.onConnected(DriveGrant.library);
       if (cancel.isCancelled || !mounted) return;
       RensiToast.show(context, context.loc.drv_connected_toast,
           icon: RensiIcons.check);
       setState(() {
         _linked = true;
+        _offline = false;
         _countEvery = widget.countEvery;
       });
       unawaited(_count());
@@ -142,6 +183,8 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
       // Sin red o Google ocupado: se vuelve a mirar, más despacio.
     }
     if (cancel.isCancelled || !mounted || !_linked) return;
+    final down = n == null;
+    if (down != _offline) setState(() => _offline = down);
     if (n != null && n != _videos) {
       setState(() => _videos = n);
       _countEvery = widget.countEvery;
@@ -154,9 +197,25 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     _counter = Timer(_countEvery, () => unawaited(_count()));
   }
 
-  Uri? _pageUrl({bool withCode = true}) => widget.service.config.pairUrl(
-        userCode: withCode ? _code?.userCode : null,
-        language: Localizations.localeOf(context).languageCode,
+  Uri? _pageUrl({bool withCode = true}) => _pageDown
+      ? null
+      : widget.service.config.pairUrl(
+          userCode: withCode ? _code?.userCode : null,
+          language: Localizations.localeOf(context).languageCode,
+        );
+
+  Widget _offlineNote(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: RensiSpace.s2),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            context.loc.drv_pair_offline,
+            key: const ValueKey('drive-vincular:sin-red'),
+            style: RensiType.of(context)
+                .body
+                .copyWith(color: RensiColors.of(context).accentText),
+          ),
+        ),
       );
 
   Future<void> _open(Uri? url) async {
@@ -238,7 +297,9 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
     final left = code.expiresAt.difference(_auth.now());
     final s = left.isNegative ? 0 : left.inSeconds;
     final clock = '${s ~/ 60}:${'${s % 60}'.padLeft(2, '0')}';
-    final url = _pageUrl();
+    // Sin la página, el QR va derecho a Google con el código puesto: la cuenta
+    // se conecta igual y los vídeos se eligen cuando la página vuelva.
+    final url = _pageUrl() ?? Uri.tryParse(code.verificationUrlComplete);
     final other = widget.onOtherWays;
 
     final body = Column(
@@ -247,11 +308,23 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
       children: [
         if (m.isTv) ...[
           _step(context, 1, l.drv_pair_step_scan),
-          _step(context, 2, l.drv_pair_step_accept),
-          _step(context, 3, l.drv_pair_step_pick),
-        ] else ...[
+          if (_pageDown)
+            _step(context, 2, l.drv_pair_step_accept_direct)
+          else ...[
+            _step(context, 2, l.drv_pair_step_accept),
+            _step(context, 3, l.drv_pair_step_pick),
+          ],
+          Text(l.drv_pair_any_network, style: t.body.copyWith(color: c.text2)),
+          const SizedBox(height: RensiSpace.s3),
+        ] else if (!_pageDown) ...[
           Text(l.drv_pair_phone_intro, style: t.bodyLarge),
           const SizedBox(height: RensiSpace.s4),
+        ],
+        if (_pageDown) ...[
+          Text(l.drv_pair_page_down,
+              key: const ValueKey('drive-vincular:sin-pagina'),
+              style: t.body.copyWith(color: c.accentText)),
+          const SizedBox(height: RensiSpace.s3),
         ],
         Text(l.drv_pair_code_note, style: t.body.copyWith(color: c.text2)),
         const SizedBox(height: RensiSpace.s2),
@@ -262,6 +335,7 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
           child: Text(l.drv_connect_waiting(clock),
               style: t.label.copyWith(color: c.text2)),
         ),
+        if (_offline) _offlineNote(context),
         const SizedBox(height: RensiSpace.s5),
         Wrap(spacing: RensiSpace.s2, runSpacing: RensiSpace.s2, children: [
           if (!m.isTv)
@@ -340,9 +414,15 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
             style: t.bodyLarge,
           ),
         ),
+        if (_offline) _offlineNote(context),
         const SizedBox(height: RensiSpace.s3),
-        Text(l.drv_pair_pick_hint, style: t.body.copyWith(color: c.text2)),
-        if (n == 0) ...[
+        if (_pageDown)
+          Text(l.drv_pair_page_down_linked,
+              key: const ValueKey('drive-vincular:sin-pagina'),
+              style: t.body.copyWith(color: c.accentText))
+        else
+          Text(l.drv_pair_pick_hint, style: t.body.copyWith(color: c.text2)),
+        if (n == 0 && !_pageDown) ...[
           const SizedBox(height: RensiSpace.s2),
           Text(l.drv_pair_same_account,
               style: t.body.copyWith(color: c.text2)),
@@ -355,7 +435,13 @@ class _DrivePairScreenState extends State<DrivePairScreen> {
             autofocus: true,
             onPressed: _close,
           ),
-          if (!m.isTv)
+          if (_pageDown)
+            RensiButton(
+              key: const ValueKey('f:drive-vincular:reintentar'),
+              label: l.dis_retry,
+              onPressed: _checkPage,
+            )
+          else if (!m.isTv)
             RensiButton(
               key: const ValueKey('f:drive-vincular:elegir'),
               label: l.drv_src_pick_more,

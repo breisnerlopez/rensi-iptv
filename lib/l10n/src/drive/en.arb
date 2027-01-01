@@ -347,5 +347,10 @@
   "drv_pair_open_phone": "Open on this phone",
   "drv_pair_other_account": "Link another account",
   "drv_pair_qr_more": "QR code to choose more videos on your phone",
-  "drv_pair_phone_intro": "A page will open in the browser. Tap “Connect the TV”, accept in Google and then choose your videos."
+  "drv_pair_phone_intro": "A page will open in the browser. Tap “Connect the TV”, accept in Google and then choose your videos.",
+  "drv_pair_any_network": "Any connection works: the phone does not need to be on the same Wi-Fi.",
+  "drv_pair_offline": "No internet connection. Rensi keeps trying on its own.",
+  "drv_pair_step_accept_direct": "Accept with your Google account.",
+  "drv_pair_page_down": "The page for choosing videos is not responding right now. This code only connects your account; you can choose the videos later.",
+  "drv_pair_page_down_linked": "The page for choosing videos is not responding right now. Your account is already linked: try again later."
 }

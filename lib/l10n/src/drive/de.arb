@@ -167,5 +167,10 @@
   "drv_pair_open_phone": "Auf diesem Handy öffnen",
   "drv_pair_other_account": "Anderes Konto verknüpfen",
   "drv_pair_qr_more": "QR-Code, um auf dem Handy weitere Videos auszuwählen",
-  "drv_pair_phone_intro": "Im Browser öffnet sich eine Seite. Tippe auf „Fernseher verbinden“, bestätige bei Google und wähle dann deine Videos aus."
+  "drv_pair_phone_intro": "Im Browser öffnet sich eine Seite. Tippe auf „Fernseher verbinden“, bestätige bei Google und wähle dann deine Videos aus.",
+  "drv_pair_any_network": "Jede Verbindung geht: Das Handy muss nicht im selben WLAN sein.",
+  "drv_pair_offline": "Keine Internetverbindung. Rensi versucht es von selbst weiter.",
+  "drv_pair_step_accept_direct": "Bestätige mit deinem Google-Konto.",
+  "drv_pair_page_down": "Die Seite zum Auswählen der Videos antwortet gerade nicht. Dieser Code verbindet nur dein Konto; die Videos kannst du später auswählen.",
+  "drv_pair_page_down_linked": "Die Seite zum Auswählen der Videos antwortet gerade nicht. Dein Konto ist bereits verknüpft: Versuch es später noch einmal."
 }

@@ -66,13 +66,13 @@ void main() {
     test('el QR lleva solo el código de usuario y el idioma, en el fragmento',
         () {
       final url = pairConfig.pairUrl(userCode: 'ABCD-EFGH', language: 'es')!;
-      expect('$url', '${pairPage}#c=ABCD-EFGH&l=es');
+      expect('$url', '$pairPage#c=ABCD-EFGH&l=es');
       expect(url.hasQuery, isFalse, reason: 'nada llega al servidor');
-      expect('${pairConfig.pairUrl(language: 'es')}', '${pairPage}#l=es');
+      expect('${pairConfig.pairUrl(language: 'es')}', '$pairPage#l=es');
       expect('${pairConfig.pairUrl()}', pairPage);
       // Un idioma raro no se cuela en la dirección.
       expect('${pairConfig.pairUrl(language: 'es&x=1')}', pairPage);
-      expect('${pairConfig.pairUrl(userCode: 'A B&c')}', '${pairPage}#c=A+B%26c');
+      expect('${pairConfig.pairUrl(userCode: 'A B&c')}', '$pairPage#c=A+B%26c');
     });
 
     test('QA y cliente propio conservan la página', () {

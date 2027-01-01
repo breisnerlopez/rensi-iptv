@@ -297,7 +297,16 @@ class DriveAuth {
     DriveDeviceCode code, {
     DriveCancelToken? cancel,
     DriveGrant grant = DriveGrant.backup,
+    void Function(bool offline)? onNetwork,
   }) async {
+    // Avisa solo cuando cambia: la pantalla dice «sin conexión» mientras dura.
+    var offline = false;
+    void network(bool down) {
+      if (down == offline) return;
+      offline = down;
+      onNetwork?.call(down);
+    }
+
     var interval = code.interval;
     while (true) {
       await Future.any([
@@ -320,12 +329,19 @@ class DriveAuth {
           'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
         });
       } on DriveException catch (e) {
-        if (e.error == DriveError.offline) continue;
+        if (cancel?.isCancelled ?? false) {
+          throw const DriveException(DriveError.cancelled);
+        }
+        if (e.error == DriveError.offline) {
+          network(true);
+          continue;
+        }
         rethrow;
       }
       if (cancel?.isCancelled ?? false) {
         throw const DriveException(DriveError.cancelled);
       }
+      network(false);
       if (status == 200) {
         final t = _parseTokens(body, fallbackScope: DriveScopes.file)
             .copyWith(viaDevice: true);
