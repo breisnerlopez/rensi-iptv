@@ -1967,7 +1967,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _periodicHistoryTimer?.cancel();
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
-    _reconnectGuard.cancel();
+    _reconnectGuard.dispose();
     _stallTimer?.cancel();
     _channelDebounceTimer?.cancel();
     _okHoldTimer?.cancel();
@@ -2942,8 +2942,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// Ver [LiveReconnectGuard].
   late final _reconnectGuard = LiveReconnectGuard(
-    marker: () => MpvProperties.read(_player, 'demuxer-cache-time')
-        .timeout(const Duration(seconds: 1), onTimeout: () => ''),
+    // La posición, que se sabe sin preguntar a mpv (que puede estar ocupado
+    // abriendo): con lo descargado por delante tarda más en notarlo, pero un
+    // canal que se ve nunca cuenta como parado.
+    marker: () => _player.state.playing
+        ? '${_player.state.position.inMilliseconds}'
+        : null,
     onStuck: _onReconnectStuck,
   );
 

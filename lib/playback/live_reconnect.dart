@@ -75,33 +75,28 @@ class LiveReconnectGuard {
     this.every = const Duration(seconds: 1),
   });
 
-  /// Algo que cambia cuando entran datos (hasta dónde llega lo descargado).
-  final Future<String> Function() marker;
+  /// Algo que cambia mientras el canal va (por dónde va la imagen). `null`: ahora
+  /// no se puede saber (en pausa), y esa mirada no cuenta.
+  final String? Function() marker;
   final void Function() onStuck;
   final Duration limit, every;
 
   Timer? _timer;
   String? _mark;
-  int _still = 0, _quiet = 0, _turn = 0;
+  int _still = 0, _quiet = 0;
 
   /// FFmpeg acaba de reponer la conexión.
   void reconnected() {
     _quiet = 0;
-    if (_timer != null) return;
+    if (_closed || _timer != null) return;
     _mark = null;
     _still = 0;
-    _timer = Timer.periodic(every, (_) => unawaited(_tick()));
+    _timer = Timer.periodic(every, (_) => _tick());
   }
 
-  Future<void> _tick() async {
-    final turn = _turn;
-    String now;
-    try {
-      now = await marker();
-    } catch (_) {
-      now = '';
-    }
-    if (turn != _turn || _timer == null) return;
+  void _tick() {
+    final now = marker();
+    if (now == null) return;
     final max = limit.inMilliseconds ~/ every.inMilliseconds;
     if (_mark != null && now != _mark) {
       _still = 0; // entran datos
@@ -117,8 +112,15 @@ class LiveReconnectGuard {
     if (++_quiet > max) cancel();
   }
 
+  bool _closed = false;
+
+  /// Se acabó el reproductor: un aviso que llegue tarde ya no arma nada.
+  void dispose() {
+    _closed = true;
+    cancel();
+  }
+
   void cancel() {
-    _turn++;
     _timer?.cancel();
     _timer = null;
   }

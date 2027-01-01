@@ -31,7 +31,7 @@ void main() {
       fakeAsync((a) {
         var avisos = 0;
         final g = LiveReconnectGuard(
-            marker: () async => '', onStuck: () => avisos++);
+            marker: () => '', onStuck: () => avisos++);
         g.reconnected();
         a.elapse(const Duration(seconds: 9));
         g.reconnected();
@@ -47,7 +47,7 @@ void main() {
       fakeAsync((a) {
         var avisos = 0, n = 0, lecturas = 0;
         final g = LiveReconnectGuard(
-            marker: () async {
+            marker: () {
               lecturas++;
               return '${n++}';
             },
@@ -65,14 +65,19 @@ void main() {
       });
     });
 
-    test('mpv no contesta: cuenta como que no entra nada', () {
+    test('en pausa no se sabe: esas miradas no cuentan', () {
       fakeAsync((a) {
         var avisos = 0;
-        LiveReconnectGuard(
-            marker: () async => throw StateError('x'),
-            onStuck: () => avisos++).reconnected();
+        String? marca;
+        final g = LiveReconnectGuard(
+            marker: () => marca, onStuck: () => avisos++)
+          ..reconnected();
+        a.elapse(const Duration(seconds: 30));
+        expect(avisos, 0);
+        marca = '5';
         a.elapse(const Duration(seconds: 11));
         expect(avisos, 1);
+        g.cancel();
       });
     });
   });
