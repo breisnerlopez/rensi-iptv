@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 
 import '../../security/lan_guard.dart';
+import 'cast_handoff.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 import 'cast_socket_guard.dart';
@@ -195,6 +196,24 @@ class CastConfigTransfer {
   const CastConfigTransfer(this.peer, this.bytes);
 }
 
+/// Una orden del servicio de control pedida por un aparato emparejado, ya
+/// autenticada (venía en su caja, con su contador).
+class CastCallEvent {
+  final CastPeer peer;
+
+  /// Nombre de la orden (`item.open`…) y sus argumentos.
+  final String name;
+  final Map<String, dynamic> args;
+
+  /// Contesta por el mismo socket y en la misma caja. Una sola vez. El mapa es
+  /// `{ok, e?, r?}` (CommandResult.toJson).
+  final Future<void> Function(Map<String, dynamic> result) reply;
+
+  /// Huella de una dirección con la clave de ESTA conexión.
+  final String Function(String url) urlKey;
+  const CastCallEvent(this.peer, this.name, this.args, this.reply, this.urlKey);
+}
+
 class CastReceiverServer {
   CastReceiverServer({
     required this.deviceName,
@@ -212,6 +231,9 @@ class CastReceiverServer {
     this.onPinChanged,
     this.silentPairing = const Duration(seconds: 18),
     this.maxPairing = const Duration(seconds: 90),
+    this.sourceResolver,
+    this.maxCallsPerSecond = 20,
+    this.maxCallsPerMinute = 300,
   })  : _fixedPin = pin != null,
         _pin = pin ?? _genPin(),
         // Conjunto VIVO de tokens que esta sesión honra sin PIN: parte de los
@@ -352,6 +374,41 @@ class CastReceiverServer {
 
   /// Copias de seguridad enviadas por un móvil emparejado.
   Stream<CastConfigTransfer> get onConfig => _configController.stream;
+
+  final _callController = StreamController<CastCallEvent>.broadcast();
+
+  /// Órdenes de aparatos emparejados. Sin nadie escuchando se contesta `off`.
+  Stream<CastCallEvent> get onCall => _callController.stream;
+
+  final _goneController = StreamController<WebSocket>.broadcast();
+
+  /// Un socket emparejado se cerró (para soltar lo que colgaba de él).
+  Stream<WebSocket> get onPeerGone => _goneController.stream;
+
+  /// Órdenes que un aparato puede pedir por segundo (ráfaga) y por minuto.
+  final int maxCallsPerSecond;
+  final int maxCallsPerMinute;
+
+  /// Dirección, usuario y clave de la lista de ESTE aparato con esa huella
+  /// ([castSourceKey]), o null si no la tiene. Con ella se atiende un LOAD que
+  /// llega sin credenciales (el que manda un aparato que vio la huella en
+  /// nuestro saludo).
+  final Future<({String url, String username, String password})?> Function(
+      String source)? sourceResolver;
+
+  /// Avisa a [socket] de [event], en la caja de su conexión. Sin efecto si no
+  /// está emparejado o ya se fue.
+  Future<void> sendEvent(
+      WebSocket socket, String event, Map<String, dynamic> data) async {
+    final seal = _sealers[socket];
+    if (seal != null) await seal(MsgType.event, {'ev': event, 'd': data});
+  }
+
+  /// Cómo cerrar un mensaje para cada socket emparejado (clave y contador son
+  /// de su conexión).
+  final Map<WebSocket,
+          Future<void> Function(String type, Map<String, dynamic> body)>
+      _sealers = {};
 
   final _loadController = StreamController<CastLoadRequest>.broadcast();
   final _commandController = StreamController<Map<String, dynamic>>.broadcast();
@@ -520,6 +577,10 @@ class CastReceiverServer {
 
   /// Olvida un dispositivo: su token deja de valer y, si está conectado, se le
   /// corta el canal.
+  /// Hay ahora mismo una conexión abierta con ese pase.
+  bool isTokenConnected(String token) =>
+      _peers.values.any((p) => p.token == token);
+
   void revokeToken(String token) {
     _liveTokens.remove(token);
     renewPin();
@@ -536,6 +597,8 @@ class CastReceiverServer {
     _peerController.close();
     _pendingController.close();
     _configController.close();
+    _callController.close();
+    _goneController.close();
   }
 
   Future<void> _handleHttpRequest(HttpRequest req) async {
@@ -625,6 +688,22 @@ class CastReceiverServer {
       counted = false;
     }
 
+    // Órdenes en caja: contadores de esta conexión (lo ya visto no se acepta
+    // otra vez) y la clave en bytes, para las huellas de dirección.
+    var handoffSeen = 0;
+    var handoffSent = 0;
+    final handoffTimes = <DateTime>[];
+    List<int>? keyBytes;
+    Future<void> sealed(String type, Map<String, dynamic> body) async {
+      final key = sessionKey;
+      if (key == null) return;
+      sendMessageTo(
+          ws,
+          type,
+          await HandoffCodec.seal(key,
+              dir: HandoffCodec.response, n: ++handoffSent, body: body));
+    }
+
     void onPaired(String token) {
       paired = true;
       leavePairing();
@@ -642,6 +721,7 @@ class CastReceiverServer {
       }
       _activeWs = _controllingWs ?? ws;
       _peers[ws] = peerInfo..token = token;
+      _sealers[ws] = sealed;
       _setPending(ws, false);
     }
 
@@ -773,6 +853,63 @@ class CastReceiverServer {
             }
             break;
 
+          case MsgType.cmd:
+            final key = sessionKey;
+            if (!paired || key == null) {
+              ws.add(encodeMsg(MsgType.error, {'e': 'not_paired'}));
+              return;
+            }
+            final Map<String, dynamic> clear;
+            try {
+              clear = await HandoffCodec.open(key, msg,
+                  dir: HandoffCodec.request, after: handoffSeen);
+            } on HandoffAuthError {
+              // Ni falsificado ni repetido: no llega a la app.
+              sendMessageTo(ws, MsgType.error, {'e': 'cmd'});
+              return;
+            }
+            final n = handoffSeen = wireInt(clear['n']);
+            var answered = false;
+            Future<void> reply(Map<String, dynamic> result) async {
+              if (answered) return;
+              answered = true;
+              await sealed(MsgType.cmdResult, {...result, 're': n});
+            }
+
+            Future<void> refuse(String code) =>
+                reply({'ok': false, 'e': code});
+            final now = DateTime.now();
+            handoffTimes.removeWhere(
+                (t) => now.difference(t) > const Duration(minutes: 1));
+            handoffTimes.add(now);
+            final burst = handoffTimes
+                .where((t) => now.difference(t) < const Duration(seconds: 1))
+                .length;
+            if (wireInt(clear['v'], 1) > kHandoffVersion) {
+              return refuse(HandoffCode.version);
+            }
+            if (handoffTimes.length > maxCallsPerMinute ||
+                burst > maxCallsPerSecond) {
+              return refuse('rate');
+            }
+            final name = wireString(clear['m']);
+            // Sin saludo no se sabe de quién es: no hay a quién nombrar en el
+            // aviso ni en la lista de emparejados.
+            if (peerInfo.hello == null ||
+                name.isEmpty ||
+                !_callController.hasListener ||
+                _callController.isClosed) {
+              return refuse(HandoffCode.off);
+            }
+            final bytes = keyBytes ??= await key.extractBytes();
+            _callController.add(CastCallEvent(
+                peerInfo,
+                name,
+                wireMap(clear['a']) ?? const {},
+                reply,
+                (url) => handoffUrlKey(bytes, url)));
+            break;
+
           case MsgType.remoteKey:
             if (!paired) return;
             // No mueve `_activeWs`: navegar por la TV no es tomar el control de
@@ -797,9 +934,26 @@ class CastReceiverServer {
             // pequeño respiro deja salir el frame antes del cierre.
             // Se lee entero antes de tomar el control: un envío ilegible no debe
             // echar a quien está reproduciendo.
-            final creds = await CastCrypto.decryptJson(
+            var creds = await CastCrypto.decryptJson(
                 sessionKey!, msg['creds'] as Map<String, dynamic>);
             final ct = (msg['ct'] as String?) ?? 'live';
+            // Sin credenciales y con la huella de una lista: son las de aquí.
+            // Si este aparato no la tiene (se borró tras el saludo), el LOAD no
+            // se puede atender y sigue su camino de siempre: «ilegible».
+            final loadSource = wireString(msg['src']);
+            if ((creds['url'] as String? ?? '').isEmpty &&
+                (creds['user'] as String? ?? '').isEmpty &&
+                ct != 'file' &&
+                loadSource.isNotEmpty) {
+              final own = await sourceResolver?.call(loadSource);
+              if (own != null) {
+                creds = {
+                  'url': own.url,
+                  'user': own.username,
+                  'pass': own.password,
+                };
+              }
+            }
             final rawUrl = creds['url'] as String;
             final url = castUrlAllowed(rawUrl) ? rawUrl : '';
             // Cola v2. Ilegible o vacía → se reproduce el título suelto.
@@ -939,7 +1093,11 @@ class CastReceiverServer {
   /// el cierre diferido del socket cedido (`superseded`) no debe borrar al nuevo
   /// dueño.
   void _releaseSocket(WebSocket ws) {
+    if (_peers.containsKey(ws) && !_goneController.isClosed) {
+      _goneController.add(ws);
+    }
     _peers.remove(ws);
+    _sealers.remove(ws);
     _setPending(ws, false);
     if (identical(_controllingWs, ws)) _controllingWs = null;
     if (identical(_activeWs, ws)) _activeWs = null;

@@ -12,6 +12,7 @@ import '../../utils/responsive_helper.dart';
 import '../tv/tv_field_traversal.dart';
 import 'cast_flow.dart';
 import 'cast_receiver_runtime.dart';
+import 'handoff_sheet.dart';
 
 class CastSettingsSection extends StatelessWidget {
   const CastSettingsSection({super.key, this.runtime});
@@ -94,6 +95,7 @@ class _TvCastSettings extends StatelessWidget {
               ),
               _OpenAloneTile(runtime.background),
             ],
+            const _HandoffRows(),
             _Trusted(
               title: loc.cst_trusted_phones,
               note: loc.cst_trusted_note,
@@ -266,6 +268,7 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
             UserPreferences.setCastAutoNext(v);
           },
         ),
+        const _HandoffRows(outgoing: false),
         _Trusted(
           title: loc.cst_trusted_tvs,
           entries: [
@@ -279,6 +282,76 @@ class _PhoneCastSettingsState extends State<_PhoneCastSettings> {
               ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// «Traer aquí» y, en la TV, los aparatos a los que esta envía (en el teléfono
+/// ya están en «TVs emparejadas»: es el mismo almacén).
+class _HandoffRows extends StatefulWidget {
+  const _HandoffRows({this.outgoing = true});
+  final bool outgoing;
+  @override
+  State<_HandoffRows> createState() => _HandoffRowsState();
+}
+
+class _HandoffRowsState extends State<_HandoffRows> {
+  static const _trust = CastTrustStore();
+  bool _on = false;
+  List<TrustedTv> _sentTo = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final on = await handoffEnabled();
+    var sentTo = const <TrustedTv>[];
+    try {
+      if (widget.outgoing) sentTo = await _trust.all();
+    } catch (_) {/* almacén seguro no disponible */}
+    if (!mounted) return;
+    setState(() {
+      _on = on;
+      _sentTo = sentTo;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    return RensiRowGroup(
+      flat: true,
+      children: [
+        if (_on)
+          RensiListRow(
+            key: const ValueKey('cast_handoff_bring'),
+            title: loc.env_bring,
+            subtitle: loc.env_bring_help,
+            subtitleLines: 2,
+            chevron: true,
+            onPressed: () async {
+              await showHandoffSheet(context);
+              if (mounted) await _load();
+            },
+          ),
+        if (_sentTo.isNotEmpty)
+          _Trusted(
+            title: loc.env_trusted_out,
+            entries: [
+              for (final t in _sentTo)
+                (
+                  t.name.isEmpty ? loc.env_unknown_device : t.name,
+                  () async {
+                    await _trust.forget(t.tvId);
+                    await _load();
+                  }
+                ),
+            ],
+          ),
       ],
     );
   }

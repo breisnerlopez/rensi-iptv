@@ -95,6 +95,7 @@ void main() {
       {
         'local_setup_server.dart', 'report_link.dart', 'backup_lan_link.dart',
         'cast_receiver_server.dart',
+        'lan_listener.dart', // la base: servicio de control
         'trakt_relay.dart',
         'assistant_key_relay.dart',
         'drive_stream_proxy.dart',

@@ -1,6 +1,7 @@
 // Lo que el receptor de casting dibuja en la TV: el código de emparejamiento,
 // los avisos de lo que ordena el teléfono y la pregunta para recibir la
 // configuración. Todo cuelga del navegador raíz (ver CastReceiverRuntime).
+import '../../services/commands/tv_only_prompts.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'dart:async';
 
@@ -18,6 +19,7 @@ import '../../utils/responsive_helper.dart';
 class CastPinPresenter {
   Route<void>? _route;
   OverlayEntry? _card;
+  Object? _prompt;
 
   final _code = ValueNotifier('');
 
@@ -40,6 +42,9 @@ class CastPinPresenter {
               valueListenable: _code,
               builder: (_, code, __) => _PinCard(pin: code)));
       overlay.insert(card);
+      // No es un diálogo, pero es una pregunta de esta pantalla: mientras el
+      // código está a la vista, nadie de fuera pulsa teclas ni escribe.
+      _prompt = TvOnlyPrompts.enter('codigo');
       return;
     }
     final route = _route = RawDialogRoute<void>(
@@ -60,6 +65,9 @@ class CastPinPresenter {
   void hide() {
     _card?.remove();
     _card = null;
+    final prompt = _prompt;
+    _prompt = null;
+    if (prompt != null) TvOnlyPrompts.leave(prompt);
     final route = _route;
     _route = null;
     if (route != null && route.isActive) route.navigator?.removeRoute(route);

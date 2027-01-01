@@ -23,10 +23,19 @@ import '../../repositories/iptv_repository.dart';
 import '../../repositories/user_preferences.dart';
 import '../../screens/app_initializer_screen.dart';
 import '../../services/app_lock.dart';
+import '../../services/app_state.dart';
 import '../../services/app_navigator.dart';
 import '../../services/backup_service.dart';
 import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_events.dart';
+import '../../services/cast/cast_handoff.dart';
+import '../../services/commands/app_commands.dart';
+import '../../services/commands/areas/event_commands.dart';
+import '../../services/local_hub/hub_events.dart';
+import '../../services/local_hub/hub_pages.dart';
+import '../../services/local_hub/hub_sessions.dart';
+import '../../services/local_hub/local_hub.dart';
+import '../../services/commands/areas/handoff_commands.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/cast/cast_lan_address.dart';
@@ -46,6 +55,7 @@ import '../../services/watch_history_service.dart';
 import 'cast_remote_input.dart';
 import 'cast_settings_section.dart';
 import 'cast_tv_overlays.dart';
+import 'handoff_host.dart';
 import 'player_widget_cast_port.dart';
 import '../parental_pin_dialog.dart';
 import '../../services/trakt/trakt_service.dart';
@@ -94,36 +104,8 @@ Future<void> maybePersistStandaloneCreds(CastLoadRequest req) async {
   );
 }
 
-/// Un teléfono emparejado con esta TV.
-class TrustedPhone {
-  final String token;
-  final DateTime pairedAt;
-  final String name;
-  final String deviceId;
-  const TrustedPhone(
-      {required this.token,
-      required this.pairedAt,
-      this.name = '',
-      this.deviceId = ''});
-
-  Map<String, dynamic> toJson() => {
-        't': token,
-        'iat': pairedAt.millisecondsSinceEpoch,
-        if (name.isNotEmpty) 'name': name,
-        if (deviceId.isNotEmpty) 'did': deviceId,
-      };
-
-  static TrustedPhone? fromJson(Map<String, dynamic> j) {
-    final t = wireString(j['t']);
-    if (t.isEmpty) return null;
-    return TrustedPhone(
-      token: t,
-      pairedAt: DateTime.fromMillisecondsSinceEpoch(wireInt(j['iat'])),
-      name: wireString(j['name']),
-      deviceId: wireString(j['did']),
-    );
-  }
-}
+/// Un aparato con pase en esta TV (teléfono, otra TV, navegador).
+typedef TrustedPhone = HubSession;
 
 class CastReceiverRuntime extends ChangeNotifier {
   CastReceiverRuntime({
@@ -135,7 +117,11 @@ class CastReceiverRuntime extends ChangeNotifier {
     Future<List<InternetAddress>> Function()? lanAddresses,
     Stream<Object?>? networkChanges,
     this.background = const CastReceiverBackground(),
-  })  : _lanAddresses = lanAddresses ??
+    HandoffHost? handoffHost,
+    AppCommands? commands,
+  })  : _handoffHostOverride = handoffHost,
+        _commands = commands ?? AppCommands.instance,
+        _lanAddresses = lanAddresses ??
             (advertise
                 ? castLanAddresses
                 : () async => [InternetAddress.loopbackIPv4]),
@@ -147,6 +133,62 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   final NavigatorState? Function() _navigator;
   final CastPlayerBuilder? _playerBuilder;
+
+  final AppCommands _commands;
+
+  /// Avisos en tiempo real a quien se suscribe, por la puerta que sea.
+  HubEvents get _events => _commands.events;
+  HubEvents get events => _events;
+  PlayerFeed? _feed;
+  Timer? _pruner;
+
+  /// Lo que se ve ahora, contado para [c]: lo mismo que `player.now` más el
+  /// estado del motor. Vacío si no hay nada que contar.
+  Future<Map<String, dynamic>?> _playerSnapshot(CommandContext c) async {
+    if (!handoffOn) return null;
+    final now = await _handoffHost.nowPlaying(c.urlKey ?? (_) => '');
+    if (now == null) return null;
+    final state = PlayerState.activePlayer?.state;
+    return {
+      ...now.toJson(),
+      if (state != null) ...{
+        'playing': state.playing,
+        'buffering': state.buffering,
+        // De lo que no se cuenta, tampoco la duración ni el ritmo: bastan
+        // para adivinar el título.
+        if (!now.untold) ...{
+          'dur': state.duration.inMilliseconds,
+          'rate': state.rate,
+        },
+      },
+    };
+  }
+
+  /// Qué hace este aparato con un relevo de otro (handoff_host.dart).
+  final HandoffHost? _handoffHostOverride;
+  late final HandoffHost _handoffHost = _handoffHostOverride ??
+      AppHandoffHost(
+        navigator: _navigator,
+        castSessionActive: () => _session?.isActive ?? false,
+      );
+
+  /// Id con el que este aparato se anuncia ('' si no recibe): quien busca
+  /// aparatos para enviar lo usa para no ofrecerse a sí mismo.
+  String get tvId => _tvId;
+  String _tvId = '';
+
+  /// «Enviar y traer entre aparatos», leído en cada uso: se apaga en Ajustes
+  /// sin reiniciar nada.
+  SharedPreferences? _prefs;
+  bool get handoffOn => _prefs?.getBool('cast_handoff') ?? false;
+
+  /// «Conectar el móvil»: la app del teléfono maneja esta TV. Nace apagado.
+  bool get companionOn => _prefs?.getBool('companion_control') ?? false;
+
+  /// Áreas de órdenes que se apuntan al arrancar el receptor, además de las de
+  /// la base. Cada cara añade la suya antes de `ensureStarted`:
+  /// `CastReceiverRuntime.areas.add(CommandArea(names, () => [...]))`.
+  static final List<CommandArea> areas = [];
   final CastReceiverBackground background;
 
   /// Direcciones de la red local en las que escuchar; vacío = no hay red. Sin
@@ -173,7 +215,31 @@ class CastReceiverRuntime extends ChangeNotifier {
   PlayerWidgetCastPort? _port;
   CastReceiverSession? _session;
   final List<StreamSubscription<Object?>> _subs = [];
-  final List<TrustedPhone> _trusted = [];
+  /// Los pases de este aparato: una sola lista para todas las caras.
+  late final HubSessions _sessions = HubSessions(
+    onChanged: () {
+      _saveTrusted();
+      unawaited(_hub.sync());
+    },
+    onRevoked: (token) {
+      _service?.revokeToken(token);
+      _hub.gate.dropToken(token);
+    },
+  );
+
+  /// La puerta de los navegadores y de las páginas de un solo uso. Solo
+  /// escucha mientras hace falta (local_hub.dart).
+  late final LocalHub _hub = LocalHub(
+    commands: _commands,
+    sessions: _sessions,
+    webEnabled: () => webOn,
+  );
+  LocalHub get hub => _hub;
+
+  /// «Abrir en el navegador»: la página del QR puede manejar esta TV. Nace
+  /// apagado.
+  bool get webOn => _prefs?.getBool('companion_web') ?? false;
+  HubSessions get sessions => _sessions;
   List<Playlist> _playlists = const [];
 
   ReceiverStatus _status = ReceiverStatus.error;
@@ -196,7 +262,7 @@ class CastReceiverRuntime extends ChangeNotifier {
   String get pin => _service?.pin ?? '';
   int get port => _service?.port ?? 0;
   CastReceiverSession? get session => _session;
-  List<TrustedPhone> get trustedPhones => List.unmodifiable(_trusted);
+  List<TrustedPhone> get trustedPhones => _sessions.all;
 
   void _setStatus(ReceiverStatus s) {
     _status = s;
@@ -229,7 +295,124 @@ class CastReceiverRuntime extends ChangeNotifier {
   }
 
   /// Arranca el receptor si no está ya en marcha.
+  /// Lo que otras partes de la app quieren hacer justo antes de arrancar el
+  /// receptor (apuntar su área de órdenes, declarar sus temas de avisos).
+  /// Cada una se ejecuta en cada arranque: que sean idempotentes.
+  static final List<void Function(CastReceiverRuntime runtime)> beforeStart =
+      [];
+
+  /// Usuario, clave y servidor de TODAS las listas guardadas: no salen por
+  /// ninguna puerta (AppCommands.secrets). Se releen cada poco, sin frenar
+  /// las órdenes.
+  static Set<String> _secretCache = {};
+
+  /// Las listas Xtream de este aparato por su huella: se anuncian en el
+  /// saludo y con ellas se atiende un LOAD que llega sin credenciales.
+  static Map<String, Playlist> _sources = {};
+
+  static Future<({String url, String username, String password})?>
+      _resolveSource(String source) async {
+    if (!_sources.containsKey(source)) await refreshSecrets();
+    final list = _sources[source];
+    final url = list?.url ?? '';
+    if (list == null || url.isEmpty) return null;
+    return (
+      url: url,
+      username: list.username ?? '',
+      password: list.password ?? ''
+    );
+  }
+  static DateTime _secretsAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static Future<void>? _secretsLoading;
+
+  static final _credentialParam = RegExp(
+      r'user|login|pass|pwd|token|key|auth|secret|sid|session',
+      caseSensitive: false);
+
+  static Iterable<String> _of(Playlist? list) sync* {
+    if (list == null) return;
+    yield list.username ?? '';
+    yield list.password ?? '';
+    final uri = Uri.tryParse(list.url ?? '');
+    yield uri?.host ?? '';
+    // Una lista M3U lleva a veces las credenciales en la propia dirección:
+    // solo esos parámetros (un `type=m3u_plus` o `output=ts` no es secreto).
+    for (final MapEntry(key: k, value: v)
+        in (uri?.queryParameters ?? const <String, String>{}).entries) {
+      if (_credentialParam.hasMatch(k)) yield v;
+    }
+    yield uri?.userInfo.split(':').first ?? '';
+    yield uri?.userInfo.split(':').last ?? '';
+  }
+
+  static Future<void> refreshSecrets() => _secretsLoading ??= () async {
+        try {
+          final all = await PlaylistService.getPlaylists();
+          _secretCache = {
+            for (final p in all) ..._of(p),
+          }..remove('');
+          _sources = {
+            for (final p in all)
+              if (p.type == PlaylistType.xtream)
+                castSourceKey(url: p.url, username: p.username): p,
+          }..remove('');
+          _secretsAt = DateTime.now();
+        } catch (_) {
+          // Sin lista de listas: vale la activa y la regla de direcciones.
+        } finally {
+          _secretsLoading = null;
+        }
+      }();
+
+  static Iterable<String> _secrets() {
+    if (DateTime.now().difference(_secretsAt) > const Duration(seconds: 30)) {
+      unawaited(refreshSecrets());
+    }
+    return {..._secretCache, ..._of(AppState.currentPlaylist)}..remove('');
+  }
+
+  /// ¿App cerrada con PIN? Lo que la app ya sabe cerrado vale al momento; si
+  /// se cerró en segundo plano puede tardar hasta 2 s en notarse, porque
+  /// «abierta» solo se vuelve a comprobar cada dos segundos (se pregunta en cada orden y en
+  /// cada aviso).
+  static DateTime _lockAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static Future<bool> _locked() async {
+    if (AppLock.locked.value) return true;
+    final now = DateTime.now();
+    if (now.difference(_lockAt) < const Duration(seconds: 2)) return false;
+    _lockAt = now;
+    return AppLock.blocksPlayback();
+  }
+
+  /// Carga los archivos de la página del navegador que trae la app
+  /// (`assets/companion/manifest.json`). Lo llama la cara web desde su
+  /// enganche de [beforeStart]; sin llamarlo, la puerta contesta 404.
+  Future<void> loadCompanionPages() async {
+    if (_hub.gate.pages != null) return;
+    try {
+      final manifest = jsonDecode(
+          await rootBundle.loadString('assets/companion/manifest.json')) as Map;
+      final files = <String, HubPage>{};
+      for (final MapEntry(key: path, value: type)
+          in (manifest['files'] as Map).entries) {
+        if (path is! String || type is! String || !path.startsWith('/')) {
+          continue;
+        }
+        final data = await rootBundle.load('assets/companion$path');
+        files[path] = HubPage(type, data.buffer.asUint8List());
+      }
+      if (files.isNotEmpty) _hub.gate.pages = HubPages(files).call;
+    } catch (_) {
+      // Esta versión no trae página: la puerta contesta 404.
+    }
+  }
+
   Future<void> ensureStarted({String fallbackName = 'Rensi TV'}) async {
+    for (final hook in beforeStart.toList()) {
+      try {
+        hook(this);
+      } catch (_) {}
+    }
     await _loadEnabled();
     if (!_enabled && _service != null) await stop(); // lo cambió una copia
     if (_service != null) return;
@@ -258,15 +441,18 @@ class CastReceiverRuntime extends ChangeNotifier {
       var tvId = '';
       var tokensLoadedOk = false;
       try {
-        tvId = await _loadTvId();
+        tvId = _tvId = await _loadTvId();
         await _loadTrusted();
         tokensLoadedOk = true;
       } catch (_) {/* sin confianza guardada: se pedirá el código */}
       if (shouldWipeStandaloneOnBoot(
-          tokensLoadedOk: tokensLoadedOk, tokensEmpty: _trusted.isEmpty)) {
+          tokensLoadedOk: tokensLoadedOk, tokensEmpty: _sessions.isEmpty)) {
         unawaited(_wipeStandaloneCreds());
       }
       await _reloadPlaylists();
+      try {
+        _prefs = await SharedPreferences.getInstance();
+      } catch (_) {/* sin preferencias: como de fábrica */}
 
       final port = PlayerWidgetCastPort(
         navigator: _navigator,
@@ -279,18 +465,29 @@ class CastReceiverRuntime extends ChangeNotifier {
         deviceName: _name,
         tls: tls,
         tvId: tvId,
-        knownTokens: [for (final p in _trusted) p.token],
+        // Por el canal cifrado solo valen los pases dados por él: el de un
+        // navegador viajó en claro y no sirve para hacerse pasar por aparato.
+        knownTokens: [
+          for (final s in _sessions.all)
+            if (s.role == CommandRole.device) s.token
+        ],
         onIssueToken: (token) {
-          _trusted.add(TrustedPhone(token: token, pairedAt: DateTime.now()));
-          _saveTrusted();
+          _sessions.add(token);
           _syncBackground();
         },
         onPeerIdentified: _onIdentified,
+        sourceResolver: _resolveSource,
         onPinChanged: () => _pin?.update(pin),
         helloBuilder: () => CastHello(
           name: _name,
           deviceId: tvId,
-          caps: port.caps,
+          // Apagado no se anuncia: el otro aparato ni lo intenta.
+          caps: {
+            ...port.caps,
+            if (handoffOn || companionOn) CastCap.commands,
+            // Como mucho 16: el saludo tiene tope.
+            for (final key in _sources.keys.take(16)) CastCap.hasSource(key),
+          },
           trakt: CastTrakt.connected,
           session: session.info,
         ),
@@ -319,6 +516,34 @@ class CastReceiverRuntime extends ChangeNotifier {
             (await SharedPreferences.getInstance()).getBool(_stillThereKey) ??
             true,
       );
+      _commands
+        ..unregister([...HandoffCommands.names, ...EventCommands.names])
+        ..registerAll(handoffCommands(_handoffHost,
+            enabled: () => handoffOn, unknownDevice: _unknownDevice))
+        ..registerAll(eventCommands(_events));
+      areas.forEach(_commands.install);
+      _feed?.dispose();
+      // Con la app cerrada con PIN nadie de fuera pide ni escucha nada; y
+      // nada que lleve las credenciales de la lista sale, lo pida quien lo pida.
+      _commands
+        ..locked = _locked
+        ..secrets = _secrets;
+      // Lo que se ve: quien puede traérselo (con «Enviar a otro aparato»
+      // encendido) o manejarlo (con «Conectar el móvil» encendido).
+      _events.define(
+          HubTopic.player,
+          (c) =>
+              (handoffOn && c.can(HubPermission.bring)) ||
+              (companionOn && c.can(HubPermission.control)));
+      _hub.gate.deviceName = () => _name;
+      await refreshSecrets();
+      // Lo caducado sale de la lista aunque el puerto de la web no escuche.
+      _pruner?.cancel();
+      _pruner = Timer.periodic(
+          const Duration(minutes: 10), (_) => _sessions.prune());
+      _feed = PlayerFeed(_events, _playerSnapshot);
+      LocalHub.current = _hub;
+      unawaited(_hub.sync());
       _port = port;
       _session = session;
       PlayerState.incognito.addListener(session.incognitoChanged);
@@ -412,7 +637,12 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// El servicio solo sirve a los teléfonos ya emparejados: sin ninguno, o con
   /// la recepción apagada, no lo hay. Para emparejar se abre Rensi en la TV.
   void _syncBackground() => unawaited(
-      _service != null && _trusted.isNotEmpty ? _keepAlive() : background.release());
+      _service != null && _hasDevices ? _keepAlive() : background.release());
+
+  /// Hay algún aparato con la app emparejado (los navegadores no cuentan: no
+  /// usan el canal cifrado ni lo que se guarda para él).
+  bool get _hasDevices =>
+      _sessions.all.any((s) => s.role == CommandRole.device);
 
   /// Con otra app delante, Android congela las que no tienen un servicio así, y
   /// la TV dejaría de aparecer en los teléfonos.
@@ -469,6 +699,8 @@ class CastReceiverRuntime extends ChangeNotifier {
       service.onCommand.listen(_onCommand),
       service.onHistorySync.listen(_onHistorySync),
       service.onConfig.listen(_onConfig),
+      service.onCall.listen(_onCall),
+      service.onPeerGone.listen(_events.unsubscribe),
       session.onAsking.listen((asking) {
         final nav = _navigator();
         asking && nav != null
@@ -495,6 +727,12 @@ class CastReceiverRuntime extends ChangeNotifier {
       await s.cancel();
     }
     _subs.clear();
+    _feed?.dispose();
+    _feed = null;
+    _pruner?.cancel();
+    _pruner = null;
+    if (identical(LocalHub.current, _hub)) LocalHub.current = null;
+    unawaited(_hub.stop());
     final session = _session, service = _service, port = _port;
     _session = null;
     _service = null;
@@ -569,19 +807,19 @@ class CastReceiverRuntime extends ChangeNotifier {
   Future<void> _loadTrusted() async {
     final raw = await _store.read(key: 'cast.tv.tokens');
     final list = raw == null ? const [] : jsonDecode(raw) as List;
-    _trusted
-      ..clear()
-      ..addAll([
-        for (final e in list.whereType<Map>())
-          if (TrustedPhone.fromJson(Map<String, dynamic>.from(e))
-              case final TrustedPhone p)
-            p
-      ]);
+    final saved = [
+      for (final e in list.whereType<Map>())
+        if (HubSession.fromJson(Map<String, dynamic>.from(e))
+            case final HubSession p)
+          p
+    ];
     // Versiones anteriores daban siete días de confianza. Lo que ya había
     // caducado no debe revivir ahora que dura hasta «Olvidar».
-    if (await _store.read(key: _trustVersionKey) != null) return;
+    if (await _store.read(key: _trustVersionKey) != null) {
+      return _sessions.load(saved);
+    }
     final limit = DateTime.now().subtract(const Duration(days: 7));
-    _trusted.removeWhere((p) => p.pairedAt.isBefore(limit));
+    _sessions.load(saved.where((p) => !p.pairedAt.isBefore(limit)));
     await _store.write(key: _trustVersionKey, value: '2');
     _saveTrusted();
   }
@@ -592,45 +830,28 @@ class CastReceiverRuntime extends ChangeNotifier {
     unawaited(_store
         .write(
             key: 'cast.tv.tokens',
-            value: jsonEncode([for (final p in _trusted) p.toJson()]))
+            value: jsonEncode([for (final p in _sessions.all) p.toJson()]))
         .catchError((_) {}));
     notifyListeners();
   }
 
   void _onIdentified(String token, CastHello hello) {
-    final i = _trusted.indexWhere((p) => p.token == token);
-    if (i < 0) return;
-    final p = _trusted[i];
-    // Un teléfono que volvió a emparejarse deja atrás su token anterior.
-    // Solo al estrenar el suyo: el id lo declara él, y uno ya emparejado podría
-    // dar el de otro para echarlo.
-    final retired = p.deviceId.isNotEmpty
-        ? const <TrustedPhone>[]
-        : [
-            for (final o in _trusted)
-              if (o.token != token &&
-                  o.deviceId.isNotEmpty &&
-                  o.deviceId == hello.deviceId)
-                o
-          ];
-    for (final o in retired) {
-      _trusted.remove(o);
-      _service?.revokeToken(o.token);
+    _sessions.identify(token, name: hello.name, deviceId: hello.deviceId);
+    final s = _sessions.find(token);
+    if (s != null) {
+      _sessions.notify(HubNotice(HubNotice.connected, id: s.id, name: s.name));
     }
-    _trusted[_trusted.indexOf(p)] = TrustedPhone(
-        token: token,
-        pairedAt: p.pairedAt,
-        name: hello.name,
-        deviceId: hello.deviceId);
-    _saveTrusted();
   }
 
+  /// Ese pase tiene ahora una conexión abierta.
+  bool isConnected(HubSession session) =>
+      (_service?.isTokenConnected(session.token) ?? false) ||
+      _hub.gate.hasSocket(session.token);
+
   Future<void> forget(TrustedPhone phone) async {
-    _trusted.removeWhere((p) => p.token == phone.token);
-    _service?.revokeToken(phone.token);
-    _saveTrusted();
+    _sessions.revoke(phone.token);
     _syncBackground();
-    if (_trusted.isEmpty) await _wipeStandaloneCreds();
+    if (!_hasDevices) await _wipeStandaloneCreds();
   }
 
   Future<void> forgetAll() async {
@@ -675,7 +896,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       _pin = CastPinPresenter()
         ..show(nav, code,
             compact: compact,
-            onManage: _trusted.isEmpty
+            onManage: _sessions.isEmpty
                 ? null
                 : () => openCastReceiverScreen(nav, this),
             onClosed: () {
@@ -749,6 +970,72 @@ class CastReceiverRuntime extends ChangeNotifier {
   }
 
   bool _askingConfig = false;
+
+  // ── Relevo entre aparatos ─────────────────────────────────────────────────
+
+  /// Las órdenes que esta app atiende. Las del relevo se apuntan al arrancar
+  /// el receptor; las demás áreas apuntan las suyas en el mismo registro.
+  AppCommands get commands => _commands;
+
+  bool _opening = false;
+
+  /// Un aparato emparejado pide una orden por el canal cifrado. Ya viene
+  /// autenticada (cast_receiver_server.dart); aquí se decide con qué papel.
+  Future<void> _onCall(CastCallEvent e) async {
+    // El papel lo da el pase con el que entró, no lo que diga el mensaje.
+    // Y por esta puerta solo valen los pases de aparatos con la app.
+    CommandContext? context() {
+      final session = _sessions.find(e.peer.token);
+      if (session == null || session.role != CommandRole.device) return null;
+      return CommandContext(
+        allowed: session.allowed,
+        role: session.role,
+        face: (e.peer.hello?.caps.contains(CastCap.isTv) ?? false)
+            ? CommandFace.tv
+            : session.face,
+        deviceId: e.peer.hello?.deviceId ?? '',
+        deviceName: e.peer.name,
+        urlKey: e.urlKey,
+        connection: e.peer.socket,
+        send: (event, data) async =>
+            _service?.sendEvent(e.peer.socket, event, data),
+        refresh: context,
+      );
+    }
+
+    final current = context();
+    if (current == null || !_sessions.touch(e.peer.token)) {
+      return e.reply(const CommandResult.error(CommandError.forbidden).toJson());
+    }
+    // De una en una las que abren: dos a la vez dejarían dos reproductores.
+    final opens = e.name == HandoffCommands.open;
+    if (opens && (_opening || _askingConfig)) {
+      return e.reply(const CommandResult.error(HandoffCode.busy).toJson());
+    }
+    if (opens) {
+      _opening = true;
+      _hidePin();
+    }
+    try {
+      final result = await _commands.dispatch(
+        current,
+        e.name,
+        e.args,
+      );
+      await e.reply(result.toJson());
+    } finally {
+      if (opens) _opening = false;
+    }
+  }
+
+  String _unknownDevice() {
+    final context = _navigator()?.context;
+    final loc = context != null && context.mounted
+        ? AppLocalizations.of(context)
+        : null;
+    return (loc ?? lookupAppLocalizations(const Locale('en')))
+        .env_unknown_device;
+  }
 
   // ── Continuar una serie sin el móvil ──────────────────────────────────────
 

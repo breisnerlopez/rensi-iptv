@@ -14,6 +14,16 @@ const castingPrefs = PrefsFragment(
       defaultValue: true,
       scope: PrefScope.backupPerModel,
     ),
+    // «Enviar y traer entre aparatos»: abrir aquí lo que envía otro aparato
+    // emparejado y contarle lo que se ve. La fila está en sharing_section.dart.
+    // Nace apagado: nada nuevo escucha órdenes hasta que el usuario lo enciende.
+    PrefKey<bool>('cast_handoff', defaultValue: false),
+    // «Conectar el móvil»: la app del teléfono maneja esta TV. Nace apagado.
+    // La fila es de la cara app (lib/screens/companion/).
+    PrefKey<bool>('companion_control', defaultValue: false),
+    // La página del navegador (QR) puede manejar esta TV. Nace apagado. La
+    // fila es de la cara web.
+    PrefKey<bool>('companion_web', defaultValue: false),
     // Lo elige el usuario, así que viaja; pero solo vuelve al mismo modelo:
     // dos aparatos con el mismo nombre no se distinguirían en la red.
     PrefKey<String>(

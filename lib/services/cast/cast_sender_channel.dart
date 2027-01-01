@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 
+import 'cast_handoff.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 
@@ -235,6 +236,7 @@ class CastSenderChannel {
     _ws!.pingInterval = _kPingInterval;
     _sub = _ws!.listen(_onMessage, onDone: () {
       _waiting?.cancel();
+      _failCalls(HandoffCode.unreachable);
       if (_pairResult?.isCompleted == false) _pairResult!.complete(false);
       // Tras `superseded` el cierre es esperado (nos cedieron el control): NO
       // notificar caída, o el controlador intentaría reconectar contra la TV.
@@ -351,6 +353,11 @@ class CastSenderChannel {
     }));
   }
 
+  /// El otro aparato anunció que tiene la lista de huella [source].
+  bool peerHasSource(String source) =>
+      source.isNotEmpty &&
+      (_peerHello?.caps.contains(CastCap.hasSource(source)) ?? false);
+
   /// LOAD v2 con cola. Solo para una TV v2. Los campos v1 (`id`, `ct`, `title`,
   /// `ext`, `creds`…) también van, descritos en [sendLoad].
   Future<void> sendQueueLoad(CastLoadSpec s) async {
@@ -358,15 +365,19 @@ class CastSenderChannel {
     if (key == null) throw StateError('no emparejado');
     final item = s.queue[s.index];
     final fileUrl = s.contentType == 'file' ? item.url : '';
+    // La TV ya tiene esta lista (lo dice en su saludo): que use SU dirección,
+    // SU usuario y SU clave. No viajan. A una TV anterior, o que no tiene la
+    // lista, se le mandan como siempre: sin ellos no podría reproducir.
+    final bare = fileUrl.isEmpty && peerHasSource(s.source);
     _ws!.add(encodeMsg(MsgType.load, {
       'id': item.id,
       'ct': s.contentType,
       'title': s.title.isNotEmpty ? s.title : item.title,
       'ext': item.ext,
       'creds': await CastCrypto.encryptJson(key, {
-        'url': fileUrl.isNotEmpty ? fileUrl : s.url,
-        'user': s.username,
-        'pass': s.password,
+        'url': bare ? '' : (fileUrl.isNotEmpty ? fileUrl : s.url),
+        'user': bare ? '' : s.username,
+        'pass': bare ? '' : s.password,
       }),
       'q': await encryptCastQueue(key, s.queue),
       'qi': s.index,
@@ -437,9 +448,94 @@ class CastSenderChannel {
     _send(MsgType.historySync, encodeHistorySyncBody(items, done: done));
   }
 
+  // ── Servicio de control (lib/services/commands/) ──────────────────────────
+
+  /// El otro aparato atiende órdenes del servicio de control.
+  bool get peerCommands => _peerHello?.caps.contains(CastCap.commands) ?? false;
+
+  int _callN = 0;
+  int _callSeen = 0;
+  final Map<int, Completer<Map<String, dynamic>>> _callWaiting = {};
+  List<int>? _keyBytes;
+
+  final _eventController = StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Avisos del otro aparato (`{ev, d}`), ya autenticados.
+  Stream<Map<String, dynamic>> get onEvent => _eventController.stream;
+
+  /// Huella de [url] con la clave de esta conexión.
+  Future<String> handoffUrlKeyOf(String url) async {
+    final key = _sessionKey;
+    if (key == null) throw StateError('no emparejado');
+    return handoffUrlKey(_keyBytes ??= await key.extractBytes(), url);
+  }
+
+  /// Lo mismo sin esperar; solo tras una primera llamada a [handoffUrlKeyOf].
+  String handoffUrlKeySync(String url) => handoffUrlKey(_keyBytes!, url);
+
+  /// Pide la orden [name] y espera su respuesta autenticada: `{ok, e?, r?}`.
+  /// Sin respuesta a tiempo, `{ok: false, e: timeout}`; no lanza por eso.
+  Future<Map<String, dynamic>> call(
+    String name, [
+    Map<String, dynamic> args = const {},
+    Duration timeout = const Duration(seconds: 12),
+  ]) async {
+    final key = _sessionKey;
+    if (key == null) throw StateError('no emparejado');
+    final n = ++_callN;
+    final done = _callWaiting[n] = Completer<Map<String, dynamic>>();
+    try {
+      _send(
+          MsgType.cmd,
+          await HandoffCodec.seal(key,
+              dir: HandoffCodec.request,
+              n: n,
+              body: {'m': name, if (args.isNotEmpty) 'a': args}));
+      return await done.future.timeout(timeout,
+          onTimeout: () => const {'ok': false, 'e': HandoffCode.timeout});
+    } finally {
+      _callWaiting.remove(n);
+    }
+  }
+
+  Future<void> _onSealed(Map<String, dynamic> msg) async {
+    final key = _sessionKey;
+    if (key == null) return;
+    try {
+      final clear = await HandoffCodec.open(key, msg,
+          dir: HandoffCodec.response, after: _callSeen);
+      _callSeen = wireInt(clear['n']);
+      if (msg['t'] == MsgType.event) {
+        if (!_eventController.isClosed) _eventController.add(clear);
+        return;
+      }
+      final waiting = _callWaiting[wireInt(clear['re'], -1)];
+      if (waiting != null && !waiting.isCompleted) waiting.complete(clear);
+    } on HandoffAuthError {
+      // No lo firmó el aparato emparejado: como si no hubiera llegado.
+    }
+  }
+
+  /// Los mensajes en caja se abren en orden: su contador solo crece.
+  Future<void> _sealedChain = Future.value();
+
+  void _failCalls(String code) {
+    for (final w in _callWaiting.values.toList()) {
+      if (!w.isCompleted) w.complete({'ok': false, 'e': code});
+    }
+  }
+
   void _onMessage(dynamic data) {
     final msg = decodeMsg(data as String);
     switch (msg['t']) {
+      case MsgType.cmdResult:
+      case MsgType.event:
+        _sealedChain = _sealedChain.then((_) => _onSealed(msg));
+        break;
+      case MsgType.error:
+        // El otro no aceptó la caja: no va a haber respuesta.
+        if (msg['e'] == 'cmd') _failCalls(HandoffCode.rejected);
+        break;
       case MsgType.pairChallenge:
         _salt = base64.decode(msg['salt'] as String);
         _nonce = base64.decode(msg['nonce'] as String);
@@ -509,5 +605,6 @@ class CastSenderChannel {
     await _itemEndController.close();
     await _queueController.close();
     await _configController.close();
+    await _eventController.close();
   }
 }

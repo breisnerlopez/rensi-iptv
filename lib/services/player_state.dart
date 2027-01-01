@@ -59,6 +59,10 @@ abstract class PlayerState {
   /// a background catalogue refresh while the user is watching (incl. PiP).
   static bool isPlayerActive = false;
 
+  /// El motor del reproductor montado, para quien necesita su posición o
+  /// pausarlo desde fuera (el relevo a otro aparato). Null sin reproductor.
+  static Player? activePlayer;
+
   /// Termina cuando el último reproductor cerrado ha soltado su conexión y su
   /// decodificador, no solo su pantalla.
   static Future<void> released = Future.value();

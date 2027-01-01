@@ -49,6 +49,7 @@ Ya estaba bien y ahora tiene test o se revisó: PIN con sal y comparación en ti
 
 - Un error que se escribe o se enseña: `scrubCredentials(e)` o `e.runtimeType`. Lo vigila `log_guard_test`.
 - Un informe que sale de casa: además, `SensitiveMask` (servidores, IP, correos).
+- **Desde el servicio de control, nadie abre puertos por su cuenta**: para escuchar en la red local se usa `LanListener` (`lib/services/local_hub/`, solo direcciones privadas, nunca «todas»), y para recibir un dato desde el teléfono, `LocalHub.publishOnce`. `lan_listener_guard_test` lo vigila; los servidores de abajo son los que quedan por migrar. Contrato y límites: `docs/dev/servicio-de-control.md`.
 - Un servidor local: `HttpServer.bind` + `.lanOnly.listen`, ruta o código al azar, y añadirlo a la lista de `network_policy_test`.
 - Un servicio de internet nuevo: `https`, y su dominio en `secureServiceDomains` y en `network_security_config.xml`. Android solo aplica ese archivo al código nativo; a `dart:io` y a libmpv no les afecta.
 - Un secreto: `SecretPref`, nunca `SharedPreferences`.

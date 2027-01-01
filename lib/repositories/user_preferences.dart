@@ -913,6 +913,11 @@ class UserPreferences {
   static Future<void> setCastReceive(bool value) async =>
       (await SharedPreferences.getInstance()).setBool('cast_receive', value);
 
+  /// «Enviar y traer entre aparatos»: este aparato abre lo que le envía otro
+  /// emparejado y le cuenta lo que ve. Apagado, ni lo ofrece ni contesta.
+  static Future<bool> getCastHandoff() async =>
+      (await SharedPreferences.getInstance()).getBool('cast_handoff') ?? false;
+
   /// La TV encadena sola el siguiente episodio de la cola.
   static Future<bool> getCastAutoNext() async =>
       (await SharedPreferences.getInstance()).getBool(_keyCastAutoNext) ?? true;

@@ -90,6 +90,15 @@ final sharingEntries = <SettingsEntry>[
       audience: SettingAudience.touchOnly,
     ),
   ),
+  prefEntry(
+    'cast_handoff',
+    SettingDescriptor.toggle(
+      section: SettingSection.casting,
+      title: (loc) => loc.env_setting,
+      subtitle: (loc) => loc.env_setting_help,
+      order: 203,
+    ),
+  ),
   CardEntry(
     id: 'tv_standalone_grants',
     category: SettingsCategory.casting,

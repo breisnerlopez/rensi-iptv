@@ -1,0 +1,200 @@
+{
+  "env_send_to": "Send to another device…",
+  "env_send_short": "Send to…",
+  "env_send_title": "Send to…",
+  "env_bring": "Bring here",
+  "env_bring_title": "Bring here what is playing on…",
+  "env_bring_help": "Carry on here with what another device with Rensi is playing.",
+  "env_searching": "Looking for devices with Rensi on your network…",
+  "env_none": "No devices found",
+  "env_none_help": "Open Rensi on the other device, on this same network. It does not show up while off or asleep.",
+  "env_retry": "Search again",
+  "env_address": "Enter its address",
+  "env_address_help": "The other device shows it under Settings › Send to TV.",
+  "env_address_invalid": "That address is not valid",
+  "env_connect": "Connect",
+  "env_cancel": "Cancel",
+  "env_close": "Close",
+  "env_other_device": "Choose another device",
+  "env_trusted": "Paired",
+  "env_needs_code": "Will ask for a code the first time",
+  "env_unknown_device": "another device",
+  "env_keep_here": "Keep watching here too",
+  "env_keep_here_help": "Uses two of your account’s connections at once.",
+  "env_setting": "Send and bring between devices",
+  "env_setting_help": "Devices paired with this one can open here what they are playing and carry on with what plays here. Only on your local network, and your credentials are never sent.",
+  "env_trusted_out": "Devices you send to",
+  "env_keep": "Keep watching",
+  "env_undo": "Undo",
+  "env_pin_wrong": "That is not the code. Check the one shown now.",
+  "env_sent_stopped": "Playback has stopped here.",
+  "env_res_self": "That is this very device.",
+  "env_connecting": "Connecting to {device}…",
+  "@env_connecting": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_pin_body": "Enter the 6-digit code shown on the screen of {device}. It is only asked the first time.",
+  "@env_pin_body": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_sending": "Sending to {device}…",
+  "@env_sending": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_asking": "Asking {device} what is playing…",
+  "@env_asking": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_sent": "Sent to {device}",
+  "@env_sent": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_brought": "Brought from {device}",
+  "@env_brought": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_received_from": "Received from {device}",
+  "@env_received_from": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_moved_to": "Now playing on {device}",
+  "@env_moved_to": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_parental": "{device} is asking for its parental PIN: enter it there. Playback continues here.",
+  "@env_res_parental": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_no_source": "{device} does not have this playlist, so it cannot open it.",
+  "@env_res_no_source": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_other_source": "{device} is using a different playlist. Switch it there and send again.",
+  "@env_res_other_source": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_not_found": "It was not found in the playlist of {device}.",
+  "@env_res_not_found": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_rejected": "{device} rejected it.",
+  "@env_res_rejected": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_off": "{device} has “Send and bring between devices” turned off.",
+  "@env_res_off": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_busy": "{device} is busy. Try again in a moment.",
+  "@env_res_busy": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_unsupported": "{device} needs a newer version of Rensi for this.",
+  "@env_res_unsupported": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_unreachable": "{device} is not responding. It may be asleep, off or on another network.",
+  "@env_res_unreachable": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_res_nothing": "Nothing that can be brought here is playing on {device}.",
+  "@env_res_nothing": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_here_no_source": "This device does not have the playlist of what is playing on {device}.",
+  "@env_here_no_source": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_here_other_source": "What plays on {device} is from another playlist. Switch to it here and bring it again.",
+  "@env_here_other_source": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "env_here_not_found": "What plays on {device} is not in this device’s playlist.",
+  "@env_here_not_found": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  }
+}
