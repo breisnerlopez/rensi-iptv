@@ -1593,6 +1593,62 @@ class AppDatabase extends _$AppDatabase {
     return rows.map((row) => LiveStream.fromDriftLiveStream(row)).toList();
   }
 
+  /// The channels [streamIds] of an Xtream playlist that may be shown, in no
+  /// particular order: for the ones watched last and the favourites, which the
+  /// caller knows by id and in its own order.
+  Future<List<LiveStream>> getTvHomeLiveByIds(
+      String playlistId, Iterable<String> streamIds,
+      {List<String> excludedCategoryIds = const []}) async {
+    final out = <LiveStream>[];
+    // SQLite may not take more than 999 variables.
+    for (final some in streamIds.toSet().slices(400)) {
+      final rows = await (select(liveStreams)
+            ..where((ls) =>
+                ls.playlistId.equals(playlistId) &
+                ls.streamId.isIn(some) &
+                ls.categoryId.isNotIn(excludedCategoryIds)))
+          .get();
+      out.addAll(rows.map(LiveStream.fromDriftLiveStream));
+    }
+    return out;
+  }
+
+  /// `EpgChannelRef.m3uKey`, in SQL: what a channel of an M3U playlist is known
+  /// by across refreshes, which give every row a new id.
+  static const Expression<String> _m3uChannelKey = CustomExpression<String>(
+      "coalesce(tvg_id, '') || '|' || coalesce(name, '')",
+      precedence: Precedence.stringConcatenation);
+
+  /// The channels of an M3U playlist with one of those [ids] or [keys]
+  /// (see [_m3uChannelKey]) that may be shown, in the order of its file.
+  Future<List<M3uItem>> getTvHomeM3uLiveBy(String playlistId,
+      {Iterable<String> ids = const [],
+      Iterable<String> keys = const [],
+      Set<String> excludedCategoryIds = const {}}) async {
+    final out = <M3uItem>[];
+    Future<void> read(Expression<bool> Function($M3uItemsTable i) which) async {
+      final rows = await (select(m3uItems)
+            ..where((i) =>
+                i.playlistId.equals(playlistId) &
+                i.contentType.equals(ContentType.liveStream.index) &
+                i.name.isNotNull() &
+                which(i) &
+                (i.categoryId.isNull() |
+                    i.categoryId.isNotIn(excludedCategoryIds)))
+            ..orderBy([(i) => OrderingTerm.asc(i.rowId)]))
+          .get();
+      out.addAll(rows.map(M3uItem.fromData));
+    }
+
+    for (final some in ids.toSet().slices(400)) {
+      await read((i) => i.id.isIn(some));
+    }
+    for (final some in keys.toSet().slices(400)) {
+      await read((_) => _m3uChannelKey.isIn(some));
+    }
+    return out;
+  }
+
   /// The films or channels of an M3U playlist, in the order of its file: all
   /// that such a list says about which come first. Those without a group can't
   /// be hidden or locked.
