@@ -1,0 +1,380 @@
+{
+  "mtv_title": "Control the TV",
+  "mtv_entry_subtitle": "Type, search and control the TV from your phone",
+  "mtv_tab_write": "Type",
+  "mtv_tab_search": "Search",
+  "mtv_tab_remote": "Remote",
+  "mtv_unknown_tv": "the TV",
+  "mtv_searching_tv": "Looking for your TV…",
+  "mtv_connecting": "Connecting to {device}…",
+  "@mtv_connecting": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_reconnecting": "Reconnecting…",
+  "mtv_connected_to": "Connected to {device}",
+  "@mtv_connected_to": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_choose_title": "Which TV do you want to control?",
+  "mtv_tv_known": "Already used with this phone",
+  "mtv_tv_new": "It will ask for a code the first time",
+  "mtv_search_again": "Search again",
+  "mtv_retry": "Try again",
+  "mtv_other_tv": "Choose another TV",
+  "mtv_switch_tv": "Switch TV",
+  "mtv_tv_button": "TV: {device}. Switch TV",
+  "@mtv_tv_button": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_cancel": "Cancel",
+  "mtv_close": "Close",
+  "mtv_no_tv_title": "Can't find the TV",
+  "mtv_no_tv": "Can't find the TV. Check that it is on and that your phone is still on the same Wi-Fi.",
+  "mtv_no_tv_help": "On the TV, open Rensi and go to Settings › Connect your phone.",
+  "mtv_no_wifi_title": "Your phone isn't on Wi-Fi",
+  "mtv_no_wifi": "To control the TV, your phone must be on the same Wi-Fi as the TV. Right now it is on mobile data or has no network.",
+  "mtv_unreachable_title": "The TV isn't responding",
+  "mtv_unreachable": "{device} isn't responding. It may be off, asleep or on another Wi-Fi. Turn it on and check that your phone is still on the same Wi-Fi.",
+  "@mtv_unreachable": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_outdated_title": "The TV needs an update",
+  "mtv_outdated": "Rensi on {device} is older than this feature. Update Rensi on the TV and try again.",
+  "@mtv_outdated": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_off_title": "It's turned off on the TV",
+  "mtv_off": "“Connect your phone” is turned off on {device}. Turn it on in the TV's Settings › Connect your phone.",
+  "@mtv_off": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_denied_title": "This phone isn't allowed",
+  "mtv_denied": "{device} doesn't let this phone control it. On the TV, go to Settings › Connect your phone and allow it to control the TV.",
+  "@mtv_denied": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_pin_title": "Enter the code from the TV",
+  "mtv_pin_help": "{device} is now showing a 6-digit code on its screen.",
+  "@mtv_pin_help": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_pin_forgotten": "{device} no longer remembers this phone. Enter the code it is showing now to connect it again.",
+  "@mtv_pin_forgotten": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_pin_move": "{device} needs its code before you can move what you're watching to it.",
+  "@mtv_pin_move": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_pin_label": "6-digit code",
+  "mtv_pin_wrong": "That's not the code. Check the one the TV is showing now.",
+  "mtv_pin_connect": "Connect",
+  "mtv_write_hint": "Type here and it appears on the TV",
+  "mtv_write_field": "Typing in “{field}” on the TV",
+  "@mtv_write_field": {
+    "placeholders": {
+      "field": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_write_field_plain": "Typing on the TV",
+  "mtv_write_secret": "This is a secret: the TV shows dots. It travels encrypted.",
+  "mtv_write_show": "Show what you typed",
+  "mtv_write_hide": "Hide what you typed",
+  "mtv_write_submit": "Confirm on the TV",
+  "mtv_write_clear": "Clear all",
+  "mtv_write_paste": "Paste",
+  "mtv_write_pasted": "Pasted on the TV",
+  "mtv_write_paste_empty": "There is no copied text to paste.",
+  "mtv_write_submitted": "Confirmed on the TV",
+  "mtv_write_no_field_title": "Nothing to type right now",
+  "mtv_write_no_field": "No text field is open on the TV. Open one with the remote, or search straight from the Search tab.",
+  "mtv_write_waiting": "It will be sent to the TV as soon as the connection is back.",
+  "mtv_go_search": "Go to Search",
+  "mtv_search_hint": "Movies, series and channels",
+  "mtv_search_clear": "Clear search",
+  "mtv_searching": "Searching on the TV…",
+  "mtv_continue": "Continue watching",
+  "mtv_later": "Watch later",
+  "mtv_continue_empty": "Whatever you leave unfinished on the TV will show up here.",
+  "mtv_later_empty": "Save here what you want to watch another day.",
+  "mtv_results_none_title": "No results",
+  "mtv_results_none": "Nothing called “{query}” in the TV's list.",
+  "@mtv_results_none": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_results_count": "{count, plural, =0{No results} one{1 result} other{{count} results}}",
+  "@mtv_results_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mtv_movies": "Movies",
+  "mtv_shows": "Series",
+  "mtv_channels": "Channels",
+  "mtv_more": "Show more",
+  "mtv_no_source_title": "The TV has no list",
+  "mtv_no_source": "Add a list on the TV to search in it.",
+  "mtv_load_failed_title": "Couldn't load",
+  "mtv_kind_movie": "Movie",
+  "mtv_kind_show": "Series",
+  "mtv_kind_channel": "Channel",
+  "mtv_kind_episode": "Episode",
+  "mtv_watch": "Watch on the TV",
+  "mtv_watch_item": "Watch “{title}” on the TV",
+  "@mtv_watch_item": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_resume": "Continue on the TV",
+  "mtv_resume_at": "Continue from {time}",
+  "@mtv_resume_at": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_restart": "Watch from the beginning",
+  "mtv_opening": "Opening on the TV…",
+  "mtv_opened": "It's on the TV now",
+  "mtv_detail": "Open details",
+  "mtv_detail_opened": "Details opened on the TV",
+  "mtv_save": "Watch later",
+  "mtv_saved": "Saved to Watch later",
+  "mtv_unsave": "Remove from Watch later",
+  "mtv_unsaved": "Removed from Watch later",
+  "mtv_episodes": "Choose episode",
+  "mtv_episodes_loading": "Loading episodes…",
+  "mtv_episodes_none": "This series has no episodes in the TV's list.",
+  "mtv_season_n": "Season {n}",
+  "@mtv_season_n": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_episode_n": "Episode {n}",
+  "@mtv_episode_n": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_episode_code": "S{season} E{episode}",
+  "@mtv_episode_code": {
+    "placeholders": {
+      "season": {
+        "type": "String"
+      },
+      "episode": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_progress": "{percent}% watched",
+  "@mtv_progress": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_err_unreachable": "The TV isn't responding",
+  "mtv_err_parental": "Unlock on the TV",
+  "mtv_err_parental_detail": "It is protected. Enter the PIN on the TV with its remote.",
+  "mtv_err_locked": "Rensi is locked on the TV. Unlock on the TV.",
+  "mtv_err_not_found": "That title is no longer in the TV's list.",
+  "mtv_err_other_source": "The TV is using a different list right now.",
+  "mtv_err_busy": "Another phone is opening something on the TV. Wait a moment.",
+  "mtv_err_in_player": "The TV is playing. Stop the video to open the details.",
+  "mtv_err_back_in_player": "Back doesn't leave the video. To stop watching, tap Stop.",
+  "mtv_err_nothing": "Nothing is playing on the TV.",
+  "mtv_err_live": "That isn't possible on a live channel.",
+  "mtv_err_last": "This is the last episode.",
+  "mtv_err_no_field": "There is no longer a text field open on the TV.",
+  "mtv_err_rate": "Too fast. Wait a second.",
+  "mtv_err_off": "“Connect your phone” is turned off on the TV.",
+  "mtv_err_denied": "This phone isn't allowed to control the TV.",
+  "mtv_err_outdated": "The TV needs to update Rensi for this.",
+  "mtv_err_failed": "The TV couldn't do it. Try again.",
+  "mtv_key_up": "Up",
+  "mtv_key_down": "Down",
+  "mtv_key_left": "Left",
+  "mtv_key_right": "Right",
+  "mtv_key_ok": "OK",
+  "mtv_key_back": "Back",
+  "mtv_key_menu": "Menu",
+  "mtv_remote_help": "For anything without its own button here.",
+  "mtv_now_playing": "On the TV",
+  "mtv_now_private": "Playing on the TV",
+  "mtv_now_open": "Open the controls for what's playing",
+  "mtv_nothing_playing": "Nothing is playing on the TV",
+  "mtv_play": "Play",
+  "mtv_pause": "Pause",
+  "mtv_back10": "Back 10 seconds",
+  "mtv_forward10": "Forward 10 seconds",
+  "mtv_next": "Next episode",
+  "mtv_stop": "Stop",
+  "mtv_stop_title": "Stop watching on the TV?",
+  "mtv_stop_body": "What is playing on {device} will be closed.",
+  "@mtv_stop_body": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_stopped": "Stopped on the TV",
+  "mtv_position": "Position",
+  "mtv_position_value": "{position} of {total}",
+  "@mtv_position_value": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_buffering": "Loading…",
+  "mtv_live": "Live",
+  "mtv_audio": "Audio",
+  "mtv_subtitles": "Subtitles",
+  "mtv_speed": "Speed",
+  "mtv_subs_off": "No subtitles",
+  "mtv_speed_normal": "Normal",
+  "mtv_track_n": "Track {n}",
+  "@mtv_track_n": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_track_forced": "{language} · forced",
+  "@mtv_track_forced": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_tracks_loading": "Asking the TV…",
+  "mtv_audio_none": "This video has no other audio tracks.",
+  "mtv_subs_none": "This video has no subtitles.",
+  "mtv_selected": "Selected",
+  "mtv_move": "Move to the other TV",
+  "mtv_move_to": "Move to {device}",
+  "@mtv_move_to": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_move_title": "Which TV do you move it to?",
+  "mtv_moving": "Moving to {device}…",
+  "@mtv_moving": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_moved": "It's on {device} now",
+  "@mtv_moved": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_move_none": "There is no other TV on with Rensi on the same Wi-Fi.",
+  "mtv_move_cannot": "With this list you can't move to another TV from the phone. Use “Send to…” on the TV.",
+  "mtv_move_no_source": "{device} doesn't have this list.",
+  "@mtv_move_no_source": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_move_parental": "{device} is asking for the PIN: enter it there.",
+  "@mtv_move_parental": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_move_unreachable": "{device} isn't responding.",
+  "@mtv_move_unreachable": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mtv_move_failed": "{device} couldn't open it.",
+  "@mtv_move_failed": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  }
+}
