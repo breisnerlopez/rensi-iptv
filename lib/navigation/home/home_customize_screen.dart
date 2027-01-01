@@ -6,6 +6,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/navigation/reorder_list.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 
 /// «Personalizar Inicio»: qué filas salen y en qué orden, la franja de datos y
 /// con qué se abre la app. Cada cambio se guarda al momento.
@@ -78,7 +79,8 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
           padding: padding,
           items: [
             for (final b in layout.order)
-              if (m.isTv || b != HomeBlock.fromPhone) b,
+              if (m.isTv || b != HomeBlock.fromPhone)
+                if (b != HomeBlock.group || GroupScope.active != null) b,
           ],
           idOf: (b) => b.id,
           titleOf: (context, b) => b.title(context),
