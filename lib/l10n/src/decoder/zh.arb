@@ -6,5 +6,7 @@
   "dec_no_response": "服务器响应时间过长",
   "dec_hw_copy": "硬件（复制）",
   "dec_switching": "正在切换视频解码器…",
-  "dec_blocked": "播放器停止响应。重试将重新启动应用。"
+  "dec_blocked": "播放器停止响应。重试将重新启动应用。",
+  "dec_interlaced": "避免隔行扫描频道闪烁",
+  "dec_interlaced_help": "直播中的隔行扫描频道（1080i）会通过另一条路径显示，避免屏幕不时黑屏。仅在解码器设为“自动”时生效。"
 }

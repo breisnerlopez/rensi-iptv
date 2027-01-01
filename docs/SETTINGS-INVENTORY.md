@@ -189,6 +189,7 @@ montado.
 |---|---|---|---|---|---|
 | Ayuda | `help` | sí | sí | — | — |
 | Preparar la película en la ficha | `index_ahead` | sí | no | `index_ahead` | `false` |
+| Evitar parpadeos en canales entrelazados | `interlaced_copy` | sí | no | `interlaced_copy` | `true` |
 | Borrar todo el historial | `clear_history` | sí | sí | — | — |
 | Desarrollador | `developer` | sí | sí | — | — |
 | Actualizaciones | `updates` | sí | sí | — | — |

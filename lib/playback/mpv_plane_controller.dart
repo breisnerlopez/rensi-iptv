@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
+import 'package:rensi_iptv/playback/interlaced_copy.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
@@ -54,6 +55,10 @@ class MpvPlaneController {
   final Player player;
   String? _hwdec;
   PlaneEngine engine = PlaneEngine.direct;
+
+  /// Pinta mpv ([PlaneEngine.hardware]) solo porque el canal es entrelazado
+  /// (`InterlacedCopy`), no porque lo eligiera el usuario.
+  bool forInterlaced = false;
 
   /// Decodifica el procesador.
   bool get software => engine == PlaneEngine.software;
@@ -143,6 +148,7 @@ class MpvPlaneController {
     bool isLive = false,
     bool softwareWorks = true,
     PlaneEngine engine = PlaneEngine.direct,
+    bool forInterlaced = false,
     Duration timeout = const Duration(seconds: 4),
   }) async {
     final platform = player.platform;
@@ -155,6 +161,7 @@ class MpvPlaneController {
       .._overscan = overscan
       .._hwdec = hwdec
       ..engine = engine
+      ..forInterlaced = forInterlaced
       .._isLive = isLive
       ..softwareWorks = softwareWorks;
     _current = c;
@@ -208,6 +215,11 @@ class MpvPlaneController {
     }.entries) {
       // Como orden: `setProperty` es síncrona y para el hilo principal.
       await _native.command(['set', e.key, e.value]);
+      _throwIfClosed();
+    }
+    if (await InterlacedShader.property(active: forInterlaced)
+        case final shaders?) {
+      await _native.command(['set', 'glsl-shaders', shaders]);
       _throwIfClosed();
     }
     _listen();

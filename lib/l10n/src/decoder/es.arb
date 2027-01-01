@@ -6,5 +6,7 @@
   "dec_no_response": "El servidor está tardando en responder",
   "dec_hw_copy": "Hardware con copia",
   "dec_switching": "Cambiando de decodificador…",
-  "dec_blocked": "El reproductor dejó de responder. Al reintentar se reiniciará la app."
+  "dec_blocked": "El reproductor dejó de responder. Al reintentar se reiniciará la app.",
+  "dec_interlaced": "Evitar parpadeos en canales entrelazados",
+  "dec_interlaced_help": "En directo, los canales entrelazados (1080i) se muestran por otro camino para que la pantalla no se apague a ratos. Solo con el decodificador en «Automático»."
 }

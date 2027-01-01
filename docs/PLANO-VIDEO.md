@@ -94,6 +94,26 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
     cuadros en 24 s (061). El respaldo automático nunca lo intenta.
 19. **No decidas nada con `estimated-frame-number` ni `container-fps`:** hay archivos que no declaran la cadencia, y mpv
     deja entonces el primero en 0 con la imagen a la vista. De ahí salía el `no_video` de la sonda QA.
+20. **Un canal H.264 entrelazado no va directo al plano** (`InterlacedCopy`, `lib/playback/interlaced_copy.dart`). Con
+    `mediacodec_embed`, el procesado de imagen de la TV (Hisense MediaTek, 084 y 086) se reinicia cada poco y apaga el
+    panel 0,3 s: `ForceP is not supported … Stream interlace = 1` → `internalSetMute 1`. Medido en el canal que lo
+    daba: 5–8 apagones por tramo con el plano directo, **0 pintando mpv** (`gpu` + `mediacodec`, lo mismo que
+    «Hardware con copia»; procesador 44–83 % de 400 frente a 39–77 %), 0 por software (153–225 %). Marcar, quitar o
+    juntar los campos en el flujo, declarar la cadencia al códec y el formato de Media3 no lo evitan.
+    - **Quién lo ve:** el relevo (`TsFieldProbe`), en la cabecera de secuencia (`frame_mbs_only_flag = 0`), con los
+      primeros bytes del canal y antes de que haya imagen. Solo flujos MPEG-TS continuos que pasan por el relevo; un
+      canal HLS o con el relevo apagado no se detecta.
+    - **Qué se hace:** solo en directo, en el plano de una TV MediaTek, con el decodificador en «Automático» y el ajuste
+      «Evitar parpadeos en canales entrelazados» (`interlaced_copy`, encendido de fábrica). La primera vez se remonta
+      la salida **una vez** con el canal abierto; el canal queda apuntado (`interlaced_channels`, 300 como mucho, no
+      viaja en la copia) y las siguientes veces abre ya pintando mpv, también al zapear. Al salir a otro canal se
+      vuelve al plano directo. Si un canal apuntado abre progresivo, se olvida y vuelve al directo. Un cambio por
+      canal elegido, nunca de vuelta a mitad.
+    - **Registro:** `RENSI_LIVE campos entrelazado=1 alto=… mbaff=… primero=…` (lo que vio el relevo) y
+      `RENSI_LIVE entrelazado modo=copia motivo=detectado|recordado` / `modo=directo motivo=progresivo|otro_canal`.
+    - **Desentrelazado:** en ese camino el filtro de mpv no actúa (regla 4). Por medir en la TV si la imagen en
+      movimiento sale con peine; para compararlo, en la app de pruebas, `qa_pref 'qa_entrelazado_filtro=mezcla'` o
+      `=campo` ponen un sombreador que lo quita al pintar (`InterlacedShader`).
 
 ## Decodificador × salida en TV MediaTek
 
@@ -121,7 +141,7 @@ hardware directo. Lo fija `test/playback/output_matrix_test.dart`.
 - **«Hardware con copia» no copia aquí:** `hwdec=mediacodec-copy` sale en negro por textura (022, variante 5) y no se ha
   probado en el plano; se usa la variante 8, que decodifica igual y pinta mpv.
 - **Combinaciones que la app no usa:** textura con `gpu` + `no` y con `gpu` + `auto-safe`: negro.
-- **Sin probar en la TV:** HEVC, 10 bits, entrelazado y formatos que no sean 16:9 con `vo=gpu` en el plano.
+- **Sin probar en la TV:** HEVC, 10 bits y formatos que no sean 16:9 con `vo=gpu` en el plano. Entrelazado: regla 20.
 - En otros chips nada cambia: `gpu` va por textura. Una TV que solo parece MediaTek por sus códecs va por textura, y ahí
   «Software» pide confirmación y se pregunta si se ve (`SoftwareTrial`).
 

@@ -12,6 +12,8 @@ import 'package:meta/meta.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/diagnostics/live_events.dart';
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/plane_view.dart';
@@ -27,6 +29,7 @@ import 'package:rensi_iptv/services/video_decoder_service.dart';
 import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
 
 import '../helpers/player/fake_player.dart';
@@ -1600,6 +1603,199 @@ void main() {
       // mpv repite `track-list` con cada cambio de pista.
       await announce(t, tracks);
       expect(last(), contains('no'));
+      await close(t);
+    });
+  });
+
+  group('TV MediaTek: canales entrelazados por copia', () {
+    const mtk = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
+    const si = {'alto': 1088, 'mbaff': 0, 'primero': 1};
+    setUp(LiveEvents.instance.clear);
+
+    /// Lo que el relevo diría al leer el vídeo del canal [item].
+    Future<void> campos(WidgetTester t, ContentItem item, bool interlaced,
+        {bool first = true}) async {
+      LiveRelay.onFields!(LiveRelay.lastOwner, item.url, interlaced,
+          {...si, 'primero': first ? 1 : 0});
+      await settle(t, 8000);
+    }
+
+    Map salida() =>
+        native.lastWhere((c) => c.method == 'abrir').arguments as Map;
+    int abiertos() => names().where((m) => m == 'abrir').length;
+    Iterable<String> registro() => LiveEvents.instance.lines
+        .where((l) => l.contains(' entrelazado '))
+        .map((l) => l.substring(l.indexOf('entrelazado')));
+    Future<List<String>> recordados() async =>
+        (await SharedPreferences.getInstance())
+            .getStringList('interlaced_channels') ??
+        const [];
+
+    testPlane('visto entrelazado: un solo cambio a que pinte mpv, y se recuerda',
+        (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      expect(salida(), isNot(contains('salida')), reason: 'directo al plano');
+      expect(abiertos(), 1);
+      engine.ordenes.clear();
+      await campos(t, canal, true);
+      expect(abiertos(), 2);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(salida(), containsPair('hwdec', 'mediacodec'));
+      expect(engine.commands.last, isNot('set deinterlace yes'));
+      expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(await recordados(), [canal.id]);
+      expect(registro(), ['entrelazado modo=copia motivo=detectado']);
+      // Otra conexión del relevo, o el flujo que alterna: ya no se toca.
+      await campos(t, canal, true);
+      await campos(t, canal, false, first: false);
+      await campos(t, canal, false);
+      expect(abiertos(), 2);
+      await close(t);
+    });
+
+    testPlane('recordado: abre ya por copia; si ya no lo es, vuelve al directo',
+        (t) async {
+      final canal = canales().first;
+      await open(t,
+          surface: '',
+          facts: mtk,
+          item: canal,
+          extra: {
+            'interlaced_channels': [canal.id]
+          });
+      expect(abiertos(), 1);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(registro(), ['entrelazado modo=copia motivo=recordado']);
+      await campos(t, canal, true);
+      expect(abiertos(), 1, reason: 'sigue siéndolo: nada que cambiar');
+      await close(t);
+
+      await open(t,
+          surface: '',
+          facts: mtk,
+          item: canal,
+          extra: {
+            'interlaced_channels': [canal.id]
+          });
+      LiveEvents.instance.clear();
+      await campos(t, canal, false);
+      expect(abiertos(), 2);
+      expect(salida(), isNot(contains('salida')));
+      expect(await recordados(), isEmpty);
+      expect(registro(), ['entrelazado modo=directo motivo=progresivo']);
+      await close(t);
+    });
+
+    testPlane('recordado que ya no es un flujo continuo: vuelve al directo',
+        (t) async {
+      final canal = canales().first;
+      await open(t,
+          surface: '',
+          facts: mtk,
+          item: canal,
+          extra: {
+            'interlaced_channels': [canal.id]
+          });
+      expect(salida(), containsPair('salida', 'gpu'));
+      LiveRelay.onEvent!('directo', const {'motivo': 'application/x-mpegurl'});
+      await settle(t, 8000);
+      expect(abiertos(), 2);
+      expect(salida(), isNot(contains('salida')));
+      expect(await recordados(), isEmpty);
+      await close(t);
+    });
+
+    for (final (name, extra) in const <(String, Map<String, Object>)>[
+      ('con el ajuste apagado', {'interlaced_copy': false}),
+      ('con «Hardware directo» elegido a mano', {'video_decoder_mode': 'hw_direct'}),
+      ('con «Software» elegido a mano', {'video_decoder_mode': 'software'}),
+    ]) {
+      testPlane('$name no se cambia ni se recuerda', (t) async {
+        final canal = canales().first;
+        await open(t, surface: '', facts: mtk, item: canal, extra: {
+          ...extra,
+          'interlaced_channels': ['otro', canal.id],
+        });
+        final antes = Map.of(salida());
+        expect(antes['salida'], extra.containsValue('software') ? 'gpu' : null);
+        await campos(t, canal, true);
+        expect(abiertos(), 1);
+        expect(salida(), antes);
+        expect(await recordados(), ['otro', canal.id], reason: 'ni se toca');
+        expect(registro(), isEmpty);
+        await close(t);
+      });
+    }
+
+    testPlane('fuera del plano (otra TV, textura) no hace nada', (t) async {
+      final canal = canales().first;
+      await open(t,
+          surface: '',
+          facts: const {'isTelevision': true, 'socManufacturer': 'Amlogic'},
+          item: canal);
+      await campos(t, canal, true);
+      expect(native.where((c) => c.method == 'abrir'), isEmpty);
+      expect(await recordados(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('lo que diga otro canal u otro reproductor no cuenta', (t) async {
+      final q = canales();
+      await open(t, surface: '', facts: mtk, item: q.first, queue: q);
+      await campos(t, q[1], true);
+      LiveRelay.onFields!(LiveRelay.lastOwner + 1, q.first.url, true, si);
+      await settle(t, 8000);
+      expect(abiertos(), 1);
+      expect(await recordados(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('al zapear: al recordado, por copia; al siguiente, directo otra vez',
+        (t) async {
+      final q = canales();
+      await open(t,
+          surface: '',
+          facts: mtk,
+          item: q.first,
+          queue: q,
+          extra: {
+            'interlaced_channels': [q[1].id]
+          });
+      expect(salida(), isNot(contains('salida')));
+      engine.ordenes.clear();
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 8000);
+      expect(abiertos(), 2);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(engine.ordenes.where((o) => o.startsWith('open')).single,
+          startsWith('open canal2'));
+      expect(registro().last, 'entrelazado modo=copia motivo=recordado');
+      // Sigue entrelazado: no hay más cambios.
+      await campos(t, q[1], true);
+      expect(abiertos(), 2);
+      engine.ordenes.clear();
+      EventBus().emit('player_content_item_index_changed', 2);
+      await settle(t, 8000);
+      expect(abiertos(), 3);
+      expect(salida(), isNot(contains('salida')));
+      expect(engine.ordenes.where((o) => o.startsWith('open')).single,
+          startsWith('open canal3'));
+      expect(registro().last, 'entrelazado modo=directo motivo=otro_canal');
+      // Entre dos que van igual no se remonta nada.
+      EventBus().emit('player_content_item_index_changed', 0);
+      await settle(t, 8000);
+      expect(abiertos(), 3);
+      await close(t);
+    });
+
+    testPlane('una película no entra en esto', (t) async {
+      final peli = pelicula();
+      await open(t, surface: '', facts: mtk, item: peli, extra: {
+        'interlaced_channels': [peli.id]
+      });
+      expect(salida(), isNot(contains('salida')));
       await close(t);
     });
   });
