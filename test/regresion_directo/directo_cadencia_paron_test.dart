@@ -1,0 +1,85 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/escenario_directo.dart';
+
+// Con el remedio de la cadencia puesto (ver directo_cadencia_test.dart), el
+// proveedor calla dos veces seguidas: el relevo reconecta y empalma, el
+// reparto de imágenes se vuelve a anclar cuando el empalme llega a la
+// pantalla, y el canal no se queda parado ni pierde el remedio.
+void main() {
+  escenario(
+      'cadencia_paron',
+      '1080p a 29,97 re-temporizado y el proveedor calla dos veces seguidas: '
+          'reconecta solo, vuelve a anclar en el empalme, el remedio sigue '
+          'puesto, la cadencia sigue regular y la imagen no se queda parada',
+      (t, r) async {
+    final p = ProveedorSimulado(
+        programa: Programa.p1080a2997(marcasRepetidas: 4.6), rafaga: 10);
+    final d = CanalSimulado(t, p, tvConPlano: true, pistaTarda: 1.4);
+    await d.empieza();
+    await d.mira(30, listo: () => d.remedio().length >= 2);
+    expect(d.remedio(), [
+      'cadencia remedio=retemporiza camino=plano fps=29.97',
+      'cadencia reancla=inicio resultado=ok',
+    ]);
+
+    final reloj = Stopwatch()..start();
+    var vueltas = 0;
+    do {
+      vueltas++;
+      final anclas = d.remedio().where((l) => l.contains('=empalme')).length;
+      final antes = p.conexiones;
+      // Calla la conexión (abierta, sin datos) lo justo para que el relevo la
+      // dé por cortada (5 s de fábrica), vuelve, y calla otra vez.
+      p.enmudece(6);
+      final uno = await d.mira(10, listo: () => p.conexiones > antes);
+      expect(p.conexiones, antes + 1, reason: 'reconecta solo');
+      d.cumple(uno, porMinuto: 12);
+      d.cumple(await d.mira(3), porMinuto: 12);
+      p.enmudece(6);
+      d.cumple(await d.mira(9), porMinuto: 12);
+      r['conexiones_en_dos_parones'] = p.conexiones - antes;
+      expect(p.conexiones - antes, inInclusiveRange(1, 2),
+          reason: 'una conexión por parón, como mucho');
+
+      // El empalme llega a la pantalla: se vuelve a anclar.
+      final ancla = await d.mira(45,
+          listo: () =>
+              d.remedio().where((l) => l.contains('=empalme')).length >
+              anclas);
+      d.cumple(ancla, porMinuto: 12);
+      final nuevas = d
+          .remedio()
+          .where((l) => l.contains('=empalme'))
+          .skip(anclas)
+          .toList();
+      expect(nuevas, isNotEmpty, reason: 'vuelve a anclar en el empalme');
+      expect(nuevas.length, lessThanOrEqualTo(2));
+      for (final l in nuevas) {
+        expect(l, startsWith('cadencia reancla=empalme resultado=ok'),
+            reason: 'y queda puesto');
+      }
+      // Sigue puesto (la conmutación dura 200 ms) y la cadencia, regular.
+      await d.mira(1);
+      expect(await d.texto('correct-pts'), 'no');
+      final c = await d.cadencia(largo ? 15 : 4);
+      expect(c.vistos, greaterThan(30), reason: '$c');
+      expect(c.irregular, lessThanOrEqualTo(0.03),
+          reason: 'cadencia irregular tras el empalme: $c');
+      r['cadencia_tras_empalme'] = '$c';
+    } while (largo && reloj.elapsed.inSeconds < dura(0));
+
+    final m = await d.mira(2);
+    d.cumple(m, porMinuto: 12);
+    expect(d.remedio().where((l) => l.contains('remedio=nada')), isEmpty,
+        reason: 'el remedio no se quita por dos parones');
+    expect(d.recargas, 0, reason: 'sin recarga completa del canal');
+    expect(d.plano.where((x) => x == 'abrir'), hasLength(1));
+    r.addAll({
+      ...d.cuenta(),
+      'vueltas': vueltas,
+      'anclas': d.remedio().where((l) => l.contains('reancla=')).join(' | '),
+    });
+    await d.termina();
+  });
+}

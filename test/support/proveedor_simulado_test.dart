@@ -59,6 +59,21 @@ double? _pcr(Uint8List b, int i) {
       90000;
 }
 
+/// La marca de tiempo del paquete si empieza una imagen de vídeo.
+int? _ptsDeVideo(Uint8List p, int at) {
+  final campo = (p[at + 3] >> 4) & 3;
+  if (campo & 1 == 0 || p[at + 1] & 0x40 == 0) return null;
+  final o = at + 4 + (campo & 2 != 0 ? 1 + p[at + 4] : 0);
+  if (o + 14 > at + 188) return null;
+  if (p[o] != 0 || p[o + 1] != 0 || p[o + 2] != 1) return null;
+  if (p[o + 3] < 0xe0 || p[o + 3] > 0xef || p[o + 7] & 0x80 == 0) return null;
+  return (((p[o + 9] >> 1) & 7) << 30) |
+      (p[o + 10] << 22) |
+      ((p[o + 11] >> 1) << 15) |
+      (p[o + 12] << 7) |
+      (p[o + 13] >> 1);
+}
+
 /// Segundos de emisión que hay en [b], por el PCR.
 double _segundos(Uint8List b) {
   double? primero, ultimo;
@@ -106,6 +121,39 @@ void main() {
         }
       }
       expect(_segundos(b), closeTo(p.principal.duracion * 3, 0.2));
+    });
+
+    test('1080p a 29,97: sin más, cada imagen con su marca (33,4 ms); con '
+        'marcas repetidas, una de cada 4,6 lleva la de la anterior, vuelta '
+        'tras vuelta, y nada más cambia', () {
+      List<int> marcas(Programa p) {
+        final b = p.bytes(0, p.principal.paquetes * 2);
+        return [
+          for (var i = 0; i + 188 <= b.length; i += 188)
+            if (_ptsDeVideo(b, i) case final t?) t,
+        ];
+      }
+
+      final limpio = marcas(Programa.p1080a2997());
+      expect(limpio, hasLength(720), reason: '12,012 s a 29,97, dos vueltas');
+      for (var i = 1; i < limpio.length; i++) {
+        expect(limpio[i] - limpio[i - 1], 3003, reason: 'imagen $i');
+      }
+      final malo = marcas(Programa.p1080a2997(marcasRepetidas: 4.6));
+      expect(malo, hasLength(720));
+      var repetidas = 0;
+      for (var i = 1; i < malo.length; i++) {
+        final paso = malo[i] - malo[i - 1];
+        if (paso == 0) {
+          repetidas++;
+          expect(malo[i], limpio[i - 1]);
+        } else {
+          expect(malo[i], limpio[i], reason: 'las demás, intactas');
+        }
+      }
+      expect(repetidas, inInclusiveRange(150, 160), reason: '720 ÷ 4,6 = 156');
+      final a = Programa.p1080a2997(), b = Programa.p1080a2997(marcasRepetidas: 4.6);
+      expect(a.bytes(0, 4000).length, b.bytes(0, 4000).length);
     });
 
     test('es una función de la posición: el mismo tramo, los mismos bytes',

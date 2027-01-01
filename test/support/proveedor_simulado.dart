@@ -101,6 +101,29 @@ class ClipTs {
     return base / 90000;
   }
 
+  final Map<double, Map<int, int>> _repetidas = {};
+
+  /// Para cada paquete que empieza una imagen «repetida» (una de cada
+  /// [cada]), lo que hay que restar a su marca para que sea la de la imagen
+  /// anterior.
+  Map<int, int> repetidas(double cada) => _repetidas[cada] ??= () {
+        final m = <int, int>{};
+        int? anterior;
+        var k = 0;
+        for (var n = 0; n < paquetes; n++) {
+          final pts = _ptsDeVideo(bytes, n * _paquete);
+          if (pts == null) continue;
+          if (anterior != null &&
+              pts > anterior &&
+              (k / cada).floor() != ((k - 1) / cada).floor()) {
+            m[n] = pts - anterior;
+          }
+          anterior = pts;
+          k++;
+        }
+        return m;
+      }();
+
   /// El PTS del paquete si empieza una unidad de vídeo.
   static int? _ptsDeVideo(Uint8List p, int at) {
     final campo = (p[at + 3] >> 4) & 3;
@@ -131,8 +154,10 @@ class ClipTs {
 ///   red, el relevo y el demultiplexor son los de un canal de ese caudal,
 ///   aunque la imagen sea la del clip.
 class Programa {
-  Programa(this.principal, {this.previo, this.cambioEn = 0, double? mbps})
-      : assert(previo == null || cambioEn > 0) {
+  Programa(this.principal,
+      {this.previo, this.cambioEn = 0, double? mbps, this.marcasRepetidas})
+      : assert(previo == null || cambioEn > 0),
+        assert(marcasRepetidas == null || marcasRepetidas > 1) {
     final real = principal.bitsPorSegundo;
     relleno = mbps == null || mbps * 1e6 <= real
         ? 0
@@ -171,9 +196,23 @@ class Programa {
       cambioEn: segundos,
       mbps: mbps);
 
+  /// `test/fixtures/directo_1080p2997.ts`: 1920×1080 PROGRESIVO a 29,97 c/s.
+  /// Con [marcasRepetidas] (4,6 en las TV medidas), una imagen de cada tantas
+  /// sale con la marca de tiempo de la anterior: lo que devuelve el
+  /// decodificador por hardware de esas TV. Aquí el decodificador es el de
+  /// mpv por software, que respeta las marcas que le llegan, así que el
+  /// defecto se pone en el flujo: el reproductor ve lo mismo (imágenes con la
+  /// hora repetida) y, si presenta según ellas, una de cada tantas se pisa.
+  factory Programa.p1080a2997({double? marcasRepetidas, double? mbps}) =>
+      Programa(ClipTs('test/fixtures/directo_1080p2997.ts'),
+          mbps: mbps, marcasRepetidas: marcasRepetidas);
+
   final ClipTs principal;
   final ClipTs? previo;
   final double cambioEn;
+
+  /// Una imagen de cada tantas repite la marca de tiempo de la anterior.
+  final double? marcasRepetidas;
 
   /// Paquetes de relleno tras cada paquete del clip.
   late final int relleno;
@@ -250,8 +289,14 @@ class Programa {
       out[at + 3] = (out[at + 3] & 0xf0) | (c & 0x0f);
     }
     final mas = (desfase * 90000).round();
-    if (mas == 0) return;
-    if (campo & 2 != 0 && out[at + 4] > 0 && out[at + 5] & 0x10 != 0) {
+    final atras = marcasRepetidas == null
+        ? 0
+        : clip.repetidas(marcasRepetidas!)[n] ?? 0;
+    if (mas == 0 && atras == 0) return;
+    if (mas != 0 &&
+        campo & 2 != 0 &&
+        out[at + 4] > 0 &&
+        out[at + 5] & 0x10 != 0) {
       final base = ((out[at + 6] << 25) |
               (out[at + 7] << 17) |
               (out[at + 8] << 9) |
@@ -275,8 +320,9 @@ class Programa {
     final id = out[o + 3];
     if (id < 0xc0 || id > 0xef) return;
     final marcas = out[o + 7];
-    if (marcas & 0x80 != 0) _suma(out, o + 9, mas);
-    if (marcas & 0x40 != 0) _suma(out, o + 14, mas);
+    final video = id >= 0xe0 ? atras : 0;
+    if (marcas & 0x80 != 0) _suma(out, o + 9, mas - video);
+    if (marcas & 0x40 != 0) _suma(out, o + 14, mas - video);
   }
 
   static void _suma(Uint8List p, int o, int mas) {

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
@@ -15,7 +16,12 @@ import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
+import 'package:rensi_iptv/playback/plane_hookup.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
+import 'package:rensi_iptv/services/video_decoder_session.dart';
 
 import '../integration/live_cut_support.dart' show lineas, preparaCortes;
 import '../integration/live_server_support.dart';
@@ -93,9 +99,35 @@ class Medida {
 
 double _d(double v) => (v * 10).round() / 10;
 
+/// Cadencia medida ([CanalSimulado.cadencia]).
+class Cadencia {
+  /// Pasos de imagen vistos enteros, y cuántos de ellos saltaron una.
+  int vistos = 0, huecos = 0, lecturas = 0;
+
+  /// Parte de los pasos que son huecos: 0 = regular.
+  double get irregular => vistos == 0 ? 1 : huecos / vistos;
+
+  @override
+  String toString() => '$huecos huecos en $vistos pasos ($lecturas lecturas)';
+}
+
 /// Un canal (o varios) del [proveedor] simulado en el reproductor de verdad.
 class CanalSimulado extends DirectoDePrueba {
-  CanalSimulado(super.tester, this.proveedor, {this.canales = 1});
+  CanalSimulado(super.tester, this.proveedor,
+      {this.canales = 1, this.tvConPlano = false, this.pistaTarda = 0});
+
+  /// Como en una TV MediaTek: la imagen va directa al plano de vídeo. El
+  /// reproductor y el relevo son los de verdad; lo simulado es el lado nativo
+  /// del plano (aquí no hay Android): contesta que engancha y mpv decodifica
+  /// de verdad hacia una salida nula.
+  final bool tvConPlano;
+
+  /// Segundos que tarda el reproductor en saber la cadencia de la pista de
+  /// vídeo DESPUÉS de que el relevo haya dado la cabecera (1,4 en la TV).
+  final double pistaTarda;
+
+  /// Llamadas al lado nativo del plano, por nombre.
+  final plano = <String>[];
 
   final ProveedorSimulado proveedor;
 
@@ -130,13 +162,18 @@ class CanalSimulado extends DirectoDePrueba {
     });
     await tester.runAsync(proveedor.abre);
     addTearDown(proveedor.cierra);
+    if (tvConPlano) _ponPlano();
     await abre();
     // media_kit deja el vídeo apagado hasta que alguien lo pinta, y aquí no
     // hay pantalla: se enciende desde el principio con una salida nula, para
     // que se decodifique de verdad y se puedan contar los cuadros.
     await hasta(() => sonido.motor != null, 10);
-    unawaited(mpv.setProperty('vo', 'null'));
-    unawaited(mpv.setProperty('vid', 'auto'));
+    if (tvConPlano) {
+      _enciende();
+    } else {
+      unawaited(mpv.setProperty('vo', 'null'));
+      unawaited(mpv.setProperty('vid', 'auto'));
+    }
     if (imagen <= 0) return; // un canal que no va a abrir
     await hasta(() => posicion.inMilliseconds >= imagen * 1000, espera);
     expect(posicion.inMilliseconds, greaterThanOrEqualTo(imagen * 1000),
@@ -145,9 +182,160 @@ class CanalSimulado extends DirectoDePrueba {
 
   NativePlayer get mpv => sonido.motor!.platform as NativePlayer;
 
+  void _ponPlano() {
+    final m = tester.binding.defaultBinaryMessenger;
+    const aparato = MethodChannel('info.breisner.rensi.iptv/pip');
+    VideoDecoderService.resetForTests();
+    m.setMockMethodCallHandler(
+        aparato,
+        (c) async => switch (c.method) {
+              'deviceInfo' => const {
+                  'isTelevision': true,
+                  'socManufacturer': 'Mediatek'
+                },
+              'isTelevision' => true,
+              _ => null,
+            });
+    const codec = StandardMethodCodec();
+    var muestras = 0;
+    m.setMockMethodCallHandler(MpvPlaneController.channel, (c) async {
+      plano.add(c.method);
+      switch (c.method) {
+        case 'disponible':
+          return true;
+        case 'abrir':
+          final handle = (c.arguments as Map)['handle'];
+          // Lo que hace el lado nativo al enganchar: la salida (aquí nula)
+          // y la pista de vídeo encendida.
+          if (sonido.motor != null) _enciende();
+          scheduleMicrotask(() => m.handlePlatformMessage(
+              MpvPlaneController.channel.name,
+              codec.encodeMethodCall(
+                  MethodCall('enganchado', {'handle': handle, 'ok': true})),
+              (_) {}));
+          return {'ancho': 1920, 'alto': 1080};
+        case 'muestra':
+          return {'codigo': 0, 'luma': 90, 'huella': 'f${++muestras}'};
+        case 'leer':
+          // Lo que diría el plano de una TV que decodifica bien; lo demás,
+          // lo que dice el mpv de verdad.
+          const fijo = {
+            'vo-configured': 'yes',
+            'hwdec-current': 'mediacodec',
+          };
+          final out = <String, String>{};
+          for (final n in (c.arguments as Map)['nombres'] as List) {
+            var v = fijo[n];
+            if (v == null) {
+              try {
+                v = await _lee(n as String);
+              } catch (_) {
+                v = '';
+              }
+            }
+            out[n as String] = v;
+          }
+          return out;
+      }
+      return null;
+    });
+    // La cabecera del relevo llega antes de que el reproductor tenga la
+    // pista: su `container-fps` sale vacío hasta [pistaTarda] s después.
+    final desde = Stopwatch();
+    Future<String> lee(Player p, String nombre) {
+      if (nombre == 'container-fps' && pistaTarda > 0) {
+        if (!desde.isRunning && lineas('campos ').isNotEmpty) desde.start();
+        if (desde.elapsedMilliseconds < pistaTarda * 1000) {
+          sinPista++;
+          return Future.value('');
+        }
+      }
+      // La lectura de verdad: se quita el desvío solo para esta llamada.
+      MpvProperties.readOverride = null;
+      final f = MpvProperties.read(p, nombre);
+      MpvProperties.readOverride = lee;
+      return f;
+    }
+
+    MpvProperties.readOverride = lee;
+    addTearDown(() {
+      MpvProperties.readOverride = null;
+      m.setMockMethodCallHandler(MpvPlaneController.channel, null);
+      MpvPlaneController.resetForTests();
+      resetPlaneHookupForTests();
+      VideoDecoderService.resetForTests();
+      VideoDecoderSession.resetForTests();
+    });
+  }
+
+  /// Lecturas de `container-fps` contestadas en vacío (ver [pistaTarda]).
+  int sinPista = 0;
+
+  /// Las líneas `cadencia remedio=…` y `cadencia reancla=…` del registro.
+  List<String> remedio() => [
+        for (final l in LiveEvents.instance.lines)
+          if (l.contains(' cadencia remedio=') ||
+              l.contains(' cadencia reancla='))
+            l.substring(l.indexOf('cadencia ')),
+      ];
+
+  /// Mide la cadencia con la que el motor presenta las imágenes durante
+  /// [segundos]: lee sin parar la marca de la imagen en pantalla (`time-pos`)
+  /// y cuenta los pasos de una imagen a la siguiente. Regular: cada paso es
+  /// de 1/[fps]. Un «hueco» es un paso de dos o más (una imagen se ha pisado:
+  /// salió con la misma hora que la anterior).
+  ///
+  /// Solo cuentan los pasos vistos enteros (lecturas seguidas a menos de
+  /// 12 ms): lo que la máquina cargada no alcanza a mirar, no se juzga.
+  Future<Cadencia> cadencia(double segundos, {double fps = 29.97}) async {
+    final c = Cadencia();
+    final reloj = Stopwatch()..start();
+    var antes = Duration.zero;
+    double? valor;
+    var seguido = false;
+    while (reloj.elapsedMilliseconds < segundos * 1000) {
+      await tester.runAsync(() async {
+        final tramo = Stopwatch()..start();
+        var ultima = tramo.elapsedMicroseconds;
+        while (tramo.elapsedMilliseconds < 250) {
+          final v = double.tryParse(await _lee('time-pos'));
+          final ahora = tramo.elapsedMicroseconds;
+          if (ahora - ultima > 12000) seguido = false;
+          ultima = ahora;
+          c.lecturas++;
+          if (v != null && v != valor) {
+            if (valor != null && seguido) {
+              final pasos = (v - valor!) * fps;
+              c.vistos++;
+              if (pasos > 1.5 || pasos <= 0) c.huecos++;
+            }
+            valor = v;
+            seguido = true;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+      });
+      seguido = false;
+      final ahora = reloj.elapsed;
+      await tester.pump(ahora - antes);
+      antes = ahora;
+    }
+    return c;
+  }
+
   /// Una propiedad de mpv.
   Future<String> texto(String propiedad) async =>
-      await tester.runAsync(() => mpv.getProperty(propiedad)) ?? '';
+      await tester.runAsync(() => _lee(propiedad)) ?? '';
+
+  void _enciende() {
+    unawaited(mpv.setProperty('vo', 'null', waitForInitialization: false));
+    unawaited(mpv.setProperty('vid', 'auto', waitForInitialization: false));
+  }
+
+  // Con el plano no hay controlador de textura que esperar (media_kit
+  // esperaría para siempre al que no se va a crear).
+  Future<String> _lee(String propiedad) =>
+      mpv.getProperty(propiedad, waitForInitialization: !tvConPlano);
 
   Future<double> numero(String propiedad) async =>
       double.tryParse(await texto(propiedad)) ?? -1;

@@ -18,7 +18,7 @@ reintentando.**
 | Sus propias pruebas (si él miente, lo demás no vale) | `test/support/proveedor_simulado_test.dart` |
 | Lo común de los escenarios (abrir, mirar, medir, resumir) | `test/support/escenario_directo.dart` |
 | Los escenarios, uno por archivo | `test/regresion_directo/directo_<nombre>_test.dart` |
-| Clips: 1080 entrelazado y 720p, 12 s cada uno | `test/fixtures/directo_1080i.ts`, `directo_720p.ts` (`tool/fixtures_directo.sh`) |
+| Clips: 1080 entrelazado, 720p y 1080p a 29,97, 12 s cada uno | `test/fixtures/directo_1080i.ts`, `directo_720p.ts`, `directo_1080p2997.ts` (`tool/fixtures_directo.sh`) |
 | Lanzador y tabla de resultados | `tool/regresion_directo.sh`, `tool/regresion_directo_resumen.dart` |
 
 ## Lo que reproduce el proveedor simulado
@@ -76,6 +76,8 @@ Dos avisos para quien lo use:
 | `retroceso` | Pausa, atrás, al directo sin reabrir, y nada en disco al cerrar (recorte de disco, en largo ≥ 18 min) |
 | `caudal` | 16 Mbps y cambio 720p → 1080i a mitad: sin recargar ni reconectar |
 | `entrelazado` | Detección de entrelazado antes de la imagen; decisión «por copia» y memoria por canal |
+| `cadencia` | 1080p a 29,97 con marcas de tiempo repetidas (1 de cada 4,6) en una TV MediaTek simulada: el remedio (`cadencia remedio=retemporiza camino=plano` + `reancla=inicio resultado=ok`) se pone solo aunque la cabecera llegue 1,4 s antes de que el reproductor tenga la pista, sin reabrir ni remontar, y la cadencia MEDIDA queda regular (≤ 3 % de pasos con hueco). Contraprueba: quitando el remedio, la misma medida ve el fallo (> 12 %) |
+| `cadencia_paron` | Con el remedio puesto, el proveedor calla dos veces seguidas: reconecta solo, `reancla=empalme resultado=ok`, el remedio sigue puesto, cadencia regular, sin recarga ni imagen parada |
 
 En cada uno se mira, dos veces por segundo (`CanalSimulado.mira`):
 
@@ -146,7 +148,7 @@ acaba en pantalla de error (`estados`), que tarda cerca de un minuto.
 tool/regresion_directo_candidata.sh
 ```
 
-Unos 55 min, uno detrás de otro: la batería rápida entera y, en largo, lo que
+Algo más de una hora, uno detrás de otro: la batería rápida entera y, en largo, lo que
 la suite no puede ver — `caida` (15 min: peticiones con el canal caído),
 `estados` (10 min: acaba con el 403 que para) y `retroceso` (20 min: el
 recorte de disco, que no empieza hasta pasada la ventana de 15). La tabla
@@ -229,21 +231,39 @@ hoy `tope = 12`; cuando el dueño decida el número, se cambia esa constante en
 Si lo que falta es un comportamiento del proveedor, se añade al simulador **con
 su prueba** en `proveedor_simulado_test.dart`.
 
-## Lo que este banco no puede ver: la cadencia en la TV
+## La cadencia: qué se ve aquí y qué solo en la TV
 
-El fallo de cadencia de las TV MediaTek (un canal 1080p a 29,97 por plano
-directo se quedaba en 23 imágenes/s en pantalla de 60 Hz) **no se ve aquí**:
-mpv no cuenta ningún descarte, la posición avanza y los cuadros decodificados
-son todos; las imágenes se pierden en el compositor del televisor. Ningún
-escenario de esta batería lo detecta ni lo detectará.
+El fallo de las TV MediaTek: en un canal progresivo de hasta 1080 líneas a
+29,97/30, el decodificador por hardware devuelve la marca de tiempo repetida
+en una imagen de cada 4,6; directo al plano, esa imagen se pisa (unas 23 por
+segundo, a tirones). El remedio es re-temporizar
+(`lib/playback/live_cadence.dart`).
 
-Lo que sí se puede hacer, y hay que hacer:
+**Lo que fijan `cadencia` y `cadencia_paron`** (con el reproductor, el relevo y
+el decodificador por software de verdad):
 
-- **Cable trampa** (que nadie quite el arreglo sin enterarse): las opciones
-  del arreglo se afirman en `test/playback/player_widget_plane_test.dart`,
-  grupo «cola de imágenes decodificadas» (viene con la rama
-  `fix/cadencia-directo`: puesta en directo por plano directo; no en cine ni
-  por software).
+- La TV se simula con `CanalSimulado(tvConPlano: true)`: aparato MediaTek y
+  lado nativo del plano contestados por la prueba, con salida nula.
+- El defecto del decodificador se pone en el flujo:
+  `Programa.p1080a2997(marcasRepetidas: 4.6)` repite la marca de una imagen de
+  cada 4,6. El reproductor ve lo mismo que en la TV: imágenes con la hora
+  repetida.
+- `pistaTarda: 1.4`: el reproductor no sabe la cadencia de la pista hasta
+  1,4 s después de la cabecera del relevo, como se midió en la TV.
+- `d.cadencia(segundos)` mide la cadencia con la que el motor presenta: lee sin
+  parar la marca de la imagen en pantalla y cuenta los pasos que saltan una
+  imagen. Solo juzga los pasos que vio enteros (lecturas a menos de 12 ms), así
+  que la carga de la máquina quita muestras pero no inventa huecos.
+- La contraprueba va en el propio escenario: se quita el remedio a mano y la
+  misma medida tiene que ver el fallo.
+
+**Lo que sigue sin verse aquí**: el decodificador por hardware y el compositor
+del televisor. Si un cambio hace que el panel vuelva a perder imágenes con el
+remedio puesto (otra causa), esta batería no lo nota.
+
+- **Cables trampa** de las opciones, con el lado nativo simulado:
+  `test/playback/player_widget_plane_test.dart`, grupo «progresivo a 29,97/30
+  re-temporizado (cadencia)», y `test/playback/live_cadence_test.dart`.
 - **Puerta de salida en la TV**, antes de dar por buena una versión que toque
   el plano o el decodificador: en un canal a 29,97 por plano directo, durante
   60 s, **imágenes presentadas ÷ imágenes de la fuente ≥ 0,97** (≥ 29,1 de
