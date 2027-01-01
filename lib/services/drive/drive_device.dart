@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -13,10 +14,31 @@ class DriveDevice {
 
   static String? _model;
 
+  /// Lo más largo que admite un nombre: cabe en una marca de Drive (124 bytes
+  /// con su clave) aunque cada letra ocupe cuatro.
+  static const maxNameLength = 24;
+
   static Future<DriveDevice> current() async {
     final id = await UserPreferences.getCastDeviceId();
-    _model ??= await _readModel();
-    return DriveDevice(id: id, name: _model!);
+    final custom = cleanName(await driveDeviceName.read());
+    return DriveDevice(id: id, name: custom.isEmpty ? await model() : custom);
+  }
+
+  /// El nombre de fábrica: marca y modelo.
+  static Future<String> model() async =>
+      cleanName(_model ??= await _readModel());
+
+  /// Pone nombre a este aparato. Vacío = volver al modelo.
+  static Future<void> rename(String name) =>
+      driveDeviceName.write(cleanName(name));
+
+  /// Una línea, sin espacios de sobra y con un largo que Drive admite.
+  static String cleanName(String raw) {
+    final one = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final runes = one.runes.toList();
+    return runes.length <= maxNameLength
+        ? one
+        : String.fromCharCodes(runes.take(maxNameLength)).trim();
   }
 
   static Future<String> _readModel() async {

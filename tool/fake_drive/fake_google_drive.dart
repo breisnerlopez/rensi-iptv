@@ -280,7 +280,10 @@ class FakeGoogleDrive {
         name: replaced.name,
         mimeType: replaced.mimeType,
         parents: replaced.parents,
-        properties: replaced.properties,
+        properties: {
+          ...replaced.properties,
+          ...?(meta['__properties'] as Map?)?.cast<String, String>(),
+        },
         bytes: body,
         modified: now().add(Duration(milliseconds: ++_seq)),
         appCreated: true,
@@ -404,7 +407,13 @@ class FakeGoogleDrive {
       final target = path.split('/').last;
       if (!files.containsKey(target)) return apiError(404, 'notFound');
       final id = 'up${++_seq}';
-      _uploads[id] = {'__replace': target};
+      final meta = body.isEmpty
+          ? const <String, dynamic>{}
+          : jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
+      _uploads[id] = {
+        '__replace': target,
+        if (meta['properties'] is Map) '__properties': meta['properties'],
+      };
       return FakeResponse(200, const [],
           headers: {'location': '$base/upload-session/$id'});
     }
@@ -458,6 +467,29 @@ class FakeGoogleDrive {
     if (method == 'DELETE') {
       files.remove(id);
       return FakeResponse(204, const []);
+    }
+    if (method == 'PATCH') {
+      // Solo marcas, como `files.update` sin contenido: se suman a las que hay.
+      final meta = jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
+      final next = FakeFile(
+        id: f.id,
+        name: '${meta['name'] ?? f.name}',
+        mimeType: f.mimeType,
+        parents: f.parents,
+        bytes: f.bytes,
+        path: f.path,
+        properties: {
+          ...f.properties,
+          ...?(meta['properties'] as Map?)?.cast<String, String>(),
+        },
+        modified: f.modified,
+        shortcutTarget: f.shortcutTarget,
+        shortcutMime: f.shortcutMime,
+        appCreated: f.appCreated,
+        md5: f.md5,
+      );
+      files[id] = next;
+      return FakeResponse.json(200, next.toJson());
     }
     if (q['alt'] != 'media') return FakeResponse.json(200, f.toJson());
     return media(f, headers['range']);

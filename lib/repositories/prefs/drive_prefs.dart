@@ -23,19 +23,40 @@ const driveBackupState = PrefKey<String>(
   reason: 'cuándo subió ESTE aparato su última copia y con qué resultado',
 );
 
-/// Enseña lo que aún está a prueba. La sincronización solo se ofrece con ella.
+/// Retirada: la sincronización ya no es una vista previa. Sigue declarada
+/// para que lo guardado por versiones anteriores tenga dueño; se borra al
+/// arrancar.
 const drivePreview = PrefKey<bool>(
   'drive_preview',
   defaultValue: false,
   scope: PrefScope.device,
-  reason: 'el aviso de que está a prueba se acepta en cada aparato',
+  reason: 'retirada: el aviso de «a prueba» se aceptaba en cada aparato',
 );
 
+/// Apagada de fábrica. No viaja: cada aparato necesita su propio permiso de
+/// Drive y su contraseña de copia, y restaurar una copia no debe encenderla.
 const driveSyncEnabled = PrefKey<bool>(
   'drive_sync_enabled',
   defaultValue: false,
   scope: PrefScope.device,
-  reason: 'vista previa: restaurar una copia no debe encenderla en otro aparato',
+  reason: 'se enciende en cada aparato: restaurar una copia no debe hacerlo',
+);
+
+/// Cómo se llama ESTE aparato en «Mis aparatos» y en la lista de copias.
+/// Vacío = su modelo.
+const driveDeviceName = PrefKey<String>(
+  'drive_device_name',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'el nombre de ESTE aparato: en otro sería el nombre equivocado',
+);
+
+/// Cómo fue la última sincronización y qué aparatos había: JSON.
+const driveSyncState = PrefKey<String>(
+  'drive_sync_state',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'cuándo sincronizó ESTE aparato y con qué resultado',
 );
 
 /// Bajas hechas por el usuario pendientes de contar a sus otros aparatos.
@@ -59,6 +80,8 @@ final drivePrefs = PrefsFragment(
     driveBackupState,
     drivePreview,
     driveSyncEnabled,
+    driveDeviceName,
+    driveSyncState,
     driveSyncJournal,
   ],
   secrets: const [

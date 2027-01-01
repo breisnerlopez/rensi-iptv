@@ -8,6 +8,7 @@ import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_backup_scheduler.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
+import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
@@ -95,6 +96,10 @@ class DriveService extends ChangeNotifier {
       if (!s.config.isConfigured) return;
       s.scheduler.start();
       unawaited(s.refreshSource());
+      // La sincronización fue una vista previa con su propio interruptor:
+      // quien la tenía encendida la conserva, y el aviso ya no existe.
+      await drivePreview.remove();
+      await s.sync.load();
       if (!await UserPreferences.getDriveSyncEnabled()) return;
       // Una versión anterior dejaba encenderla sin contraseña.
       await s.setSyncEnabled(true);
@@ -174,14 +179,12 @@ class DriveService extends ChangeNotifier {
     scheduler.start();
   }
 
-  /// Sin la vista previa no hay sincronización.
-  Future<void> setPreview(bool on) async {
-    await drivePreview.write(on);
-    if (on) {
-      notifyListeners();
-    } else {
-      await setSyncEnabled(false);
-    }
+  /// Nombre de ESTE aparato para los demás. Vacío = su modelo. Se publica en
+  /// la siguiente sincronización.
+  Future<void> renameDevice(String name) async {
+    await DriveDevice.rename(name);
+    notifyListeners();
+    if (await UserPreferences.getDriveSyncEnabled()) unawaited(sync.run());
   }
 
   /// La contraseña de las copias. Quitarla apaga la sincronización.

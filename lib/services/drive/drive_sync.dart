@@ -14,6 +14,7 @@ import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
+import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
@@ -130,15 +131,172 @@ class DriveSyncStore {
   }
 }
 
-/// Sincronización entre aparatos a través del Drive del usuario (vista previa,
-/// apagada por defecto).
+/// Cómo se pudo leer el archivo de un aparato.
+enum SyncDeviceState {
+  ok,
+
+  /// Lo escribió una versión posterior de la app: no se toca ni se lee.
+  newer,
+
+  /// No se entiende. Se ignora solo ese aparato.
+  damaged,
+}
+
+/// Un aparato que sincroniza con esta cuenta de Drive.
+class SyncDevice {
+  const SyncDevice({
+    required this.id,
+    required this.name,
+    this.at,
+    this.items = 0,
+    this.isThis = false,
+    this.state = SyncDeviceState.ok,
+  });
+
+  final String id;
+  final String name;
+
+  /// Su última sincronización, en la hora de este aparato.
+  final DateTime? at;
+
+  /// Cuántos títulos aporta: historial, favoritos y Mi lista.
+  final int items;
+  final bool isThis;
+  final SyncDeviceState state;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (at != null) 'at': at!.millisecondsSinceEpoch,
+        'items': items,
+        if (isThis) 'this': true,
+        'state': state.name,
+      };
+
+  static SyncDevice? tryParse(Object? j) {
+    if (j is! Map || j['id'] is! String || j['name'] is! String) return null;
+    final at = j['at'], items = j['items'];
+    return SyncDevice(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      at: at is int ? DateTime.fromMillisecondsSinceEpoch(at) : null,
+      items: items is int ? items : 0,
+      isThis: j['this'] == true,
+      state: SyncDeviceState.values.asNameMap()['${j['state']}'] ??
+          SyncDeviceState.ok,
+    );
+  }
+}
+
+/// Cómo fue la última sincronización. Se guarda: al volver a abrir la app se
+/// sigue viendo cuándo fue y qué falló.
+class DriveSyncStatus {
+  const DriveSyncStatus({
+    this.lastAt,
+    this.error,
+    this.newer = false,
+    this.devices = const [],
+  });
+
+  /// La última que terminó bien.
+  final DateTime? lastAt;
+
+  /// Por qué falló el último intento; null si fue bien.
+  final DriveError? error;
+
+  /// Algún aparato usa una versión posterior: hay que actualizar este.
+  final bool newer;
+  final List<SyncDevice> devices;
+
+  String encode() => jsonEncode({
+        if (lastAt != null) 'at': lastAt!.millisecondsSinceEpoch,
+        if (error != null) 'error': error!.name,
+        if (newer) 'newer': true,
+        'devices': [for (final d in devices) d.toJson()],
+      });
+
+  static DriveSyncStatus decode(String raw) {
+    try {
+      final j = jsonDecode(raw);
+      if (j is! Map) return const DriveSyncStatus();
+      final at = j['at'], devices = j['devices'];
+      return DriveSyncStatus(
+        lastAt: at is int ? DateTime.fromMillisecondsSinceEpoch(at) : null,
+        error: DriveError.values.asNameMap()['${j['error']}'],
+        newer: j['newer'] == true,
+        devices: [
+          if (devices is List)
+            for (final d in devices)
+              if (SyncDevice.tryParse(d) case final device?) device,
+        ],
+      );
+    } catch (_) {
+      return const DriveSyncStatus();
+    }
+  }
+}
+
+/// Cuándo sincroniza sola. Todo son esperas: nada de esto bloquea el arranque
+/// ni la reproducción.
+class DriveSyncTiming {
+  const DriveSyncTiming({
+    this.start = const Duration(seconds: 6),
+    this.interval = const Duration(minutes: 5),
+    this.quiet = const Duration(seconds: 4),
+    this.quietPlaying = const Duration(seconds: 30),
+    this.quietLeaving = const Duration(seconds: 1),
+    this.leavingEvery = const Duration(minutes: 2),
+    this.retry = const Duration(seconds: 30),
+    this.retryMax = const Duration(minutes: 15),
+    this.heartbeat = const Duration(hours: 1),
+  });
+
+  /// Tras abrir la app.
+  final Duration start;
+
+  /// La ronda periódica. Sin cambios cuesta una consulta pequeña.
+  final Duration interval;
+
+  /// Calma tras un cambio (un favorito, salir de un título) antes de subirlo.
+  final Duration quiet;
+
+  /// Lo mismo con el reproductor abierto. Mientras se ve algo, el avance se
+  /// guarda cada 20 s y esta espera vuelve a empezar: solo vence al pausar,
+  /// al terminar o al salir.
+  final Duration quietPlaying;
+
+  /// Con la app ya en segundo plano (INICIO, apagar la TV): cuanto antes.
+  final Duration quietLeaving;
+
+  /// En segundo plano y reproduciendo, como mucho una subida cada tanto.
+  final Duration leavingEvery;
+
+  /// Primer reintento tras un fallo de red; después se va doblando.
+  final Duration retry;
+  final Duration retryMax;
+
+  /// Cada cuánto deja constancia de que sigue vivo si no hay nada que subir.
+  final Duration heartbeat;
+}
+
+/// Sincronización entre aparatos a través del Drive del usuario. Apagada de
+/// fábrica: la enciende el usuario en cada aparato.
 ///
 /// Cada aparato escribe UN archivo, el suyo, con lo que tiene y lo que quitó;
 /// lee los de los demás y se queda con lo más reciente de cada elemento (ver
 /// [SyncRecord]). Como nadie escribe en el archivo de otro no hay conflictos de
-/// escritura, y una sincronización cortada a medias se completa en la
-/// siguiente. Solo se borra en los demás lo que el usuario borró a propósito
-/// ([SyncJournal]); que algo falte aquí no borra nada en ningún sitio.
+/// escritura aunque dos sincronicen a la vez, y una sincronización cortada a
+/// medias se completa en la siguiente. Solo se borra en los demás lo que el
+/// usuario borró a propósito ([SyncJournal]); que algo falte aquí, o que el
+/// archivo de otro esté dañado o sea de una versión posterior, no borra nada
+/// en ningún sitio.
+///
+/// Cuándo corre: poco después de abrir la app, al volver a ella, cada pocos
+/// minutos y, sobre todo, poco después de cada cambio (pausar, terminar o
+/// salir de un título, tocar un favorito). Si falla la red reintenta con
+/// esperas cada vez más largas. El avance va también a Trakt si está
+/// vinculado; son destinos distintos y lo que llega de aquí se anuncia como
+/// ajeno (`HistoryReceived`) para que Trakt no lo reenvíe.
 ///
 /// El archivo no va cifrado: nunca lleva fuentes, cuentas, PIN ni direcciones
 /// (`SourcePrivacy`). Las fuentes se añaden en cada aparato y se reconocen por
@@ -150,6 +308,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     List<SyncCollection>? collections,
     Future<DriveDevice> Function()? device,
     this.retryDelay = const Duration(seconds: 1),
+    this.timing = const DriveSyncTiming(),
     bool Function()? isBusy,
   })  : collections = collections ??
             [
@@ -166,117 +325,377 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   final List<SyncCollection> collections;
   final Future<DriveDevice> Function() _device;
   final Duration retryDelay;
+  final DriveSyncTiming timing;
   final bool Function() _isBusy;
 
   static const kind = 'sync';
-  static const _interval = Duration(minutes: 15);
-  static const _startDelay = Duration(seconds: 15);
+
+  /// Marcas del archivo de cada aparato, además de las de las copias.
+  static const syncedKey = 'rensi_synced';
+  static const formatKey = 'rensi_sync_v';
+
+  /// Lo que cambia cuando el usuario hace algo que los demás deben ver.
+  static const _changeEvents = [
+    'history_changed',
+    'favorites_changed',
+    'tmdb_wishlist_changed',
+  ];
+
+  /// Fallos que se arreglan solos: merece la pena reintentar pronto.
+  static const _transient = {
+    DriveError.offline,
+    DriveError.rateLimited,
+    DriveError.server,
+    DriveError.invalidResponse,
+  };
+
+  static const _query =
+      "properties has { key='${DriveBackupEntry.kindKey}' and value='$kind' } "
+      'and trashed = false';
 
   /// Diferencias menores son lo que tarda la respuesta, no un reloj mal puesto.
   static const _skewTolerance = Duration(minutes: 2);
 
   Timer? _timer;
   Timer? _first;
+  Timer? _push;
+  Timer? _retry;
+  final _events = <StreamSubscription<void>>[];
   Future<bool>? _running;
-  DriveError? _error;
-  DateTime? _lastAt;
+  DriveSyncStatus _status = const DriveSyncStatus();
+  bool _loaded = false;
+  bool _foreground = true;
+
+  /// Hay un cambio de aquí que aún no ha subido.
+  bool _wanted = false;
+
+  /// Pidieron subir mientras otra pasada ya había leído: hace falta otra.
+  bool _again = false;
+
+  /// Mientras se aplica lo que llega, los avisos de cambio son propios.
+  int _applying = 0;
+  int _failures = 0;
+  DateTime? _lastAttempt;
+
+  /// Lo leído de cada archivo ajeno, para no bajarlo otra vez sin cambios.
+  final _cache = <String, ({String tag, Map<String, SyncRecords> records})>{};
 
   bool get isRunning => _running != null;
-  DriveError? get error => _error;
-  DateTime? get lastAt => _lastAt;
+  DriveSyncStatus get status => _status;
+  DriveError? get error => _status.error;
+  DateTime? get lastAt => _status.lastAt;
 
-  /// Empieza a sincronizar sola: poco después de abrir, cada cuarto de hora y
-  /// al dejar la app. Nunca bloquea el arranque.
+  /// Algún aparato usa una versión posterior de la app.
+  bool get newerSeen => _status.newer;
+
+  /// Este aparato primero; los demás, del más reciente al más antiguo.
+  List<SyncDevice> get devices => _status.devices;
+
+  /// Cuántos reintentos seguidos lleva (0 = el último intento fue bien).
+  @visibleForTesting
+  int get failures => _failures;
+
+  /// Lee lo que se supo la última vez. Vale llamarla varias veces.
+  Future<void> load() async {
+    if (_loaded) return;
+    final raw = await driveSyncState.read();
+    if (_loaded) return;
+    _loaded = true;
+    if (raw.isNotEmpty) _status = DriveSyncStatus.decode(raw);
+    notifyListeners();
+  }
+
+  Future<void> _setStatus(DriveSyncStatus next) async {
+    _loaded = true;
+    _status = next;
+    try {
+      await driveSyncState.write(next.encode());
+    } catch (_) {
+      // Se verá hasta cerrar la app; no es motivo para fallar.
+    }
+  }
+
+  /// Empieza a sincronizar sola. Nunca bloquea el arranque.
   void start() {
     if (_timer != null) return;
     WidgetsBinding.instance.addObserver(this);
-    _first = Timer(_startDelay, () => unawaited(run()));
-    _timer = Timer.periodic(_interval, (_) => unawaited(run()));
+    unawaited(load());
+    _first = Timer(timing.start, () => unawaited(run()));
+    _timer = Timer.periodic(timing.interval, (_) => unawaited(run()));
+    for (final name in _changeEvents) {
+      _events.add(EventBus().on<dynamic>(name).listen((_) => _changed()));
+    }
   }
 
   void stop() {
     if (_timer == null) return;
     WidgetsBinding.instance.removeObserver(this);
-    _first?.cancel();
-    _timer?.cancel();
-    _timer = _first = null;
+    for (final t in [_first, _timer, _push, _retry]) {
+      t?.cancel();
+    }
+    _timer = _first = _push = _retry = null;
+    for (final e in _events) {
+      unawaited(e.cancel());
+    }
+    _events.clear();
+    _wanted = _again = false;
+    _failures = 0;
   }
+
+  bool _disposed = false;
 
   @override
   void dispose() {
     stop();
+    _disposed = true;
     super.dispose();
+  }
+
+  /// Una pasada puede terminar cuando ya no queda nadie escuchando.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.resumed) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.paused) {
+      // Lo que quede por subir no espera: puede que apaguen la TV.
+      unawaited(run(force: _wanted));
+    } else if (state == AppLifecycleState.resumed) {
       unawaited(run());
     }
+  }
+
+  /// Algo cambió en este aparato: se sube cuando pase la calma.
+  void _changed() {
+    if (_applying > 0 || _timer == null) return;
+    _wanted = true;
+    final last = _lastAttempt;
+    final leaving = !_foreground &&
+        (last == null || DateTime.now().difference(last) >= timing.leavingEvery);
+    _schedule(leaving
+        ? timing.quietLeaving
+        : _isBusy()
+            ? timing.quietPlaying
+            : timing.quiet);
+  }
+
+  void _schedule(Duration delay) {
+    _push?.cancel();
+    _push = Timer(delay, () => unawaited(run(force: true)));
   }
 
   /// Al desvincular la cuenta.
   Future<void> forgetLocal() async {
     await _running?.catchError((_) => false);
+    _cache.clear();
     await store.clear();
     await driveSyncJournal.remove();
+    await driveSyncState.remove();
+    _status = const DriveSyncStatus();
   }
 
   /// Sincroniza ahora. Devuelve si terminó bien; el motivo queda en [error].
-  Future<bool> run() => _running ??= _guarded().whenComplete(() {
-        _running = null;
-        notifyListeners();
-      });
+  /// Con [force] no espera a que se cierre el reproductor: es lo que se usa
+  /// al pausar o salir, cuando lo que importa es que el avance suba ya.
+  Future<bool> run({bool force = false}) {
+    final running = _running;
+    if (running != null) {
+      if (force) _again = true;
+      return running;
+    }
+    _push?.cancel();
+    _retry?.cancel();
+    return _running = _guarded(force).whenComplete(() {
+      _running = null;
+      if (_again) {
+        _again = false;
+        if (_timer != null) _schedule(Duration.zero);
+      }
+      notifyListeners();
+    });
+  }
 
-  Future<bool> _guarded() async {
-    if (_isBusy() || !await driveSyncEnabled.read()) return false;
+  Future<bool> _guarded(bool force) async {
+    if ((!force && _isBusy()) || !await driveSyncEnabled.read()) return false;
     if (await auth.store.readPassphrase() == null) return false;
     final grant = await auth.backupGrant();
     if (grant == null) return false;
+    await load();
+    _lastAttempt = DateTime.now();
+    DriveError error;
     try {
       final client =
           DriveClient(auth: auth, grant: grant, retryDelay: retryDelay);
-      if (!await _sync(client)) return false;
-      _error = null;
-      _lastAt = auth.now();
+      final done = await _sync(client, force);
+      if (done == null) return false;
+      _failures = 0;
+      _wanted = false;
+      await _setStatus(DriveSyncStatus(
+        lastAt: auth.now(),
+        newer: done.newer,
+        devices: done.devices,
+      ));
       return true;
     } on DriveException catch (e) {
-      _error = e.error;
+      error = e.error;
     } catch (e) {
       debugPrint('Drive: sincronización (${e.runtimeType})');
-      _error = DriveError.invalidResponse;
+      error = DriveError.invalidResponse;
     }
+    await _setStatus(DriveSyncStatus(
+      lastAt: _status.lastAt,
+      error: error,
+      newer: _status.newer,
+      devices: _status.devices,
+    ));
+    _retryLater(error, force);
     return false;
   }
 
-  /// Falso si se dejó para después: empezó un vídeo mientras se descargaba.
-  Future<bool> _sync(DriveClient client) async {
+  /// Tras un fallo de red: 30 s, 1 min, 2 min… hasta un cuarto de hora. Lo que
+  /// necesita al usuario (volver a conectar, Drive lleno) no se reintenta
+  /// deprisa: ya lo dirá la ronda periódica si se arregla.
+  void _retryLater(DriveError error, bool force) {
+    if (_timer == null || !_transient.contains(error)) return;
+    _failures++;
+    var delay = timing.retry * (1 << (_failures - 1).clamp(0, 10));
+    if (delay > timing.retryMax) delay = timing.retryMax;
+    _retry?.cancel();
+    _retry = Timer(delay, () => unawaited(run(force: force || _wanted)));
+  }
+
+  /// Quita de Drive el archivo de otro aparato (uno que ya no se usa). Lo que
+  /// aportó ya está en los demás. Si ese aparato vuelve a sincronizar,
+  /// reaparece. Devuelve el motivo si no se pudo.
+  Future<DriveError?> removeDevice(String deviceId) async {
+    await _running?.catchError((_) => false);
+    try {
+      if ((await _device()).id == deviceId) return DriveError.forbidden;
+      final grant = await auth.backupGrant();
+      if (grant == null) return DriveError.notConnected;
+      final client =
+          DriveClient(auth: auth, grant: grant, retryDelay: retryDelay);
+      for (final f in await client.listAll(_query, limit: 100)) {
+        if (f.properties[DriveBackupEntry.deviceIdKey] != deviceId) continue;
+        try {
+          await client.delete(f.id);
+        } on DriveException catch (e) {
+          if (e.error != DriveError.notFound) rethrow;
+        }
+        _cache.remove(f.id);
+      }
+      await load();
+      await _setStatus(DriveSyncStatus(
+        lastAt: _status.lastAt,
+        error: _status.error,
+        newer: _status.devices.any((d) =>
+            d.id != deviceId && d.state == SyncDeviceState.newer),
+        devices: [
+          for (final d in _status.devices)
+            if (d.id != deviceId) d,
+        ],
+      ));
+      notifyListeners();
+      return null;
+    } on DriveException catch (e) {
+      return e.error;
+    } catch (_) {
+      return DriveError.invalidResponse;
+    }
+  }
+
+  /// Null si se dejó para después: empezó un vídeo mientras se descargaba.
+  Future<({bool newer, List<SyncDevice> devices})?> _sync(
+      DriveClient client, bool force) async {
     final memory = await store.read();
     final device = await _device();
-    final files = await client.listAll(
-      "properties has { key='${DriveBackupEntry.kindKey}' and value='$kind' } "
-      'and trashed = false',
-      limit: 100,
-    );
-    final others = <Map<String, SyncRecords>>[];
-    DriveFile? mine;
-    for (final f in files) {
-      if (f.properties[DriveBackupEntry.deviceIdKey] == device.id) {
-        mine = f;
-        continue;
-      }
-      try {
-        others.add(_parse(await client.download(f.id)));
-      } on FormatException {
-        // De una versión posterior o dañado: se ignora solo ese aparato.
-      }
-    }
-
-    if (_isBusy()) return false;
+    final files = await client.listAll(_query, limit: 100);
 
     // Todas las fechas van en la hora de Google, que es la misma para todos.
     final skew = _skew(client.clockSkew.inMilliseconds, memory.skewMs);
+    DateTime? local(int shared) => shared <= 0
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(shared - skew);
+
+    final others = <Map<String, SyncRecords>>[];
+    final seenDevices = <String, SyncDevice>{};
+    final mines = <DriveFile>[];
+    final alive = <String>{};
+    var newer = false;
+    for (final f in files) {
+      final owner = f.properties[DriveBackupEntry.deviceIdKey] ?? '';
+      if (owner == device.id) {
+        mines.add(f);
+        continue;
+      }
+      alive.add(f.id);
+      var state = SyncDeviceState.ok;
+      var items = 0;
+      if (_formatOf(f) > _format) {
+        state = SyncDeviceState.newer;
+      } else {
+        try {
+          final tag = '${f.md5}|${f.size}|'
+              '${f.modified?.microsecondsSinceEpoch}';
+          var cached = _cache[f.id];
+          if (cached == null || cached.tag != tag) {
+            cached = (tag: tag, records: _parse(await client.download(f.id)));
+            _cache[f.id] = cached;
+          }
+          others.add(cached.records);
+          items = _count(cached.records);
+        } on _NewerFormat {
+          state = SyncDeviceState.newer;
+        } on FormatException {
+          // Dañado: se ignora solo ese aparato.
+          state = SyncDeviceState.damaged;
+        } on DriveException catch (e) {
+          // Lo quitaron mientras se leía la lista.
+          if (e.error != DriveError.notFound) rethrow;
+          continue;
+        }
+      }
+      if (state == SyncDeviceState.newer) newer = true;
+      final at = local(int.tryParse(f.properties[syncedKey] ?? '') ?? 0) ??
+          f.modified;
+      final known = seenDevices[owner];
+      // Dos archivos del mismo aparato: cuenta el más reciente.
+      if (known != null &&
+          (known.at ?? DateTime(0)).isAfter(at ?? DateTime(0))) {
+        continue;
+      }
+      seenDevices[owner] = SyncDevice(
+        id: owner,
+        name: f.properties[DriveBackupEntry.deviceNameKey] ?? '',
+        at: at,
+        items: items,
+        state: state,
+      );
+    }
+    _cache.removeWhere((id, _) => !alive.contains(id));
+
+    // Un solo archivo por aparato: si una subida repetida dejó dos, queda el
+    // último y el otro se retira.
+    mines.sort((a, b) => (b.modified ?? DateTime(0))
+        .compareTo(a.modified ?? DateTime(0)));
+    final mine = mines.isEmpty ? null : mines.first;
+    for (final extra in mines.skip(1)) {
+      try {
+        await client.delete(extra.id);
+      } on DriveException {
+        // Se intentará la próxima vez.
+      }
+    }
+    // Lo escribió aquí una versión posterior (se volvió a una anterior): no
+    // se pisa con un formato que los demás ya no esperan.
+    final mineIsNewer = mine != null && _formatOf(mine) > _format;
+    if (mineIsNewer) newer = true;
+
+    if (!force && _isBusy()) return null;
+
     final now = auth.now().millisecondsSinceEpoch + skew;
     final removals = await SyncJournal.read();
     // Queda anotada en el aparato aunque la app muriera al restaurar.
@@ -334,8 +753,17 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       );
       var applied = const <String>{};
       if (changes.isNotEmpty) {
-        applied = await SyncJournal.silenced(() => c.apply(changes, sources));
-        if (applied.isNotEmpty) c.announce();
+        // Lo que se pone aquí no es un cambio de este aparato: no debe
+        // provocar otra subida.
+        _applying++;
+        try {
+          applied =
+              await SyncJournal.silenced(() => c.apply(changes, sources));
+          if (applied.isNotEmpty) c.announce();
+        } finally {
+          // Los avisos se reparten después de este turno.
+          Timer.run(() => _applying--);
+        }
       }
       after[c.name] = memoryAfter(
         merged: merged,
@@ -357,13 +785,48 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     await store.write(next);
     await SyncJournal.forget(removals);
 
-    final records = jsonEncode({
+    final published = {
       for (final c in collections)
-        c.name: DriveSyncMemory.encode(
-            _published(c, after[c.name]!.records, sources)),
+        c.name: _published(c, after[c.name]!.records, sources),
+    };
+    final result = (
+      newer: newer,
+      devices: [
+        SyncDevice(
+          id: device.id,
+          name: device.name,
+          at: auth.now(),
+          items: _count(published),
+          isThis: true,
+          state: mineIsNewer ? SyncDeviceState.newer : SyncDeviceState.ok,
+        ),
+        ...seenDevices.values.toList()
+          ..sort((a, b) =>
+              (b.at ?? DateTime(0)).compareTo(a.at ?? DateTime(0))),
+      ],
+    );
+    if (mineIsNewer) return result;
+
+    final records = jsonEncode({
+      for (final e in published.entries)
+        e.key: DriveSyncMemory.encode(e.value),
     });
     final hash = md5.convert(utf8.encode(records)).toString();
-    if (mine != null && hash == memory.uploaded) return true;
+    final marks = {
+      DriveBackupEntry.deviceNameKey: device.name,
+      formatKey: '$_format',
+      syncedKey: '$now',
+    };
+    if (mine != null && hash == memory.uploaded) {
+      // Nada que subir. De vez en cuando, y si cambió el nombre, deja
+      // constancia en las marcas: así los demás ven que este sigue vivo.
+      final last = int.tryParse(mine.properties[syncedKey] ?? '') ?? 0;
+      if (mine.properties[DriveBackupEntry.deviceNameKey] != device.name ||
+          now - last >= timing.heartbeat.inMilliseconds) {
+        await client.setProperties(mine.id, marks);
+      }
+      return result;
+    }
     final bytes = utf8.encode('{"v":$_format,"records":$records}');
     if (mine == null) {
       await client.upload(
@@ -374,13 +837,30 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         properties: {
           DriveBackupEntry.kindKey: kind,
           DriveBackupEntry.deviceIdKey: device.id,
+          ...marks,
         },
       );
     } else {
-      await client.replace(mine.id, bytes, 'application/json');
+      await client.replace(mine.id, bytes, 'application/json',
+          properties: marks);
     }
     await store.write(next.withUploaded(hash));
-    return true;
+    return result;
+  }
+
+  static int _formatOf(DriveFile f) =>
+      int.tryParse(f.properties[formatKey] ?? '') ?? _format;
+
+  /// Títulos vivos: los ajustes no cuentan.
+  static int _count(Map<String, SyncRecords> all) {
+    var n = 0;
+    all.forEach((name, records) {
+      if (name == 'settings') return;
+      for (final r in records.values) {
+        if (r.isAlive) n++;
+      }
+    });
+    return n;
   }
 
   /// Lo que se sube, siempre en el mismo orden: el mismo contenido en otro
@@ -407,7 +887,10 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   static Map<String, SyncRecords> _parse(Uint8List bytes) {
     final Object? j = jsonDecode(utf8.decode(bytes));
-    if (j is! Map || j['v'] != _format || j['records'] is! Map) {
+    if (j is! Map) throw const FormatException('sync');
+    final v = j['v'];
+    if (v is int && v > _format) throw const _NewerFormat();
+    if (v != _format || j['records'] is! Map) {
       throw const FormatException('sync');
     }
     return {
@@ -423,4 +906,9 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     if ((measured - known).abs() < tolerance) return known;
     return measured.abs() < tolerance ? 0 : measured;
   }
+}
+
+/// El archivo es de una versión posterior de la app.
+class _NewerFormat extends FormatException {
+  const _NewerFormat() : super('sync: formato posterior');
 }

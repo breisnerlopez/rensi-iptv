@@ -1118,7 +1118,10 @@ class UserPreferences {
   // ── Google Drive (lib/services/drive) ─────────────────────────────────────
 
   /// Ajustes que la sincronización por Drive lleva de un aparato a otro: los de
-  /// la persona. Tamaños, gestos, volumen o decodificador son del aparato.
+  /// la persona (idiomas, apariencia, cómo quiere que se comporte al ver).
+  /// Tamaños, gestos, volumen, mando o decodificador son del aparato, y nada
+  /// «por modelo», de cuenta o atado a una lista entra aquí: lo comprueba
+  /// `test/services/sync/synced_settings_test.dart`.
   // Sin la dirección de la guía: suele llevar el usuario y la clave.
   static const List<String> driveSyncedKeys = [
     _keyLocale,
@@ -1127,6 +1130,16 @@ class UserPreferences {
     _keyThemeMode,
     _keyAmoled,
     _keyAccentId,
+    'subtitle_track_second',
+    'subtitle_forced',
+    'autoplay_next',
+    'next_episode_card_s',
+    'still_there_enabled',
+    'player_exit_confirm',
+    'player_menu_duration',
+    'seek_step_s',
+    'seek_step_long_s',
+    'cast_auto_next',
   ];
 
   // Declaradas en `prefs/drive_prefs.dart`; aquí, los nombres de siempre.

@@ -261,9 +261,26 @@ class DriveClient {
       });
 
   /// Sustituye el contenido de un archivo de Rensi; nombre y marcas siguen.
-  Future<DriveFile> replace(String id, Uint8List bytes, String mimeType) =>
+  /// [properties] se suman a las que ya tiene, en la misma petición.
+  Future<DriveFile> replace(
+    String id,
+    Uint8List bytes,
+    String mimeType, {
+    Map<String, String> properties = const {},
+  }) =>
       _upload('PATCH', '/upload/drive/v3/files/${Uri.encodeComponent(id)}',
-          bytes, mimeType, const {});
+          bytes, mimeType, {if (properties.isNotEmpty) 'properties': properties});
+
+  /// Cambia marcas de un archivo de Rensi sin tocar su contenido. Las que no
+  /// se nombran siguen como estaban.
+  Future<DriveFile> setProperties(String id, Map<String, String> properties) async =>
+      DriveFile.fromJson(await _json(
+        'PATCH',
+        '/drive/v3/files/${Uri.encodeComponent(id)}',
+        {'fields': _fields},
+        body: utf8.encode(jsonEncode({'properties': properties})),
+        contentType: 'application/json; charset=UTF-8',
+      ));
 
   Future<DriveFile> _upload(
     String method,
