@@ -26,9 +26,13 @@ Future<List<(String path, String? volume, int? free)>> Function()
 
 Future<List<(String, String?, int?)>> _recordingTargets() async => [
       for (final v in await DownloadStorage().volumes())
-        v.isInternal
-            ? ('', null, v.freeBytes)
-            : ('${v.directory.parent.path}/recordings', v.id, v.freeBytes),
+        if (v.isInternal)
+          ('', null, v.freeBytes)
+        // Una unidad solo se ofrece si es una carpeta normal en la que se
+        // puede escribir: el relevo y mpv graban con rutas de archivo.
+        else if (DvrService.usableFolder(
+            '${v.directory.parent.path}/recordings'))
+          ('${v.directory.parent.path}/recordings', v.id, v.freeBytes),
     ];
 
 String _gb(int? bytes) =>
@@ -59,8 +63,8 @@ Future<void> _chooseRecordingFolder(
 final playbackEntries = <SettingsEntry>[
   ActionEntry(
     id: 'recordings',
-    // Sin un motor que sepa grabar no hay nada que enseñar.
-    visibleWhen: (_) => DvrService.instance.engineCanRecord,
+    // Sin nada que sepa grabar no hay nada que enseñar.
+    visibleWhen: (_) => DvrService.instance.offered,
     category: SettingsCategory.of(_playback),
     order: 42,
     title: (loc) => loc.ret_recordings,
@@ -71,8 +75,8 @@ final playbackEntries = <SettingsEntry>[
   ),
   ActionEntry(
     id: 'rec_location',
-    // Sin un motor que sepa grabar no hay nada que enseñar.
-    visibleWhen: (_) => DvrService.instance.engineCanRecord,
+    // Sin nada que sepa grabar no hay nada que enseñar.
+    visibleWhen: (_) => DvrService.instance.offered,
     category: SettingsCategory.of(_playback),
     order: 43,
     title: (loc) => loc.ret_rec_location,

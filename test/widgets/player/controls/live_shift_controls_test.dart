@@ -178,7 +178,7 @@ void main() {
   });
 
   run('grabando: marca con la duración', null, (t, h, d) async {
-    d.recordingSince = DateTime.now().subtract(const Duration(seconds: 65));
+    d.recordingSince = t.binding.clock.now().subtract(const Duration(seconds: 65));
     d.push();
     await t.pump();
     expect(find.byKey(const ValueKey('player_recording_mark')), findsOneWidget);

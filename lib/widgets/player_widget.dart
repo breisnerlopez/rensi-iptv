@@ -55,6 +55,7 @@ import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show TvKeyText;
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/design/components/overlays.dart' show RensiToast;
 import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
@@ -626,7 +627,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         liftSubtitles(context, PlayerState.subtitleConfiguration.padding,
             _tvSubtitlesUp ? 245 : 0);
       },
-      canRecord: () => _dvrEnabled,
+      canRecord: () => _canRecord,
       isRecording: () => _recording,
       recordingSince: () => DvrService.instance.since.value,
       shift: _shift,
@@ -1765,10 +1766,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     unawaited(planeIsDefaultHere().then((v) => _softwareBroken = v));
     watchHistoryService = WatchHistoryService();
 
-    // Grabar: solo en directo y con el motor propio.
-    _dvrEnabled = isLiveStream &&
-        _player.platform is NativePlayer &&
-        DvrService.instance.engineCanRecord;
+    // Grabar: solo en directo; con qué, lo decide [_canRecord] en cada canal.
+    _dvrEnabled = isLiveStream && _player.platform is NativePlayer;
     DvrService.instance.onStopped = _onRecordingStopped;
 
     super.initState();
@@ -2109,9 +2108,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (DvrService.instance.isRecording) {
       try {
         // Con límite: si mpv no responde, aún hay que soltar el decodificador.
-        await DvrService.instance
+        // El relevo necesita algo más para escribir lo que tenía en cola.
+        final relay = DvrService.instance.engine == DvrEngine.relay;
+        final saved = await DvrService.instance
             .stop(_player)
-            .timeout(const Duration(seconds: 1), onTimeout: () => null);
+            .timeout(Duration(seconds: relay ? 3 : 1), onTimeout: () => null);
+        _tellRecordingClosed(saved);
       } catch (_) {}
     }
     // Primero el decodificador y la Surface; luego el reproductor.
@@ -4721,8 +4723,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // belongs to the channel being left, and leaving stream-record set
             // would splice the new channel into the same file.
             if (DvrService.instance.isRecording) {
-              await DvrService.instance.stop(_player);
+              final saved = await DvrService.instance.stop(_player);
               if (mounted) setState(() => _recording = false);
+              _tellRecordingClosed(saved);
             }
 
             // Salir de un canal caído quita su pantalla de error.
@@ -5013,6 +5016,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         final problem = await DvrService.instance.record(
           _player,
           channelName: contentItem.name,
+          relayUrl: _relayedUrl,
           fromPts: from,
           kept: from == null ? Duration.zero : shift!.available,
         );
@@ -5035,7 +5039,72 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!mounted) return;
     setState(() => _recording = false);
     _tvDelegate?.refresh();
-    _showNotice(context.loc.ret_rec_stopped_space);
+    final loc = context.loc;
+    _showNotice(switch (problem) {
+      DvrProblem.noSpace => loc.ret_rec_stopped_space,
+      DvrProblem.slow => loc.ret_rec_stopped_slow,
+      DvrProblem.channelClosed =>
+        saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
+      DvrProblem.failed => loc.ret_rec_stopped_error,
+    });
+  }
+
+  /// Zapear o salir cierra la grabación: se dice, aunque esta pantalla ya no
+  /// esté (el aviso sale sobre la que quede).
+  void _tellRecordingClosed(String? saved) {
+    final overlay = appNavigatorKey.currentState?.overlay;
+    final BuildContext where;
+    if (mounted) {
+      where = context;
+    } else if (overlay != null && overlay.mounted) {
+      where = overlay.context;
+    } else {
+      return;
+    }
+    final loc = where.loc;
+    RensiToast.show(
+        where, saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
+        isError: saved == null);
+  }
+
+  /// Lo que hace la ficha «Grabar», y si se ofrece.
+  @visibleForTesting
+  Future<void> debugToggleRecording() => _toggleRecording();
+  @visibleForTesting
+  bool get debugCanRecord => _canRecord;
+
+  /// El relevo vio que este canal no es un flujo continuo y lo mandó directo.
+  /// (Se apunta el canal: el siguiente vuelve a empezar.)
+  String? _bypassedUrl;
+  bool get _relayBypassed => _bypassedUrl == contentItem.url;
+
+  /// La dirección de verdad del canal si lo que ve mpv es el relevo local;
+  /// null si va directo (HLS, relevo apagado…).
+  String? get _relayedUrl {
+    if (!_dvrEnabled || _relayBypassed || _playerDisposed) return null;
+    try {
+      final list = _player.state.playlist;
+      if (list.medias.isEmpty) return null;
+      final open = list.medias[list.index.clamp(0, list.medias.length - 1)].uri;
+      final original = LiveRelay.original(open);
+      return original == open ? null : original;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// «Grabar» se ofrece: el motor sabe escribir, o el canal va por el relevo.
+  bool get _canRecord =>
+      _dvrEnabled && DvrService.instance.canRecord(relayUrl: _relayedUrl);
+
+  void _onRelayEvent(String event, Map<String, Object> data) {
+    LiveEvents.instance.note('relevo $event', data);
+    if (event == 'directo' && !_relayBypassed && mounted && !_playerDisposed) {
+      _bypassedUrl = contentItem.url;
+      _tvDelegate?.refresh();
+      setState(() {});
+    }
+    DvrService.instance.relayEvent(event, data);
   }
 
   void _onShiftNotice(LiveShiftNotice notice) {
@@ -5104,8 +5173,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
       if (isLive) {
-        LiveRelay.onEvent = (event, data) =>
-            LiveEvents.instance.note('relevo $event', data);
+        LiveRelay.onEvent = _onRelayEvent;
         await LiveRelay.ready();
         // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
         unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {
@@ -6421,7 +6489,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
           // Experimental DVR: record-while-watching a live channel (opt-in flag).
           // En TV, grabar está en las opciones del mando (OK › Más).
-          if (_dvrEnabled &&
+          if (_canRecord &&
               !ResponsiveHelper.isTenFoot(context) &&
               contentItem.contentType == ContentType.liveStream)
             ValueListenableBuilder<bool>(

@@ -18,7 +18,7 @@
   "ret_rec_stopped_space": "L'enregistrement s'est arrêté : il reste peu d'espace. Ce qui a été enregistré est sauvegardé.",
   "ret_recordings": "Enregistrements",
   "ret_recordings_help": "Regarder et supprimer ce que vous avez enregistré des chaînes en direct.",
-  "ret_recordings_empty": "Aucun enregistrement. Sur une chaîne en direct : OK › Plus › Enregistrer.",
+  "ret_recordings_empty": "Aucun enregistrement pour l'instant. Sur une chaîne en direct : OK › Enregistrer.",
   "ret_rec_location": "Dossier des enregistrements",
   "ret_rec_location_help": "Où sont gardés vos enregistrements.",
   "ret_loc_internal": "Mémoire de l'appareil",
@@ -30,5 +30,10 @@
   "ret_deleted": "Enregistrement supprimé",
   "ret_rec": "REC",
   "ret_group": "Direct",
-  "ret_rec_missing": "Le fichier n'est plus là : le disque est peut-être débranché."
+  "ret_rec_missing": "Le fichier n'est plus là : le disque est peut-être débranché.",
+  "ret_rec_chip_start": "Démarrer",
+  "ret_rec_chip_stop": "Arrêter",
+  "ret_rec_stopped_slow": "L'enregistrement s'est arrêté : le stockage est trop lent. Ce qui a été enregistré est conservé.",
+  "ret_rec_stopped_error": "L'enregistrement s'est arrêté à cause d'une erreur d'écriture. Ce qui a été enregistré jusque-là est conservé.",
+  "ret_rec_stopped_channel": "Enregistrement sauvegardé : il s'est fermé au changement de chaîne ou à la sortie."
 }

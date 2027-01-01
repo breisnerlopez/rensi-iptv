@@ -473,6 +473,10 @@ String _howToDeclare(_Write w, String name, {required bool family}) {
 
 /// Archivos que escriben por su cuenta y por qué la copia no los lleva.
 const _files = {
+  'lib/playback/live_relay/live_relay.dart':
+      'la grabación de un canal: un vídeo de este aparato, no un ajuste',
+  'lib/services/dvr_service.dart':
+      'prueba de que se puede escribir en la carpeta de grabaciones; se borra',
   'lib/services/backup_service.dart': 'instantáneas antes de restaurar',
   'lib/services/backup/backup_local_store.dart': 'las propias copias',
   'lib/services/backup/upgrade_guard.dart': 'estado anterior a actualizar',

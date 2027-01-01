@@ -18,7 +18,7 @@
   "ret_rec_stopped_space": "存储空间不足，录制已停止。已录制的内容已保存。",
   "ret_recordings": "录制",
   "ret_recordings_help": "观看和删除直播频道的录制内容。",
-  "ret_recordings_empty": "还没有录制。在直播频道中：OK › 更多 › 录制。",
+  "ret_recordings_empty": "还没有录制内容。在直播频道中：OK › 录制。",
   "ret_rec_location": "录制文件夹",
   "ret_rec_location_help": "录制内容的保存位置。",
   "ret_loc_internal": "设备存储",
@@ -30,5 +30,10 @@
   "ret_deleted": "录制已删除",
   "ret_rec": "REC",
   "ret_group": "直播",
-  "ret_rec_missing": "文件已不存在：存储设备可能已拔出。"
+  "ret_rec_missing": "文件已不存在：存储设备可能已拔出。",
+  "ret_rec_chip_start": "开始",
+  "ret_rec_chip_stop": "停止",
+  "ret_rec_stopped_slow": "录制已停止：存储设备速度太慢。已录制的内容已保存。",
+  "ret_rec_stopped_error": "录制因写入错误而停止。此前录制的内容已保存。",
+  "ret_rec_stopped_channel": "录制已保存：切换频道或退出时已关闭。"
 }

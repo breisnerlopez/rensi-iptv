@@ -99,6 +99,9 @@ class TvPlayerController extends ChangeNotifier {
 
   final PlayerControlsDelegate delegate;
   final DateTime Function() _now;
+
+  /// El reloj del reproductor, para lo que pinta duraciones.
+  DateTime now() => _now();
   final PlayerKeyResolver? _resolver;
 
   /// Textos del idioma activo; los fija la vista antes de pintar.
@@ -305,6 +308,7 @@ class TvPlayerController extends ChangeNotifier {
           'audio',
           'subs',
           'fit',
+          if (_snap.canRecord) 'record',
           if (_snap.queueLength > 1) 'channels',
           if (_snap.canFavorite) 'favorite',
           'more',
@@ -1416,6 +1420,10 @@ class TvPlayerController extends ChangeNotifier {
         openPanel(TvPanelKind.episodes);
       case 'channels':
         openPanel(TvPanelKind.channels);
+      case 'record':
+        delegate.toggleRecording();
+        _navigated = true;
+        _arm();
       case 'favorite':
         _toggleFavorite();
         _navigated = true;

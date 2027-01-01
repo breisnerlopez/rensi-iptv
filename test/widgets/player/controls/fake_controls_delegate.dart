@@ -107,6 +107,7 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   OnlineSubtitles? onlineSubtitles;
   bool incognito = false;
   DateTime? recordingSince;
+  bool canRecord = false;
   String audioId = 'auto';
   String subsId = 'no';
   double speed = 1;
@@ -187,6 +188,7 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
       canFavorite: !episode || canFavoriteEpisode,
       sleepRemaining: sleep,
       recordingSince: recordingSince,
+      canRecord: canRecord,
       recording: recordingSince != null,
       incognito: incognito,
       canOpenExternal: true,
@@ -430,7 +432,14 @@ class FakeControlsDelegate implements PlayerControlsDelegate {
   }
 
   @override
-  void toggleRecording() => log.add('record');
+  void toggleRecording() {
+    log.add('record');
+    recordingSince = recordingSince == null ? recordingClock() : null;
+    push();
+  }
+
+  /// La hora a la que «empieza» una grabación de mentira.
+  DateTime Function() recordingClock = DateTime.now;
   @override
   void setIncognito(bool v) {
     log.add('incognito $v');

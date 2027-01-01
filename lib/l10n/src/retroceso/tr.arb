@@ -18,7 +18,7 @@
   "ret_rec_stopped_space": "Az yer kaldığı için kayıt durdu. Kaydedilen saklandı.",
   "ret_recordings": "Kayıtlar",
   "ret_recordings_help": "Canlı kanallardan kaydettiklerinizi izleyin ve silin.",
-  "ret_recordings_empty": "Henüz kayıt yok. Canlı bir kanalda: OK › Daha fazla › Kaydet.",
+  "ret_recordings_empty": "Henüz kayıt yok. Canlı bir kanalda: OK › Kaydet.",
   "ret_rec_location": "Kayıt klasörü",
   "ret_rec_location_help": "Kayıtlarınızın saklandığı yer.",
   "ret_loc_internal": "Cihaz belleği",
@@ -30,5 +30,10 @@
   "ret_deleted": "Kayıt silindi",
   "ret_rec": "REC",
   "ret_group": "Canlı",
-  "ret_rec_missing": "Dosya artık yok: sürücü çıkarılmış olabilir."
+  "ret_rec_missing": "Dosya artık yok: sürücü çıkarılmış olabilir.",
+  "ret_rec_chip_start": "Başlat",
+  "ret_rec_chip_stop": "Durdur",
+  "ret_rec_stopped_slow": "Kayıt durdu: kaydedilen depolama çok yavaş. Kaydedilen kısım saklandı.",
+  "ret_rec_stopped_error": "Kayıt bir yazma hatası yüzünden durdu. O ana kadar kaydedilen kısım saklandı.",
+  "ret_rec_stopped_channel": "Kayıt saklandı: kanal değiştirince veya çıkınca kapatıldı."
 }

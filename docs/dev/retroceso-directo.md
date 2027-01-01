@@ -62,6 +62,31 @@ error»). `DvrService.engineCanRecord` lo pregunta al motor (`av_guess_format("m
 `--enable-muxer=mpegts`; con el libmpv de escritorio la grabación está probada entera
 (`test/integration/live_shift_real_test.dart`).
 
+### Grabar en Android: el relevo local como motor
+
+Sin esperar a un libmpv con muxers, graba el relevo local del directo (`LiveRelay.startRecording/stopRecording`):
+copia a un archivo el mismo TS ya empalmado que le manda a mpv, en su aislado y sin frenar la imagen.
+`DvrService` elige el motor en cada grabación (`DvrEngine`):
+
+1. `cache` — el motor sabe escribir y el retroceso está encendido: `dump-cache` (incluye lo ya visto).
+2. `relay` — el canal va por el relevo: graba el relevo, desde ahora (no guarda lo ya enviado).
+3. `stream` — el motor sabe escribir: `stream-record`.
+
+Si no hay ninguno (un canal HLS con el libmpv de Android, el relevo apagado, o un `.ts` que resultó ser una
+lista y el relevo mandó directo), «Grabar» no se ofrece. Que el canal va por el relevo se sabe porque lo que
+mpv tiene abierto es una dirección suya (`LiveRelay.original`), y el aviso `directo` lo desmiente.
+
+- «Grabar» es una ficha del directo en TV (OK › Grabar): «Empezar»/«Parar». Grabando, la marca REC con la
+  duración queda arriba aunque no haya controles.
+- Para sola con aviso: `espacio`, `lento` (el destino no da abasto), `error` y `canal` (se cerró o se cambió).
+  Zapear o salir la cierra y lo dice. El sitio lo vigilan los dos: el relevo (`df -Pk`) y `DvrService` cada 5 s
+  con la medida de la app (`StatFs` en Android), que no depende de `df`.
+- Margen libre: 1 GB en la memoria del aparato, 200 MB en una unidad externa.
+- Destino: la memoria del aparato o la carpeta de la app en una unidad USB/SD, y solo si es una ruta de archivo
+  normal en la que se puede escribir (`DvrService.usableFolder`); si no, no se ofrece.
+- Archivo: `Canal-AAAAMMDD-HHMMSS.ts`, solo con letras, cifras, `_` y `-`.
+- «Grabaciones» (Ajustes › Reproducción): ver con el reproductor de la app y borrar.
+
 ## Sin hacer
 
 - **Subida a Google Drive** (diseño): al terminar una grabación, subirla con el permiso `drive.file` que ya usa
