@@ -16,6 +16,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/playback/interlaced_copy.dart';
+import 'package:rensi_iptv/playback/live_frame_queue.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
@@ -251,6 +252,52 @@ void main() {
     await close(t);
     expect(names().where((m) => m == 'cerrar'), hasLength(1));
     expect(engine.ordenes.last, 'dispose');
+  });
+
+  // Cadencia en TV MediaTek (canales 1080p a 29,97 en pantalla de 60 Hz): el
+  // decodificador adelanta unas imágenes SOLO en directo y por plano directo.
+  group('cola de imágenes decodificadas', () {
+    const puesta = ['set vd-queue-enable yes', 'set vd-queue-max-samples 3'];
+
+    testPlane('directo por plano directo: puesta', (t) async {
+      await open(t, item: canales().first);
+      expect(engine.commands, containsAll(puesta));
+      await close(t);
+    });
+
+    testPlane('cine por plano directo: no', (t) async {
+      await open(t);
+      expect(engine.commands, contains('set vd-queue-enable no'));
+      expect(engine.commands.where((c) => c.contains('vd-queue-max-samples')),
+          isEmpty);
+      await close(t);
+    });
+
+    testPlane('directo por software en el plano (pinta mpv): no', (t) async {
+      await open(t,
+          surface: '',
+          facts: const {'isTelevision': true, 'socManufacturer': 'Mediatek'},
+          item: canales().first,
+          extra: {'video_decoder_mode': 'software'});
+      expect(engine.commands, contains('set keepaspect no'),
+          reason: 'pinta mpv');
+      expect(engine.commands, contains('set vd-queue-enable no'));
+      expect(engine.commands.where((c) => c.contains('vd-queue-max-samples')),
+          isEmpty);
+      await close(t);
+    });
+
+    test('la regla: directo y plano directo; con 0 se apaga', () {
+      expect(liveFrameQueueOptions(isLive: true, directPlane: true),
+          {'vd-queue-enable': 'yes', 'vd-queue-max-samples': '3'});
+      for (final (live, direct) in [(false, true), (true, false), (false, false)]) {
+        expect(liveFrameQueueOptions(isLive: live, directPlane: direct),
+            {'vd-queue-enable': 'no'});
+      }
+      expect(
+          liveFrameQueueOptions(isLive: true, directPlane: true, frames: 0),
+          {'vd-queue-enable': 'no'});
+    });
   });
 
   testPlane('en directo limita la memoria del demultiplexor', (t) async {

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/playback/interlaced_copy.dart';
+import 'package:rensi_iptv/playback/live_frame_queue.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/playback/plane_fallback.dart';
 import 'package:rensi_iptv/playback/plane_geometry.dart';
@@ -212,6 +213,10 @@ class MpvPlaneController {
       'deinterlace': software ? 'yes' : 'no',
       // La superficie ya tiene la forma del vídeo ([planeRect]).
       'keepaspect': engine.mpvPaints ? 'no' : 'yes',
+      // En directo por plano directo, unas imágenes decodificadas de adelanto
+      // ([kLiveFrameQueue]).
+      ...liveFrameQueueOptions(
+          isLive: _isLive, directPlane: !engine.mpvPaints),
     }.entries) {
       // Como orden: `setProperty` es síncrona y para el hilo principal.
       await _native.command(['set', e.key, e.value]);
