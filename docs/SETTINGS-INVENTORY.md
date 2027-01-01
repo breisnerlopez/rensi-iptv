@@ -45,6 +45,7 @@ montado.
 |---|---|---|---|---|---|
 | Trakt | `trakt` | sí | sí | — | — |
 | Google Drive | `google_drive` | sí | sí | — | — |
+| Mi grupo | `grupos` | sí | sí | — | — |
 | Clave de TMDb | `tmdb_key` | sí | sí | — | — |
 | Quitar la clave de TMDb | `tmdb_key_remove` | sí | sí | — | — |
 | Subtítulos en línea | `opensubtitles_key` | sí | sí | — | — |

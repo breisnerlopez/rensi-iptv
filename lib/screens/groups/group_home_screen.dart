@@ -9,10 +9,13 @@ import 'package:rensi_iptv/screens/groups/group_fields.dart';
 import 'package:rensi_iptv/screens/groups/group_invite_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_join_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_ui.dart';
+import 'package:rensi_iptv/screens/groups_content/group_activity_screen.dart';
+import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
-import 'package:rensi_iptv/services/groups/group_scheduler.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
+import 'package:rensi_iptv/widgets/groups/group_scope.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 /// Una fila que otra parte de la app añade a «Mi grupo» (la lista del grupo,
 /// la actividad…), sin tocar esta pantalla.
@@ -60,15 +63,20 @@ class GroupHomeScreen extends StatefulWidget {
     this.memberActions,
     this.now,
     this.initialCode,
+    this.askPin = showParentalPinDialog,
   });
 
   final GroupService service;
 
-  /// Por defecto, [extraEntries].
+  /// Por defecto, «Lista del grupo» y «Actividad del grupo», más
+  /// [extraEntries].
   final List<GroupHomeEntry>? entries;
 
-  /// Por defecto, [extraMemberActions].
+  /// Por defecto, «Actividad de Ana», más [extraMemberActions].
   final List<GroupMemberAction>? memberActions;
+
+  /// El PIN parental que protege la actividad de los demás.
+  final Future<bool> Function(BuildContext context) askPin;
   final DateTime Function()? now;
 
   /// Un código que llegó por un enlace: abre «Unirme» ya relleno.
@@ -106,13 +114,13 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       if (mounted) setState(() {});
     });
     // Con esta pantalla abierta el grupo se consulta más a menudo.
-    GroupScheduler.app?.attentive = true;
+    GroupScope.enter();
     unawaited(_start());
   }
 
   @override
   void dispose() {
-    GroupScheduler.app?.attentive = false;
+    GroupScope.leave();
     _clock?.cancel();
     _s.removeListener(_onService);
     super.dispose();
@@ -184,6 +192,48 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
 
   Future<T?> _push<T>(Widget screen) => Navigator.of(context)
       .push<T>(MaterialPageRoute(builder: (_) => screen));
+
+  /// Lo que se hace con los títulos una vez que hay grupo.
+  List<GroupHomeEntry> get _entries =>
+      widget.entries ??
+      [
+        GroupHomeEntry(
+          id: 'lista',
+          icon: RensiIcons.myList,
+          title: (l) => l.grp_lista_title,
+          open: (context, service) => _push<void>(GroupListScreen(
+            service: service,
+            // Solo invita quien creó el grupo; al resto, «Volver».
+            onInvite: (service.membership?.isOwner ?? false)
+                ? () => unawaited(_invite())
+                : null,
+          )),
+        ),
+        GroupHomeEntry(
+          id: 'actividad',
+          icon: RensiIcons.history,
+          title: (l) => l.grp_act_title,
+          open: (context, service) => _push<void>(
+              GroupActivityScreen(service: service, askPin: widget.askPin)),
+        ),
+        ...GroupHomeScreen.extraEntries,
+      ];
+
+  List<GroupMemberAction> get _memberActions =>
+      widget.memberActions ??
+      [
+        GroupMemberAction(
+          id: 'actividad',
+          label: (l, member) => l.grp_act_of(_nameOf(l, member)),
+          visible: (_, member) => !member.isMe,
+          run: (context, service, member) => _push<void>(GroupPinGate(
+            askPin: widget.askPin,
+            child: GroupMemberActivityScreen(
+                service: service, memberId: member.id),
+          )),
+        ),
+        ...GroupHomeScreen.extraMemberActions,
+      ];
 
   Future<void> _create() async {
     setState(() => _ended = null);
@@ -351,7 +401,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     final l = context.loc;
     final owner = _s.membership?.isOwner ?? false;
     final extras = [
-      for (final a in widget.memberActions ?? GroupHomeScreen.extraMemberActions)
+      for (final a in _memberActions)
         if (a.visible?.call(_s, member) ?? true) a,
     ];
     final name = _nameOf(l, member);
@@ -501,7 +551,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     final members = _s.members;
     final owner = members.where((x) => x.isOwner).firstOrNull;
     final status = _status(context);
-    final entries = widget.entries ?? GroupHomeScreen.extraEntries;
+    final entries = _entries;
     final alone = members.length <= 1;
     final list = GroupList(children: [
       if (_failed != null)

@@ -52,9 +52,11 @@ class GroupInviteLinks {
       final code = GroupCode.parse(prefixed.group(1)!);
       if (code != null) return code;
     }
-    // Un código escrito como se enseña: XXXX-XXXX, o los ocho seguidos en
-    // mayúsculas. Una palabra cualquiera de ocho letras no cuenta.
-    for (final m in RegExp(r'(?<![0-9A-Za-z])([0-9A-Za-z]{4})-([0-9A-Za-z]{4})(?![0-9A-Za-z])')
+    // Un código escrito como se enseña, en mayúsculas: XXXX-XXXX, o los ocho
+    // seguidos. Ni una palabra cualquiera de ocho letras ni un trozo de una
+    // dirección («…/otra-cosa») cuentan.
+    for (final m in RegExp(
+            r'(?<![0-9A-Za-z/.-])([0-9A-Z]{4})-([0-9A-Z]{4})(?![0-9A-Za-z-])')
         .allMatches(text)) {
       final code = GroupCode.parse('${m.group(1)}${m.group(2)}');
       if (code != null) return code;

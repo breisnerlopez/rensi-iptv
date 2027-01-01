@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/screens/groups/group_home_screen.dart';
+import 'package:rensi_iptv/screens/groups_content/group_activity_screen.dart';
+import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/screens/settings/group_settings_card.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
@@ -24,6 +26,8 @@ void main() {
 
   tearDown(() => world.close());
 
+  var pinOk = true;
+
   Widget home(Person p,
           {List<GroupHomeEntry>? entries,
           List<GroupMemberAction>? actions,
@@ -34,7 +38,102 @@ void main() {
         entries: entries,
         memberActions: actions,
         initialCode: code,
+        askPin: (_) async => pinOk,
       );
+
+  /// Baja con el mando hasta [k].
+  Future<void> downTo(WidgetTester tester, String k) async {
+    for (var i = 0; i < 14 && focused() != k; i++) {
+      await key(tester, down);
+    }
+    expect(focused(), k);
+  }
+
+  group('lista y actividad desde «Mi grupo», con el mando', () {
+    setUp(() => pinOk = true);
+
+    testWidgets('«Lista del grupo» se abre con OK y Atrás vuelve a su fila',
+        (tester) async {
+      await world.together(ana, [beto]);
+      await ana.device.use();
+      await show(tester, home(ana), tvSurface);
+      await downTo(tester, 'f:grupo:lista');
+      await key(tester, ok);
+      expect(find.byType(GroupListView), findsOneWidget);
+      expect(find.text('Lista del grupo'), findsOneWidget);
+      expect(hasLiveFocus(), isTrue);
+      await back(tester);
+      expect(find.byType(GroupListView), findsNothing);
+      expect(focused(), 'f:grupo:lista');
+      await finish(tester);
+    });
+
+    testWidgets('«Actividad del grupo» se abre con OK y Atrás vuelve a su '
+        'fila', (tester) async {
+      await world.together(ana, [beto]);
+      await ana.device.use();
+      await show(tester, home(ana), tvSurface);
+      await downTo(tester, 'f:grupo:actividad');
+      await key(tester, ok);
+      expect(find.byType(GroupActivityView), findsOneWidget);
+      expect(find.text('Actividad del grupo'), findsOneWidget);
+      expect(hasLiveFocus(), isTrue);
+      await back(tester);
+      expect(find.byType(GroupActivityView), findsNothing);
+      expect(focused(), 'f:grupo:actividad');
+      await finish(tester);
+    });
+
+    testWidgets('sin el PIN parental la actividad no se ve, y hay salida',
+        (tester) async {
+      pinOk = false;
+      await world.together(ana, [beto]);
+      await ana.device.use();
+      await show(tester, home(ana), tvSurface);
+      await downTo(tester, 'f:grupo:actividad');
+      await key(tester, ok);
+      expect(find.byType(GroupActivityView), findsNothing);
+      expect(find.textContaining('protegida por el PIN parental'),
+          findsOneWidget);
+      expect(hasLiveFocus(), isTrue);
+      await back(tester);
+      expect(focused(), 'f:grupo:actividad');
+      await finish(tester);
+    });
+
+    testWidgets('la ficha de una persona lleva a su actividad, tras el PIN',
+        (tester) async {
+      await world.together(ana, [beto]);
+      await ana.device.use();
+      await show(tester, home(ana), tvSurface);
+      final betoId = beto.service.membership!.memberId;
+      await downTo(tester, 'f:grupo:miembro:$betoId');
+      await key(tester, ok);
+      expect(find.text('Actividad de Beto'), findsOneWidget);
+      await tester.tap(find.text('Actividad de Beto'));
+      await settle(tester);
+      expect(find.byType(GroupMemberActivityScreen), findsOneWidget);
+      await back(tester);
+      expect(find.byType(GroupMemberActivityScreen), findsNothing);
+      expect(hasLiveFocus(), isTrue);
+      await finish(tester);
+    });
+
+    testWidgets('en el teléfono se llega tocando', (tester) async {
+      await world.together(ana, [beto]);
+      await ana.device.use();
+      await show(tester, home(ana), phoneSurface);
+      await tapKey(tester, 'f:grupo:lista');
+      expect(find.byType(GroupListView), findsOneWidget);
+      await back(tester);
+      await tapKey(tester, 'f:grupo:actividad');
+      expect(find.byType(GroupActivityView), findsOneWidget);
+      await back(tester);
+      expect(find.byType(GroupActivityView), findsNothing);
+      await finish(tester);
+    });
+  });
+
 
   test('la renovación del límite es la medianoche del Pacífico', () {
     // Invierno: UTC−8. Las 20:00 UTC son las 12:00 allí; renueva a las 08:00 UTC.
@@ -438,8 +537,8 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('quitar a alguien solo con el mando: 4 pulsaciones desde su '
-        'fila', (tester) async {
+    testWidgets('quitar a alguien solo con el mando, desde su fila'
+        '', (tester) async {
       await world.together(ana, [beto]);
       await ana.device.use();
       await show(tester, home(ana), tvSurface);
@@ -448,7 +547,14 @@ void main() {
         await key(tester, down);
       }
       await key(tester, ok); // ficha: foco en «Cerrar»
-      await key(tester, right); // «Quitar del grupo»
+      expect(focused(), 'f:dialogo:0');
+      // «Actividad de Beto» y «Quitar del grupo»: al lado o, si no caben en
+      // una fila, debajo.
+      for (final k in [right, right, down, down]) {
+        if (focused() == 'f:dialogo:2') break;
+        await key(tester, k);
+      }
+      expect(focused(), 'f:dialogo:2');
       await key(tester, ok); // confirmación: foco en «Cancelar»
       expect(find.text('¿Quitar a Beto del grupo?'), findsOneWidget);
       await key(tester, right);

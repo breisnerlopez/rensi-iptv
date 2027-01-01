@@ -78,10 +78,13 @@ DateTime groupQuotaRenewal(DateTime now) {
     return !t.isBefore(start) && t.isBefore(end);
   }
 
-  final offset = Duration(hours: summer(utc) ? 7 : 8);
-  final pacific = utc.subtract(offset);
+  final pacific = utc.subtract(Duration(hours: summer(utc) ? 7 : 8));
+  final day = DateTime.utc(pacific.year, pacific.month, pacific.day + 1);
+  // El desfase es el de ESA medianoche, no el de ahora: la noche del cambio
+  // de hora no coinciden. El cambio es a las 2:00, así que solo vale uno.
+  final inSummer = day.add(const Duration(hours: 7));
   final midnight =
-      DateTime.utc(pacific.year, pacific.month, pacific.day + 1).add(offset);
+      summer(inSummer) ? inSummer : day.add(const Duration(hours: 8));
   return midnight.toLocal();
 }
 
@@ -425,7 +428,6 @@ class GroupInitial extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: c.hairline2),
         ),
-        // ignore: avoid_unnecessary_containers
         child: t.isEmpty
             ? Icon(RensiIcons.person, size: 22, color: c.text2)
             : MediaQuery.withNoTextScaling(
