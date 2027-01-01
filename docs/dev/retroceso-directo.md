@@ -236,17 +236,21 @@ static void Function(String event, Map<String, Object> data)? onRecording;
   `giveUpAfter` seguidos sin datos; no hay más tope que ese (lo fija la app). Si no vuelve, cierra con
   `proveedor`. Un 401/403/404 cierra ya, con `proveedor` y `estado`. Con reproductor enganchado, donde hoy el
   relevo se rendiría solo se suelta al oyente: sus reaperturas se reenganchan sin gastar conexiones.
-- **El reproductor no frena la grabación.** Con `keepAlive`, lo que va al reproductor espera en una cola
-  acotada (16 MiB); si no lee (pausa larga) se le suelta y la grabación sigue. Sin `keepAlive`, el camino de
-  hoy.
+- **El reproductor no frena la grabación.** Grabando (con o sin `keepAlive`), lo que va al reproductor espera
+  en una cola acotada (16 MiB) y el relevo sigue leyendo del proveedor; si el reproductor no lee (pausa larga)
+  se le suelta (`grabación sola`, `motivo: pausa`) y la grabación sigue: al reanudar reabre el canal y se
+  engancha sin conexión nueva. Sin `keepAlive`, la grabación sigue muriendo cuando el reproductor CIERRA o
+  cambia de canal. Sin grabar, el camino de hoy.
+- **Archivo.** Si `startRecording` falla después de crear el archivo, lo borra: no queda uno de 0 bytes.
 
-Eventos por `onRecording` (los de hoy siguen saliendo también por `onEvent`):
+Eventos por `onRecording`. Todos llevan `url` y `path` (para descartar los tardíos de otra grabación). Salen
+también por `onEvent`, sin `url` ni `path` (el reproductor los apunta en el registro):
 
 | Evento | Datos | Cuándo |
 |---|---|---|
-| `grabación fin` | `motivo`, `bytes`, `ms`, `url`, `path` (+ `estado`) | Paró sola. `motivo`: `espacio`, `error`, `lento`, `canal` (solo sin `keepAlive`), `proveedor` |
-| `grabación sola` | `url`, `motivo` | Se quedó sin reproductor. `motivo`: `cierre` (se fue), `pausa` (no leía), `espera` (sin datos que darle) |
-| `grabación enganche` | `url` | Un reproductor se enganchó al canal vivo |
-| `grabación espera` | `url`, `ms` | Sin proveedor, reintentando |
-| `grabación vuelve` | `url` | Vuelven los datos |
+| `grabación fin` | `motivo`, `bytes`, `ms` (+ `estado`) | Paró sola. `motivo`: `espacio`, `error`, `lento`, `canal` (solo sin `keepAlive`), `proveedor` |
+| `grabación sola` | `motivo` | Se quedó sin reproductor. `motivo`: `cierre` (se fue), `pausa` (no leía), `espera` (sin datos que darle) |
+| `grabación enganche` | — | Un reproductor se enganchó al canal vivo |
+| `grabación espera` | `ms` | Sin proveedor, reintentando |
+| `grabación vuelve` | — | Vuelven los datos |
 

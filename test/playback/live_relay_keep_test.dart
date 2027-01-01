@@ -1,0 +1,738 @@
+// R1: una grabación que no muere con el reproductor. El canal del relevo
+// tiene cero o un oyente y UNA conexión con el proveedor, pase lo que pase.
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
+import 'package:rensi_iptv/playback/live_relay/ts_join.dart';
+
+const _video = 0x100, _pmt = 0x1000;
+
+/// Cada cuántos fotogramas hay una imagen completa.
+const _gop = 25;
+
+/// Un paquete TS con su número de serie dentro.
+Uint8List _paquete(int pid, int cc, int serie,
+    {bool inicio = false, int? pcr, bool clave = false}) {
+  final p = Uint8List(188)..fillRange(0, 188, 0xff);
+  p[0] = 0x47;
+  p[1] = (inicio ? 0x40 : 0) | (pid >> 8);
+  p[2] = pid & 0xff;
+  var at = 4;
+  if (pcr != null) {
+    p[3] = 0x30 | (cc & 0xf);
+    p[4] = 7;
+    p[5] = 0x10 | (clave ? 0x40 : 0);
+    p[6] = (pcr >> 25) & 0xff;
+    p[7] = (pcr >> 17) & 0xff;
+    p[8] = (pcr >> 9) & 0xff;
+    p[9] = (pcr >> 1) & 0xff;
+    p[10] = (pcr & 1) << 7;
+    p[11] = 0;
+    at = 12;
+  } else {
+    p[3] = 0x10 | (cc & 0xf);
+  }
+  ByteData.sublistView(p).setUint32(at, serie);
+  for (var i = at + 4; i < 188; i++) {
+    p[i] = (serie * 31 + i) & 0xff;
+  }
+  return p;
+}
+
+/// PAT (un programa, que cuelga de [_pmt]) o su PMT (un vídeo H.264).
+Uint8List _tabla(int pid, int cc) {
+  final p = Uint8List(188)..fillRange(0, 188, 0xff);
+  p.setAll(0, [0x47, 0x40 | (pid >> 8), pid & 0xff, 0x10 | (cc & 0xf), 0]);
+  if (pid == 0) {
+    p.setAll(5, [
+      0, 0xb0, 13, 0, 1, 0xc1, 0, 0, 0, 1, 0xe0 | (_pmt >> 8), _pmt & 0xff, //
+      1, 2, 3, 4
+    ]);
+  } else {
+    p.setAll(5, [
+      2, 0xb0, 18, 0, 1, 0xc1, 0, 0, 0xe0 | (_video >> 8), _video & 0xff, //
+      0xf0, 0, 0x1b, 0xe0 | (_video >> 8), _video & 0xff, 0xf0, 0, 9, 9, 9, 9
+    ]);
+  }
+  return p;
+}
+
+/// El fotograma [f]: cada 10, PAT y PMT; 8 paquetes de vídeo (PCR en el
+/// primero; cada [_gop], imagen completa) y uno de relleno.
+Uint8List _fotograma(int f) {
+  final out = BytesBuilder();
+  if (f % 10 == 0) {
+    out
+      ..add(_tabla(0, f ~/ 10))
+      ..add(_tabla(_pmt, f ~/ 10));
+  }
+  for (var k = 0; k < 8; k++) {
+    out.add(_paquete(_video, f * 8 + k, f * 8 + k,
+        inicio: k == 0,
+        pcr: k == 0 ? f * 3600 : null,
+        clave: k == 0 && f % _gop == 0));
+  }
+  out.add(_paquete(0x1fff, 0, 0));
+  return out.toBytes();
+}
+
+/// Lo que lleva un canal del proveedor.
+class _Canal {
+  int conexiones = 0, vivas = 0, maxVivas = 0, emitido = 0;
+}
+
+/// Como un proveedor: cada conexión empieza 100 fotogramas atrás (ya
+/// emitidos), sigue deprisa y cierra a los [corte] fotogramas nuevos.
+class _Proveedor {
+  int corte = 150;
+
+  /// Lo que contesta en vez del canal (200: el canal).
+  int estado = HttpStatus.ok;
+
+  /// Contesta una página en vez del canal.
+  bool pagina = false;
+
+  /// A qué canal le toca [estado] y [pagina] (`null`: a todos).
+  String? solo;
+
+  /// Fotogramas por tanda (cada 10 ms).
+  int tanda = 10;
+
+  late final HttpServer server;
+  final canales = <String, _Canal>{};
+  _Canal de(String n) => canales[n] ??= _Canal();
+
+  Future<void> abre() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((r) async {
+      final nombre = r.uri.pathSegments.last;
+      final c = de(nombre);
+      c.conexiones++;
+      bool falla() =>
+          (solo == null || solo == nombre) &&
+          (estado != HttpStatus.ok || pagina);
+      if (falla()) {
+        r.response.statusCode = estado;
+        if (pagina) {
+          r.response.headers.contentType = ContentType.html;
+          r.response.write('<html><body>Mantenimiento</body></html>');
+        }
+        return r.response.close().catchError((_) {});
+      }
+      c.vivas++;
+      if (c.vivas > c.maxVivas) c.maxVivas = c.vivas;
+      r.response.headers.contentType = ContentType('video', 'mp2t');
+      r.response.headers.chunkedTransferEncoding = false;
+      r.response.persistentConnection = false;
+      final s = await r.response.detachSocket();
+      var fuera = false;
+      var contada = true;
+      void sale() {
+        fuera = true;
+        if (contada) c.vivas--;
+        contada = false;
+      }
+
+      s.listen((_) {}, onDone: sale, onError: (_) => sale());
+      try {
+        var f = c.emitido > 100 ? c.emitido - 100 : 0;
+        final fin = c.emitido + corte;
+        while (!fuera && f < fin && !falla()) {
+          final trozo = BytesBuilder();
+          for (var i = 0; i < tanda && f < fin; i++, f++) {
+            trozo.add(_fotograma(f));
+          }
+          if (f > c.emitido) c.emitido = f;
+          s.add(trozo.toBytes());
+          await s.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      } catch (_) {
+      } finally {
+        sale();
+        s.destroy();
+      }
+    });
+  }
+
+  String canal(String n) => 'http://127.0.0.1:${server.port}/u/p/$n';
+}
+
+/// Un reproductor: lee lo que le den.
+class _Oyente {
+  int bytes = 0;
+  bool cerrado = false;
+  int? estado;
+  final principio = BytesBuilder();
+  HttpClient? _c;
+  StreamSubscription<List<int>>? _s;
+
+  Future<void> abre(String url) async {
+    final c = _c = HttpClient();
+    final r = await (await c.getUrl(Uri.parse(url))).close();
+    estado = r.statusCode;
+    _s = r.listen((d) {
+      bytes += d.length;
+      if (principio.length < 188 * 40) principio.add(d);
+    }, onError: (_) => cerrado = true, onDone: () => cerrado = true);
+  }
+
+  void pausa() => _s?.pause();
+  void cierra() => _c?.close(force: true);
+}
+
+Future<void> _hasta(bool Function() listo, [int segundos = 15]) async {
+  final reloj = Stopwatch()..start();
+  while (!listo() && reloj.elapsed.inSeconds < segundos) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  expect(listo(), isTrue);
+}
+
+int _pid(Uint8List ts, int i) => ((ts[i + 1] & 0x1f) << 8) | ts[i + 2];
+
+/// Saltos (de contador, de serie, de reloj) en el vídeo de [ts].
+({int cc, int serie, int pcr, int video}) _saltos(Uint8List ts) {
+  int? cc, serie, pcr;
+  var saltosCc = 0, saltosSerie = 0, saltosPcr = 0, video = 0;
+  for (var i = 0; i + 188 <= ts.length; i += 188) {
+    expect(ts[i], 0x47);
+    if (_pid(ts, i) != _video) continue;
+    video++;
+    final c = ts[i + 3] & 0xf;
+    if (cc != null && c != (cc + 1) & 0xf) saltosCc++;
+    cc = c;
+    final conPcr = ts[i + 3] & 0x20 != 0;
+    final s = ByteData.sublistView(ts, i, i + 188).getUint32(conPcr ? 12 : 4);
+    if (serie != null && s != serie + 1) saltosSerie++;
+    serie = s;
+    if (conPcr) {
+      final v = (ts[i + 6] << 25) |
+          (ts[i + 7] << 17) |
+          (ts[i + 8] << 9) |
+          (ts[i + 9] << 1) |
+          (ts[i + 10] >> 7);
+      if (pcr != null && v != pcr + 3600) saltosPcr++;
+      pcr = v;
+    }
+  }
+  return (cc: saltosCc, serie: saltosSerie, pcr: saltosPcr, video: video);
+}
+
+void main() {
+  group('dónde engancharse', () {
+    test('el PID del vídeo sale de la PMT', () {
+      final tablas = BytesBuilder()
+        ..add(_tabla(0, 0))
+        ..add(_tabla(_pmt, 0));
+      expect(TsJoin.videoPid(tablas.toBytes()), _video);
+      expect(TsJoin.videoPid(_tabla(0, 0)), -1);
+      expect(TsJoin.videoPid(Uint8List(0)), -1);
+    });
+
+    test('se empieza en la primera imagen completa; sin marcas, en el primer '
+        'inicio de imagen', () {
+      // Fotogramas 1 a 30: la imagen completa es el 25.
+      final datos = BytesBuilder();
+      for (var f = 1; f <= 30; f++) {
+        datos.add(_fotograma(f));
+      }
+      final ts = datos.toBytes();
+      final en = TsJoin.start(ts, _video);
+      expect(en, greaterThan(0));
+      expect(en % 188, 0);
+      expect(ByteData.sublistView(ts, en, en + 188).getUint32(12), 25 * 8);
+      expect(TsJoin.start(ts, _video, anyStart: true), 0);
+      expect(TsJoin.start(Uint8List.sublistView(ts, 0, en), _video), -1);
+    });
+  });
+
+  group('grabación que sigue sin reproductor', () {
+    late _Proveedor p;
+    late Directory carpeta;
+    late List<(String, Map<String, Object>)> pasa, graba;
+    List<Map<String, Object>> de(String evento) =>
+        [for (final e in graba) if (e.$1 == 'grabación $evento') e.$2];
+
+    setUp(() async {
+      HttpOverrides.global = null; // flutter_test contesta 400 a todo HttpClient
+      LiveRelay.allowLoopback = true;
+      LiveRelay.forced = true;
+      pasa = [];
+      graba = [];
+      LiveRelay.onEvent = (e, d) => pasa.add((e, d));
+      LiveRelay.onRecording = (e, d) => graba.add((e, d));
+      await LiveRelay.ready();
+      p = _Proveedor();
+      await p.abre();
+      carpeta = Directory.systemTemp.createTempSync('grabar');
+    });
+    tearDown(() async {
+      await LiveRelay.stop();
+      LiveRelay.onEvent = null;
+      LiveRelay.onRecording = null;
+      await p.server.close(force: true);
+      LiveRelay.allowLoopback = false;
+      LiveRelay.forced = null;
+      carpeta.deleteSync(recursive: true);
+    });
+
+    test('el reproductor se va y vuelve: se sigue grabando con la misma '
+        'conexión, el reenganche no abre otra y empieza en una imagen '
+        'completa, y lo grabado es un TS seguido', () async {
+      final url = p.canal('1');
+      final dueno = LiveRelay.newOwner();
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url, owner: dueno));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/a.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, keepAlive: true),
+          isTrue);
+      var r = (await LiveRelay.recording())!;
+      expect((r.url, r.path, r.keepAlive, r.listening, r.retrying),
+          (url, archivo, true, true, false));
+
+      // El reproductor se cierra, como lo hace: corta lo suyo y suelta.
+      LiveRelay.closeOwner(dueno);
+      LiveRelay.closeAll();
+      o.cierra();
+      await _hasta(() => de('sola').isNotEmpty);
+      expect(de('sola').single,
+          {'url': url, 'path': archivo, 'motivo': 'cierre'});
+      int escrito() => File(archivo).lengthSync();
+      final solo = escrito();
+      // Sola, a través de cortes del proveedor.
+      final cortes = p.de('1').conexiones;
+      await _hasta(() =>
+          escrito() > solo + 188 * 3000 && p.de('1').conexiones >= cortes + 2);
+      r = (await LiveRelay.recording())!;
+      expect(r.listening, isFalse);
+      expect(r.bytes, greaterThan(solo));
+      expect(de('fin'), isEmpty);
+      expect(p.de('1').maxVivas, 1);
+
+      // Vuelve OTRO reproductor al mismo canal: ni una conexión más.
+      final otro = LiveRelay.newOwner();
+      final o2 = _Oyente();
+      final vivas = <int>[];
+      final mira = Timer.periodic(const Duration(milliseconds: 5),
+          (_) => vivas.add(p.de('1').vivas));
+      await o2.abre(LiveRelay.urlFor(url, owner: otro));
+      await _hasta(() => o2.bytes > 188 * 40);
+      mira.cancel();
+      expect(o2.estado, 200);
+      expect(p.de('1').maxVivas, 1, reason: 'nunca dos a la vez');
+      expect(de('enganche').single, {'url': url, 'path': archivo});
+      final ts = o2.principio.toBytes();
+      expect(_pid(ts, 0), 0, reason: 'PAT');
+      expect(_pid(ts, 188), _pmt, reason: 'PMT');
+      expect(_pid(ts, 376), _video);
+      expect(ts[376 + 1] & 0x40, isNot(0), reason: 'inicio de imagen');
+      expect(ts[376 + 5] & 0x40, isNot(0), reason: 'imagen completa');
+      expect((await LiveRelay.recording())!.listening, isTrue);
+
+      // El canal es ahora del que volvió: el cierre del primero no le toca.
+      LiveRelay.closeOwner(dueno);
+      final antes = o2.bytes;
+      await _hasta(() => o2.bytes > antes + 188 * 500);
+      expect(de('sola'), hasLength(1));
+      expect(o2.cerrado, isFalse);
+
+      // La para la app con el reproductor puesto: él sigue viendo.
+      final total = await LiveRelay.stopRecording(url);
+      expect(await LiveRelay.recording(), isNull);
+      final sigue = o2.bytes;
+      await _hasta(() => o2.bytes > sigue + 188 * 500);
+      expect(o2.cerrado, isFalse);
+      o2.cierra();
+
+      final grabado = File(archivo).readAsBytesSync();
+      expect(grabado.length, total);
+      expect(grabado.length % 188, 0);
+      expect(_pid(grabado, 0), 0, reason: 'PAT');
+      final s = _saltos(grabado);
+      // ignore: avoid_print
+      print('SOLA bytes=${grabado.length} video=${s.video}'
+          ' conexiones=${p.de('1').conexiones} saltos=${(s.cc, s.serie, s.pcr)}');
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(de('fin'), isEmpty, reason: 'la paró la app: sin aviso');
+      expect(p.de('1').maxVivas, 1);
+    });
+
+    test('parar una grabación sola cierra también la conexión', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/b.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, keepAlive: true),
+          isTrue);
+      LiveRelay.closeAll();
+      o.cierra();
+      await _hasta(() => de('sola').isNotEmpty);
+      final antes = File(archivo).lengthSync();
+      await _hasta(() => File(archivo).lengthSync() > antes + 188 * 500);
+      final total = await LiveRelay.stopRecording(url);
+      expect(total, File(archivo).lengthSync());
+      expect(await LiveRelay.recording(), isNull);
+      await _hasta(() => p.de('1').vivas == 0);
+      final conexiones = p.de('1').conexiones;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(p.de('1').conexiones, conexiones, reason: 'nadie insiste');
+      expect(de('fin'), isEmpty);
+    });
+
+    test('sin keepAlive, como siempre: el canal se cierra con el reproductor '
+        'y la grabación acaba con «canal»', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      expect(
+          await LiveRelay.startRecording(url, '${carpeta.path}/c.ts',
+              reserveBytes: 0),
+          isTrue);
+      LiveRelay.closeAll();
+      await _hasta(() => de('fin').isNotEmpty);
+      expect(de('fin').single['motivo'], 'canal');
+      expect(de('sola'), isEmpty);
+      await _hasta(() => p.de('1').vivas == 0);
+      expect(await LiveRelay.recording(), isNull);
+      // Y al reproductor le llega lo mismo, sin la dirección ni la ruta.
+      final fin = pasa.singleWhere((e) => e.$1 == 'grabación fin').$2;
+      expect(fin.keys.toSet(), {'motivo', 'bytes', 'ms'});
+      o.cierra();
+    });
+
+    test('ver OTRO canal mientras se graba: dos canales vivos, cada uno con '
+        'su única conexión; si el otro falla, su fin dice que se grababa',
+        () async {
+      final a = p.canal('1'), b = p.canal('2');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(a));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/d.ts';
+      expect(
+          await LiveRelay.startRecording(a, archivo,
+              reserveBytes: 0, keepAlive: true),
+          isTrue);
+      // Zapea a B.
+      LiveRelay.closeAll();
+      final o2 = _Oyente();
+      await o2.abre(LiveRelay.urlFor(b));
+      o.cierra();
+      await _hasta(() => o2.bytes > 188 * 500);
+      final antes = File(archivo).lengthSync();
+      final visto = o2.bytes;
+      await _hasta(() =>
+          File(archivo).lengthSync() > antes + 188 * 2000 &&
+          o2.bytes > visto + 188 * 2000);
+      expect(p.de('1').vivas, 1);
+      expect(p.de('2').vivas, 1);
+      expect(p.de('1').maxVivas, 1);
+      expect(p.de('2').maxVivas, 1);
+      expect((await LiveRelay.recording())!.url, a);
+      expect(de('fin'), isEmpty);
+      expect(pasa.where((e) => e.$1 == 'fin'), isEmpty);
+
+      // B deja de servir (como al pasarse de conexiones): su fin lo dice.
+      p.solo = '2';
+      p.estado = HttpStatus.forbidden;
+      await _hasta(() => pasa.any((e) => e.$1 == 'fin'));
+      final fin = pasa.firstWhere((e) => e.$1 == 'fin').$2;
+      expect(fin['motivo'], 'estado');
+      expect(fin['estado'], 403);
+      expect(fin['grabando'], 1);
+      o2.cierra();
+      // Volver a A: enganche, sin conexión nueva.
+      p.estado = HttpStatus.ok;
+      final o3 = _Oyente();
+      await o3.abre(LiveRelay.urlFor(a));
+      await _hasta(() => o3.bytes > 0 || de('fin').isNotEmpty);
+      expect(p.de('1').maxVivas, 1);
+      await LiveRelay.stopRecording(a);
+      o3.cierra();
+    });
+
+    test('sin grabación, el fin de un canal no dice «grabando»', () async {
+      p.estado = HttpStatus.forbidden;
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(p.canal('1')));
+      expect(o.estado, 403);
+      expect(pasa.where((e) => e.$2.containsKey('grabando')), isEmpty);
+    });
+
+    test('el proveedor se cae grabando sola: insiste con una conexión cada '
+        'vez, lo dice, y al volver sigue el mismo archivo sin saltos',
+        () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/e.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0,
+              keepAlive: true,
+              giveUpAfter: const Duration(minutes: 5)),
+          isTrue);
+      LiveRelay.closeAll();
+      o.cierra();
+      await _hasta(() => de('sola').isNotEmpty);
+      p.estado = HttpStatus.serviceUnavailable;
+      await _hasta(() => de('espera').isNotEmpty, 30);
+      expect((await LiveRelay.recording())!.retrying, isTrue);
+      expect(de('fin'), isEmpty);
+      final caido = File(archivo).lengthSync();
+      p.estado = HttpStatus.ok;
+      await _hasta(() => de('vuelve').isNotEmpty, 40);
+      await _hasta(() => File(archivo).lengthSync() > caido + 188 * 2000);
+      expect((await LiveRelay.recording())!.retrying, isFalse);
+      final total = await LiveRelay.stopRecording(url);
+      final grabado = File(archivo).readAsBytesSync();
+      expect(grabado.length, total);
+      final s = _saltos(grabado);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(p.de('1').maxVivas, 1);
+      expect(de('fin'), isEmpty);
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('si el proveedor no vuelve en el plazo que fija la app, acaba con '
+        '«proveedor» y se cierra todo', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/f.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0,
+              keepAlive: true,
+              giveUpAfter: const Duration(seconds: 6)),
+          isTrue);
+      LiveRelay.closeAll();
+      o.cierra();
+      await _hasta(() => de('sola').isNotEmpty);
+      p.estado = HttpStatus.serviceUnavailable;
+      await _hasta(() => de('fin').isNotEmpty, 40);
+      final fin = de('fin').single;
+      expect(fin['motivo'], 'proveedor');
+      expect(fin['url'], url);
+      expect(fin['path'], archivo);
+      expect(fin['bytes'], File(archivo).lengthSync());
+      expect(fin.containsKey('estado'), isFalse);
+      expect(await LiveRelay.recording(), isNull);
+      final conexiones = p.de('1').conexiones;
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(p.de('1').conexiones, conexiones, reason: 'ya no insiste');
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('un rechazo del proveedor (403) grabando sola acaba ya, con su '
+        'código', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      expect(
+          await LiveRelay.startRecording(url, '${carpeta.path}/g.ts',
+              reserveBytes: 0, keepAlive: true),
+          isTrue);
+      LiveRelay.closeAll();
+      o.cierra();
+      await _hasta(() => de('sola').isNotEmpty);
+      p.estado = HttpStatus.forbidden;
+      await _hasta(() => de('fin').isNotEmpty, 20);
+      expect(de('fin').single['motivo'], 'proveedor');
+      expect(de('fin').single['estado'], 403);
+      expect(await LiveRelay.recording(), isNull);
+    });
+
+    test('un reproductor que no lee (pausa larga) no frena la grabación: se '
+        'le suelta, y se dice por qué', () async {
+      p.tanda = 200;
+      p.corte = 1 << 30;
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/h.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, keepAlive: true),
+          isTrue);
+      o.pausa();
+      await _hasta(() => de('sola').isNotEmpty, 60);
+      expect(de('sola').single['motivo'], 'pausa');
+      final antes = File(archivo).lengthSync();
+      expect(antes, greaterThan(16 << 20));
+      await _hasta(() => File(archivo).lengthSync() > antes + (1 << 20));
+      expect(de('fin'), isEmpty);
+      expect(p.de('1').maxVivas, 1);
+      expect((await LiveRelay.recording())!.listening, isFalse);
+      await LiveRelay.stopRecording(url);
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('sin keepAlive tampoco: con el reproductor en pausa la grabación '
+        'sigue creciendo; al reanudar se reengancha sin otra conexión, y al '
+        'cerrarse el reproductor acaba con «canal»', () async {
+      p.tanda = 200;
+      p.corte = 1 << 30;
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/p.ts';
+      expect(await LiveRelay.startRecording(url, archivo, reserveBytes: 0),
+          isTrue);
+      o.pausa();
+      // Nada más pausar ya no frena: el archivo crece sin esperar a nadie.
+      var antes = File(archivo).lengthSync();
+      for (var i = 0; i < 3; i++) {
+        await _hasta(() => File(archivo).lengthSync() > antes + (2 << 20));
+        antes = File(archivo).lengthSync();
+      }
+      await _hasta(() => de('sola').isNotEmpty, 60);
+      expect(de('sola').single['motivo'], 'pausa');
+      antes = File(archivo).lengthSync();
+      await _hasta(() => File(archivo).lengthSync() > antes + (1 << 20));
+      expect(de('fin'), isEmpty);
+      // Reanuda: el reproductor reabre el canal.
+      o.cierra();
+      final o2 = _Oyente();
+      await o2.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o2.bytes > 188 * 40);
+      expect(de('enganche'), hasLength(1));
+      expect(p.de('1').conexiones, 1);
+      expect(p.de('1').maxVivas, 1);
+      expect(de('fin'), isEmpty);
+      // Y se cierra: la grabación era de las que mueren con él.
+      LiveRelay.closeAll();
+      await _hasta(() => de('fin').isNotEmpty);
+      expect(de('fin').single['motivo'], 'canal');
+      expect(de('fin').single['path'], archivo);
+      expect(de('fin').single['url'], url);
+      await _hasta(() => p.de('1').vivas == 0);
+      o2.cierra();
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('sin keepAlive y en pausa: si el reproductor se cierra, la '
+        'grabación acaba con «canal» y no queda conexión', () async {
+      p.tanda = 200;
+      p.corte = 1 << 30;
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      expect(
+          await LiveRelay.startRecording(url, '${carpeta.path}/q.ts',
+              reserveBytes: 0),
+          isTrue);
+      o.pausa();
+      await _hasta(() => de('sola').isNotEmpty, 60);
+      LiveRelay.closeAll();
+      await _hasta(() => de('fin').isNotEmpty);
+      expect(de('fin').single['motivo'], 'canal');
+      await _hasta(() => p.de('1').vivas == 0);
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('si no se puede empezar, no queda un archivo vacío', () async {
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 0);
+      final archivo = '${carpeta.path}/v.ts';
+      // Sin sitio.
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 1000, freeBytes: 10),
+          isFalse);
+      expect(File(archivo).existsSync(), isFalse);
+      // Dos órdenes a la vez: una graba, la otra no deja nada.
+      final otro = '${carpeta.path}/w.ts';
+      final dos = await Future.wait([
+        LiveRelay.startRecording(url, archivo, reserveBytes: 0),
+        LiveRelay.startRecording(url, otro, reserveBytes: 0),
+      ]);
+      expect(dos, [true, false]);
+      expect(File(otro).existsSync(), isFalse);
+      expect((await LiveRelay.recording())!.path, archivo);
+      await LiveRelay.stopRecording(url);
+      o.cierra();
+    });
+
+    test('open: una grabación programada abre ella el canal, sin '
+        'reproductor; si luego llega uno, se engancha sin otra conexión',
+        () async {
+      final url = p.canal('1');
+      final archivo = '${carpeta.path}/i.ts';
+      // Sin open, un canal que nadie ha abierto no se graba.
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, keepAlive: true),
+          isFalse);
+      expect(p.de('1').conexiones, 0);
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, open: true),
+          isTrue);
+      final r = (await LiveRelay.recording())!;
+      expect((r.url, r.keepAlive, r.listening), (url, true, false));
+      await _hasta(() => File(archivo).lengthSync() > 188 * 3000);
+      expect(p.de('1').maxVivas, 1);
+      // Una a la vez.
+      expect(
+          await LiveRelay.startRecording(p.canal('2'), '${carpeta.path}/j.ts',
+              reserveBytes: 0, open: true),
+          isFalse);
+      expect(p.de('2').conexiones, 0);
+
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 188 * 40);
+      expect(p.de('1').maxVivas, 1);
+      expect(de('enganche'), hasLength(1));
+      final total = await LiveRelay.stopRecording(url);
+      final grabado = File(archivo).readAsBytesSync();
+      expect(grabado.length, total);
+      expect(_pid(grabado, 0), 0, reason: 'PAT');
+      final s = _saltos(grabado);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      o.cierra();
+    });
+
+    test('open con un proveedor que no da vídeo: no se graba, no queda '
+        'ninguna conexión y se puede volver a intentar', () async {
+      final url = p.canal('1');
+      p.pagina = true;
+      expect(
+          await LiveRelay.startRecording(url, '${carpeta.path}/k.ts',
+              reserveBytes: 0, open: true),
+          isFalse);
+      expect(await LiveRelay.recording(), isNull);
+      expect(p.de('1').conexiones, 1);
+      expect(p.de('1').vivas, 0);
+      p.pagina = false;
+      p.estado = HttpStatus.forbidden;
+      expect(
+          await LiveRelay.startRecording(url, '${carpeta.path}/k.ts',
+              reserveBytes: 0, open: true),
+          isFalse);
+      p.estado = HttpStatus.ok;
+      expect(
+          await LiveRelay.startRecording(url, '${carpeta.path}/k.ts',
+              reserveBytes: 0, open: true),
+          isTrue);
+      await LiveRelay.stopRecording(url);
+      await _hasta(() => p.de('1').vivas == 0);
+    });
+  });
+}
