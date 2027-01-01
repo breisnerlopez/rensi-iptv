@@ -19,6 +19,7 @@ class SearchKeyboard extends StatelessWidget {
     required this.voiceBusy,
     required this.onSystemKeyboard,
     required this.onResults,
+    this.onAssistant,
     this.editor,
   });
 
@@ -32,6 +33,9 @@ class SearchKeyboard extends StatelessWidget {
 
   /// Null mientras no haya nada a lo que ir.
   final VoidCallback? onResults;
+
+  /// Pasa lo escrito al asistente. Null si no tiene clave: la tecla no existe.
+  final VoidCallback? onAssistant;
 
   /// Campo de texto real, mientras se usa el teclado del sistema.
   final Widget? editor;
@@ -86,6 +90,17 @@ class SearchKeyboard extends StatelessWidget {
             onBackspace: onBackspace,
             onClear: onClear,
           ),
+          if (onAssistant != null) ...[
+            const SizedBox(height: RensiSpace.s2),
+            RensiButton(
+              key: const ValueKey('f:buscar:asistente'),
+              icon: RensiIcons.assistant,
+              label: l.asi_title,
+              compact: true,
+              expand: true,
+              onPressed: onAssistant,
+            ),
+          ],
           const SizedBox(height: RensiSpace.s2),
           RensiButton(
             key: const ValueKey('f:buscar:resultados'),

@@ -15,6 +15,7 @@ import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/remote_settings_card.dart';
@@ -71,6 +72,14 @@ final externalEntries = <SettingsEntry>[
     order: 20,
     title: (_) => 'Google Drive',
     builder: (_, __) => const DriveSettingsCard(),
+  ),
+  CardEntry(
+    id: 'assistant',
+    category: SettingsCategory.accounts,
+    order: 30,
+    title: (loc) => loc.asi_title,
+    help: (loc) => loc.asi_settings_hint,
+    builder: (_, __) => const AssistantSettingsCard(),
   ),
   CardEntry(
     id: 'remote',

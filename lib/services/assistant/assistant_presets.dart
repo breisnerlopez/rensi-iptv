@@ -47,7 +47,7 @@ class AssistantPreset {
 
   static const openai = AssistantPreset(
     id: 'openai',
-    name: 'ChatGPT (OpenAI)',
+    name: 'ChatGPT',
     baseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-6-luna',
     models: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'],

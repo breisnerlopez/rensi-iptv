@@ -19,6 +19,7 @@ abstract final class RouteGuard {
     RensiAction.goMyList,
     RensiAction.goSettings,
     RensiAction.voiceSearch,
+    RensiAction.goAssistant,
     RensiAction.resumeLast,
     RensiAction.lastLiveChannel,
     RensiAction.switchPlaylist,

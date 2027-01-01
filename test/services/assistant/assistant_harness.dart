@@ -212,6 +212,16 @@ class FakeHost implements AssistantHost {
     return confirmAnswer;
   }
 
+  /// Preguntas por cambios sueltos (el segundo de una petición, etc.).
+  final List<(AssistantChange, String)> changeQuestions = [];
+
+  @override
+  Future<bool> confirmChange(AssistantChange change, String subject) async {
+    changeQuestions.add((change, subject));
+    log.add('ask:${change.name}');
+    return confirmAnswer;
+  }
+
   @override
   Future<bool> verifyPin() async {
     log.add('pin');
@@ -238,7 +248,7 @@ class FakeHost implements AssistantHost {
   }
 
   @override
-  Future<bool> navigate(AssistantScreen screen) async {
+  Future<bool> navigate(AssistantPlace screen) async {
     log.add('go:${screen.name}');
     return true;
   }

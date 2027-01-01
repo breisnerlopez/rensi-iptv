@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
@@ -59,6 +60,11 @@ final Map<RensiAction, BuiltinAction> builtinActions = {
   RensiAction.goSearch: BuiltinAction(_playlist, _openSearch),
   RensiAction.voiceSearch:
       BuiltinAction(_playlist, (i) => _openSearch(i, voice: true)),
+  // Sin clave también abre: ahí es donde se pone.
+  RensiAction.goAssistant: BuiltinAction(_playlist, (i) {
+    _closePlayer(i);
+    openAssistantFromAnywhere();
+  }),
   RensiAction.resumeLast: BuiltinAction(_playlist, (i) => _playFromHistory(i)),
   RensiAction.lastLiveChannel: BuiltinAction(
       _playlist, (i) => _playFromHistory(i, only: ContentType.liveStream)),

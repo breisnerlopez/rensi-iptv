@@ -29,7 +29,7 @@ void main() {
   });
 
   Future<ToolOutcome> run(String name, [Map<String, Object?> args = const {}]) =>
-      tools.run(name, jsonEncode(args));
+      (tools..beginRequest()).run(name, jsonEncode(args));
 
   List<String> titles(ToolOutcome o) => [
         for (final i in o.result['items'] as List) (i as Map)['title'] as String,
@@ -313,9 +313,10 @@ void main() {
       await add.done!.undo!();
       expect(await favorites.isFavorite('5', ContentType.vod), isFalse);
 
-      // Pedir lo que ya está no ofrece deshacer.
+      // Pedir lo que ya está no es un cambio: ni «hecho» ni deshacer.
       final again = await run('set_favorite', {'ref': ref, 'favorite': false});
-      expect(again.done!.undo, isNull);
+      expect(again.result['unchanged'], isTrue);
+      expect(again.done, isNull);
     });
 
     test('marcar visto y deshacer', () async {
@@ -379,6 +380,7 @@ void main() {
       expect(host.log, ['set:subtitle_size=50']);
       expect(o.done!.kind, AssistantDoneKind.settingChanged);
       expect(o.done!.value, '50');
+      expect(o.done!.before, '40');
       await o.done!.undo!();
       expect(host.log.last, 'set:subtitle_size=40');
 

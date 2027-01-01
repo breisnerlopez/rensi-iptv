@@ -26,6 +26,20 @@ const assistantModel = PrefKey<String>(
   normalize: _short,
 );
 
+List<String>? _phrases(List<String> v) => [
+      for (final p in v.take(8))
+        if (p.trim().isNotEmpty)
+          p.trim().length > 200 ? p.trim().substring(0, 200) : p.trim(),
+    ];
+
+/// Últimas peticiones hechas al asistente, la más nueva primero. Son frases
+/// del usuario, no respuestas; «Borrar conversación» las quita.
+const assistantRecent = PrefKey<List<String>>(
+  'assistant_recent',
+  defaultValue: [],
+  normalize: _phrases,
+);
+
 /// Dirección del servicio simulado. Solo la lee la app de pruebas.
 const assistantQaBase = PrefKey<String>(
   'qa_base_asistente',
@@ -47,6 +61,6 @@ const assistantApiKey = SecretPref(
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const asistentePrefs = PrefsFragment(
   'asistente',
-  keys: [assistantProvider, assistantModel, assistantQaBase],
+  keys: [assistantProvider, assistantModel, assistantRecent, assistantQaBase],
   secrets: [assistantApiKey],
 );

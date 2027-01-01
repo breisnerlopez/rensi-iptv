@@ -143,6 +143,15 @@ class ChoiceEntry<T extends Object> extends SettingsEntry {
   final T Function(SettingsStore store) value;
   final SettingChange<T> onChanged;
 
+  /// Pone [value] si es una de las opciones, para quien no conoce el tipo
+  /// (el asistente). `false` si no lo es.
+  Future<bool> apply(
+      BuildContext context, SettingsStore store, Object value) async {
+    if (value is! T || !options.any((o) => o.value == value)) return false;
+    await onChanged(context, store, value);
+    return true;
+  }
+
   /// Si los valores son colores, el de cada uno.
   final Color Function(T value)? swatch;
 

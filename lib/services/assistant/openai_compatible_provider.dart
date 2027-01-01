@@ -130,6 +130,8 @@ class OpenAiCompatibleProvider implements AssistantProvider {
       throw const AssistantException(AssistantErrorKind.noKey);
     }
     return http.Request('POST', uri)
+      // La clave y la conversación no van a donde diga una respuesta 30x.
+      ..followRedirects = false
       ..headers['Authorization'] = 'Bearer ${config.apiKey}'
       ..headers['Content-Type'] = 'application/json'
       ..headers['Accept'] =
@@ -229,7 +231,9 @@ class OpenAiCompatibleProvider implements AssistantProvider {
       retryAfter: retry,
       // El de «clave incorrecta» suele traer un trozo de la clave: no se guarda.
       detail: kind == AssistantErrorKind.unauthorized || message == null
-          ? code ?? type
+          ? (code ?? type) == null
+              ? null
+              : _clean(code ?? type!)
           : _clean(message),
     );
   }

@@ -96,6 +96,7 @@ void main() {
         'local_setup_server.dart', 'report_link.dart', 'backup_lan_link.dart',
         'cast_receiver_server.dart',
         'trakt_relay.dart',
+        'assistant_key_relay.dart',
         'drive_stream_proxy.dart',
         'drive_consent_server.dart', 'local_file_server.dart', //
       },

@@ -73,11 +73,16 @@ class AssistantSession extends ChangeNotifier {
     this.maxCallsPerRound = 6,
     this.timeLimit = const Duration(seconds: 30),
     this.maxMessages = 40,
+    this.onOrder,
   })  : _loadConfig = loadConfig ?? AssistantSettings.instance.load,
         _playlists = playlists ?? PlaylistService.getPlaylists;
 
   final AssistantToolbox toolbox;
   final AssistantContext Function() context;
+
+  /// Cada orden ejecutada y cómo acabó, para el diagnóstico: solo el nombre
+  /// de la orden y el tipo de resultado, nunca sus datos.
+  final void Function(String order, AssistantDoneKind? done)? onOrder;
   final AssistantProvider Function(AssistantConfig config) providerFor;
   final Future<AssistantConfig> Function() _loadConfig;
   final Future<List<Playlist>> Function() _playlists;
@@ -185,6 +190,30 @@ class AssistantSession extends ChangeNotifier {
     await ask(last.question);
   }
 
+  static const _badTool = 'invalid_tool';
+  static final _toolName = RegExp(r'^[a-zA-Z0-9_-]{1,64}$');
+  static final _callId = RegExp(r'^[a-zA-Z0-9_\-.:]{1,64}$');
+
+  /// Las llamadas tal como se guardan y se reenvían: el servicio rechaza la
+  /// conversación entera por un nombre raro o un identificador repetido.
+  static List<ToolCall> _tidy(List<ToolCall> calls, int round) {
+    final seen = <String>{};
+    return [
+      for (final (i, c) in calls.indexed)
+        ToolCall(
+          id: _callId.hasMatch(c.id) && seen.add(c.id)
+              ? c.id
+              : () {
+                  final id = 'call_r${round}_$i';
+                  seen.add(id);
+                  return id;
+                }(),
+          name: _toolName.hasMatch(c.name) ? c.name : _badTool,
+          arguments: c.arguments,
+        ),
+    ];
+  }
+
   void _trim() {
     while (_messages.length > maxMessages) {
       // Hasta el siguiente mensaje del usuario: una llamada a herramienta
@@ -220,6 +249,7 @@ class AssistantSession extends ChangeNotifier {
       final playlists = await _playlists();
       final system = ChatMessage.system(
           AssistantToolbox.scrub(systemPrompt(context()), playlists));
+      toolbox.beginRequest();
       _messages.add(ChatMessage.user(turn.question));
       _trim();
       start = _messages.length - 1;
@@ -268,17 +298,20 @@ class AssistantSession extends ChangeNotifier {
           _messages.add(ChatMessage.assistant(reply.text));
           break;
         }
+        final calls = _tidy(reply.toolCalls, round);
         _messages.add(ChatMessage.assistant(
           reply.text,
-          toolCalls: reply.toolCalls,
+          toolCalls: calls,
           reasoning: reply.reasoning,
         ));
         // Lo dicho antes de actuar («voy a buscar…») no es la respuesta.
         turn._text.clear();
-        for (final (i, call) in reply.toolCalls.indexed) {
+        for (final (i, call) in calls.indexed) {
           final ToolOutcome outcome;
           if (cancel.isCancelled) {
             outcome = ToolOutcome.error('cancelled');
+          } else if (call.name == _badTool) {
+            outcome = ToolOutcome.error('unknown_tool');
           } else if (i >= maxCallsPerRound) {
             outcome = ToolOutcome.error('too_many_calls',
                 const {'hint': 'call fewer tools at once'});
@@ -289,6 +322,7 @@ class AssistantSession extends ChangeNotifier {
             _notify();
             outcome = await toolbox.run(call.name, call.arguments);
             acted = true;
+            onOrder?.call(call.name, outcome.done?.kind);
           }
           for (final card in outcome.cards) {
             if (!turn.cards.any((c) => c.ref == card.ref)) turn.cards.add(card);
@@ -298,8 +332,7 @@ class AssistantSession extends ChangeNotifier {
           // servicio rechazaría la conversación entera.
           _messages.add(ChatMessage.tool(
             call.id,
-            AssistantToolbox.scrub(
-                AssistantToolbox.encode(outcome.result), playlists),
+            AssistantToolbox.forModel(outcome.result, playlists),
           ));
         }
         if (cancel.isCancelled) {

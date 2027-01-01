@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
@@ -77,6 +78,8 @@ Future<void> main() async {
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
+  // El asistente propio: sabe si hay clave antes de pintar el menú.
+  unawaited(AssistantSettings.instance.load());
   // Botón «Enviar a la TV» de la barra superior y del raíl de tableta.
   if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.

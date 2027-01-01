@@ -10,6 +10,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
@@ -137,7 +138,7 @@ enum HostResult {
 }
 
 /// Pantallas a las que se puede ir.
-enum AssistantScreen {
+enum AssistantPlace {
   home,
   movies,
   series,
@@ -147,7 +148,7 @@ enum AssistantScreen {
   search,
   sources;
 
-  static AssistantScreen? parse(Object? raw) => switch (raw) {
+  static AssistantPlace? parse(Object? raw) => switch (raw) {
         'home' => home,
         'movies' => movies,
         'series' => series,
@@ -201,13 +202,17 @@ enum AssistantDoneKind {
 
 @immutable
 class AssistantDone {
-  const AssistantDone(this.kind, {this.subject, this.value, this.undo});
+  const AssistantDone(this.kind,
+      {this.subject, this.value, this.before, this.undo});
 
   final AssistantDoneKind kind;
 
   /// Título, ajuste o pantalla.
   final String? subject;
   final String? value;
+
+  /// Cómo estaba antes (ajustes): se enseña «antes → después».
+  final String? before;
 
   /// Deshace lo hecho. Null: no tiene vuelta atrás (o no hay nada que deshacer).
   final Future<void> Function()? undo;
@@ -263,6 +268,16 @@ class AssistantSetting {
 
 /// Lo que las herramientas necesitan de la pantalla: abrir, reproducir,
 /// preguntar. Las consultas no pasan por aquí.
+/// Un cambio con «Deshacer» que, aun así, se pregunta: ya hubo otro en la
+/// misma petición, o se leyó texto del catálogo que pudo traer la orden.
+enum AssistantChange {
+  addFavorite,
+  removeFavorite,
+  markWatched,
+  markUnwatched,
+  changeSetting,
+}
+
 abstract interface class AssistantHost {
   bool get isTv;
 
@@ -272,6 +287,10 @@ abstract interface class AssistantHost {
   Future<bool> confirm(AssistantConfirm what, {String? subject, int? count});
 
   /// Pide el PIN del control parental. Cierto si se dio o si no hay PIN.
+  /// Pregunta por un cambio suelto sobre [subject] (un título o un ajuste).
+  /// El texto lo compone la app. Sin respuesta es «no».
+  Future<bool> confirmChange(AssistantChange change, String subject);
+
   Future<bool> verifyPin();
 
   Future<HostResult> open(AssistantItem item);
@@ -282,7 +301,7 @@ abstract interface class AssistantHost {
   /// Abre un tráiler: el vídeo [youtubeKey] si se conoce, o busca [query].
   Future<bool> trailer({String? youtubeKey, required String query});
 
-  Future<bool> navigate(AssistantScreen screen);
+  Future<bool> navigate(AssistantPlace screen);
 
   List<AssistantSetting> settings();
 
@@ -353,6 +372,98 @@ class AssistantToolbox {
 
   final Map<String, AssistantItem> _refs = {};
   final Map<String, String> _refByKey = {};
+
+  /// Cambios con «Deshacer» que se hacen sin preguntar en una petición: a
+  /// partir de ahí cada uno pide confirmación. Null fuera de una petición.
+  static const freeChanges = 1;
+  int? _changesLeft;
+
+  /// Borrados de un título (historial, Mi lista, avance) sin preguntar:
+  /// vaciar «de uno en uno» no puede saltarse la pregunta.
+  static const looseRemovals = 2;
+  int _removals = 0;
+
+  /// La persona ya dijo «no» en esta petición: no se le vuelve a preguntar.
+  bool _refused = false;
+
+  /// En esta petición se leyó texto que escribe el proveedor.
+  bool _tainted = false;
+
+  /// Las listas, para tapar sus datos antes de recortar nada.
+  List<Playlist> _known = const [];
+
+  /// Empieza una petición de la persona.
+  void beginRequest() {
+    _changesLeft = freeChanges;
+    _removals = 0;
+    _refused = false;
+    _tainted = false;
+  }
+
+  Future<bool> _confirm(AssistantConfirm what,
+      {String? subject, int? count}) async {
+    if (_refused) return false;
+    final ok = await host.confirm(what, subject: subject, count: count);
+    if (!ok) _refused = true;
+    return ok;
+  }
+
+  /// Un cambio suelto: gratis el primero de la petición, con pregunta los
+  /// demás. [change] null es quitar un título del historial.
+  Future<bool> _changeAllowed(AssistantChange? change, String subject,
+      {bool removal = false}) async {
+    final left = _changesLeft;
+    final free = (left == null || left > 0) &&
+        (!removal || _removals < looseRemovals) &&
+        !(change == AssistantChange.changeSetting && _tainted);
+    if (free) {
+      if (left != null) _changesLeft = left - 1;
+      if (removal) _removals++;
+      return true;
+    }
+    if (change == null) {
+      return _confirm(AssistantConfirm.clearHistoryPart,
+          subject: subject, count: 1);
+    }
+    if (_refused) return false;
+    final ok = await host.confirmChange(change, subject);
+    if (!ok) _refused = true;
+    return ok;
+  }
+
+  static const _reads = {
+    'search_catalog', 'list_filters', 'get_library', 'recommend', 'get_details',
+  };
+  static const _withSettings = {'list_settings', 'set_setting', 'protected_action'};
+
+  Future<bool> _asks(ParentalScope scope) async {
+    try {
+      return await ParentalService.instance.asksFor(scope);
+    } catch (_) {
+      return true; // ante la duda, se pide
+    }
+  }
+
+  /// Lo que el control parental exige antes de [name]: el PIN de Ajustes o de
+  /// Listas, y que el título de la referencia siga a la vista.
+  Future<ToolOutcome?> _gate(String name, Map<String, Object?> args) async {
+    final scope = _withSettings.contains(name)
+        ? ParentalScope.settings
+        : name == 'list_sources'
+            ? ParentalScope.sources
+            : null;
+    if (scope != null && await _asks(scope) && !await host.verifyPin()) {
+      return ToolOutcome.error('parental_lock');
+    }
+    final item = _itemOf(args);
+    if (item != null && item.categoryId != null) {
+      // El candado pudo cerrarse desde que se vio el título.
+      if ((await _excluded()).contains(item.categoryId)) {
+        return ToolOutcome.error('parental_lock');
+      }
+    }
+    return null;
+  }
 
   AssistantItem? item(String ref) => _refs[ref];
 
@@ -572,6 +683,10 @@ class AssistantToolbox {
           const {'hint': 'the user has no playlist yet; navigate to sources'});
     }
     try {
+      _known = await PlaylistService.getPlaylists();
+      final stop = await _gate(name, args);
+      if (stop != null) return stop;
+      if (_reads.contains(name)) _tainted = true;
       return await switch (name) {
         'search_catalog' => _search(args),
         'list_filters' => _filters(args),
@@ -1126,9 +1241,9 @@ class AssistantToolbox {
     final s = content.seriesStream;
     if (s != null) {
       out.addAll({
-        if ((s.plot ?? '').isNotEmpty) 'plot': _clip(s.plot!, 500),
-        if ((s.cast ?? '').isNotEmpty) 'cast': _clip(s.cast!, 200),
-        if ((s.director ?? '').isNotEmpty) 'director': _clip(s.director!, 80),
+        if ((s.plot ?? '').isNotEmpty) 'plot': _safe(s.plot!, 500),
+        if ((s.cast ?? '').isNotEmpty) 'cast': _safe(s.cast!, 200),
+        if ((s.director ?? '').isNotEmpty) 'director': _safe(s.director!, 80),
         if ((s.releaseDate ?? '').isNotEmpty) 'released': s.releaseDate,
       });
     }
@@ -1163,6 +1278,10 @@ class AssistantToolbox {
     if (minutes != null) out['minutes'] = minutes;
     return ToolOutcome(out, cards: [item]);
   }
+
+  /// Tapa antes de recortar: un secreto partido por el corte ya no se
+  /// reconocería después.
+  String _safe(String s, int max) => _clip(scrub(s, _known), max);
 
   static String _clip(String s, int max) =>
       s.length > max ? '${s.substring(0, max)}…' : s;
@@ -1249,6 +1368,18 @@ class AssistantToolbox {
     }
 
     final before = await favorites.isFavorite(content.id, content.contentType);
+    if (before == want) {
+      return ToolOutcome({'ok': true, 'title': item.title, 'unchanged': true});
+    }
+    if (
+        !await _changeAllowed(
+            want
+                ? AssistantChange.addFavorite
+                : AssistantChange.removeFavorite,
+            item.title,
+            removal: !want)) {
+      return _declined(item.title);
+    }
     await set(want);
     return ToolOutcome(
       {'ok': true, 'title': item.title, 'favorite': want},
@@ -1283,19 +1414,47 @@ class AssistantToolbox {
     }
 
     final before = item.watched;
+    // Desmarcar borra el avance: se guarda para poder devolverlo.
+    final kept = want
+        ? const <WatchHistory>[]
+        : [
+            for (final h in await WatchHistoryService().getAllWatchHistory())
+              if (h.playlistId == _playlist.id &&
+                  (series ? h.seriesId == item.id : h.streamId == item.id))
+                h,
+          ];
+    if (want == before && kept.isEmpty) {
+      return ToolOutcome({'ok': true, 'title': item.title, 'unchanged': true});
+    }
+    if (!await _changeAllowed(
+        want ? AssistantChange.markWatched : AssistantChange.markUnwatched,
+        item.title,
+        removal: kept.isNotEmpty)) {
+      return _declined(item.title);
+    }
     if (!await set(want)) {
       return ToolOutcome.error('episodes_unknown', const {
         'hint': 'open the series page once so its episodes load, then retry',
       });
     }
-    // Desmarcar borra el progreso que hubiera: eso no se puede devolver.
-    final undoable = want && !before && item.progress == null;
+    final undoable = want ? !before && item.progress == null : true;
     return ToolOutcome(
       {'ok': true, 'title': item.title, 'watched': want},
       done: AssistantDone(
         want ? AssistantDoneKind.markedWatched : AssistantDoneKind.markedUnwatched,
         subject: item.title,
-        undo: undoable ? () => set(false) : null,
+        undo: !undoable
+            ? null
+            : want
+                ? () => set(false)
+                : () async {
+                    if (before) await set(true);
+                    for (final h in kept) {
+                      await WatchHistoryService().saveWatchHistory(h);
+                    }
+                    item.watched = before;
+                    await host.historyChanged();
+                  },
       ),
     );
   }
@@ -1350,7 +1509,7 @@ class AssistantToolbox {
       return ToolOutcome({'ok': true, 'unchanged': true});
     }
     if (setting.sensitive) {
-      if (!await host.confirm(AssistantConfirm.parentalSetting,
+      if (!await _confirm(AssistantConfirm.parentalSetting,
           subject: setting.title)) {
         return _declined(setting.title);
       }
@@ -1360,17 +1519,24 @@ class AssistantToolbox {
                 subject: setting.title));
       }
     }
+    // Con texto del catálogo leído en la petición, siempre se pregunta: pudo
+    // traer la orden escondida.
+    if (!setting.sensitive &&
+        !await _changeAllowed(AssistantChange.changeSetting, setting.title)) {
+      return _declined(setting.title);
+    }
     final before = setting.value;
     if (!await host.applySetting(setting.id, value)) {
       return ToolOutcome.error('invalid_value', {'allowed': setting.toModel()});
     }
-    final label = setting.options[value] ?? '$value';
+    String shown(Object v) => v is bool ? '$v' : setting.options[v] ?? '$v';
     return ToolOutcome(
       {'ok': true, 'setting': setting.title, 'value': value},
       done: AssistantDone(
         AssistantDoneKind.settingChanged,
         subject: setting.title,
-        value: value is bool ? null : label,
+        value: shown(value),
+        before: shown(before),
         // Lo protegido no se deshace con un botón: pasaría sin PIN.
         undo: setting.sensitive
             ? null
@@ -1389,7 +1555,7 @@ class AssistantToolbox {
   // --- Navegación y listas ----------------------------------------------------
 
   Future<ToolOutcome> _navigate(Map<String, Object?> args) async {
-    final screen = AssistantScreen.parse(args['screen']);
+    final screen = AssistantPlace.parse(args['screen']);
     if (screen == null) return ToolOutcome.error('unknown_screen');
     return await host.navigate(screen)
         ? ToolOutcome({'ok': true},
@@ -1401,12 +1567,9 @@ class AssistantToolbox {
   /// Nombre de una lista, para el modelo. Quien no le puso nombre tiene el del
   /// servidor: ese no sale.
   static String sourceLabel(Playlist p, int index) {
-    final name = p.name.trim();
-    final looksLikeHost = name.isEmpty ||
-        name.contains('://') ||
-        RegExp(r'^[\w\-.]+\.[a-zA-Z]{2,}(?::\d+)?(?:/\S*)?$').hasMatch(name) ||
-        RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}').hasMatch(name);
-    return looksLikeHost ? 'List ${index + 1}' : name;
+    // El nombre es texto libre (a menudo el del proveedor o el de la
+    // persona): no viaja.
+    return 'List ${index + 1}';
   }
 
   Future<ToolOutcome> _sources() async {
@@ -1437,11 +1600,28 @@ class AssistantToolbox {
   Future<ToolOutcome> _clear(Map<String, Object?> args) async {
     final what = args['what'];
     final kind = AssistantKind.parse(args['type']);
+    // Un acotado mal escrito no puede acabar en «todo».
+    const known = {'what', 'ref', 'type', 'from_date', 'to_date'};
+    final history = what == 'history' || what == 'continue_watching';
+    final strange = [
+      for (final k in args.keys)
+        if (!known.contains(k) ||
+            (k != 'what' && k != 'type' && !history) ||
+            (k == 'type' && what == 'search_history'))
+          k,
+    ];
+    if (strange.isNotEmpty || (args['type'] != null && kind == null)) {
+      return ToolOutcome.error('invalid_arguments', {
+        if (strange.isNotEmpty) 'unknown': strange.take(5).join(','),
+        'hint': 'allowed: what, type (movie|series|live) and, for history, '
+            'ref, from_date, to_date. Nothing was deleted',
+      });
+    }
     switch (what) {
       case 'search_history':
         final n = (await RecentSearchesService.getAll()).length;
         if (n == 0) return ToolOutcome({'ok': true, 'deleted': 0});
-        if (!await host.confirm(AssistantConfirm.clearSearches, count: n)) {
+        if (!await _confirm(AssistantConfirm.clearSearches, count: n)) {
           return _declined(null);
         }
         await RecentSearchesService.clear();
@@ -1454,7 +1634,7 @@ class AssistantToolbox {
             if (kind == null || f.contentType == kind.type) f,
         ];
         if (mine.isEmpty) return ToolOutcome({'ok': true, 'deleted': 0});
-        if (!await host.confirm(AssistantConfirm.clearFavorites,
+        if (!await _confirm(AssistantConfirm.clearFavorites,
             count: mine.length)) {
           return _declined(null);
         }
@@ -1507,6 +1687,9 @@ class AssistantToolbox {
 
     if (item != null) {
       // Un título: se hace y se ofrece deshacer.
+      if (!await _changeAllowed(null, item.title, removal: true)) {
+        return _declined(item.title);
+      }
       for (final h in rows) {
         progressOnly
             ? await service.dropProgress(h)
@@ -1528,19 +1711,16 @@ class AssistantToolbox {
       );
     }
 
-    if (!await host.confirm(
+    if (!await _confirm(
         scoped
             ? AssistantConfirm.clearHistoryPart
             : AssistantConfirm.clearHistory,
         count: titles)) {
       return _declined(null);
     }
-    if (scoped) {
-      for (final h in rows) {
-        await service.deleteWatchHistory(h.playlistId, h.streamId);
-      }
-    } else {
-      await service.clearAllHistory();
+    // Solo lo contado: nunca la tabla entera, que lleva otras listas.
+    for (final h in rows) {
+      await service.deleteWatchHistory(h.playlistId, h.streamId);
     }
     await host.historyChanged();
     return ToolOutcome({'ok': true, 'deleted': titles},
@@ -1555,7 +1735,7 @@ class AssistantToolbox {
       _ => null,
     };
     if (confirm == null) return ToolOutcome.error('invalid_arguments');
-    if (!await host.confirm(confirm)) return _declined(null);
+    if (!await _confirm(confirm)) return _declined(null);
     await host.disconnect(account as String);
     return ToolOutcome({'ok': true},
         done: AssistantDone(AssistantDoneKind.accountDisconnected,
@@ -1568,7 +1748,7 @@ class AssistantToolbox {
     if (args['action'] != 'restore_backup' && args['action'] != 'change_pin') {
       return ToolOutcome.error('invalid_arguments');
     }
-    if (!await host.navigate(AssistantScreen.settings)) {
+    if (!await host.navigate(AssistantPlace.settings)) {
       return ToolOutcome.error('unavailable');
     }
     return ToolOutcome({
@@ -1585,15 +1765,68 @@ class AssistantToolbox {
   /// lista. Es la última red: las herramientas ya no los ponen.
   static String scrub(String text, Iterable<Playlist> playlists) {
     var out = text.replaceAll(_url, '[…]');
-    for (final p in playlists) {
-      final host = Uri.tryParse(p.url ?? '')?.host ?? '';
-      for (final secret in [p.username, p.password, host]) {
-        if (secret != null && secret.length >= 4) {
-          out = out.replaceAll(secret, '[…]');
-        }
+    final secrets = secretsOf(playlists).toList()
+      // Primero los largos: uno corto dentro de otro dejaría el resto.
+      ..sort((a, b) => b.length.compareTo(a.length));
+    for (final secret in secrets) {
+      // Tal cual y como queda dentro de un JSON (comillas y barras escapadas).
+      final inJson = jsonEncode(secret);
+      for (final form in {secret, inJson.substring(1, inJson.length - 1)}) {
+        out = out.replaceAll(
+            RegExp(RegExp.escape(form), caseSensitive: false), '[…]');
       }
     }
     return out;
+  }
+
+  static final _secretParam =
+      RegExp(r'user|login|pass|pwd|token|key|auth|secret|mac', caseSensitive: false);
+
+  /// Lo que identifica una cuenta: usuario, contraseña y servidor, también
+  /// cuando van dentro de la dirección (listas M3U).
+  static Set<String> secretsOf(Iterable<Playlist> playlists) {
+    final out = <String>{};
+    void add(String? s) {
+      final t = s?.trim() ?? '';
+      if (t.length >= 4) out.add(t);
+    }
+
+    for (final p in playlists) {
+      add(p.username);
+      add(p.password);
+      final uri = Uri.tryParse(p.url ?? '');
+      if (uri == null) continue;
+      add(uri.host);
+      try {
+        for (final part in uri.userInfo.split(':')) {
+          add(Uri.decodeComponent(part));
+        }
+        uri.queryParameters.forEach((k, v) {
+          if (_secretParam.hasMatch(k)) add(v);
+        });
+      } catch (_) {
+        // Dirección mal escrita: quedan usuario, contraseña y servidor.
+      }
+    }
+    return out;
+  }
+
+  /// Los textos de [value] sin datos de acceso, conservando la forma.
+  static Object? scrubDeep(Object? value, Iterable<Playlist> playlists) =>
+      switch (value) {
+        final String s => scrub(s, playlists),
+        final Map<Object?, Object?> m => {
+            for (final e in m.entries) '${e.key}': scrubDeep(e.value, playlists),
+          },
+        final Iterable<Object?> l => [for (final v in l) scrubDeep(v, playlists)],
+        _ => value,
+      };
+
+  /// Lo que recibe el modelo de una orden: primero se tapa, luego se acota.
+  static String forModel(
+      Map<String, Object?> result, Iterable<Playlist> playlists) {
+    final clean = scrubDeep(result, playlists) as Map<Object?, Object?>;
+    return scrub(encode(clean.cast<String, Object?>()), playlists);
   }
 
   /// El resultado como texto para el modelo, acotado.

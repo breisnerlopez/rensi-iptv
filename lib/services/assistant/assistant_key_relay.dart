@@ -121,8 +121,8 @@ class AssistantKeyRelay {
         now().add(lifetime),
         now,
       );
-      server.lanOnly
-          .listen((r) => unawaited(relay._serve(r)), onError: (Object _) {});
+      void serve(HttpRequest r) => unawaited(relay._serve(r));
+      server.lanOnly.listen(serve, onError: (Object _) {});
       return relay;
     } catch (_) {
       return null;

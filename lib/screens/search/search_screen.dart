@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/services/live/live_zap_queue.dart';
@@ -907,6 +909,9 @@ class _SearchScreenState extends State<SearchScreen>
                   voiceBusy: _voiceHeld,
                   onSystemKeyboard: _editWithSystemKeyboard,
                   onResults: _enterResults,
+                  onAssistant: AssistantSettings.instance.enabled.value
+                      ? () => openAssistant(context, request: _model.query)
+                      : null,
                   editor: _editing ? _tvEditor(context) : null,
                 ),
               ),

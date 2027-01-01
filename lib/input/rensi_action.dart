@@ -84,6 +84,7 @@ enum RensiAction {
   goSettings(ActionGroup.goTo, _all),
   goSearch(ActionGroup.goTo, _all),
   voiceSearch(ActionGroup.goTo, _all),
+  goAssistant(ActionGroup.goTo, _all),
   resumeLast(ActionGroup.goTo, _all),
   lastLiveChannel(ActionGroup.goTo, _all),
 
