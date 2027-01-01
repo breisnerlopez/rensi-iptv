@@ -61,7 +61,8 @@ rules_version = '2';
 // leer o escribir cada documento y CUÁNTO, nunca qué hay dentro.
 //
 // Límites: 8 miembros por grupo, un grupo creado por identidad, 200 kB por
-// documento de miembro, invitaciones de 7 días como mucho.
+// documento, una escritura por minuto en cada documento, invitaciones de
+// 7 días como mucho.
 service cloud.firestore {
   match /databases/{db}/documents {
 
@@ -77,19 +78,33 @@ service cloud.firestore {
       return signedIn() && get(groupDoc(g)).data.owner == me();
     }
     // El contador de miembros del grupo sube o baja justo uno en esta misma
-    // escritura: así nadie entra ni sale sin que conste.
+    // escritura, y su número de cambios avanza: así nadie entra ni sale sin
+    // que conste.
     function countMoves(g, step) {
-      return getAfter(groupDoc(g)).data.n == get(groupDoc(g)).data.n + step;
+      return getAfter(groupDoc(g)).data.n == get(groupDoc(g)).data.n + step
+        && getAfter(groupDoc(g)).data.gen == get(groupDoc(g)).data.gen + 1;
     }
-    function validBlob(d) {
+    function validHead(d) {
       return d.keys().hasOnly(['blob', 'at', 'inv', 'v'])
-        && d.blob is bytes && d.blob.size() <= 200000
+        && d.blob is bytes && d.blob.size() <= 4096
         && d.at == request.time
         && d.inv is string && d.inv.size() <= 64
         && d.v is int;
     }
+    function validPart(d) {
+      return d.keys().hasOnly(['blob', 'at', 'v'])
+        && d.blob is bytes && d.blob.size() <= 200000
+        && d.at == request.time
+        && d.v is int;
+    }
+    // No más de una escritura por minuto en el mismo documento.
+    function notTooSoon() {
+      return request.time >= resource.data.at + duration.value(1, 'm');
+    }
+    // Las dos partes de cada miembro: avances (.p) y lista (.l).
+    function isMyPart(d) { return d == me() + '.p' || d == me() + '.l'; }
 
-    // Qué grupo creó cada identidad: una sola vez a la vez.
+    // Qué grupo creó cada identidad: uno a la vez.
     match /owners/{u} {
       allow get: if signedIn() && u == me();
       allow create: if signedIn() && u == me()
@@ -123,18 +138,20 @@ service cloud.firestore {
       // quien lo lee ya conoce el grupo. Nunca se listan.
       allow get: if signedIn();
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['owner', 'meta', 'n', 'created'])
+        && request.resource.data.keys().hasOnly(['owner', 'meta', 'n', 'gen', 'created'])
         && request.resource.data.owner == me()
         && request.resource.data.n == 1
+        && request.resource.data.gen == 1
         && request.resource.data.meta is bytes
         && request.resource.data.meta.size() <= 2048
         && request.resource.data.created == request.time
         && getAfter(ownerDoc(me())).data.g == g
         && existsAfter(memberDoc(g, me()));
-      // Lo único que cambia es el contador de miembros.
+      // Lo único que cambia es el contador de miembros y su número de cambios.
       allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'gen'])
         && request.resource.data.n is int
+        && request.resource.data.gen == resource.data.gen + 1
         && (
           // Entro: no estaba y quedo dentro. Máximo 8.
           (request.resource.data.n == resource.data.n + 1
@@ -145,18 +162,22 @@ service cloud.firestore {
           || (request.resource.data.n == resource.data.n - 1
             && exists(memberDoc(g, me()))
             && !existsAfter(memberDoc(g, me())))
-          // Quien creó el grupo expulsa a alguien.
+          // Quien creó el grupo quita a alguien.
           || (resource.data.owner == me()
             && request.resource.data.n == resource.data.n - 1
             && request.resource.data.n >= 1)
         );
       allow delete: if signedIn() && resource.data.owner == me();
 
-      // Un documento por miembro. Solo lo escribe su dueño.
-      match /members/{u} {
+      // Los documentos de cada miembro: {uid} es su cabecera (existe mientras
+      // es miembro), {uid}.p sus avances y {uid}.l su lista. Solo los escribe
+      // su dueño; los leen los miembros.
+      match /members/{d} {
         allow read: if isMember(g);
-        allow create: if signedIn() && u == me()
-          && validBlob(request.resource.data)
+
+        // Cabecera.
+        allow create: if signedIn() && d == me()
+          && validHead(request.resource.data)
           && (
             // Quien crea el grupo entra con él.
             (!exists(groupDoc(g)) && getAfter(groupDoc(g)).data.owner == me())
@@ -166,19 +187,33 @@ service cloud.firestore {
               && !exists(/databases/$(db)/documents/groups/$(g)/banned/$(me()))
               && countMoves(g, 1))
           );
-        allow update: if signedIn() && u == me()
-          && validBlob(request.resource.data)
-          && request.resource.data.inv == resource.data.inv;
+        allow update: if signedIn() && d == me()
+          && validHead(request.resource.data)
+          && request.resource.data.inv == resource.data.inv
+          && notTooSoon();
+
+        // Avances y lista: solo mientras soy miembro.
+        allow create: if signedIn() && isMyPart(d) && isMember(g)
+          && validPart(request.resource.data);
+        allow update: if signedIn() && isMyPart(d) && isMember(g)
+          && validPart(request.resource.data)
+          && notTooSoon();
+
         allow delete: if signedIn() && (
+          // Mis partes, cuando quiera.
+          isMyPart(d)
           // El grupo ya se borró: cada cual retira lo que quede.
-          (!exists(groupDoc(g)) && (u == me() || exists(memberDoc(g, me()))))
-          // Salgo yo, o me expulsa quien creó el grupo.
-          || ((u == me() || get(groupDoc(g)).data.owner == me())
+          || (!exists(groupDoc(g)) && (d == me() || exists(memberDoc(g, me()))))
+          // Las partes de otro: solo quien creó el grupo.
+          || (d != me() && d.matches('.*[.][pl]') && get(groupDoc(g)).data.owner == me())
+          // Una cabecera: salgo yo, o me quita quien creó el grupo; y consta.
+          || (!d.matches('.*[.][pl]')
+            && (d == me() || get(groupDoc(g)).data.owner == me())
             && countMoves(g, -1))
         );
       }
 
-      // Expulsados: no vuelven a entrar con esa identidad.
+      // Quitados: no vuelven a entrar con esa identidad.
       match /banned/{u} {
         allow read, delete: if isOwner(g);
         allow create: if isOwner(g)
