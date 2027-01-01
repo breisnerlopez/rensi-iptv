@@ -150,5 +150,22 @@
   "drv_need_all_title": "لعرض المجلدات كاملة، يحتاج Rensi إلى قراءة Drive",
   "drv_need_all_body": "بالإذن الحالي لا يرى Rensi إلا الملفات التي حددتها واحدًا واحدًا، ولا يرى ما بداخل المجلد. اسمح له بقراءة Drive بالكامل وسيعرض مجلداتك مع مجلداتها الفرعية. لا يغيّر Rensi ملفاتك ولا يحذفها أبدًا.",
   "drv_library_step_accept_all": "اضغط «السماح بقراءة Drive بالكامل» ثم وافق.",
-  "drv_loose_videos": "مقاطع فيديو منفردة مختارة في Google ({n})"
+  "drv_loose_videos": "مقاطع فيديو منفردة مختارة في Google ({n})",
+  "drv_pair_title": "ربط Google Drive",
+  "drv_pair_step_scan": "امسح الرمز بكاميرا هاتفك.",
+  "drv_pair_step_accept": "اضغط «ربط التلفاز» ووافق بحسابك في Google.",
+  "drv_pair_step_pick": "اضغط «اختيار مقاطعي» وحدّد ما تريد مشاهدته هنا.",
+  "drv_pair_code_note": "لا حاجة لكتابة شيء. إذا طلب Google رمزًا فهو هذا:",
+  "drv_pair_linked": "تم ربط التلفاز",
+  "drv_pair_linked_phone": "تم ربط الحساب",
+  "drv_pair_count": "المقاطع التي عُثر عليها: {n}",
+  "drv_pair_none": "لم تختر أي مقطع بعد.",
+  "drv_pair_pick_hint": "على هاتفك اضغط «اختيار مقاطعي». افتح مجلداتك وحدّد المقاطع: لا يسمح Google بمشاركة مجلد كامل بهذه الطريقة.",
+  "drv_pair_same_account": "لا تظهر؟ اختر من الهاتف بحساب Google نفسه.",
+  "drv_pair_done": "تم",
+  "drv_pair_other_ways": "طرق أخرى للربط",
+  "drv_pair_open_phone": "فتح على هذا الهاتف",
+  "drv_pair_other_account": "ربط حساب آخر",
+  "drv_pair_qr_more": "رمز QR لاختيار مقاطع أخرى على الهاتف",
+  "drv_pair_phone_intro": "ستُفتح صفحة في المتصفح. اضغط «ربط التلفاز» ووافق في Google ثم اختر مقاطعك."
 }

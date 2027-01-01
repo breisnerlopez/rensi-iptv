@@ -24,6 +24,19 @@ class DriveDeviceCode {
   final String verificationUrl;
   final DateTime expiresAt;
   final Duration interval;
+
+  /// La dirección de Google con el código ya puesto, para un QR o un enlace:
+  /// la persona no lo teclea. Google lo rellena aunque no lo documenta (ver
+  /// `docs/dev/drive-sin-pegar.md`); el código se enseña siempre por si deja
+  /// de hacerlo.
+  String get verificationUrlComplete {
+    final uri = Uri.tryParse(verificationUrl);
+    if (uri == null || !uri.hasScheme) return verificationUrl;
+    return uri.replace(queryParameters: {
+      ...uri.queryParameters,
+      'user_code': userCode,
+    }).toString();
+  }
 }
 
 /// Petición de consentimiento en el navegador (código + PKCE).
@@ -200,7 +213,7 @@ class DriveAuth {
   }
 
   Future<DriveTokens> _refresh(DriveGrant grant, DriveTokens t) async {
-    final c = _clientOf(grant);
+    final c = t.viaDevice ? config.tvClient : _clientOf(grant);
     if (!c.isConfigured) throw const DriveException(DriveError.notConfigured);
     final (status, body) = await _post(config.tokenUri, {
       'client_id': c.id,
@@ -274,10 +287,16 @@ class DriveAuth {
   }
 
   /// Sondea hasta que el usuario acepta. Un corte de red no aborta: se sigue
-  /// intentando mientras el código sea válido.
+  /// intentando mientras el código sea válido. Cada `slow_down` de Google
+  /// alarga 5 s la espera entre sondeos, como pide el protocolo.
+  ///
+  /// Con [grant] `library` el permiso es el de los vídeos: mismo cliente de TV
+  /// y mismo alcance `drive.file`, que alcanza a lo que la persona elige en el
+  /// selector de Google de la página.
   Future<DriveTokens> waitForDevice(
     DriveDeviceCode code, {
     DriveCancelToken? cancel,
+    DriveGrant grant = DriveGrant.backup,
   }) async {
     var interval = code.interval;
     while (true) {
@@ -308,11 +327,13 @@ class DriveAuth {
         throw const DriveException(DriveError.cancelled);
       }
       if (status == 200) {
-        final t = _parseTokens(body, fallbackScope: DriveScopes.file);
-        if (!t.canWriteBackups) {
+        final t = _parseTokens(body, fallbackScope: DriveScopes.file)
+            .copyWith(viaDevice: true);
+        // El consentimiento es por casillas: se puede aceptar sin dar Drive.
+        if (!t.scopes.contains(DriveScopes.file)) {
           throw const DriveException(DriveError.missingScope);
         }
-        await save(DriveGrant.backup, t);
+        await save(grant, t);
         return t;
       }
       switch (body['error']) {
@@ -462,6 +483,7 @@ class DriveAuth {
           ? scope.split(' ').where((s) => s.isNotEmpty).toSet()
           : previous?.scopes ?? {if (fallbackScope != null) fallbackScope},
       account: previous?.account ?? '',
+      viaDevice: previous?.viaDevice ?? false,
     );
   }
 

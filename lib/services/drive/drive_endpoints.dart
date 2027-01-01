@@ -40,6 +40,7 @@ class DriveConfig {
     this.oauthBase = _oauth,
     this.consentUrl = _consent,
     this.apiKey = '',
+    this.linkPage = '',
   });
 
   static const _google = 'https://www.googleapis.com';
@@ -61,6 +62,7 @@ class DriveConfig {
       secret: String.fromEnvironment('GOOGLE_OAUTH_DESKTOP_CLIENT_SECRET'),
     ),
     apiKey: String.fromEnvironment('GOOGLE_API_KEY'),
+    linkPage: String.fromEnvironment('DRIVE_LINK_PAGE_URL'),
   );
 
   /// En la app QA, `qa_base_drive` / `qa_base_google_oauth` cambian las
@@ -89,6 +91,7 @@ class DriveConfig {
       oauthBase: o,
       consentUrl: '$o/o/oauth2/v2/auth',
       apiKey: 'qa',
+      linkPage: linkPage,
     );
   }
 
@@ -109,10 +112,42 @@ class DriveConfig {
         oauthBase: oauthBase,
         consentUrl: consentUrl,
         apiKey: apiKey,
+        linkPage: linkPage,
       );
 
+  /// Página pública (HTTPS) donde se eligen los vídeos con el selector de
+  /// Google. No lleva nada secreto; vacía → no se ofrece vincular con código.
+  /// Ver `docs/dev/drive-sin-pegar.md`.
+  final String linkPage;
+
+  /// La dirección de [linkPage] si es utilizable: HTTPS y sin parámetros.
+  Uri? get linkPageUri {
+    final uri = Uri.tryParse(linkPage.trim());
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return null;
+    if (uri.hasQuery || uri.hasFragment || uri.userInfo.isNotEmpty) return null;
+    return uri;
+  }
+
+  /// Vincular los vídeos con código y QR, sin pegar nada: hace falta el
+  /// cliente de TV (flujo de dispositivo) y la página del selector.
+  bool get pairAvailable => tvClient.isConfigured && linkPageUri != null;
+
+  /// Lo que lleva el QR: la página con el código de usuario en el fragmento,
+  /// que no llega al servidor. Nunca el código de dispositivo ni un token.
+  /// Sin [userCode] la página solo ofrece elegir más vídeos.
+  Uri? pairUrl({String? userCode, String language = ''}) {
+    final page = linkPageUri;
+    if (page == null) return null;
+    final parts = [
+      if (userCode != null && userCode.isNotEmpty)
+        'c=${Uri.encodeQueryComponent(userCode)}',
+      if (RegExp(r'^[a-z]{2}$').hasMatch(language)) 'l=$language',
+    ];
+    return parts.isEmpty ? page : page.replace(fragment: parts.join('&'));
+  }
+
   bool get backupAvailable => tvClient.isConfigured;
-  bool get libraryAvailable => desktopClient.isConfigured;
+  bool get libraryAvailable => desktopClient.isConfigured || pairAvailable;
   bool get linksAvailable => apiKey.isNotEmpty;
   bool get isConfigured => backupAvailable || libraryAvailable;
 

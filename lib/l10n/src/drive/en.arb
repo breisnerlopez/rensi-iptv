@@ -323,5 +323,29 @@
         "type": "int"
       }
     }
-  }
+  },
+  "drv_pair_title": "Link Google Drive",
+  "drv_pair_step_scan": "Scan the code with your phone camera.",
+  "drv_pair_step_accept": "Tap “Connect the TV” and accept with your Google account.",
+  "drv_pair_step_pick": "Tap “Choose my videos” and tick the ones you want to watch here.",
+  "drv_pair_code_note": "There is nothing to type. If Google asks for a code, it is this one:",
+  "drv_pair_linked": "TV linked",
+  "drv_pair_linked_phone": "Account linked",
+  "drv_pair_count": "Videos found: {n}",
+  "@drv_pair_count": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "drv_pair_none": "You have not chosen any videos yet.",
+  "drv_pair_pick_hint": "On your phone, tap “Choose my videos”. Open your folders and tick the videos: Google does not allow sharing a whole folder this way.",
+  "drv_pair_same_account": "Not showing up? Choose on your phone with the same Google account.",
+  "drv_pair_done": "Done",
+  "drv_pair_other_ways": "Other ways to connect",
+  "drv_pair_open_phone": "Open on this phone",
+  "drv_pair_other_account": "Link another account",
+  "drv_pair_qr_more": "QR code to choose more videos on your phone",
+  "drv_pair_phone_intro": "A page will open in the browser. Tap “Connect the TV”, accept in Google and then choose your videos."
 }

@@ -150,5 +150,22 @@
   "drv_need_all_title": "Pour afficher des dossiers entiers, Rensi doit lire votre Drive",
   "drv_need_all_body": "Avec l’autorisation actuelle, Rensi ne voit que les fichiers cochés un par un, pas le contenu d’un dossier. Laissez-la lire tout votre Drive et elle affichera vos dossiers avec leurs sous-dossiers. Rensi ne modifie ni ne supprime jamais vos fichiers.",
   "drv_library_step_accept_all": "Touchez « Laisser Rensi lire tout mon Drive » et acceptez.",
-  "drv_loose_videos": "Vidéos isolées choisies dans Google ({n})"
+  "drv_loose_videos": "Vidéos isolées choisies dans Google ({n})",
+  "drv_pair_title": "Associer Google Drive",
+  "drv_pair_step_scan": "Scannez le code avec l’appareil photo de votre téléphone.",
+  "drv_pair_step_accept": "Touchez « Connecter la télé » et acceptez avec votre compte Google.",
+  "drv_pair_step_pick": "Touchez « Choisir mes vidéos » et cochez celles que vous voulez voir ici.",
+  "drv_pair_code_note": "Rien à saisir. Si Google demande un code, c’est celui-ci :",
+  "drv_pair_linked": "Télé associée",
+  "drv_pair_linked_phone": "Compte associé",
+  "drv_pair_count": "Vidéos trouvées : {n}",
+  "drv_pair_none": "Vous n’avez encore choisi aucune vidéo.",
+  "drv_pair_pick_hint": "Sur votre téléphone, touchez « Choisir mes vidéos ». Ouvrez vos dossiers et cochez les vidéos : Google ne permet pas de partager un dossier entier de cette façon.",
+  "drv_pair_same_account": "Rien n’apparaît ? Choisissez sur le téléphone avec le même compte Google.",
+  "drv_pair_done": "Terminé",
+  "drv_pair_other_ways": "Autres façons de se connecter",
+  "drv_pair_open_phone": "Ouvrir sur ce téléphone",
+  "drv_pair_other_account": "Associer un autre compte",
+  "drv_pair_qr_more": "Code QR pour choisir d’autres vidéos sur le téléphone",
+  "drv_pair_phone_intro": "Une page va s’ouvrir dans le navigateur. Touchez « Connecter la télé », acceptez dans Google, puis choisissez vos vidéos."
 }

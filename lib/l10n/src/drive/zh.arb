@@ -150,5 +150,22 @@
   "drv_need_all_title": "要显示整个文件夹，Rensi 需要读取您的云端硬盘",
   "drv_need_all_body": "使用当前权限，Rensi 只能看到您逐个勾选的文件，看不到文件夹里的内容。允许读取整个云端硬盘后，Rensi 会显示您的文件夹及其子文件夹。Rensi 绝不会更改或删除您的文件。",
   "drv_library_step_accept_all": "点按“允许读取我的整个云端硬盘”，然后接受。",
-  "drv_loose_videos": "在 Google 中单独选择的视频（{n}）"
+  "drv_loose_videos": "在 Google 中单独选择的视频（{n}）",
+  "drv_pair_title": "关联 Google 云端硬盘",
+  "drv_pair_step_scan": "用手机相机扫描二维码。",
+  "drv_pair_step_accept": "点按“连接电视”，并用您的 Google 账号同意。",
+  "drv_pair_step_pick": "点按“选择我的视频”，勾选要在这里观看的视频。",
+  "drv_pair_code_note": "无需输入任何内容。如果 Google 要求输入代码，就是这个：",
+  "drv_pair_linked": "电视已关联",
+  "drv_pair_linked_phone": "账号已关联",
+  "drv_pair_count": "找到的视频：{n}",
+  "drv_pair_none": "您还没有选择任何视频。",
+  "drv_pair_pick_hint": "在手机上点按“选择我的视频”。进入文件夹并勾选视频：Google 不允许用这种方式共享整个文件夹。",
+  "drv_pair_same_account": "没有出现？请在手机上用同一个 Google 账号选择。",
+  "drv_pair_done": "完成",
+  "drv_pair_other_ways": "其他连接方式",
+  "drv_pair_open_phone": "在此手机上打开",
+  "drv_pair_other_account": "关联其他账号",
+  "drv_pair_qr_more": "用于在手机上选择更多视频的二维码",
+  "drv_pair_phone_intro": "浏览器中将打开一个页面。点按“连接电视”，在 Google 中同意，然后选择您的视频。"
 }

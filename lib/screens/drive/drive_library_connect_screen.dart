@@ -5,6 +5,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/drive/drive_link_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_pair_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
@@ -52,6 +53,27 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    if (_pairs) return;
+    if (ResponsiveHelper.isTenFoot(context)) unawaited(_startServer());
+  }
+
+  /// El usuario pidió el camino anterior desde la pantalla del código.
+  bool _oldWay = false;
+
+  bool get _hasOldWay => widget.service.config.desktopClient.isConfigured;
+
+  /// Código corto y QR, sin pegar nada: en la TV siempre que se pueda, y en el
+  /// móvil solo si no hay otro camino (allí el navegador ya vuelve solo). Leer
+  /// el Drive entero ([DriveLibraryConnectScreen.fullOnly]) no cabe en el
+  /// código de dispositivo: sigue por el camino anterior.
+  bool get _pairs {
+    if (_oldWay || widget.fullOnly) return false;
+    if (!widget.service.config.pairAvailable) return false;
+    return ResponsiveHelper.isTenFoot(context) || !_hasOldWay;
+  }
+
+  void _useOldWay() {
+    setState(() => _oldWay = true);
     if (ResponsiveHelper.isTenFoot(context)) unawaited(_startServer());
   }
 
@@ -132,6 +154,13 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
     final l = context.loc;
     final tv = ResponsiveHelper.isTenFoot(context);
     final error = _error, server = _server;
+    if (_pairs) {
+      return DrivePairScreen(
+        service: widget.service,
+        openBrowser: widget.openBrowser,
+        onOtherWays: _hasOldWay ? _useOldWay : null,
+      );
+    }
     return DrivePage(
       title: l.drv_library_connect_title,
       child: error != null

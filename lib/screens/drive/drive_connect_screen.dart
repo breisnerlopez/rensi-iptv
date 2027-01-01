@@ -68,7 +68,7 @@ class _DriveConnectScreenState extends State<DriveConnectScreen> {
 
   Future<void> _openBrowser(DriveDeviceCode code) async {
     await Clipboard.setData(ClipboardData(text: code.userCode));
-    final uri = Uri.tryParse(code.verificationUrl);
+    final uri = Uri.tryParse(code.verificationUrlComplete);
     if (uri != null) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
@@ -155,7 +155,8 @@ class _DriveConnectScreenState extends State<DriveConnectScreen> {
         Expanded(child: SingleChildScrollView(child: steps)),
         const SizedBox(width: RensiSpace.s7),
         DriveQr(
-          data: code.verificationUrl,
+          // Con el código puesto: en el teléfono no hay que teclearlo.
+          data: code.verificationUrlComplete,
           label: l.drv_qr_label,
           size: 240,
         ),

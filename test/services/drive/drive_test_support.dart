@@ -43,6 +43,18 @@ const fakeConfig = DriveConfig(
   apiKey: 'qa',
 );
 
+/// Con la página del selector: se ofrece vincular con código y QR.
+const pairPage = 'https://rensi.example/vincular/';
+const pairConfig = DriveConfig(
+  tvClient: DriveOAuthClient(id: 'tv', secret: 's'),
+  desktopClient: DriveOAuthClient(id: 'desk', secret: 's'),
+  apiBase: 'http://fake',
+  oauthBase: 'http://fake',
+  consentUrl: 'http://fake/o/oauth2/v2/auth',
+  apiKey: 'qa',
+  linkPage: pairPage,
+);
+
 DriveAuth fakeAuth(
   FakeGoogleDrive drive, {
   http.Client? client,

@@ -20,7 +20,12 @@ class DriveTokens {
     required this.expiresAt,
     required this.scopes,
     this.account = '',
+    this.viaDevice = false,
   });
+
+  /// Nació del flujo de dispositivo: se renueva con el cliente de TV, sea cual
+  /// sea el permiso (el de vídeos, si no, se renueva con el de escritorio).
+  final bool viaDevice;
 
   final String accessToken;
   final String refreshToken;
@@ -45,8 +50,10 @@ class DriveTokens {
     DateTime? expiresAt,
     Set<String>? scopes,
     String? account,
+    bool? viaDevice,
   }) =>
       DriveTokens(
+        viaDevice: viaDevice ?? this.viaDevice,
         accessToken: accessToken ?? this.accessToken,
         refreshToken: refreshToken ?? this.refreshToken,
         expiresAt: expiresAt ?? this.expiresAt,
@@ -60,6 +67,7 @@ class DriveTokens {
         'expires': expiresAt.toUtc().toIso8601String(),
         'scopes': scopes.toList(),
         'account': account,
+        if (viaDevice) 'device': true,
       };
 
   static DriveTokens? tryParse(Object? json) {
@@ -74,6 +82,7 @@ class DriveTokens {
           DateTime.fromMillisecondsSinceEpoch(0),
       scopes: scopes is List ? scopes.whereType<String>().toSet() : const {},
       account: json['account'] is String ? json['account'] as String : '',
+      viaDevice: json['device'] == true,
     );
   }
 }

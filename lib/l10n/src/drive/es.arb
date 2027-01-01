@@ -150,5 +150,22 @@
   "drv_need_all_title": "Para ver carpetas enteras, Rensi necesita leer tu Drive",
   "drv_need_all_body": "Con el permiso actual Rensi solo ve los archivos que marcaste uno a uno, no lo que hay dentro de una carpeta. Dale lectura de todo tu Drive y verá tus carpetas con sus subcarpetas. Rensi nunca cambia ni borra tus archivos.",
   "drv_library_step_accept_all": "Pulsa «Dar lectura de todo mi Drive» y acepta.",
-  "drv_loose_videos": "Vídeos sueltos elegidos en Google ({n})"
+  "drv_loose_videos": "Vídeos sueltos elegidos en Google ({n})",
+  "drv_pair_title": "Vincular Google Drive",
+  "drv_pair_step_scan": "Escanea el código con la cámara de tu teléfono.",
+  "drv_pair_step_accept": "Toca «Conectar la tele» y acepta con tu cuenta de Google.",
+  "drv_pair_step_pick": "Toca «Elegir mis vídeos» y marca los que quieras ver aquí.",
+  "drv_pair_code_note": "No hace falta escribir nada. Si Google te pide un código, es este:",
+  "drv_pair_linked": "Tele vinculada",
+  "drv_pair_linked_phone": "Cuenta vinculada",
+  "drv_pair_count": "Vídeos encontrados: {n}",
+  "drv_pair_none": "Aún no has elegido ningún vídeo.",
+  "drv_pair_pick_hint": "En tu teléfono, toca «Elegir mis vídeos». Entra en tus carpetas y marca los vídeos: Google no deja compartir una carpeta entera de esta forma.",
+  "drv_pair_same_account": "¿No aparecen? Elige en el teléfono con la misma cuenta de Google.",
+  "drv_pair_done": "Listo",
+  "drv_pair_other_ways": "Otras formas de conectar",
+  "drv_pair_open_phone": "Abrir en este teléfono",
+  "drv_pair_other_account": "Vincular otra cuenta",
+  "drv_pair_qr_more": "Código QR para elegir más vídeos en el teléfono",
+  "drv_pair_phone_intro": "Se abrirá una página en el navegador. Toca «Conectar la tele», acepta en Google y después elige tus vídeos."
 }

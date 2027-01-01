@@ -146,6 +146,41 @@ class FakeGoogleDrive {
       FakeFile(id: id, name: name, mimeType: folderMime, parents: [parent]));
 
   void approveDevices() => _devices.updateAll((_, __) => 'ok');
+
+  /// El código de dispositivo caduca sin que nadie lo acepte.
+  void expireDevices() => _devices.updateAll((_, __) => 'expired');
+
+  /// Los próximos sondeos reciben `slow_down`: se está preguntando muy deprisa.
+  int slowDowns = 0;
+
+  /// Sondeos del código de dispositivo recibidos, con su hora.
+  final devicePolls = <DateTime>[];
+
+  /// El último código de usuario emitido.
+  String lastUserCode = '';
+
+  /// La persona acepta sin marcar la casilla de Drive.
+  bool deviceWithoutDrive = false;
+
+  /// Lo que hace la página `vincular/` con el selector de Google (cliente web
+  /// del MISMO proyecto): lo marcado queda concedido a la app, y por tanto lo
+  /// ve también el permiso `drive.file` de la TV. Una carpeta se concede sin
+  /// su contenido. Devuelve lo que el selector entrega a la página.
+  List<Map<String, dynamic>> webPick(Iterable<String> ids) {
+    final out = <Map<String, dynamic>>[];
+    for (final id in ids) {
+      final f = files[id];
+      if (f == null) continue;
+      picked.add(id);
+      out.add({
+        'id': f.id,
+        'name': f.name,
+        'mimeType': f.mimeType,
+        'type': f.mimeType == folderMime ? 'folder' : 'video',
+      });
+    }
+    return out;
+  }
   void denyDevices() => _devices.updateAll((_, __) => 'denied');
   void expireAccess() => _access.clear();
   void revokeAll() {
@@ -305,7 +340,7 @@ class FakeGoogleDrive {
       _polls = 0;
       return FakeResponse.json(200, {
         'device_code': code,
-        'user_code': 'ABCD-EFG$_seq',
+        'user_code': lastUserCode = 'ABCD-EFG$_seq',
         'expires_in': 1800,
         'interval': 1,
         'verification_url': 'https://www.google.com/device',
@@ -340,12 +375,20 @@ class FakeGoogleDrive {
         if ((form['client_secret'] ?? '').isEmpty) {
           return error(400, 'invalid_request');
         }
+        devicePolls.add(now());
+        if (slowDowns > 0) {
+          slowDowns--;
+          return error(403, 'slow_down');
+        }
         final auto = autoApproveAfter;
         if (auto != null && ++_polls >= auto) approveDevices();
         switch (_devices[form['device_code']]) {
           case 'ok':
             _devices.remove(form['device_code']);
-            return FakeResponse.json(200, _issue({_file}));
+            return FakeResponse.json(
+                200, _issue(deviceWithoutDrive ? <String>{} : {_file}));
+          case 'expired':
+            return error(400, 'expired_token');
           case 'pending':
             return error(428, 'authorization_pending');
           case 'denied':
@@ -498,6 +541,16 @@ class FakeGoogleDrive {
     r.headers.forEach((k, v) => headers[k] = v.join(','));
     if (r.uri.path == '/fake/approve') approveDevices();
     if (r.uri.path == '/fake/expire') expireAccess();
+    if (r.uri.path == '/fake/deny') denyDevices();
+    if (r.uri.path == '/fake/expire-device') expireDevices();
+    if (r.uri.path == '/fake/web-pick') {
+      // `/fake/web-pick?name=a.mkv`: lo marcado en la página del selector.
+      final names = r.uri.queryParametersAll['name'] ?? const [];
+      r.response.write(jsonEncode(webPick([
+        for (final f in files.values)
+          if (names.contains(f.name)) f.id,
+      ])));
+    }
     if (r.uri.path == '/fake/pick') {
       // `/fake/pick?name=a.mkv&name=Carpeta`: lo que «marcará» la persona en el
       // selector de Google la próxima vez que acepte.

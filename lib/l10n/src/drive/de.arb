@@ -150,5 +150,22 @@
   "drv_need_all_title": "Um ganze Ordner zu zeigen, muss Rensi dein Drive lesen",
   "drv_need_all_body": "Mit der aktuellen Berechtigung sieht Rensi nur die einzeln markierten Dateien, nicht den Inhalt eines Ordners. Lass Rensi dein ganzes Drive lesen, dann zeigt es deine Ordner mit allen Unterordnern. Rensi ändert oder löscht deine Dateien nie.",
   "drv_library_step_accept_all": "Tippe auf „Rensi mein ganzes Drive lesen lassen“ und stimme zu.",
-  "drv_loose_videos": "Einzelne, in Google gewählte Videos ({n})"
+  "drv_loose_videos": "Einzelne, in Google gewählte Videos ({n})",
+  "drv_pair_title": "Google Drive verknüpfen",
+  "drv_pair_step_scan": "Scanne den Code mit der Handykamera.",
+  "drv_pair_step_accept": "Tippe auf „Fernseher verbinden“ und bestätige mit deinem Google-Konto.",
+  "drv_pair_step_pick": "Tippe auf „Meine Videos auswählen“ und markiere, was du hier sehen willst.",
+  "drv_pair_code_note": "Du musst nichts eintippen. Falls Google nach einem Code fragt, ist es dieser:",
+  "drv_pair_linked": "Fernseher verknüpft",
+  "drv_pair_linked_phone": "Konto verknüpft",
+  "drv_pair_count": "Gefundene Videos: {n}",
+  "drv_pair_none": "Du hast noch keine Videos ausgewählt.",
+  "drv_pair_pick_hint": "Tippe auf dem Handy auf „Meine Videos auswählen“. Öffne deine Ordner und markiere die Videos: Ganze Ordner lässt Google auf diesem Weg nicht freigeben.",
+  "drv_pair_same_account": "Nichts zu sehen? Wähle auf dem Handy mit demselben Google-Konto aus.",
+  "drv_pair_done": "Fertig",
+  "drv_pair_other_ways": "Andere Verbindungswege",
+  "drv_pair_open_phone": "Auf diesem Handy öffnen",
+  "drv_pair_other_account": "Anderes Konto verknüpfen",
+  "drv_pair_qr_more": "QR-Code, um auf dem Handy weitere Videos auszuwählen",
+  "drv_pair_phone_intro": "Im Browser öffnet sich eine Seite. Tippe auf „Fernseher verbinden“, bestätige bei Google und wähle dann deine Videos aus."
 }

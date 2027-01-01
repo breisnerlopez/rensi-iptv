@@ -150,5 +150,22 @@
   "drv_need_all_title": "Klasörleri bütün olarak göstermek için Rensi’nin Drive’ını okuması gerekir",
   "drv_need_all_body": "Mevcut izinle Rensi yalnızca tek tek işaretlediğin dosyaları görür, bir klasörün içindekileri görmez. Tüm Drive’ını okumasına izin ver; klasörlerini alt klasörleriyle birlikte gösterir. Rensi dosyalarını asla değiştirmez veya silmez.",
   "drv_library_step_accept_all": "“Tüm Drive’ımı okumasına izin ver”e dokun ve kabul et.",
-  "drv_loose_videos": "Google'da tek tek seçilen videolar ({n})"
+  "drv_loose_videos": "Google'da tek tek seçilen videolar ({n})",
+  "drv_pair_title": "Google Drive’ı bağla",
+  "drv_pair_step_scan": "Kodu telefonunuzun kamerasıyla tarayın.",
+  "drv_pair_step_accept": "“TV’yi bağla”ya dokunun ve Google hesabınızla onaylayın.",
+  "drv_pair_step_pick": "“Videolarımı seç”e dokunun ve burada izlemek istediklerinizi işaretleyin.",
+  "drv_pair_code_note": "Hiçbir şey yazmanız gerekmez. Google bir kod isterse kod şudur:",
+  "drv_pair_linked": "TV bağlandı",
+  "drv_pair_linked_phone": "Hesap bağlandı",
+  "drv_pair_count": "Bulunan videolar: {n}",
+  "drv_pair_none": "Henüz hiç video seçmediniz.",
+  "drv_pair_pick_hint": "Telefonunuzda “Videolarımı seç”e dokunun. Klasörlerinize girip videoları işaretleyin: Google bu yolla bütün bir klasörün paylaşılmasına izin vermez.",
+  "drv_pair_same_account": "Görünmüyor mu? Telefonda aynı Google hesabıyla seçin.",
+  "drv_pair_done": "Bitti",
+  "drv_pair_other_ways": "Diğer bağlanma yolları",
+  "drv_pair_open_phone": "Bu telefonda aç",
+  "drv_pair_other_account": "Başka bir hesap bağla",
+  "drv_pair_qr_more": "Telefonda daha fazla video seçmek için QR kodu",
+  "drv_pair_phone_intro": "Tarayıcıda bir sayfa açılacak. “TV’yi bağla”ya dokunun, Google’da onaylayın ve ardından videolarınızı seçin."
 }
