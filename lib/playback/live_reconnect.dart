@@ -14,15 +14,14 @@ import 'package:flutter/foundation.dart';
 /// fin. Un intento al momento y otro al segundo; si no, el fin de flujo llega
 /// como siempre y el reproductor recarga. Un 4xx acaba igual en fin de flujo.
 abstract final class LiveReconnect {
-  // `reconnect=0`, escrito: mpv pone `reconnect=1` por su cuenta, y ese repone
-  // también una conexión que CALLA (agota los 5 s de espera) abriendo la nueva
-  // con la vieja aún sin soltar (`http_seek_internal`): dos a la vez, que una
-  // cuenta de una conexión no admite (medido en TV: tres veces en 26 s de
-  // servidor colgado). Con `reconnect_at_eof` solo se repone tras un cierre
-  // limpio del servidor, que ya soltó la suya; si calla, fin de flujo: se ve
-  // lo que quede de colchón y recarga el reproductor, de una en una.
+  // `reconnect=1` ya lo pone mpv por su cuenta; lo que faltaba para un canal
+  // (que no se puede rebobinar) es `reconnect_streamed`. Va escrito para que
+  // no dependa de eso. OJO: FFmpeg repone igual una conexión que CALLA (agota
+  // los 5 s de espera) que una que el servidor cierra, y en el primer caso abre
+  // la nueva con la vieja aún sin soltar (`http_seek_internal`): un instante
+  // con dos. Si el proveedor la rechaza, sigue la vieja y todo va como antes.
   static const standard =
-      'reconnect=0,reconnect_at_eof=1,reconnect_streamed=1,reconnect_delay_max=2';
+      'reconnect=1,reconnect_at_eof=1,reconnect_streamed=1,reconnect_delay_max=2';
 
   static String _options = standard;
   static String get options => _options;
