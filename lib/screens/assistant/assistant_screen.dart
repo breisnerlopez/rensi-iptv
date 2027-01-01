@@ -696,13 +696,28 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   /// Reproducir desde una tarjeta respeta lo mismo que la orden `play`: con
   /// todas las conexiones de la cuenta ocupadas no se abre otra.
+  /// Una tarjeta que lleva un rato en pantalla pasa por el mismo filtro que
+  /// las órdenes: si lo suyo se ocultó o se cerró después, se retira.
+  Future<bool> _gone(AssistantItem item) async {
+    if (await _session.toolbox.stillVisible(item)) return false;
+    if (!mounted) return true;
+    setState(() {
+      for (final turn in _session.turns) {
+        turn.cards.removeWhere((c) => c.ref == item.ref);
+      }
+    });
+    return true;
+  }
+
   Future<void> _playCard(AssistantItem item) async {
+    if (await _gone(item)) return;
     if (await _full(item)) return;
     await _host.play(item);
   }
 
   /// Abrir un canal (o algo de una lista sin fichas) ya es reproducir.
   Future<void> _openCard(AssistantItem item) async {
+    if (await _gone(item)) return;
     if (AssistantToolbox.opensPlayer(item) && await _full(item)) return;
     await _host.open(item);
   }

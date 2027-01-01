@@ -175,5 +175,6 @@
   "asi_cap_reached": "You have reached today's limit ({n} requests). You can change it in Settings → Accounts → Assistant.",
   "@asi_cap_reached": {"placeholders": {"n": {"type": "int"}}},
   "asi_diag_cap": "Today's limit: {n}",
-  "@asi_diag_cap": {"placeholders": {"n": {"type": "int"}}}
+  "@asi_diag_cap": {"placeholders": {"n": {"type": "int"}}},
+  "asi_confirm_history_all": "This includes what you watched in hidden or PIN-protected categories."
 }

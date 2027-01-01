@@ -363,6 +363,37 @@ void main() {
     });
   });
 
+  test('tráiler por nombre deja la conversación «leída»: el ajuste siguiente '
+      'se pregunta', () async {
+    tools.beginRequest();
+    final t = await tools.run('play_trailer', jsonEncode({'title': 'Duna'}));
+    expect(t.isError, isFalse);
+    tools.beginRequest();
+    host.confirmAnswer = false;
+    await tools.run('set_setting', jsonEncode({'id': 'theme', 'value': 'light'}));
+    expect(host.changeQuestions, hasLength(1),
+        reason: 'un título del catálogo volvió al modelo: ya no es gratis');
+    expect(host.log.where((l) => l.startsWith('set:')), isEmpty);
+  });
+
+  test('borrar TODO el historial incluye lo de categorías con candado: la '
+      'pregunta lleva la cifra entera y al modelo solo le llega el número',
+      () async {
+    await saveHistory(db, '6', ContentType.vod, title: 'Secreto de alcoba');
+    await saveHistory(db, '3', ContentType.vod, title: 'El Padrino');
+    await UserPreferences.setLockedCategories(['vx', 'lx']);
+    await ParentalService.instance.setPin('1234');
+    ParentalService.instance.relock();
+    host.confirmAnswer = true;
+    final o = await run('clear_data', {'what': 'history'});
+    expect(host.confirmations.single.$3, 2,
+        reason: 'la cifra de la pregunta cuenta también lo protegido');
+    expect(o.result, {'ok': true, 'deleted': 2});
+    expect(jsonEncode(o.result), isNot(contains('Secreto')));
+    expect(o.done!.subject, isNull);
+    expect(await WatchHistoryService().getAllWatchHistory(), isEmpty);
+  });
+
   group('ajustes que se preguntan siempre', () {
     for (final id in AssistantToolbox.alwaysAsked) {
       test('$id: pregunta aunque sea el primer cambio de la petición',

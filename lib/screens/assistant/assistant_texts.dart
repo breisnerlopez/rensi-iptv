@@ -101,9 +101,11 @@ extension AssistantTexts on AppLocalizations {
           asi_confirm_history_one(AssistantToolbox.label(subject)),
           asi_confirm_delete_yes(1)
         ),
+      // Borrar en bloque alcanza también a lo que el asistente no enseña.
       AssistantConfirm.clearHistory ||
       AssistantConfirm.clearHistoryPart =>
-        (asi_confirm_history(n), asi_confirm_delete_yes(n)),
+        ('${asi_confirm_history(n)} $asi_confirm_history_all',
+          asi_confirm_delete_yes(n)),
       AssistantConfirm.clearFavorites =>
         (asi_confirm_favorites(n), asi_confirm_delete_yes(n)),
       AssistantConfirm.clearSearches =>

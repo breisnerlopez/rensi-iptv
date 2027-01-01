@@ -285,6 +285,37 @@ void main() {
       expect(relay.isExpired, isFalse);
     });
 
+    test('la página avisa, bajo el campo, de que la clave viaja sin cifrar '
+        'por la red local (texto `asi_page_privacy`)', () async {
+      final relay = await AssistantKeyRelay.start(
+          texts: _texts,
+          onKey: (_) async => KeyCheck.saved,
+          address: InternetAddress.loopbackIPv4);
+      addTearDown(relay!.stop);
+      final client = HttpClient();
+      addTearDown(client.close);
+      final res = await (await client.getUrl(Uri.parse(relay.url))).close();
+      final body = await utf8.decoder.bind(res).join();
+      final form = body.indexOf('</form>');
+      expect(form, isPositive);
+      expect(body.indexOf(_texts.privacy), greaterThan(form),
+          reason: 'sale justo debajo del formulario');
+      // Lo que la app pone ahí, en los diez idiomas, es `asi_page_privacy`
+      // (`keyRelayTexts`), que dice «sin cifrar».
+      final source = File('lib/screens/assistant/assistant_key_screen.dart')
+          .readAsStringSync();
+      expect(source, contains('privacy: loc.asi_page_privacy'));
+      String text(String lang) => (jsonDecode(
+              File('lib/l10n/src/asistente/$lang.arb').readAsStringSync())
+          as Map)['asi_page_privacy'] as String;
+      expect(text('es'), contains('sin cifrar'));
+      expect(text('es'), contains('wifi de confianza'));
+      expect(text('en'), contains('unencrypted'));
+      expect(text('fr').toLowerCase(), contains('chiffr'));
+      expect(text('de').toLowerCase(), contains('verschlüssel'));
+      expect(text('pt').toLowerCase(), contains('criptograf'));
+    });
+
     test('muchas claves malas cierran la página', () async {
       answer = KeyCheck.invalid;
       for (var i = 0; i < AssistantKeyRelay.maxFailures; i++) {

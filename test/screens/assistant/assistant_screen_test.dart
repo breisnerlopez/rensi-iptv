@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_app_host.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_key_screen.dart';
@@ -75,6 +76,7 @@ class _Tools extends AssistantToolbox {
   int undone = 0;
 
   AssistantItem _item(int i, String title) => AssistantItem(
+        categoryId: i == 1 ? 'oculta' : 'normal',
         ref: 't$i',
         kind: AssistantKind.movie,
         playlist: _playlist,
@@ -464,6 +466,29 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('una tarjeta que ya estaba en pantalla no abre lo que se '
+      'ocultó después: se retira', (tester) async {
+    start([
+      _calls(['search_catalog']),
+      const ChatTurn(text: 'Mira estas.'),
+    ]);
+    await open(tester, tv: false, request: 'algo');
+    await settle(tester);
+    expect(find.text('Duna'), findsWidgets);
+    // Se oculta su categoría después de salir la tarjeta.
+    await tester.runAsync(() => UserPreferences.setHiddenCategories(['oculta']));
+    await tester.tap(find.text('Duna').first);
+    await settle(tester);
+    expect(host.log.where((l) => l.startsWith('open') || l.startsWith('play')),
+        isEmpty,
+        reason: 'ni se abre ni se reproduce');
+    expect(find.text('Duna'), findsNothing, reason: 'la tarjeta se retira');
+    expect(find.text('Alien'), findsWidgets, reason: 'las demás siguen');
+    await tester.longPress(find.text('Alien').first);
+    await settle(tester);
+    expect(host.log.where((l) => l.startsWith('play:')), hasLength(1));
+  });
+
   testWidgets('sin clave: lo dice y lleva a ponerla', (tester) async {
     start([]);
     await open(tester, withKey: false);
@@ -595,7 +620,8 @@ void main() {
       await settle(tester);
       expect(
           find.text(
-              '¿Borrar 312 títulos del historial? No se puede deshacer.'),
+              '¿Borrar 312 títulos del historial? No se puede deshacer. '
+              'Incluye lo visto en categorías ocultas o protegidas con PIN.'),
           findsOneWidget);
       expect(find.text('Sí, borrar 312'), findsOneWidget);
       expect(focusedLabel(), contains('Cancelar'));

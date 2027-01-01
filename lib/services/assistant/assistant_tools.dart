@@ -866,6 +866,28 @@ class AssistantToolbox {
     }
   }
 
+  /// ¿Sigue a la vista lo que enseña una tarjeta que ya está en pantalla? Un
+  /// canal o una categoría que se ocultó o se cerró después ya no se abre
+  /// desde ella. Ante la duda, no.
+  Future<bool> stillVisible(AssistantItem item) async {
+    try {
+      final categories = await _unnamed();
+      if (item.categoryId != null && categories.contains(item.categoryId)) {
+        return false;
+      }
+      if (item.kind == AssistantKind.live && item.channelKey != null) {
+        final rules = await LiveRules.load(item.playlist.id);
+        if (rules.hidden.contains(item.channelKey) ||
+            rules.locked.contains(item.channelKey)) {
+          return false;
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Las categorías que no salen, leídas al empezar la orden.
   Set<String> _privateCategories = const {};
 
@@ -1468,6 +1490,9 @@ class AssistantToolbox {
     if (item == null && asked != null) {
       // El nombre que escribe el modelo no se busca fuera tal cual: tiene que
       // ser un título del catálogo, y se usa el del catálogo.
+      // Es una lectura del catálogo: su título vuelve al modelo, así que la
+      // conversación queda «leída» como con cualquier búsqueda.
+      _tainted = true;
       final found = (await _search({'query': asked, 'limit': 5})).cards;
       item = found.where((c) => _sameText(c.title, asked)).firstOrNull ??
           found

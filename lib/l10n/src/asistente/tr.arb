@@ -131,5 +131,6 @@
   "asi_cap_note": "{service} her istek için hesabından ücret alır.",
   "asi_cap_none": "Sınır yok",
   "asi_cap_reached": "Bugünkü sınırına ulaştın ({n} istek). Ayarlar → Hesaplar → Asistan bölümünden değiştirebilirsin.",
-  "asi_diag_cap": "Bugünkü sınır: {n}"
+  "asi_diag_cap": "Bugünkü sınır: {n}",
+  "asi_confirm_history_all": "Gizli veya PIN korumalı kategorilerde izlediklerin de buna dahil."
 }
