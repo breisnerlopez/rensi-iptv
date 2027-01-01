@@ -8,7 +8,6 @@
 //
 // Dart puro (sin Flutter). Contrato: docs/dev/servicio-de-control.md
 import 'dart:async';
-import 'dart:convert';
 
 import '../local_hub/hub_events.dart';
 
@@ -254,25 +253,107 @@ class AppCommands {
 
   /// Sitios de los que SÍ puede salir una dirección (carátulas).
   static const publicHosts = {'image.tmdb.org'};
-  static final _url = RegExp(r'[a-zA-Z][a-zA-Z0-9+.\-]*://([^/\s"\\?#]*)');
 
-  /// [data] lleva algo que no debe salir: un secreto apuntado o una dirección
-  /// que no es de [publicHosts].
+  /// Valores del propio protocolo: un usuario que se llame así no puede
+  /// tumbar todas las órdenes.
+  static const _protocolWords = {
+    'live', 'vod', 'series', 'movie', 'playing', 'opening', 'opened', //
+    'true', 'false', 'null',
+  };
+
+  static final _withScheme = RegExp(r'[a-z][a-z0-9+.\-]*://[^\s"<>]*');
+  // Sin esquema: `//host/…`, `host.tld/…`, `host:puerto/…`.
+  static final _bare = RegExp(r'(^|[\s"(=,])//[^\s"<>/]+'
+      r'|[a-z0-9\-]+(\.[a-z0-9\-]+)+(:\d{1,5})?/'
+      r'|[a-z0-9.\-]*[a-z][a-z0-9.\-]*:\d{2,5}/');
+  static final _splitter = RegExp(r'[/\\:?&=@;,\s]+');
+  static final _space = RegExp(r'\s+');
+  static final _keyValue = RegExp(r'[a-z0-9_.\-]+=[^\s&=]+');
+  static final _userAtHost = RegExp(r'[^\s@/]+@[a-z0-9.\-]+');
+  static final _file = RegExp(r'[/\\][^/\\]+\.[a-z0-9]{2,5}$');
+
+  /// [token] (sin espacios) tiene forma de dirección, ruta o consulta: un
+  /// host, tres trozos o más separados por barras, un archivo tras una barra,
+  /// `clave=valor` o `usuario@host`.
+  static bool _addressLike(String token) =>
+      _bare.hasMatch(token) ||
+      RegExp(r'[/\\]').allMatches(token).length >= 2 ||
+      _file.hasMatch(token) ||
+      _keyValue.hasMatch(token) ||
+      _userAtHost.hasMatch(token);
+
+  /// [data] lleva algo que no debe salir. Mira cada texto de los VALORES
+  /// (no las claves ni los números), sin distinguir mayúsculas y también
+  /// descodificado (`%2F`):
+  /// - cualquier dirección con esquema que no sea de [publicHosts];
+  /// - un secreto apuntado que sea el valor entero;
+  /// - un secreto dentro de algo con forma de dirección o de ruta.
+  /// Un título que contiene el nombre de usuario como palabra suelta no es
+  /// una fuga.
   bool leaks(Map<String, dynamic> data) {
     if (data.isEmpty) return false;
-    final String text;
-    try {
-      text = jsonEncode(data);
-    } catch (_) {
-      return true; // lo que no se puede mirar no sale
+    final secrets = <String>{
+      for (final s in _secrets?.call() ?? const <String>[])
+        if (s.trim().isNotEmpty) s.trim().toLowerCase()
+    };
+    var nodes = 0;
+    bool text(String raw, {bool key = false}) {
+      final forms = <String>{raw.toLowerCase()};
+      var current = raw;
+      for (var i = 0; i < 3 && current.contains('%'); i++) {
+        try {
+          current = Uri.decodeComponent(current);
+        } catch (_) {
+          break; // un % suelto: no es una dirección codificada
+        }
+        forms.add(current.toLowerCase());
+      }
+      for (final form in forms) {
+        for (final m in _withScheme.allMatches(form)) {
+          final uri = Uri.tryParse(m.group(0)!);
+          if (uri == null ||
+              uri.scheme != 'https' ||
+              !publicHosts.contains(uri.host) ||
+              uri.userInfo.isNotEmpty ||
+              uri.hasPort) {
+            return true;
+          }
+        }
+        final whole = form.trim();
+        if (secrets.contains(whole) &&
+            !_protocolWords.contains(whole) &&
+            (!key || whole.length >= 6)) {
+          return true;
+        }
+        // Con forma de dirección o de ruta DE VERDAD (no un título con una
+        // barra suelta): cada trozo pegado se compara entero.
+        for (final token in form.split(_space)) {
+          if (!_addressLike(token)) continue;
+          final parts = token.split(_splitter).toSet();
+          if (secrets.any((s) =>
+              parts.contains(s) || (s.length >= 6 && token.contains(s)))) {
+            return true;
+          }
+        }
+      }
+      return false;
     }
-    for (final m in _url.allMatches(text)) {
-      if (!publicHosts.contains(m.group(1))) return true;
+
+    bool walk(Object? node) {
+      if (++nodes > 5000) return true; // demasiado para mirarlo: no sale
+      return switch (node) {
+        final String s => text(s),
+        // Las claves también, pero una clave corta que coincide con un usuario
+        // (`john: 1`) no es una fuga: solo secretos largos o con forma de ruta.
+        final Map m => m.values.any(walk) ||
+            m.keys.any((k) => k is String && text(k, key: true)),
+        final Iterable l => l.any(walk),
+        null || num() || bool() => false,
+        _ => true, // lo que no es JSON no sale
+      };
     }
-    for (final s in _secrets?.call() ?? const <String>[]) {
-      if (s.length >= 4 && text.contains(s)) return true;
-    }
-    return false;
+
+    return walk(data);
   }
 
   /// Apunta (o vuelve a apuntar) las órdenes de un área entera.

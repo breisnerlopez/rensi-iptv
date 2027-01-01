@@ -202,12 +202,22 @@ Ninguna depende de que cada orden se acuerde: están en el despacho y en la
 emisión de avisos.
 
 - **App cerrada con PIN** (`AppCommands.locked`): toda orden de fuera contesta
-  `locked` y no sale ningún aviso.
-- **Canario** (`AppCommands.secrets` + `leaks`): una respuesta o un aviso que
-  contenga el usuario, la clave o el servidor de la lista activa, o cualquier
-  dirección que no sea una carátula de `image.tmdb.org`, NO se envía (la orden
-  contesta `failed`). Hoy se apuntan los de la lista ACTIVA; los de otras
-  listas guardadas los cubre solo la regla de direcciones.
+  `locked` y no sale ningún aviso. Si la app se cerró estando en segundo
+  plano, puede tardar hasta 2 s en notarse (la comprobación se cachea).
+- **Canario** (`AppCommands.secrets` + `leaks`): no se envía (la orden
+  contesta `failed`) una respuesta o un aviso en el que algún VALOR de texto
+  (no las claves ni los números; sin distinguir mayúsculas; también
+  descodificado de `%xx`) sea: una dirección con esquema que no sea
+  `https://image.tmdb.org/…`; exactamente el usuario, la clave o el servidor
+  de alguna lista guardada; o uno de ellos como trozo de algo con forma de
+  dirección o ruta (`host:8080/live/u/p/1.ts`, `//host/…`, `a=b&c=d`). Un
+  título que contiene el nombre de usuario como palabra suelta NO es fuga. Se
+  apuntan los de TODAS las listas guardadas (se releen cada 30 s).
+- **«Reproduce algo que no cuenta»**: si lo que se ve está oculto o no deja
+  rastro, `player.now` contesta `{code: playing, st}` SIN `ref` ni posición.
+  `push()` lo usa para saber que lo enviado ya se ve; `pull()` lo da como
+  `nothing` (no hay qué traerse); `playingNow()` lo devuelve tal cual. El
+  aviso `player` tampoco lleva entonces `dur` ni `rate`.
 - **Avisos con permiso e interruptor por TEMA**: `HubEvents.define(tema,
   regla)`; un tema sin declarar no lo escucha nadie. La regla se mira al
   suscribir Y en cada envío, con el pase releído (`CommandContext.refresh`):
@@ -252,6 +262,16 @@ emisión de avisos.
 - El primer emparejamiento por código no autentica a la TV ante quien envía y
   el código se puede adivinar sin conexión por quien esté en medio en ese
   instante (heredado del protocolo publicado).
+- El tope de 20 intentos por minuto entre todas las direcciones en
+  `/api/v1/pair` deja que cualquiera de la red local impida emparejar un
+  navegador mientras insista (no da acceso; el QR nuevo vuelve a valer al
+  minuto).
+- Pases repetidos: un aparato que vuelve a emparejarse deja dos entradas
+  hasta «Olvidar». La pantalla las agrupa por `deviceId` SOLO al pintar.
+  Retirar el viejo con una prueba de posesión dentro de la conexión ya
+  autenticada queda pendiente; la 2.24.1 no podría darla.
+- Abrir una serie que la TV no conoce consulta a su proveedor: está frenado
+  (10 aperturas por minuto) pero aún no guarda caché de esas consultas.
 - El código de 6 cifras de la TV (canal cifrado) se frena por conexión y
   vale hasta el siguiente emparejado. El de la puerta HTTP: 5 fallos lo
   queman, 6 intentos por minuto y dirección y 20 por minuto entre todas.

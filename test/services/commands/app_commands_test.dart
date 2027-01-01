@@ -377,6 +377,15 @@ void main() {
         'fuga.url': {'url': 'http://$server/movie/$user/$pass/7.mkv'},
         'fuga.usuario': {'a': {'b': ['x', user]}},
         'fuga.clave': {'nota': 'clave=$pass'},
+        'fuga.mayus': {'host': 'PROVEEDOR-CANARIO.Example'},
+        'fuga.sin_esquema': {'u': '$server:8080/live/$user/$pass/1.ts'},
+        'fuga.doble_barra': {'u': '//$server/live/x/1.ts'},
+        'fuga.codificada': {'u': 'http%3A%2F%2Fotro.example%2Flive%2F1.ts'},
+        'fuga.dos_veces': {'u': '%252Flive%252F$user%252F1.ts'},
+        'fuga.ruta': {'p': '/live/$user/$pass/1.ts'},
+        'fuga.tmdb_falso': {'art': 'https://image.tmdb.org.malo.example/a.jpg'},
+        'fuga.tmdb_http': {'art': 'http://image.tmdb.org/a.jpg'},
+        'fuga.tmdb_usuario': {'art': 'https://$user:$pass@image.tmdb.org/a.jpg'},
         'fuga.servidor': {'host': server},
         'fuga.otra': {'u': 'rtsp://camara.example/stream'},
       };
@@ -388,6 +397,68 @@ void main() {
           expect('${r.toJson()}', isNot(contains('canario')));
         }
       }
+    });
+
+    test('una clave con comillas o barras no se cuela por el escapado del JSON',
+        () async {
+      const rara = r'cl"a\ve/9';
+      commands
+        ..secrets = (() => [rara])
+        ..register(leaking('fuga.rara', {'x': rara}))
+        ..register(leaking('fuga.rara_url', {'x': 'host.example/live/u/$rara'}));
+      expect((await commands.dispatch(_as(CommandRole.web), 'fuga.rara')).error,
+          CommandError.failed);
+      expect(
+          (await commands.dispatch(_as(CommandRole.web), 'fuga.rara_url')).error,
+          CommandError.failed);
+    });
+
+    test('un usuario que se llama como una palabra corriente no rompe nada: '
+        'un título, un tipo o una clave del mapa no son una fuga', () async {
+      commands.secrets = () => ['john', 'live', 'series', 'wick', '2024'];
+      commands
+        ..register(leaking('bien.titulo', {
+          'title': 'John Wick: Chapter 4',
+          'ct': 'live',
+          'john': 1,
+          'year': 2024,
+          'st': 'series',
+          'plot': 'John vuelve. Y Wick también (2024).',
+          'alt': 'John Wick / Extended',
+          'otro': 'Fast 7 / 2024',
+          'mail': 'Pregunta @ john = wick',
+          'tipo': 'a/live',
+        }));
+      expect((await commands.dispatch(_as(CommandRole.web), 'bien.titulo')).ok,
+          isTrue);
+      host.playing = HandoffReply(HandoffCode.playing,
+          ref: HandoffRef.fromJson({..._ref(), 'ct': 'live', 'title': 'John Wick'}),
+          posMs: 5);
+      expect(
+          (await commands.dispatch(_as(CommandRole.device), HandoffCommands.now))
+              .ok,
+          isTrue);
+      // Pero «john» dentro de una ruta sí lo es, con la barra que sea, como
+      // valor de una consulta, o una clave larga usada como CLAVE de un mapa.
+      commands.secrets = () => ['john', 'clave-larga-9'];
+      final leaky = {
+        'fuga.barra_invertida': {'p': r'C:\\series\\john\\7.mkv'},
+        'fuga.consulta': {'q': 'ver username=john ahora'},
+        'fuga.archivo': {'p': 'john/7.mkv'},
+        'fuga.arroba': {'p': 'john@tele.example'},
+        'fuga.en_clave': {'clave-larga-9': 1},
+        'fuga.clave_ruta': {'live/john/1.ts': 1},
+      };
+      for (final MapEntry(key: name, value: data) in leaky.entries) {
+        commands.register(leaking(name, data));
+        expect((await commands.dispatch(_as(CommandRole.web), name)).error,
+            CommandError.failed,
+            reason: name);
+      }
+      commands.register(leaking('fuga.en_ruta', {'p': 'movie/john/x/7.mkv'}));
+      expect(
+          (await commands.dispatch(_as(CommandRole.web), 'fuga.en_ruta')).error,
+          CommandError.failed);
     });
 
     test('lo normal sale: referencias, títulos y carátulas de TMDB', () async {

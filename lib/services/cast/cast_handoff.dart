@@ -204,6 +204,9 @@ class HandoffReply {
   static const opening = 'opening';
   static const nowPlaying = 'playing';
 
+  /// Reproduce algo que no cuenta (oculto, sin rastro): no hay qué traerse.
+  bool get untold => code == HandoffCode.playing && ref == null;
+
   /// Ya se ve (o no se sabe, y se da por bueno como antes).
   bool get reallyPlaying => code == HandoffCode.playing && state != opening;
 
@@ -230,7 +233,11 @@ class HandoffReply {
   factory HandoffReply.fromJson(Map<String, dynamic> j) {
     final code = wireString(j['code']);
     final ref = HandoffRef.fromJson(wireMap(j['ref']));
-    if (code == HandoffCode.playing && ref == null) {
+    // «Reproduce» sin referencia solo vale si dice cómo va (`st`): es un
+    // aparato que reproduce algo que no cuenta. Sin nada, no hay nada.
+    if (code == HandoffCode.playing &&
+        ref == null &&
+        wireString(j['st']).isEmpty) {
       return const HandoffReply(HandoffCode.nothing);
     }
     return HandoffReply(
