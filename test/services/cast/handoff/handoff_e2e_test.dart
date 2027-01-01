@@ -740,7 +740,9 @@ void main() {
       salon.host.stuck = true;
       final r = await client.push(_movie(),
           confirmWithin: const Duration(milliseconds: 200),
-          every: const Duration(milliseconds: 20));
+          // Pocas preguntas: el aparato de la prueba frena a las 12 por minuto
+          // y el «suéltalo» del final tiene que caber.
+          every: const Duration(milliseconds: 60));
       expect(r.code, HandoffCode.timeout);
       expect(salon.host.released, 1);
       await client.close();

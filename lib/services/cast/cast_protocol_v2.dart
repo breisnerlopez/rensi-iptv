@@ -45,6 +45,12 @@ class CastCap {
   /// Lo dice quien PIDE en su saludo: es una TV, no un teléfono.
   static const isTv = 'tv';
 
+  /// «Tengo esta lista»: `src:<huella>` por cada lista del aparato
+  /// ([castSourceKey]). A una TV que anuncia la huella de la lista de lo que
+  /// se envía, el LOAD va SIN dirección, usuario ni clave: usa los suyos.
+  static const sourcePrefix = 'src:';
+  static String hasSource(String sourceKey) => '$sourcePrefix$sourceKey';
+
   /// Atiende órdenes del servicio de control (lib/services/commands/).
   static const commands = 'cmd';
 }
