@@ -163,6 +163,20 @@ void main() {
         ..emit(PlaybackEventType.completed);
     });
 
+    // Lo que recibía Trakt cuando un corte hacía pasar al episodio siguiente.
+    script('un corte seguido del episodio siguiente: pausa, nunca visto',
+        ['start 55', 'pause 55', 'start 0'], (p) {
+      p
+        ..open(.55)
+        ..play(20)
+        ..emit(PlaybackEventType.completed);
+      p.item = const PlaybackItem(
+          playlistId: 'p', streamId: '2', type: ContentType.vod);
+      p
+        ..open()
+        ..play(20);
+    });
+
     script('saltar casi al final y salir tampoco es verlo',
         ['start 30', 'pause 30'], (p) {
       p
