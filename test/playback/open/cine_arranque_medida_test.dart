@@ -18,6 +18,7 @@ import 'quick_open_support.dart';
 void main() {
   final clipPath = Platform.environment['CINE_CLIP'];
   final seconds = int.tryParse(Platform.environment['CINE_SEGUNDOS'] ?? '');
+  final long = int.tryParse(Platform.environment['CINE_LARGO'] ?? '');
   test('cine: arranque con la primera pieza lenta', () async {
     MediaKit.ensureInitialized();
     final film = File(clipPath!).readAsBytesSync();
@@ -34,6 +35,7 @@ void main() {
     Future<void> run(String name,
         {required int slowSeconds,
         required Map<String, String> extra,
+        int watchSeconds = 40,
         bool quick = true}) async {
       final options = {...VodCache.options(qaSeconds: seconds), ...extra};
       for (final e in options.entries) {
@@ -53,9 +55,9 @@ void main() {
       var stalls = 0, stalledMs = 0, pausedForCache = 0, coreIdle = 0;
       var wasStalled = false, wasPaused = false, wasIdle = false;
       var lastWall = clock.elapsedMilliseconds;
-      var minCache = 1e9, maxCache = 0.0, maxFw = 0;
-      const watch = 40;
-      while (clock.elapsed < const Duration(seconds: watch)) {
+      var minCache = 1e9, maxCache = 0.0, maxFw = 0, maxTotal = 0;
+      final watch = watchSeconds;
+      while (clock.elapsed < Duration(seconds: watch)) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         final now = clock.elapsedMilliseconds;
         final pos = double.tryParse(await native.getProperty('time-pos'));
@@ -71,10 +73,11 @@ void main() {
           wasIdle = idle;
           if (cached != null && cached < minCache) minCache = cached;
           if (cached != null && cached > maxCache) maxCache = cached;
-          final fw = int.tryParse(RegExp(r'"fw-bytes":(\d+)')
-                  .firstMatch(await native.getProperty('demuxer-cache-state'))
-                  ?.group(1) ??
-              '');
+          final state = await native.getProperty('demuxer-cache-state');
+          int? field(String name) => int.tryParse(
+              RegExp('"$name":(\\d+)').firstMatch(state)?.group(1) ?? '');
+          final fw = field('fw-bytes'), total = field('total-bytes');
+          if (total != null && total > maxTotal) maxTotal = total;
           if (fw != null && fw > maxFw) maxFw = fw;
           final wall = (now - lastWall) / 1000;
           final moved = pos != null && last != null ? pos - last : wall;
@@ -101,6 +104,7 @@ void main() {
           ' | pos final=${last?.toStringAsFixed(1)}s de ${watch}s'
           ' | caché mín=${minCache.toStringAsFixed(1)}s'
           ' | caché máx=${maxCache.toStringAsFixed(1)}s ${maxFw ~/ 1048576}MiB'
+          ' | caché total máx (delante+detrás)=${maxTotal ~/ 1048576}MiB'
           ' | peticiones=${provider.asked.length}');
       await player.stop();
       await Future<void>.delayed(const Duration(milliseconds: 800));
@@ -108,16 +112,29 @@ void main() {
 
     const app = <String, String>{};
     final held = VodCache.options(qaSeconds: seconds, hold: true);
-    await run('lenta 2 s', slowSeconds: 2, extra: app);
-    await run('lenta 15 s', slowSeconds: 15, extra: app);
-    await run('lenta 15 s, retenido', slowSeconds: 15, extra: held);
-    await run('lenta 15 s, sin intermediario',
-        slowSeconds: 15, extra: app, quick: false);
-    await run('red rápida', slowSeconds: 0, extra: app);
+    if (Platform.environment['CINE_SOLO_LARGO'] != '1') {
+      await run('lenta 2 s', slowSeconds: 2, extra: app);
+      await run('lenta 15 s', slowSeconds: 15, extra: app);
+      await run('lenta 15 s, retenido', slowSeconds: 15, extra: held);
+      await run('lenta 15 s, sin intermediario',
+          slowSeconds: 15, extra: app, quick: false);
+      await run('red rápida', slowSeconds: 0, extra: app);
+    }
+    // Lo que la caché llega a ocupar con el tiempo (CINE_LARGO = segundos; el
+    // clip ha de durar más). CINE_PRESTAMO=1: como antes, prestando a lo visto.
+    // CINE_SOLO_LARGO=1: sin los cinco casos de arriba.
+    if (long != null) {
+      await run('red rápida, ${long}s',
+          slowSeconds: 0,
+          watchSeconds: long,
+          extra: VodCache.options(
+              qaSeconds: seconds,
+              donate: Platform.environment['CINE_PRESTAMO'] == '1'));
+    }
 
     await player.dispose();
     await QuickOpen.stop();
     await provider.stop();
     await cache.delete(recursive: true);
-  }, timeout: const Timeout(Duration(minutes: 8)), skip: clipPath == null);
+  }, timeout: const Timeout(Duration(minutes: 20)), skip: clipPath == null);
 }

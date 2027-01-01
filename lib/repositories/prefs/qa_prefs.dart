@@ -46,6 +46,16 @@ const qaVodHold = PrefKey<int>(
   reason: 'solo la app de pruebas: opciones que se están midiendo',
 );
 
+/// Cine y series (`qa_pref qa_vod_donate=1`): mpv vuelve a prestar a lo ya
+/// visto lo que no usa por delante, como antes, para comparar la memoria en
+/// una TV. Solo la app de pruebas.
+const qaVodDonate = PrefKey<int>(
+  'qa_vod_donate',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -56,6 +66,7 @@ const qaPrefs = PrefsFragment(
     qaFreeMb,
     qaVodCacheSecs,
     qaVodHold,
+    qaVodDonate,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',

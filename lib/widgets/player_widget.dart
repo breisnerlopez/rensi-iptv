@@ -5494,16 +5494,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
             limit: seconds,
           );
         } else {
-          // Cine y series: lo decide [VodCache] (20 s por delante; ver ahí por
-          // qué `demuxer-readahead-secs` no limitaba nada).
+          // Cine y series: lo decide [VodCache] (ver ahí qué limita de verdad
+          // cada opción).
           int? qaSeconds;
-          var hold = false;
+          var hold = false, donate = false;
           if (kRensiQa) {
             qaSeconds = await qaVodCacheSecs.read();
             hold = await qaVodHold.read() == 1;
+            donate = await qaVodDonate.read() == 1;
           }
-          VodCache.options(qaSeconds: qaSeconds, hold: hold).forEach(set);
-          debugPrint(VodCache.logLine(qaSeconds: qaSeconds, hold: hold));
+          VodCache.options(qaSeconds: qaSeconds, hold: hold, donate: donate)
+              .forEach(set);
+          debugPrint(VodCache.logLine(
+              qaSeconds: qaSeconds, hold: hold, donate: donate));
         }
         // AUTO-RECONEXIÓN de red (ffmpeg): si el stream HTTP se corta un instante
         // (señal débil), reconecta solo en vez de quedarse entrecortado o parar
