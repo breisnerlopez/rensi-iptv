@@ -28,6 +28,7 @@ void main() {
   tearDown(() {
     RemoteTextTargets.reset();
     TvOnlyPrompts.reset();
+    TvOnlyScreens.reset();
   });
 
   Future<CommandResult> call(String name,
@@ -339,6 +340,62 @@ void main() {
         expect((await call(NavCommands.key, {'key': 'ok'})).ok, isTrue);
       });
 
+      test('pantalla solo de la TV: ninguna tecla salvo «atrás», ni texto',
+          () async {
+        final screen = TvOnlyScreens.enter('conectar-movil');
+        for (final key in NavCommands.keys.difference({NavCommands.back})) {
+          expect((await call(NavCommands.key, {'key': key})).error,
+              HandoffCode.busy,
+              reason: key);
+        }
+        expect((await call(TextCommands.set, {'value': 'x'})).error,
+            HandoffCode.busy);
+        expect((await call(TextCommands.submit)).error, HandoffCode.busy);
+        RemoteTextTargets.confirmOffer = (_) async => true;
+        expect((await call(TextCommands.offer, {'value': 'x'})).error,
+            HandoffCode.busy);
+        expect(
+            (await call(SearchCommands.detail, {'ref': movieRef().toJson()}))
+                .error,
+            HandoffCode.busy);
+        expect(tv.nav.pressed, isEmpty);
+        expect(tv.field!.value, '');
+        // Salir sí: «atrás» ni concede ni destruye.
+        expect((await call(NavCommands.key, {'key': 'back'})).ok, isTrue);
+        expect(tv.nav.pressed, [NavCommands.back]);
+        // Con una pregunta encima de esa pantalla, ni «atrás».
+        final asking = TvOnlyPrompts.enter('¿olvidar?');
+        expect((await call(NavCommands.key, {'key': 'back'})).error,
+            HandoffCode.busy);
+        TvOnlyPrompts.leave(asking);
+        TvOnlyScreens.leave(screen);
+        expect((await call(NavCommands.key, {'key': 'ok'})).ok, isTrue);
+      });
+
+      test('formulario de lista: se escribe en el campo enfocado, pero ni '
+          'moverse ni enviarlo', () async {
+        final form = TvOnlyScreens.enter('listas:alta', allowsText: true);
+        expect((await call(TextCommands.set, {'value': 'mi lista'})).ok, isTrue);
+        expect(tv.field!.value, 'mi lista');
+        expect((await call(TextCommands.submit)).error, HandoffCode.busy);
+        expect(tv.field!.submitted, 0);
+        for (final key in NavCommands.keys.difference({NavCommands.back})) {
+          expect((await call(NavCommands.key, {'key': key})).error,
+              HandoffCode.busy,
+              reason: key);
+        }
+        // Otra pantalla solo de la TV encima (sin texto) manda.
+        final other = TvOnlyScreens.enter('parental');
+        expect((await call(TextCommands.set, {'value': 'x'})).error,
+            HandoffCode.busy);
+        TvOnlyScreens.leave(other);
+        // Y una comprobación de la app (un diálogo) también.
+        TvOnlyPrompts.checks.add(() => true);
+        expect((await call(TextCommands.set, {'value': 'x'})).error,
+            HandoffCode.busy);
+        TvOnlyScreens.leave(form);
+      });
+
       test('una comprobación de la app vale igual, y si falla se niega',
           () async {
         var dialog = true;
@@ -397,7 +454,7 @@ void main() {
       test('30 peticiones de la misma serie: una consulta', () async {
         final g = gate();
         for (var i = 0; i < 30; i++) {
-          expect(await g.ask('serie', session: 'visita'), isTrue);
+          expect(await g.tryAsk('serie', session: 'visita'), GateAnswer.yes);
         }
         expect(asked, 1);
         expect(g.fetched, 1);
@@ -407,23 +464,23 @@ void main() {
         hold = Completer<bool>();
         final g = gate();
         final all = [
-          for (var i = 0; i < 10; i++) g.ask('serie', session: 's$i')
+          for (var i = 0; i < 10; i++) g.tryAsk('serie', session: 's$i')
         ];
         expect(asked, 1);
         hold!.complete(true);
-        expect(await Future.wait(all), everyElement(isTrue));
+        expect(await Future.wait(all), everyElement(GateAnswer.yes));
       });
 
       test('«no hay» y el fallo también se recuerdan 10 minutos', () async {
         final g = gate();
-        expect(await g.ask('falla', session: 'a'), isFalse);
-        expect(await g.ask('falla', session: 'b'), isFalse);
+        expect(await g.tryAsk('falla', session: 'a'), GateAnswer.no);
+        expect(await g.tryAsk('falla', session: 'b'), GateAnswer.no);
         expect(asked, 1);
         clock = clock.add(const Duration(minutes: 9, seconds: 59));
-        expect(await g.ask('falla', session: 'c'), isFalse);
+        expect(await g.tryAsk('falla', session: 'c'), GateAnswer.no);
         expect(asked, 1);
         clock = clock.add(const Duration(seconds: 2));
-        await g.ask('falla', session: 'c');
+        await g.tryAsk('falla', session: 'c');
         expect(asked, 2);
       });
 
@@ -433,8 +490,8 @@ void main() {
           asked++;
           throw StateError('sin red');
         }, now: () => clock);
-        expect(await g.ask('serie', session: 'a'), isFalse);
-        expect(await g.ask('serie', session: 'a'), isFalse);
+        expect(await g.tryAsk('serie', session: 'a'), GateAnswer.no);
+        expect(await g.tryAsk('serie', session: 'a'), GateAnswer.no);
         expect(asked, 1);
       });
 
@@ -443,14 +500,16 @@ void main() {
         final g = gate();
         final got = [
           for (var i = 0; i < 20; i++)
-            await g.ask('inventada-$i', session: 'visita')
+            await g.tryAsk('inventada-$i', session: 'visita')
         ];
         expect(asked, 2);
-        expect(got.where((ok) => ok), hasLength(2));
+        expect(got.where((r) => r == GateAnswer.yes), hasLength(2));
+        expect(got.where((r) => r == GateAnswer.limited), hasLength(18),
+            reason: 'pasado el tope se dice, no se confunde con «no hay»');
         // Otro sí puede, hasta el tope de todos.
-        expect(await g.ask('otra', session: 'movil'), isTrue);
+        expect(await g.tryAsk('otra', session: 'movil'), GateAnswer.yes);
         clock = clock.add(const Duration(seconds: 61));
-        expect(await g.ask('inventada-19', session: 'visita'), isTrue);
+        expect(await g.tryAsk('inventada-19', session: 'visita'), GateAnswer.yes);
         expect(asked, 4);
       });
 
@@ -458,10 +517,47 @@ void main() {
           () async {
         final g = gate();
         for (var i = 0; i < 40; i++) {
-          await g.ask('serie-$i', session: 'aparato-$i');
+          await g.tryAsk('serie-$i', session: 'aparato-$i');
         }
         expect(asked, 6);
       });
+    });
+
+    test('con el tope alcanzado, los episodios contestan `rate`, no «ninguno»',
+        () async {
+      tv.catalog.limited = true;
+      final r = await call(SearchCommands.episodes, {
+        'show': {'sid': '77', 'src': source}
+      });
+      expect(r.error, CommandError.rate);
+      tv.catalog.limited = false;
+      expect(
+          (await call(SearchCommands.episodes, {
+            'show': {'sid': '77', 'src': source}
+          }))
+              .ok,
+          isTrue);
+    });
+
+    test('abrir una ficha tampoco tapa una pregunta de la TV', () async {
+      final asking = TvOnlyPrompts.enter('prueba');
+      expect(
+          (await call(SearchCommands.detail, {'ref': movieRef().toJson()}))
+              .error,
+          HandoffCode.busy);
+      expect(tv.catalog.detailsOpened, isEmpty);
+      TvOnlyPrompts.leave(asking);
+      expect(
+          (await call(SearchCommands.detail, {'ref': movieRef().toJson()})).ok,
+          isTrue);
+    });
+
+    test('un campo apuntado nace sin eco: hay que declararlo inofensivo', () {
+      final t = RemoteTextTarget(read: () => 'x', write: (v, {required from}) {});
+      expect(t.echo, isFalse);
+      for (final role in CommandRole.values) {
+        expect(textStateOf(t, role).containsKey('value'), isFalse);
+      }
     });
 
     group('pegar con OK en la TV (text.offer)', () {

@@ -175,8 +175,10 @@ class FakeCatalog implements SearchHost, LibraryHost {
 
   @override
   Future<List<CatalogEntry>?> episodes(ShowKey show,
-          {String session = ''}) async =>
-      show.source == source ? episodesOf[show.id] : null;
+      {String session = ''}) async {
+    if (limited) throw const ProviderLimited();
+    return show.source == source ? episodesOf[show.id] : null;
+  }
 
   final watched = <({HandoffRef ref, int posMs, String from})>[];
   String watchCode = SearchCommands.opened;
@@ -201,9 +203,12 @@ class FakeCatalog implements SearchHost, LibraryHost {
 
   void Function(HandoffRef ref, int posMs)? onWatch;
 
+  /// El tope de consultas al proveedor no deja contestar.
+  bool limited = false;
+
   @override
   Future<String> showDetail(CatalogKey key, String Function(String url) urlKey,
-      {String from = ''}) async {
+      {String from = '', String session = ''}) async {
     if (!hasSource) return CompanionCode.noSource;
     if (!_known(key)) return CompanionCode.notFound;
     if (detailCode == SearchCommands.opened) detailsOpened.add(keyOf(key));

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -125,8 +126,8 @@ class _VideoDecoderDropdownState extends State<VideoDecoderDropdown> {
               : null,
       subtitleLines: 3,
       onPressed: () async {
-        final chosen = await showRensiChoice<String>(context,
-            title: loc.video_decoding_label, options: options, current: value);
+        final chosen = await remoteNavigable(context, () => showRensiChoice<String>(context,
+            title: loc.video_decoding_label, options: options, current: value));
         if (chosen != null && mounted) await _pick(chosen);
       },
     );

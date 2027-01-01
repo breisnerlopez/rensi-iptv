@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -88,11 +89,11 @@ class _VideoSurfaceSettingTileState extends State<VideoSurfaceSettingTile> {
               ? loc.son_surface_texture_risk
               : null,
       subtitleLines: 3,
-      onPressed: () async => _save(await showRensiChoice<VideoSurfaceMode>(
+      onPressed: () async => _save(await remoteNavigable(context, () => showRensiChoice<VideoSurfaceMode>(
           context,
           title: loc.son_surface_label,
           options: options,
-          current: value)),
+          current: value))),
     );
   }
 }

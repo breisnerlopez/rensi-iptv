@@ -14,7 +14,12 @@ import 'dart:async';
 import '../../cast/cast_handoff.dart' show HandoffCode;
 import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
+import '../tv_only_prompts.dart';
+import 'tv_only_screens.dart';
 import 'companion_commands.dart' show CompanionCode;
+
+export '../tv_only_prompts.dart';
+export 'tv_only_screens.dart';
 
 /// Qué teclado conviene en el móvil.
 enum RemoteTextKind { text, search, number, url }
@@ -30,7 +35,7 @@ class RemoteTextTarget {
     this.secret = false,
     this.maxLength,
     this.identity,
-    this.echo = true,
+    this.echo = false,
   });
 
   /// El texto que tiene ahora.
@@ -53,10 +58,11 @@ class RemoteTextTarget {
   final bool secret;
   final int? maxLength;
 
-  /// El contenido del campo puede contarse a quien escribe. false = nunca
-  /// sale lo que tiene, a nadie (usuario, servidor o dirección de una lista):
-  /// se escribe a ciegas. El campo que ninguna pantalla apuntó va siempre sin
-  /// eco: lo que no se declaró inofensivo no se enseña.
+  /// El contenido del campo puede contarse a quien escribe. Nace en false:
+  /// nunca sale lo que tiene, a nadie (usuario, servidor o dirección de una
+  /// lista), y se escribe a ciegas. Solo la pantalla que sabe que su campo es
+  /// inofensivo (Buscar) lo apunta con `echo: true`; el campo que ninguna
+  /// pantalla apuntó va siempre sin eco.
   final bool echo;
 
   /// Qué campo es, para saber si sigue siendo el mismo tras una espera (el
@@ -94,49 +100,6 @@ class RemoteTextOffer {
   /// Lo enviado, para enseñarlo en la pregunta. Vacío si el campo es de una
   /// clave: una clave no se pinta ni para confirmarla.
   final String preview;
-}
-
-/// Preguntas que solo se contestan delante de la TV, con su mando («¿Recibir
-/// la configuración?», «¿Pegar lo enviado?», el PIN parental, un código).
-/// Mientras haya una, nadie de fuera pulsa teclas ni escribe: `busy`.
-///
-/// Dos maneras de declararla: [enter]/[leave] alrededor de la pregunta, o una
-/// comprobación en [checks] (la app añade «hay un diálogo encima»).
-abstract final class TvOnlyPrompts {
-  static final Map<Object, String> _open = {};
-
-  /// Comprobaciones de la app: true = hay una pregunta en pantalla.
-  static final List<bool Function()> checks = [];
-
-  /// Empieza una pregunta ([reason], para el registro). Devuelve el asa con
-  /// la que cerrarla.
-  static Object enter(String reason) {
-    final handle = Object();
-    _open[handle] = reason;
-    return handle;
-  }
-
-  static void leave(Object handle) => _open.remove(handle);
-
-  /// Hay una pregunta abierta ahora.
-  static bool get active {
-    if (_open.isNotEmpty) return true;
-    for (final check in checks.toList()) {
-      try {
-        if (check()) return true;
-      } catch (_) {
-        // Si no se puede saber, se supone que sí: mejor negar una tecla.
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /// Solo para pruebas.
-  static void reset() {
-    _open.clear();
-    checks.clear();
-  }
 }
 
 /// Los campos apuntados por las pantallas de la TV. Manda el último apuntado.
@@ -284,6 +247,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
       AppCommand(
         name: TextCommands.offer,
         roles: CommandRoles.everyone,
+        yieldsToPrompts: true,
         args: const {
           'value': CommandArg(ArgType.string, required: true),
         },
@@ -300,7 +264,8 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           if (value.trim().isEmpty) {
             return const CommandResult.error(CommandError.bad);
           }
-          if (offering || TvOnlyPrompts.active) {
+          // En un formulario solo de la TV sí: lo acepta quien está delante.
+          if (offering || TvOnlyScreens.blocksText) {
             return const CommandResult.error(HandoffCode.busy);
           }
           offering = true;
@@ -348,6 +313,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
       AppCommand(
         name: TextCommands.set,
         roles: CommandRoles.everyone,
+        yieldsToPrompts: true,
         args: const {
           'value': CommandArg(ArgType.string, required: true),
         },
@@ -356,7 +322,7 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
           if (t == null) {
             return const CommandResult.error(CompanionCode.noField);
           }
-          if (TvOnlyPrompts.active) {
+          if (TvOnlyScreens.blocksText) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (t.secret && !_mayWriteSecret(c)) {
@@ -373,13 +339,14 @@ List<AppCommand> textCommands(RemoteTextTarget? Function() current) {
       AppCommand(
         name: TextCommands.submit,
         roles: CommandRoles.everyone,
+        yieldsToPrompts: true,
         run: (c, _) {
           final t = current();
           final submit = t?.submit;
           if (t == null || submit == null) {
             return const CommandResult.error(CompanionCode.noField);
           }
-          if (TvOnlyPrompts.active) {
+          if (TvOnlyScreens.active) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (t.secret && !_mayWriteSecret(c)) {

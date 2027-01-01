@@ -353,6 +353,11 @@ class CastSenderChannel {
     }));
   }
 
+  /// El otro aparato anunció que tiene la lista de huella [source].
+  bool peerHasSource(String source) =>
+      source.isNotEmpty &&
+      (_peerHello?.caps.contains(CastCap.hasSource(source)) ?? false);
+
   /// LOAD v2 con cola. Solo para una TV v2. Los campos v1 (`id`, `ct`, `title`,
   /// `ext`, `creds`…) también van, descritos en [sendLoad].
   Future<void> sendQueueLoad(CastLoadSpec s) async {
@@ -360,15 +365,19 @@ class CastSenderChannel {
     if (key == null) throw StateError('no emparejado');
     final item = s.queue[s.index];
     final fileUrl = s.contentType == 'file' ? item.url : '';
+    // La TV ya tiene esta lista (lo dice en su saludo): que use SU dirección,
+    // SU usuario y SU clave. No viajan. A una TV anterior, o que no tiene la
+    // lista, se le mandan como siempre: sin ellos no podría reproducir.
+    final bare = fileUrl.isEmpty && peerHasSource(s.source);
     _ws!.add(encodeMsg(MsgType.load, {
       'id': item.id,
       'ct': s.contentType,
       'title': s.title.isNotEmpty ? s.title : item.title,
       'ext': item.ext,
       'creds': await CastCrypto.encryptJson(key, {
-        'url': fileUrl.isNotEmpty ? fileUrl : s.url,
-        'user': s.username,
-        'pass': s.password,
+        'url': bare ? '' : (fileUrl.isNotEmpty ? fileUrl : s.url),
+        'user': bare ? '' : s.username,
+        'pass': bare ? '' : s.password,
       }),
       'q': await encryptCastQueue(key, s.queue),
       'qi': s.index,

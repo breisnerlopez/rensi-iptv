@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -36,7 +37,7 @@ Future<void> showSourcePanel(
   final body = _SourceList(playlists: playlists, activeId: active.id);
   final _SourceChoice? choice;
   if (ResponsiveHelper.isTenFoot(context)) {
-    choice = await showGeneralDialog<_SourceChoice>(
+    choice = await remoteNavigable(context, () => showGeneralDialog<_SourceChoice>(
       context: context,
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
@@ -55,15 +56,15 @@ Future<void> showSourcePanel(
           ),
         ),
       ),
-    );
+    ));
   } else {
-    choice = await showModalBottomSheet<_SourceChoice>(
+    choice = await remoteNavigable(context, () => showModalBottomSheet<_SourceChoice>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => RensiTextScale(child: body),
-    );
+    ));
   }
   if (choice == null) return;
   if (choice case _UseSource(:final playlist) when playlist.id == active.id) {

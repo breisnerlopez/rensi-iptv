@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -230,7 +231,7 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
     _asking = true;
     final loc = context.loc;
     final at = formatClock(state.position);
-    final resume = await showRensiDialog<bool>(
+    final resume = await remoteNavigable(context, () => showRensiDialog<bool>(
       context,
       title: loc.fic_cut_title,
       message: loc.fic_cut_body(at),
@@ -244,7 +245,7 @@ class _DetailPlayerPageState extends State<DetailPlayerPage> {
         ),
         RensiDialogAction(label: loc.fic_cut_exit, value: false),
       ],
-    );
+    ));
     _asking = false;
     if (!mounted || resume == null) return; // ATRÁS: se queda en el vídeo
     if (!resume) return _close();
@@ -310,7 +311,7 @@ Future<void> showGoneDialog(
   BuildContext context,
   ContentItem item, {
   bool overVideo = false,
-}) => showRensiDialog<void>(
+}) => remoteNavigable(context, () => showRensiDialog<void>(
   context,
   title: context.loc.fic_gone_title,
   message:
@@ -320,7 +321,7 @@ Future<void> showGoneDialog(
   actions: [
     RensiDialogAction(label: context.loc.close, value: null, autofocus: true),
   ],
-);
+));
 
 /// Abre el reproductor y cuenta cómo fue.
 Future<PlaybackOutcome> openDetailPlayer(

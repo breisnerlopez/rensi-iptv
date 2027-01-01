@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,16 @@ import '../settings_store.dart';
 /// Con el mando: enfocar una sección ya enseña su contenido; DERECHA u OK
 /// entran en la fila donde se estuvo; IZQUIERDA o ATRÁS vuelven al índice. En
 /// el índice, ATRÁS es de quien aloja la pantalla.
+/// Los apartados de Ajustes que solo se manejan delante de la TV (nunca con
+/// las teclas del móvil): control parental y PIN, los interruptores y
+/// permisos de «Conectar el móvil», y las listas con sus claves. El buscador
+/// de ajustes cuenta igual: por él se llega a cualquiera de ellos.
+const tvOnlySettings = {
+  SettingsCategory.parental,
+  SettingsCategory.casting,
+  SettingsCategory.sources,
+};
+
 class TwoPaneSettings extends StatefulWidget {
   const TwoPaneSettings({super.key, required this.store, this.initial});
 
@@ -408,7 +419,13 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
               child: SingleChildScrollView(
                 controller: _scroll,
                 padding: EdgeInsets.only(bottom: m.marginV),
-                child: searching
+                // Lo que concede o protege solo se maneja con el mando de la
+                // TV: desde el móvil no se entra en estos apartados.
+                child: TvOnlyScreen(
+                  reason: searching ? 'ajustes:buscar' : 'ajustes:${_category.name}',
+                  whileFocused: true,
+                  enabled: searching || tvOnlySettings.contains(_category),
+                  child: searching
                     ? SettingsSearchResults(store: _store, query: _query)
                     : SettingsEntryList(
                         // Cada sección empieza de cero: ni desplegables ni
@@ -424,6 +441,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                           child: child,
                         ),
                       ),
+                ),
               ),
             ),
           ),

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:clock/clock.dart';
@@ -337,7 +338,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   Future<void> _menu(BuildContext tile, CatalogEntry entry) => _once(() async {
     final loc = CatalogLabels(context, series: _series).loc;
-    final picked = await showRensiMenu<_TileAction>(
+    final picked = await remoteNavigable(tile, () => showRensiMenu<_TileAction>(
       tile,
       title: entry.title,
       items: [
@@ -364,7 +365,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             value: _TileAction.share,
           ),
       ],
-    );
+    ));
     if (!mounted) return;
     switch (picked) {
       case null:
@@ -438,7 +439,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
   Future<void> _pickSource() async {
     final labels = CatalogLabels(context, series: _series);
     final active = _c.playlist!.id;
-    final picked = await showRensiChoice<String>(
+    final picked = await remoteNavigable(context, () => showRensiChoice<String>(
       context,
       title: labels.loc.cat_source,
       current: _c.source ?? active,
@@ -446,7 +447,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         (CatalogSettings.allSources, labels.loc.cat_all_sources),
         for (final p in _c.playlists) (p.id, p.name),
       ],
-    );
+    ));
     if (picked == null || !mounted) return;
     await _c.setSource(picked == active ? null : picked);
   }
@@ -481,12 +482,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   Future<void> _pickSort() async {
     final labels = CatalogLabels(context, series: _series);
-    final picked = await showRensiChoice<CatalogSort>(
+    final picked = await remoteNavigable(context, () => showRensiChoice<CatalogSort>(
       context,
       title: labels.loc.cat_sort,
       current: _c.query.effectiveSort,
       options: [for (final s in _c.availableSorts) (s, labels.sort(s))],
-    );
+    ));
     if (picked != null && picked != _c.sort && mounted) {
       await _c.setSort(picked);
     }
@@ -1171,7 +1172,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   Future<void> _pickCategory() async {
     final labels = CatalogLabels(context, series: _series);
-    final picked = await showRensiPanel<CatalogPanelItem>(
+    final picked = await remoteNavigable(context, () => showRensiPanel<CatalogPanelItem>(
       context,
       title: labels.loc.cat_categories,
       builder: (_) => _CategorySheet(
@@ -1179,7 +1180,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         current: _c.scope,
         labels: labels,
       ),
-    );
+    ));
     if (picked != null && mounted) await _enterScope(picked);
   }
 }

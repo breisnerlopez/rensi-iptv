@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/models/m3u_series.dart';
 import 'package:rensi_iptv/repositories/m3u_repository.dart';
 import 'package:rensi_iptv/screens/m3u/series/m3u_episode_screen.dart';
@@ -335,7 +336,7 @@ class _M3uSeriesScreenState extends State<M3uSeriesScreen> {
   }
 
   void _showSeasonEpisodes(int season) async {
-    showModalBottomSheet(
+    remoteNavigable(context, () => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -419,7 +420,7 @@ class _M3uSeriesScreenState extends State<M3uSeriesScreen> {
           );
         },
       ),
-    );
+    ));
   }
 
   Widget _buildEpisodeCard(M3uEpisode episode, {bool autofocus = false}) {

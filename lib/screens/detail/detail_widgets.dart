@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -758,7 +759,7 @@ Future<T?> showDetailPanel<T>(
   String? subtitle,
   double width = RensiPanelWidth.side,
   required WidgetBuilder builder,
-}) => showRensiPanel<T>(
+}) => remoteNavigable(context, () => showRensiPanel<T>(
   context,
   title: title,
   width: width,
@@ -784,7 +785,7 @@ Future<T?> showDetailPanel<T>(
       ],
     );
   },
-);
+));
 
 /// Esqueleto táctil común: cabecera 16:9 que se pliega, bloque de título con
 /// póster, contenido en slivers y la acción principal anclada abajo.

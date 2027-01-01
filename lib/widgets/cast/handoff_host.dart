@@ -20,6 +20,8 @@ import '../../services/app_lock.dart';
 import '../../services/app_navigator.dart';
 import '../../services/app_state.dart';
 import '../../services/cast/cast_handoff.dart';
+import '../../services/commands/app_commands.dart';
+import '../../services/commands/provider_gate.dart';
 import '../../services/cast/cast_privacy.dart';
 import '../../services/cast/cast_protocol_v2.dart';
 import '../../services/drive/drive_link.dart';
@@ -193,7 +195,9 @@ class HandoffCatalog {
   Future<bool> fetchSeries(String seriesId) async {
     try {
       final info = await AppState.xtreamCodeRepository
-          ?.getSeriesInfo(seriesId, forceRefresh: true)
+          // Sin forzar: lo que la TV ya tiene guardado vale; desde fuera no
+          // se le hace repetir la consulta.
+          ?.getSeriesInfo(seriesId)
           .timeout(const Duration(seconds: 8));
       return info != null;
     } catch (_) {
@@ -349,15 +353,26 @@ class AppHandoffHost implements HandoffHost {
 
   /// Lo que aquí está oculto no se abre porque lo pida otro aparato.
   Future<HandoffResolved> _resolveShown(
-      HandoffRef ref, String Function(String url) urlKey) async {
+      HandoffRef ref, String Function(String url) urlKey,
+      {String session = ''}) async {
     var r = await resolveHandoff(ref, urlKey, catalog: catalog);
     // Un episodio de una serie que aquí nunca se abrió: sus episodios se piden
     // al proveedor con la cuenta de este aparato.
+    // Por el paso común (ProviderGate.series): una consulta por serie, con
+    // memoria y con tope por quien pide y entre todos.
     if (r.code == HandoffCode.notFound &&
         ref.contentType == 'series' &&
-        ref.seriesId.isNotEmpty &&
-        await catalog.fetchSeries(ref.seriesId)) {
-      r = await resolveHandoff(ref, urlKey, catalog: catalog);
+        ref.seriesId.isNotEmpty) {
+      final gate =
+          ProviderGate.series ??= ProviderGate(catalog.fetchSeries);
+      switch (await gate.tryAsk(ref.seriesId, session: session)) {
+        case GateAnswer.yes:
+          r = await resolveHandoff(ref, urlKey, catalog: catalog);
+        case GateAnswer.limited:
+          return const HandoffResolved(CommandError.rate);
+        case GateAnswer.no:
+          break;
+      }
     }
     if (r.item == null) return r;
     final rules = await ParentalCategories.load();
@@ -375,7 +390,7 @@ class AppHandoffHost implements HandoffHost {
   }) async {
     // Con la app cerrada con PIN sonaría detrás del bloqueo.
     if (await AppLock.blocksPlayback()) return HandoffCode.rejected;
-    final r = await _resolveShown(ref, urlKey);
+    final r = await _resolveShown(ref, urlKey, session: from);
     final item = r.item;
     if (item == null) return r.code;
     final nav = _navigator();

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart' show displayName;
 import 'package:rensi_iptv/design/design.dart';
@@ -59,7 +60,7 @@ abstract final class TitleMenu {
         if (!tile.mounted) return;
         final loc = tile.loc;
         final overlay = Navigator.of(tile).overlay!.context;
-        final pick = await showRensiMenu<_Pick>(tile, title: displayName(item), items: [
+        final pick = await remoteNavigable(tile, () => showRensiMenu<_Pick>(tile, title: displayName(item), items: [
           _listItem(tile, saved),
           if (catalog != null)
             RensiMenuItem(
@@ -73,7 +74,7 @@ abstract final class TitleMenu {
               icon: RensiIcons.sort,
               value: _Pick.first,
             ),
-        ]);
+        ]));
         if (pick == null) return;
         var inTrakt = false;
         if (pick == _Pick.watched && watched) {
@@ -136,8 +137,8 @@ abstract final class TitleMenu {
         if (!tile.mounted) return;
         final loc = tile.loc;
         final overlay = Navigator.of(tile).overlay!.context;
-        final pick = await showRensiMenu<_Pick>(tile,
-            title: title.title, items: [_listItem(tile, saved)]);
+        final pick = await remoteNavigable(tile, () => showRensiMenu<_Pick>(tile,
+            title: title.title, items: [_listItem(tile, saved)]));
         if (pick == null) return;
         bool? now;
         try {

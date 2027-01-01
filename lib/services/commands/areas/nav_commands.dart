@@ -10,7 +10,7 @@ import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
 import '../../cast/cast_handoff.dart' show HandoffCode;
 import 'companion_commands.dart' show CompanionCode;
-import 'text_commands.dart' show TvOnlyPrompts;
+import 'tv_only_screens.dart';
 
 /// Lo que hace la app con una tecla que llega de fuera.
 abstract class NavHost {
@@ -43,6 +43,7 @@ List<AppCommand> navCommands(NavHost host) => [
       AppCommand(
         name: NavCommands.key,
         roles: CommandRoles.members,
+        yieldsToPrompts: true,
         args: const {'key': CommandArg(ArgType.string, required: true, max: 8)},
         run: (c, a) {
           final key = wireString(a['key']);
@@ -50,7 +51,7 @@ List<AppCommand> navCommands(NavHost host) => [
             return const CommandResult.error(CommandError.bad);
           }
           // Lo que la TV pregunta al que está delante no lo contesta otro.
-          if (TvOnlyPrompts.active) {
+          if (TvOnlyScreens.blocksKey(back: key == NavCommands.back)) {
             return const CommandResult.error(HandoffCode.busy);
           }
           if (key == NavCommands.back) {

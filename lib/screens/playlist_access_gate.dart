@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,13 +24,18 @@ import 'package:rensi_iptv/services/event_bus.dart';
 /// El formulario de alta con los datos de [playlist], que conserva su id: de él
 /// cuelgan favoritos, historial y progreso.
 Widget playlistEditor(Playlist playlist, {bool atRoot = false}) =>
-    switch (playlist.type) {
-      _ when DriveLink.isSource(playlist) => const DriveSourceScreen(),
-      PlaylistType.xtream =>
-        NewXtreamCodePlaylistScreen(editing: playlist, atRoot: atRoot),
-      PlaylistType.m3u =>
-        NewM3uPlaylistScreen(editing: playlist, atRoot: atRoot),
-    };
+    // Solo delante de la TV; desde el móvil se escribe en el campo enfocado.
+    TvOnlyScreen(
+      reason: 'listas:editar',
+      allowsText: true,
+      child: switch (playlist.type) {
+        _ when DriveLink.isSource(playlist) => const DriveSourceScreen(),
+        PlaylistType.xtream =>
+          NewXtreamCodePlaylistScreen(editing: playlist, atRoot: atRoot),
+        PlaylistType.m3u =>
+          NewM3uPlaylistScreen(editing: playlist, atRoot: atRoot),
+      },
+    );
 
 enum _Access { ready, locked, ask }
 

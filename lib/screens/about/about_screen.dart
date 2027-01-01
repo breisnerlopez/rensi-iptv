@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -73,7 +74,7 @@ class _AboutScreenState extends State<AboutScreen> {
       }
       if (!mounted) return;
     }
-    await showRensiDialog<void>(
+    await remoteNavigable(context, () => showRensiDialog<void>(
       context,
       title: title,
       message: context.loc.mar_scan,
@@ -94,7 +95,7 @@ class _AboutScreenState extends State<AboutScreen> {
         ],
       ),
       actions: [RensiDialogAction(label: context.loc.dis_close, value: null)],
-    );
+    ));
   }
 
   @override

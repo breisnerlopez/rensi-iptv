@@ -11,6 +11,8 @@ import '../../cast/cast_protocol_v2.dart';
 import '../app_commands.dart';
 import 'companion_commands.dart';
 
+export '../provider_gate.dart';
+
 /// Una página de resultados.
 class SearchPage {
   const SearchPage(this.items, {this.more = false});
@@ -18,72 +20,9 @@ class SearchPage {
   final bool more;
 }
 
-/// Quién pide, para repartir topes: el aparato si se sabe; si no, su papel.
-String sessionOf(CommandContext c) => '${c.role.name}:${c.deviceId}';
-
-/// El paso por el que sale cualquier consulta al proveedor que provoque
-/// alguien de fuera (los episodios de una serie que la TV aún no abrió). Las
-/// cuentas de IPTV tienen pocas conexiones y los proveedores cortan a quien
-/// pregunta de más: desde fuera no se puede hacer preguntar a la TV sin medida.
-///
-/// - Una consulta en vuelo por [key]: quien llega mientras, espera esa.
-/// - Lo contestado (también «no hay» y el fallo) vale [cacheFor]: no se repite.
-/// - Como mucho [perMinute] consultas por minuto entre todos, y
-///   [perSessionPerMinute] por quien pregunta. Pasado el tope: false, sin
-///   consultar.
-class ProviderGate {
-  ProviderGate(
-    this._fetch, {
-    this.cacheFor = const Duration(minutes: 10),
-    this.perMinute = 6,
-    this.perSessionPerMinute = 2,
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
-
-  final Future<bool> Function(String key) _fetch;
-  final Duration cacheFor;
-  final int perMinute, perSessionPerMinute;
-  final DateTime Function() _now;
-
-  final _flying = <String, Future<bool>>{};
-  final _known = <String, (bool, DateTime)>{};
-  final _spent = <(String, DateTime)>[];
-
-  /// Cuántas consultas han salido de verdad (pruebas, diagnóstico).
-  int fetched = 0;
-
-  /// Consulta [key] si toca. true = el proveedor contestó (ahora o hace
-  /// menos de [cacheFor]) y lo que trajo ya está guardado.
-  Future<bool> ask(String key, {String session = ''}) {
-    final now = _now();
-    final known = _known[key];
-    if (known != null && now.difference(known.$2) < cacheFor) {
-      return Future.value(known.$1);
-    }
-    final flying = _flying[key];
-    if (flying != null) return flying;
-    _spent.removeWhere((s) => now.difference(s.$2) >= const Duration(minutes: 1));
-    if (_spent.length >= perMinute ||
-        _spent.where((s) => s.$1 == session).length >= perSessionPerMinute) {
-      return Future.value(false);
-    }
-    _spent.add((session, now));
-    fetched++;
-    // Sin dejar crecer la memoria con ids inventados.
-    if (_known.length > 500) _known.remove(_known.keys.first);
-    return _flying[key] = () async {
-      var ok = false;
-      try {
-        ok = await _fetch(key);
-      } catch (_) {
-        ok = false;
-      } finally {
-        _known[key] = (ok, _now());
-        _flying.remove(key); // ignore: unawaited_futures
-      }
-      return ok;
-    }();
-  }
+/// El tope de consultas al proveedor no deja contestar ahora (`rate`).
+class ProviderLimited implements Exception {
+  const ProviderLimited();
 }
 
 /// La búsqueda de la app de la TV.
@@ -117,10 +56,11 @@ abstract class SearchHost {
   });
 
   /// Abre en la TV la ficha de [key]. Devuelve `opened` o un código de
-  /// [CompanionCode] (`not_found`, `parental`, `in_player`, `no_source`).
+  /// [CompanionCode] (`not_found`, `parental`, `in_player`, `no_source`), o
+  /// `rate` si abrirla haría preguntar al proveedor por encima del tope.
   Future<String> showDetail(
       CatalogKey key, String Function(String url) urlKey,
-      {String from = ''});
+      {String from = '', String session = ''});
 }
 
 abstract final class SearchCommands {
@@ -217,7 +157,13 @@ List<AppCommand> searchCommands(SearchHost host) {
         run: (c, a) async {
           final show = ShowKey.fromJson(wireMap(a['show']));
           if (show == null) return const CommandResult.error(CommandError.bad);
-          final items = await host.episodes(show, session: sessionOf(c));
+          final List<CatalogEntry>? items;
+          try {
+            items = await host.episodes(show, session: sessionOf(c));
+          } on ProviderLimited {
+            // No es «sin episodios»: es «ahora no se puede preguntar».
+            return const CommandResult.error(CommandError.rate);
+          }
           if (items == null) {
             return const CommandResult.error(CompanionCode.notFound);
           }
@@ -228,12 +174,17 @@ List<AppCommand> searchCommands(SearchHost host) {
       AppCommand(
         name: SearchCommands.detail,
         roles: CommandRoles.members,
+        yieldsToPrompts: true,
         args: CatalogKey.args,
         run: (c, a) async {
           final key = CatalogKey.fromArgs(a);
           if (key == null) return const CommandResult.error(CommandError.bad);
-          final code =
-              await host.showDetail(key, urlKeyOf(c), from: c.deviceName);
+          // Lo que la TV pregunta al que está delante no se tapa con una ficha.
+          if (TvOnlyScreens.active) {
+            return const CommandResult.error(HandoffCode.busy);
+          }
+          final code = await host.showDetail(key, urlKeyOf(c),
+              from: c.deviceName, session: sessionOf(c));
           return code == SearchCommands.opened
               ? const CommandResult.ok({'code': SearchCommands.opened})
               : CommandResult.error(code);
