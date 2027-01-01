@@ -468,6 +468,26 @@ Future<void> hostileScenario(RulesLab lab) async {
     owner = ana;
   }
 
+  // Quien lo lleva sale (su cabecera ya no está) y pretende borrarlo con
+  // otro aparato dentro: no. Lo recoge quien queda.
+  final g4 = lab.id('g'), inv4 = lab.id('i');
+  final eli = lab.device(), fer = lab.device();
+  await eli.make(g4, bytes('meta'), bytes('eli'));
+  await eli.putInvite(lab.invite(inv4, g4));
+  await fer.enter(g4, inv4, bytes('fer'));
+  final e = await eli.signIn();
+  await eli.remove(g4, e);
+  expect(
+      await eli.debugCommit([
+        {'delete': eli.debugName('groups/$g4')},
+        {'delete': eli.debugName('owners/$e')},
+      ]),
+      isFalse);
+  expect((await fer.group(g4)).devices, 1);
+  await fer.claim(g4);
+  await eli.deleteInvite(inv4);
+  await fer.deleteGroup(g4);
+
   // Borrado de verdad: no queda nada, y ese identificador vuelve a valer
   // para un grupo nuevo, vacío.
   await ana.deleteInvite(inv);

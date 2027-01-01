@@ -226,6 +226,8 @@ service cloud.firestore {
       // lo borra como miembro de uno nuevo con ese identificador.
       allow delete: if signedIn() && resource.data.owner == me()
         && resource.data.n == 1
+        // Ese único aparato soy yo (no otro, con quien lo lleva ya fuera)…
+        && exists(memberDoc(g, me()))
         && !existsAfter(memberDoc(g, me()));
 
       // Cada persona del grupo y cuántos aparatos tiene. `h` es el candado de

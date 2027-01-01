@@ -93,8 +93,19 @@ lista      {"v":1,"records":{"movie|603":{"a":1767200000000,"d":{"n":"Matrix","y
 
 ### Cifrado de extremo a extremo
 
-Quien aloja el servicio (el dueño del proyecto, y Google o quien sea por debajo) **no puede leer** apodos,
-títulos ni avances:
+El **contenido** (apodos, nombre del grupo, títulos, avances, lista, citas) va cifrado en el aparato con una
+clave que el servicio no recibe. No es una promesa absoluta frente a quien lo aloja (el dueño del proyecto,
+y Google por debajo); lo que sí ve y lo que podría hacer:
+
+- **Metadatos, en claro:** qué identidades anónimas forman cada grupo y cuántas son, qué aparatos son de la
+  misma persona (una etiqueta opaca), quién lo lleva, cuándo escribe cada aparato y cuánto ocupa lo que
+  sube, la dirección IP de cada petición, y cuándo hay alguien «viendo a la vez». No ve qué se ve.
+- **El código de invitación** protege la clave mientras la invitación existe; quien tenga la base de datos
+  puede intentar adivinarlo (abajo, con su coste).
+- **Disponibilidad:** el servicio es gratuito y su cuota diaria la puede agotar un tercero a propósito (ver
+  «Abuso»); ese día no se sincroniza. No se pierde ni se expone nada.
+
+Cómo va cifrado:
 
 - Al crear el grupo el aparato genera una clave de 256 bits. Los documentos van comprimidos y cifrados con
   AES-256-GCM (`package:cryptography`, ya en la app), con el id del grupo y del miembro como datos asociados.
@@ -511,7 +522,13 @@ que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada pa
   cuatro meses. Se borra `groups/{g}` con sus subcolecciones (`members`, `persons`, `watch`, `banned`) y
   `owners/{owner}`. Quien vuelva después ve «el grupo ya no existe» y conserva su historial local.
   No activar el borrado automático de cuentas anónimas de Authentication: borraría identidades en uso.
-- Texto de privacidad (`docs/PRIVACIDAD.md`) cuando se encienda de verdad.
+- Texto de privacidad (`docs/PRIVACIDAD.md`) cuando se encienda de verdad. Debe decir lo que dice el
+  apartado «Cifrado» sin redondear: el contenido va cifrado, pero Google ve metadatos (quién está con quién,
+  cuándo, desde qué IP) y el servicio puede quedarse sin cuota un día por abuso de terceros. Nada de
+  «nadie más puede verlo» ni de cifrado «frente al operador» en términos absolutos.
+- **Títeres, cierre pendiente:** no guardar en la cabecera el identificador de la invitación exige que las
+  reglas lo lean de otro documento que los miembros no puedan leer (un documento más por aparato, y una
+  escritura más al entrar y al salir). No es trivial y no está hecho; el riesgo que queda está en «Cifrado».
 
 ## Cómo se prueba
 

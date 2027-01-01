@@ -247,6 +247,10 @@ class GroupService extends ChangeNotifier {
   static const maxName = 30;
   static const inviteLife = Duration(hours: 48);
   static const maxProgress = 100;
+
+  /// Cuántos cambios de clave puede haberse perdido un aparato apagado y
+  /// aun así tomar la vigente.
+  static const maxKeyJump = 1000;
   static const maxList = 500;
 
   /// Cada cuánto se comprueba si alguien salió (una lectura); solo si cambió
@@ -1038,7 +1042,10 @@ class GroupService extends ChangeNotifier {
       final j = jsonDecode(utf8.decode(doc.blob));
       if (j is! Map || j['v'] != format) return m;
       final epoch = j['e'], mine = (j['w'] as Map?)?[m.memberId];
-      if (epoch is! int || epoch <= m.epoch || mine is! String) return m;
+      if (epoch is! int || mine is! String) return m;
+      // Ni hacia atrás ni a saltos imposibles: con un número de clave
+      // desmesurado, quien llevara después el grupo no podría cambiarla.
+      if (epoch <= m.epoch || epoch > m.epoch + maxKeyJump) return m;
       final key = await crypto.unbox(base64Decode(mine), m.box,
           _boxContext(m.groupId, m.memberId, epoch));
       if (key == null || key.length != 32) return m;
