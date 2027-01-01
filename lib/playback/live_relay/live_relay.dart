@@ -539,13 +539,18 @@ abstract final class LiveRelay {
             ? null
             : (dir, window, max, reserve, chunk, chunkMs, free);
         if (next != _ringSetup) {
+          final before = _ringSetup;
           _ringSetup = next;
-          // Restos de otra ejecución, fuera.
-          if (next != null) {
-            unawaited(TsRing.sweep(dir, {
-              for (final c in live)
-                if (c._ring case final ring? when !ring.off) ring.dir,
-            }));
+          // Lo que se guardaba era de la otra forma (o ya no se guarda): fuera.
+          for (final c in live) {
+            if (c._recCatch != null) continue; // una grabación copia de él
+            c._ring?.dispose();
+            c._ring = null;
+            c._ringTried = false;
+          }
+          // Y los restos de otra ejecución.
+          for (final root in {before?.$1, next?.$1}.whereType<String>()) {
+            unawaited(TsRing.sweep(root));
           }
         }
       } else if (message case (final SendPort reply, ('kept', final String url))) {
@@ -1102,7 +1107,7 @@ class _Channel {
         url,
         _recPath,
         _recBytes,
-        _recClock?.elapsedMilliseconds ?? 0,
+        _recMs,
         _recKeep,
         _down != null,
         _retrying,
@@ -1423,13 +1428,40 @@ class _Channel {
     _writing = true;
     try {
       down.add(data);
-      await down.flush();
+      // Se espera a que el reproductor lo lea, como siempre; salvo que
+      // mientras tanto empiece una grabación: esa no espera a nadie.
+      final gate = _unblock = Completer<void>();
+      var done = false;
+      final flushed = down.flush().then((_) {
+        done = true;
+      }, onError: (_) {
+        done = true;
+        _lost(down);
+      });
+      await Future.any([flushed, gate.future]);
+      if (!done) {
+        // Empieza una grabación y él sigue sin leer. Un momento de margen;
+        // si no, es que está en pausa: se le suelta (reabrirá y se
+        // enganchará) y la grabación sigue.
+        await Future.any([flushed, Future<void>.delayed(_pauseGrace)]);
+        if (!done && identical(_down, down) && _taping) {
+          if (!_recKeep) _parked = true;
+          _detach('pausa');
+        }
+      }
     } catch (_) {
       _lost(down);
     } finally {
+      _unblock = null;
       if (identical(_down, down)) _writing = false;
     }
   }
+
+  /// Suelta la espera al reproductor de [_send] (empieza una grabación).
+  Completer<void>? _unblock;
+
+  /// Lo que se le espera entonces antes de darle por parado.
+  static const _pauseGrace = Duration(seconds: 2);
 
   /// Lo ya visto, en disco ([LiveRelay.keepBack]).
   TsRing? _ring;
@@ -1461,6 +1493,11 @@ class _Channel {
           free: fake == null ? null : (_) async => fake,
           onOff: (why) =>
               main.send(('rec', 'anillo', {'url': url, 'motivo': why})),
+          onBlind: () => main.send((
+            'rec',
+            'anillo aviso',
+            {'url': url, 'motivo': 'espacio_desconocido'}
+          )),
         );
       }
     }
@@ -1652,6 +1689,45 @@ class _Channel {
   (int, int)? _recCatch;
   int _recRun = 0;
 
+  /// Lo que la grabación lleva de antes de empezar (lo ya visto), en ms.
+  int _recBackMs = 0;
+
+  /// Lo que dura lo grabado: desde que se pidió, más lo de antes.
+  int get _recMs => (_recClock?.elapsedMilliseconds ?? 0) + _recBackMs;
+
+  /// Al parar a media copia se acaba de copiar lo que había hasta ese momento.
+  bool _recFinishing = false;
+
+  /// Lo más que se espera a acabar esa copia.
+  static const _finishPatience = Duration(seconds: 30);
+
+  /// Copia del anillo hasta [until] (trozo y byte). Falso si no llegó.
+  Future<bool> _copyUntil(TsRing ring, (int, int) until) async {
+    final clock = Stopwatch()..start();
+    while (_recCatch != null && clock.elapsed < _finishPatience) {
+      var (seq, at) = _recCatch!;
+      if (seq > until.$1 || (seq == until.$1 && at >= until.$2)) return true;
+      if (ring.ended(seq, at)) {
+        _recCatch = (seq + 1, 0);
+        continue;
+      }
+      var max = 1 << 20;
+      if (seq == until.$1 && until.$2 - at < max) max = until.$2 - at;
+      final data = await ring.read(seq, at, max);
+      if (data == null) return false;
+      if (data.isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        continue;
+      }
+      _emit(data);
+      _recCatch = (seq, at + data.length);
+      while (_recQueued > (4 << 20) && clock.elapsed < _finishPatience) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+    return false;
+  }
+
   /// Llena el archivo con lo guardado hasta alcanzar lo que se está
   /// entregando; desde ese punto exacto, lo nuevo va directo.
   Future<void> _catchUp(TsRing ring, int run) async {
@@ -1679,7 +1755,8 @@ class _Channel {
       if (!mine()) return;
       if (data == null) {
         // El anillo ya no está: se sigue con lo nuevo, desde una imagen
-        // completa.
+        // completa. Al archivo le falta un trozo en medio: se dice.
+        _tell('aviso', const {'motivo': 'salto'});
         _recCatch = null;
         _recJoining = true;
         _recJoin.reset();
@@ -1769,6 +1846,7 @@ class _Channel {
       // Grabando, quien marca el paso es el proveedor: el reproductor tiene
       // su cola y, si no lee, la grabación no le espera.
       _queued = true;
+      if (_unblock case final gate? when !gate.isCompleted) gate.complete();
       _giveUpMs = giveUp;
       _retrying = false;
       _longTry = 0;
@@ -1791,7 +1869,12 @@ class _Channel {
       // empieza en una imagen completa, con sus tablas.
       final ring = _ring;
       final from = backlog > 0 && ring != null ? ring.pin(backlog) : null;
+      _recBackMs = 0;
       if (ring != null && from != null) {
+        final since = ring.startMs(from);
+        if (since != null) {
+          _recBackMs = DateTime.now().millisecondsSinceEpoch - since;
+        }
         _recJoining = false;
         _recCatch = (from, 0);
         unawaited(_catchUp(ring, run));
@@ -1859,7 +1942,8 @@ class _Channel {
 
   /// A la cola de escritura; no espera a nadie.
   void _put(Uint8List data) {
-    if (data.isEmpty || _rec == null || _recStopping != null) return;
+    if (data.isEmpty || _rec == null) return;
+    if (_recStopping != null && !_recFinishing) return;
     if (_recQueued + data.length > _recBacklog) {
       unawaited(stopRecording('lento'));
       return;
@@ -1888,7 +1972,7 @@ class _Channel {
           _tell('parte', {
             'path': closed,
             'bytes': bytes,
-            'ms': _recClock?.elapsedMilliseconds ?? 0,
+            'ms': _recMs,
             'siguiente': item.path,
           });
           continue;
@@ -1935,6 +2019,23 @@ class _Channel {
       _recQueue.clear();
     }
     _recNext = null;
+    // A media copia de lo ya visto: se acaba de copiar lo que había hasta
+    // ahora (si no es el disco el problema), para no cerrar el archivo sin
+    // lo más reciente.
+    final ring = _ring;
+    final until = ring?.head;
+    if (_recCatch != null) {
+      if (ring != null &&
+          until != null &&
+          why != 'lento' &&
+          why != 'error' &&
+          why != 'espacio') {
+        _recFinishing = true;
+        final whole = await _copyUntil(ring, until);
+        _recFinishing = false;
+        if (!whole) _tell('aviso', const {'motivo': 'copia_incompleta'});
+      }
+    }
     _recCatch = null;
     _ring?.release();
     // Una escritura que no vuelve (una unidad colgada) no deja esto girando.
@@ -1968,7 +2069,7 @@ class _Channel {
       _tell('fin', {
         'motivo': why,
         'bytes': _recBytes,
-        'ms': _recClock?.elapsedMilliseconds ?? 0,
+        'ms': _recMs,
         'path': _recPath,
         if (_recStatus case final status?) 'estado': status,
       });

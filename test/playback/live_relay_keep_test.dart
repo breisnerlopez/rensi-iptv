@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_join.dart';
+import 'package:rensi_iptv/playback/live_relay/ts_ring.dart';
 
 const _video = 0x100, _pmt = 0x1000;
 
@@ -273,6 +274,128 @@ void main() {
       expect(ByteData.sublistView(ts, en, en + 188).getUint32(12), 25 * 8);
       expect(TsJoin.start(ts, _video, anyStart: true), 0);
       expect(TsJoin.start(Uint8List.sublistView(ts, 0, en), _video), -1);
+    });
+  });
+
+  group('anillo', () {
+    late Directory carpeta;
+    setUp(() => carpeta = Directory.systemTemp.createTempSync('anillo'));
+    tearDown(() => carpeta.deleteSync(recursive: true));
+    Uint8List tablas() => (BytesBuilder()
+          ..add(_tabla(0, 0))
+          ..add(_tabla(_pmt, 0)))
+        .toBytes();
+
+    test('si el disco no da abasto se apaga con «lento» y borra lo suyo',
+        () async {
+      final dicho = <String>[];
+      final anillo = TsRing(carpeta.path,
+          windowMs: 60000,
+          maxBytes: 1 << 30,
+          reserveBytes: 0,
+          onOff: dicho.add);
+      // De golpe, más de lo que se deja en cola sin escribir.
+      final tramo = BytesBuilder();
+      for (var f = 0; f < 500; f++) {
+        tramo.add(_fotograma(f));
+      }
+      final datos = tramo.toBytes();
+      for (var n = 0; n < 30 && !anillo.off; n++) {
+        anillo.add(datos, tablas());
+      }
+      expect(anillo.off, isTrue);
+      expect(dicho, ['lento']);
+      anillo.add(datos, tablas()); // apagado: no hace nada
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(Directory(anillo.dir).existsSync(), isFalse);
+      expect(anillo.keptMs, 0);
+      expect(anillo.pin(1000), isNull);
+      expect(dicho, ['lento']);
+    });
+
+    test('el barrido solo se lleva anillos sin dueño de la subcarpeta del '
+        'relevo: ni lo ajeno, ni uno recién creado, ni el de otro proceso',
+        () async {
+      final raiz = carpeta.path;
+      final casa = '$raiz/${TsRing.folder}';
+      Future<Directory> anillo(String nombre, {bool viejo = true}) async {
+        final d = Directory('$casa/$nombre')..createSync(recursive: true);
+        File('${d.path}/000000.ts').writeAsStringSync('x');
+        if (viejo) await Process.run('touch', ['-d', '2 hours ago', d.path]);
+        return d;
+      }
+
+      // Sin la marca del relevo, esa carpeta no es suya: no se toca nada.
+      final resto = await anillo('r-1-abc-0');
+      await TsRing.sweep(raiz);
+      expect(resto.existsSync(), isTrue);
+
+      File('$casa/${TsRing.marker}').createSync();
+      final ajena = await anillo('r-fotos');
+      final fuera = Directory('$raiz/r-2-abc-0')..createSync();
+      final reciente = await anillo('r-3-abc-0', viejo: false);
+      // Otro proceso (otra instancia de la app) con su anillo en uso.
+      final deOtro = await anillo('r-4-abc-0');
+      final cerrojo = '${deOtro.path}/${TsRing.lockName}';
+      final otro = await Process.start('python3', [
+        '-c',
+        'import fcntl,sys,time\n'
+            'f=open(sys.argv[1],"w")\n'
+            'fcntl.lockf(f,fcntl.LOCK_EX)\n'
+            'print("ok",flush=True)\n'
+            'time.sleep(60)',
+        cerrojo,
+      ]);
+      addTearDown(otro.kill);
+      await otro.stdout.first;
+      await Process.run('touch', ['-d', '2 hours ago', deOtro.path]);
+      // Y uno vivo de este proceso.
+      final vivo = TsRing(raiz,
+          windowMs: 60000, maxBytes: 1 << 30, reserveBytes: 0, onOff: (_) {});
+      final tramo = BytesBuilder();
+      for (var f = 0; f < 50; f++) {
+        tramo.add(_fotograma(f));
+      }
+      vivo.add(tramo.toBytes(), tablas());
+      await _hasta(() => File('${vivo.dir}/000000.ts').existsSync());
+      await Process.run('touch', ['-d', '2 hours ago', vivo.dir]);
+
+      await TsRing.sweep(raiz);
+      expect(resto.existsSync(), isFalse, reason: 'resto sin dueño');
+      expect(ajena.existsSync(), isTrue, reason: 'no se llama como un anillo');
+      expect(fuera.existsSync(), isTrue, reason: 'fuera de la subcarpeta');
+      expect(reciente.existsSync(), isTrue, reason: 'recién creado');
+      expect(deOtro.existsSync(), isTrue, reason: 'de otro proceso, en uso');
+      expect(Directory(vivo.dir).existsSync(), isTrue, reason: 'vivo aquí');
+
+      // El otro proceso se acaba: su anillo ya es un resto.
+      otro.kill();
+      await otro.exitCode;
+      await TsRing.sweep(raiz);
+      expect(deOtro.existsSync(), isFalse);
+      expect(Directory(vivo.dir).existsSync(), isTrue);
+      vivo.dispose();
+      await _hasta(() => !Directory(vivo.dir).existsSync());
+    });
+
+    test('si no se puede escribir se apaga con «error»', () async {
+      final dicho = <String>[];
+      // La carpeta del anillo no se puede crear: en su sitio hay un archivo.
+      final estorbo = File('${carpeta.path}/estorbo')..writeAsStringSync('x');
+      final anillo = TsRing(estorbo.path,
+          windowMs: 60000,
+          maxBytes: 1 << 30,
+          reserveBytes: 0,
+          onOff: dicho.add);
+      final tramo = BytesBuilder();
+      for (var f = 0; f < 50; f++) {
+        tramo.add(_fotograma(f));
+      }
+      anillo.add(tramo.toBytes(), tablas());
+      await _hasta(() => dicho.isNotEmpty);
+      expect(dicho, ['error']);
+      expect(anillo.off, isTrue);
+      expect(await anillo.read(0, 0, 100), isNull);
     });
   });
 
@@ -1171,19 +1294,39 @@ void main() {
       await _hasta(() => p.de('1').vivas == 0);
     });
 
-    /// Los archivos de los anillos que haya en [raiz].
+    /// Los trozos de los anillos que haya en [raiz].
     List<File> trozos(String raiz) => [
           if (Directory(raiz).existsSync())
             for (final e in Directory(raiz).listSync(recursive: true))
-              if (e is File) e,
+              if (e is File &&
+                  e.path.contains('/${TsRing.folder}/') &&
+                  e.path.endsWith('.ts') &&
+                  TsRing.name.hasMatch(e.parent.path.split('/').last))
+                e,
         ];
 
     test('con lo ya visto guardado, grabar «desde hace un rato» empieza por '
         'lo de antes y sigue con lo nuevo sin costura; al cerrar el canal no '
         'queda nada del anillo', () async {
       final raiz = '${carpeta.path}/anillo';
-      Directory('$raiz/r-viejo').createSync(recursive: true);
-      File('$raiz/r-viejo/000000.ts').writeAsBytesSync([1, 2, 3]);
+      // Restos de otra ejecución del relevo, y cosas que no son suyas.
+      final casa = '$raiz/${TsRing.folder}';
+      final viejo = Directory('$casa/r-1-abc-0')..createSync(recursive: true);
+      File('$casa/${TsRing.marker}').createSync();
+      File('${viejo.path}/000000.ts').writeAsBytesSync([1, 2, 3]);
+      await Process.run('touch', ['-d', '2 hours ago', viejo.path]);
+      final ajenas = [
+        '$raiz/r-fotos/playa.ts',
+        '$raiz/r-9-abc-0/mio.ts',
+        '$casa/r-fotos/otra.ts',
+        '$casa/notas.txt',
+      ];
+      for (final ajena in ajenas) {
+        File(ajena)
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync('del usuario');
+        await Process.run('touch', ['-d', '2 hours ago', File(ajena).parent.path]);
+      }
       LiveRelay.ringChunkBytes = 300000;
       LiveRelay.ringChunkMs = 1000;
       LiveRelay.keepBack(const Duration(seconds: 60),
@@ -1203,8 +1346,10 @@ void main() {
       }
       expect(guardado.inMilliseconds, greaterThanOrEqualTo(3000));
       expect(trozos(raiz).length, greaterThan(3));
-      expect(Directory('$raiz/r-viejo').existsSync(), isFalse,
-          reason: 'restos de otra ejecución');
+      await _hasta(() => !viejo.existsSync());
+      for (final ajena in ajenas) {
+        expect(File(ajena).readAsStringSync(), 'del usuario', reason: ajena);
+      }
 
       final emitido = p.de('1').emitido;
       final archivo = '${carpeta.path}/atras.ts';
@@ -1249,9 +1394,150 @@ void main() {
       // Grabando no se escribe dos veces; al acabar vuelve a guardarse.
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       expect((await LiveRelay.kept(url)).inMilliseconds, greaterThan(500));
+      // Lo que dura lo grabado cuenta lo de antes.
+      final otro = '${carpeta.path}/atras2.ts';
+      expect(
+          await LiveRelay.startRecording(url, otro,
+              reserveBytes: 0, backlog: const Duration(seconds: 30)),
+          isTrue);
+      expect((await LiveRelay.recording())!.ms, greaterThan(400));
+      await LiveRelay.stopRecording(url);
       LiveRelay.closeAll();
       o.cierra();
       await _hasta(() => trozos(raiz).isEmpty);
+      for (final ajena in ajenas) {
+        expect(File(ajena).readAsStringSync(), 'del usuario', reason: ajena);
+      }
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('parar a media copia de lo ya visto no deja fuera lo más reciente',
+        () async {
+      final raiz = '${carpeta.path}/anillo';
+      p.tanda = 50;
+      p.corte = 1 << 30;
+      LiveRelay.ringChunkBytes = 500000;
+      LiveRelay.ringChunkMs = 1000;
+      LiveRelay.keepBack(const Duration(seconds: 60),
+          directory: raiz, maxBytes: 500 << 20, reserveBytes: 0);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 30 << 20, 40);
+      final archivo = '${carpeta.path}/media.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, backlog: const Duration(seconds: 60)),
+          isTrue);
+      // Nada más empezar, con la copia a medias.
+      final alParar = p.de('1').emitido;
+      final total = await LiveRelay.stopRecording(url);
+      final ts = File(archivo).readAsBytesSync();
+      expect(ts.length, total);
+      expect(ts.length, greaterThan(20 << 20), reason: 'todo lo guardado');
+      var ultima = 0;
+      for (var i = ts.length - 188; i >= 0; i -= 188) {
+        if (_pid(ts, i) != _video) continue;
+        final conPcr = ts[i + 3] & 0x20 != 0;
+        ultima = ByteData.sublistView(ts, i, i + 188)
+                .getUint32(conPcr ? 12 : 4) ~/
+            8;
+        break;
+      }
+      // Hasta lo que se estaba entregando al parar (el proveedor lleva algo
+      // por delante de lo que ha llegado).
+      expect(ultima, greaterThan(alParar - 1500));
+      final s = _saltos(ts);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(de('aviso'), isEmpty);
+      o.cierra();
+    }, timeout: const Timeout(Duration(seconds: 120)));
+
+    test('keepBack(cero) deja de guardar también en el canal abierto y '
+        'borra lo suyo', () async {
+      final raiz = '${carpeta.path}/anillo';
+      LiveRelay.ringChunkBytes = 200000;
+      LiveRelay.ringChunkMs = 1000;
+      LiveRelay.keepBack(const Duration(minutes: 1),
+          directory: raiz, maxBytes: 100 << 20, reserveBytes: 0);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => trozos(raiz).length >= 3);
+      LiveRelay.keepBack(Duration.zero,
+          directory: '', maxBytes: 0, reserveBytes: 0);
+      await _hasta(() => trozos(raiz).isEmpty);
+      expect(await LiveRelay.kept(url), Duration.zero);
+      final antes = o.bytes;
+      await _hasta(() => o.bytes > antes + (1 << 20));
+      expect(trozos(raiz), isEmpty);
+      o.cierra();
+    });
+
+    test('un anillo que no puede escribir lo dice («error») y el canal '
+        'sigue', () async {
+      final estorbo = File('${carpeta.path}/estorbo')..writeAsStringSync('x');
+      LiveRelay.keepBack(const Duration(minutes: 1),
+          directory: estorbo.path, maxBytes: 1 << 30, reserveBytes: 0);
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => graba.any((e) => e.$1 == 'anillo'));
+      expect(graba.firstWhere((e) => e.$1 == 'anillo').$2,
+          {'url': url, 'motivo': 'error'});
+      final antes = o.bytes;
+      await _hasta(() => o.bytes > antes + (1 << 20));
+      expect(await LiveRelay.kept(url), Duration.zero);
+      o.cierra();
+    });
+
+    test('con el reproductor YA en pausa: grabar (también «desde hace un '
+        'rato») no se queda esperándole', () async {
+      final raiz = '${carpeta.path}/anillo';
+      LiveRelay.ringChunkBytes = 300000;
+      LiveRelay.ringChunkMs = 1000;
+      LiveRelay.keepBack(const Duration(seconds: 60),
+          directory: raiz, maxBytes: 200 << 20, reserveBytes: 0);
+      p.tanda = 50;
+      p.corte = 1 << 30;
+      final url = p.canal('1');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => o.bytes > 4 << 20);
+      // En pausa: deja de leer, y el relevo deja de leer del proveedor.
+      o.pausa();
+      var emitido = -1;
+      await _hasta(() {
+        final parado = p.de('1').emitido == emitido;
+        emitido = p.de('1').emitido;
+        return parado;
+      }, 30);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(p.de('1').emitido, emitido, reason: 'parado por la pausa');
+      final guardado = await LiveRelay.kept(url);
+      expect(guardado.inMilliseconds, greaterThan(0));
+
+      final archivo = '${carpeta.path}/pausa.ts';
+      expect(
+          await LiveRelay.startRecording(url, archivo,
+              reserveBytes: 0, backlog: const Duration(seconds: 30)),
+          isTrue);
+      // Lo de antes entra, y lo nuevo también: el proveedor vuelve a emitir.
+      await _hasta(() => p.de('1').emitido > emitido + 3000, 30);
+      await _hasta(() => File(archivo).lengthSync() > 5 << 20, 30);
+      expect(de('fin'), isEmpty);
+      expect(de('sola').single['motivo'], 'pausa');
+      final total = await LiveRelay.stopRecording(url);
+      final ts = File(archivo).readAsBytesSync();
+      expect(ts.length, total);
+      expect(_pid(ts, 0), 0, reason: 'PAT');
+      expect(ts[376 + 5] & 0x40, isNot(0), reason: 'imagen completa');
+      final primera =
+          ByteData.sublistView(ts, 376, 376 + 188).getUint32(12) ~/ 8;
+      expect(primera, lessThan(emitido - 500), reason: 'lo ya visto');
+      final s = _saltos(ts);
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(p.de('1').maxVivas, 1);
+      o.cierra();
     }, timeout: const Timeout(Duration(seconds: 120)));
 
     test('el anillo no pasa de su tope: se va borrando lo más antiguo',

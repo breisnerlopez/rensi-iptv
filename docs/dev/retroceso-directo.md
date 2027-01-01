@@ -280,7 +280,18 @@ static void Function(String event, Map<String, Object> data)? onRecording;
   espera en el anillo (en disco), no en memoria. Mientras se graba NO se guarda aparte (no se escribe dos
   veces): al acabar la grabación el anillo empieza de cero. Se apaga solo, con `anillo` (`motivo`: `espacio`,
   `lento`, `error`), y el canal sigue igual. Al cerrarse el canal se borra lo suyo. Sin `keepBack`, nada de
-  esto existe y el directo no escribe en disco.
+  esto existe y el directo no escribe en disco. `keepBack(Duration.zero)` deja de guardar también en el canal
+  abierto.
+- **Qué toca el anillo en disco.** Solo su subcarpeta `directory/rensi-relevo-anillo/`, que crea y marca él
+  (`.rensi-relevo-anillo`). Los restos de otra ejecución se borran solo ahí, solo si está la marca, solo
+  carpetas con nombre de anillo (`r-<proceso>-<momento>-<n>`), y nunca una con dueño: viva en este proceso,
+  con el cerrojo de otro proceso (`propietario`) o creada hace menos de un minuto. Aunque la app dé mal la
+  carpeta, nada del usuario se toca.
+- **Parar a media copia** de lo ya visto acaba de copiar lo que había hasta ese momento (como mucho 30 s)
+  antes de cerrar; si no llega, `grabación aviso` (`motivo: copia_incompleta`). Si el anillo se apaga a media
+  copia, al archivo le falta un trozo en medio: `grabación aviso` (`motivo: salto`).
+- **`ms`** (en `recording()`, `grabación fin` y `grabación parte`) cuenta también lo de antes (`backlog`).
+- **Empezar a grabar con el reproductor ya en pausa**: se le esperan 2 s y se le suelta (`sola`, `pausa`).
 - **Partes (FAT32).** Con `maxPartBytes` el relevo parte solo: antes de que un archivo llegue al tope sigue
   en otro, sin cerrar la conexión, cortando en una imagen completa (guarda de margen un octavo del tope, 32 MiB
   como mucho). El tope es duro: si la imagen completa no llega a tiempo, corta en límite de paquete antes de
@@ -313,7 +324,8 @@ dirección):
 | `grabación espera` | `ms` | Sin proveedor, reintentando |
 | `grabación vuelve` | — | Vuelven los datos |
 | `grabación parte` | `path` (la que se cierra), `bytes`, `ms`, `siguiente` | Se siguió en otro archivo |
-| `grabación aviso` | `motivo: espacio_desconocido` | No se puede medir el sitio libre |
+| `grabación aviso` | `motivo`: `espacio_desconocido`, `copia_incompleta`, `salto` | No se puede medir el sitio libre; o falta algo de lo ya visto |
+| `anillo aviso` | `motivo: espacio_desconocido` (sin `path`) | El anillo no puede medir el sitio libre |
 | `anillo` | `motivo`: `espacio`, `lento`, `error` (sin `path`) | Lo ya visto deja de guardarse |
 
 Un `grabación fin` con `bytes: 0` después de un `grabación parte` quiere decir que esa última parte no
