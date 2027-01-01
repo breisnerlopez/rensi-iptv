@@ -116,20 +116,29 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
       movimiento sale con peine; para compararlo, en la app de pruebas, `qa_pref 'qa_entrelazado_filtro=mezcla'` o
       `=campo` ponen un sombreador que lo quita al pintar (`InterlacedShader`).
 
-21. **Un canal progresivo de 29,97 o 30 imágenes/s (hasta 1080p) pierde una imagen de cada cuatro directo al plano**
-    (`lib/playback/live_cadence.dart`). `vo_mediacodec_embed` suelta cada imagen a la pantalla sin hora de
-    presentación; en la Hisense MediaTek, con esas señales, se presentan unas 23/s a tirones (medido, 094). No lo
-    arreglan la pista de cadencia, `video-sync=display-*`, la cola de imágenes decodificadas, otra salida de audio ni
-    `framedrop=no`. Mal menor elegido (`liveCadenceDefault`, UNA constante): `copia` = pinta mpv como en la regla 20
-    (se presentan las 30, 29,96/s medido, pero sigue habiendo un hueco de 67 ms unas 7 veces por segundo). Las otras
-    ramas: `ritmo` (mismo plano a 0,96×, se va quedando atrás del directo) y `nada`.
-    - **Quién lo ve:** el mismo `TsFieldProbe` (`timing_info` de la cabecera de secuencia; si no lo declara, el
-      `container-fps` del reproductor). Solo H.264 por el relevo. Sin cadencia conocida no se hace ni se deshace nada.
+21. **Un canal progresivo de 29,97 o 30 imágenes/s (hasta 1080p) se re-temporiza** (`lib/playback/live_cadence.dart`).
+    El decodificador de la Hisense MediaTek devuelve, con esas señales, marcas de tiempo repetidas para una imagen de
+    cada ~4,6; mpv las presentaba según esas marcas y `vo_mediacodec_embed` las suelta sin hora: dos caían en el mismo
+    refresco y una se pisaba (unas 23/s a tirones por el plano directo; por copia se veían las 30 pero con un hueco
+    de 67 ms unas 7 veces por segundo). No lo arreglan la pista de cadencia, `video-sync=display-*`, la cola de
+    imágenes decodificadas, otra salida de audio ni `framedrop=no`. Remedio de fábrica (`liveCadenceDefault`):
+    `retemporiza` = `correct-pts=no`, mpv ignora esas marcas y reparte a 1/fps desde un ancla. Medido (094): 29,99/s,
+    0 huecos de 67 ms, por el plano directo (`liveCadencePathDefault`; por copia también, con más procesador).
+    Las otras ramas, en la misma constante: `copia` (pinta mpv, regla 20), `ritmo` (0,96×) y `nada`.
+    - **Quién lo ve:** el mismo `TsFieldProbe` (`timing_info` de la cabecera de secuencia). Solo H.264 por el relevo.
+      Solo se aplica si el `container-fps` del reproductor coincide (±0,02): es la cadencia con la que mpv reparte.
     - **Qué se hace:** solo en directo, TV MediaTek y decodificador en «Automático» (quien elige modo a mano manda);
-      4K y 50/59,94 quedan fuera. Mismo único remontaje sin reabrir el flujo que la regla 20 y misma memoria por canal
-      (`interlaced_channels`, clave con `c` delante); no depende del ajuste de los entrelazados.
-    - **Registro:** `RENSI_LIVE cadencia remedio=copia motivo=29.97p|recordado`, `remedio=ritmo motivo=29.97p`,
-      `remedio=nada motivo=otra_cadencia`; `campos … fps=…`.
+      4K y 50/59,94 quedan fuera. Se pone al saber la cabecera y se quita (`correct-pts=yes`) al cambiar de canal o
+      si el canal deja de ser de esos; cine y series usan otro reproductor y no lo heredan.
+    - **El ancla:** re-temporizado, mpv ya no sabe la hora real de cada imagen: cuenta desde la primera que decodifica
+      tras un salto. Se vuelve a anclar (`seek 0 relative+exact`, una fracción de segundo de imagen quieta) al
+      ponerlo, en cada reapertura, cuando un empalme o discontinuidad del relevo llega a pantalla, si sube
+      `decoder-frame-drop-count` y si `avsync` pasa de 80 ms dos segundos. Pausa no desancla; retroceso y «Volver al
+      directo» son saltos y anclan solos. **Ojo:** `avsync` no ve un ancla mala (compara marcas inventadas); la
+      sincronía real de labios solo se comprueba mirando la TV.
+    - **Registro:** `RENSI_LIVE cadencia remedio=retemporiza camino=plano|copia fps=29.97`, `cadencia reancla=inicio|
+      reapertura|empalme|descartes|desfase`, `cadencia remedio=nada motivo=otro_canal`; `campos … fps=…`.
+    - **App de pruebas:** `qa_pref 's:qa_cadence_remedy=nada'` lo apaga (`copia`, `ritmo`, `retemporiza` lo fuerzan).
 
 ## Decodificador × salida en TV MediaTek
 

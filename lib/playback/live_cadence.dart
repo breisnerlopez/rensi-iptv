@@ -1,12 +1,12 @@
-/// En las TV MediaTek, con el decodificador directo al plano
-/// (`mediacodec_embed`) el reproductor suelta cada imagen a la pantalla sin
-/// hora de presentación. Con señales progresivas de 29,97 o 30 imágenes por
-/// segundo de hasta 1080 líneas, una de cada cuatro no llega a verse (medido:
-/// unas 23 por segundo, a tirones). Si pinta mpv (`vo=gpu` con
-/// `hwdec=mediacodec`, lo mismo que con los entrelazados, `InterlacedCopy`) se
-/// ven las 30, aunque no perfectamente espaciadas: es el mal menor.
+/// En las TV MediaTek, con señales progresivas de 29,97 o 30 imágenes por
+/// segundo de hasta 1080 líneas, el decodificador por hardware devuelve marcas
+/// de tiempo repetidas para una imagen de cada cuatro o cinco. mpv presenta
+/// según esas marcas y, directo al plano (`mediacodec_embed`), las suelta sin
+/// hora: dos caen en el mismo refresco y una se pisa (medido: unas 23 por
+/// segundo, a tirones). Detalle y medidas: `docs/PLANO-VIDEO.md`, regla 21.
 ///
-/// Aquí, la regla entera. Para cambiar de remedio basta [liveCadenceRemedy].
+/// Aquí, la regla entera. Para cambiar de remedio basta [liveCadenceDefault]
+/// (y [liveCadencePathDefault]).
 library;
 
 import 'package:flutter/foundation.dart';
@@ -18,6 +18,11 @@ enum LiveCadenceRemedy {
 
   /// Pinta mpv ([PlaneEngine.hardware]).
   copy('copia'),
+
+  /// Se ignoran las marcas de tiempo que devuelve el decodificador (son las
+  /// que salen irregulares) y las imágenes se reparten a cadencia constante
+  /// (`correct-pts=no` de mpv), por el camino [liveCadencePath].
+  retime('retemporiza'),
 
   /// Sigue directo al plano, a [liveCadenceSlowRate]: las imágenes salen
   /// mejor repartidas, a costa de ir quedándose atrás del directo.
@@ -31,15 +36,98 @@ enum LiveCadenceRemedy {
 
 /// El remedio de fábrica para los canales que cumplen [liveCadenceAffected].
 /// ESTA es la constante que se cambia para elegir otro.
-const liveCadenceDefault = LiveCadenceRemedy.copy;
+const liveCadenceDefault = LiveCadenceRemedy.retime;
+
+/// Por dónde va la imagen con [LiveCadenceRemedy.retime].
+enum LiveCadencePath {
+  /// Directo al plano (`mediacodec_embed`).
+  direct('plano'),
+
+  /// Pinta mpv ([PlaneEngine.hardware]).
+  copy('copia');
+
+  const LiveCadencePath(this.label);
+  final String label;
+}
+
+/// El camino de fábrica al re-temporizar. ESTA es la otra constante.
+const liveCadencePathDefault = LiveCadencePath.direct;
+
+@visibleForTesting
+LiveCadencePath? liveCadencePathOverride;
+
+LiveCadencePath get liveCadencePath =>
+    liveCadencePathOverride ?? liveCadencePathDefault;
+
+/// ¿El remedio en vigor pasa el canal a que pinte mpv?
+bool get liveCadenceByCopy =>
+    liveCadenceRemedy == LiveCadenceRemedy.copy ||
+    (liveCadenceRemedy == LiveCadenceRemedy.retime &&
+        liveCadencePath == LiveCadencePath.copy);
+
+/// Al re-temporizar manda la cadencia con la que el reproductor creó el
+/// decodificador ([container], su `container-fps`): solo se hace si es la de
+/// la cabecera ([declared]). Sin ella mpv repartiría a 25.
+bool liveRetimeAgrees(double declared, double? container) =>
+    container != null && (declared - container).abs() <= 0.02;
+
+/// Desfase entre audio e imagen a partir del cual se vuelve a anclar.
+const liveRetimeMaxAvsync = 0.08;
+
+/// Vigila el desfase que dice el reproductor, con una lectura por segundo:
+/// avisa cuando lleva dos segundos seguidos por encima de
+/// [liveRetimeMaxAvsync].
+class LiveRetimeWatch {
+  int _over = 0;
+
+  /// True si toca volver a anclar. [avsync] en segundos, `null` si no se sabe.
+  bool add(double? avsync) {
+    if (avsync == null || avsync.abs() <= liveRetimeMaxAvsync) {
+      _over = 0;
+      return false;
+    }
+    if (++_over < 3) return false;
+    _over = 0;
+    return true;
+  }
+
+  /// Imágenes que el decodificador ha tirado sin contarlas ([count] es el
+  /// total de `decoder-frame-drop-count`): cada una descoloca el reparto.
+  /// True si han subido desde la última lectura.
+  bool dropped(int? count) {
+    if (count == null) return false;
+    final more = _drops != null && count > _drops!;
+    _drops = count;
+    return more;
+  }
+
+  int? _drops;
+
+  void reset() {
+    _over = 0;
+    _drops = null;
+  }
+}
 
 /// Solo para probar las otras ramas.
 @visibleForTesting
 LiveCadenceRemedy? liveCadenceOverride;
 
+/// Lo que pide la app de pruebas (`qa_cadence_remedy`), para comparar en una
+/// TV con y sin remedio. Fuera de ella nadie lo escribe.
+LiveCadenceRemedy? liveCadenceQa;
+
+/// `nada`, `copia`, `ritmo` o `retemporiza`; otra cosa, `null` (el de fábrica).
+LiveCadenceRemedy? liveCadenceParse(String name) {
+  for (final r in LiveCadenceRemedy.values) {
+    if (r.label == name.trim()) return r;
+  }
+  return null;
+}
+
 /// El remedio en vigor.
 LiveCadenceRemedy get liveCadenceRemedy =>
-    liveCadenceOverride ?? liveCadenceDefault;
+    liveCadenceOverride ?? liveCadenceQa ?? liveCadenceDefault;
 
 /// Velocidad con el remedio [LiveCadenceRemedy.slow].
 const liveCadenceSlowRate = 0.96;

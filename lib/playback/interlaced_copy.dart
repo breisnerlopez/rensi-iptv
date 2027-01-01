@@ -40,7 +40,7 @@ abstract final class InterlacedCopy {
   /// ajuste de los entrelazados.
   static Future<bool> rememberedCadence(String channel,
           {required String decoder, required bool isLive}) async =>
-      liveCadenceRemedy == LiveCadenceRemedy.copy &&
+      liveCadenceByCopy &&
       allowed(enabled: true, decoder: decoder, isLive: isLive) &&
       (await InterlacedChannels.load())
           .has(channel, tag: InterlacedChannels.cadence);

@@ -4,8 +4,12 @@ import 'package:rensi_iptv/playback/live_cadence.dart';
 
 void main() {
   test('el remedio de fábrica, en una constante', () {
-    expect(liveCadenceDefault, LiveCadenceRemedy.copy);
+    expect(liveCadenceDefault, LiveCadenceRemedy.retime);
     expect(liveCadenceRemedy, liveCadenceDefault);
+    expect(LiveCadenceRemedy.retime.label, 'retemporiza');
+    expect(liveCadencePathDefault, LiveCadencePath.direct);
+    expect(liveCadencePath, liveCadencePathDefault);
+    expect(liveCadenceByCopy, isFalse);
     expect(LiveCadenceRemedy.slow.label, 'ritmo');
     expect(liveCadenceSlowRate, 0.96);
     expect(LiveCadenceRemedy.copy.label, 'copia');
@@ -56,7 +60,8 @@ void main() {
             fps: 29.97,
             height: 1088,
             remedy: remedy);
-    expect(para(), LiveCadenceRemedy.copy);
+    expect(para(), liveCadenceDefault);
+    expect(para(remedy: LiveCadenceRemedy.copy), LiveCadenceRemedy.copy);
     expect(para(isLive: false), LiveCadenceRemedy.none);
     for (final manual in const ['hw_direct', 'hw_copy', 'software']) {
       expect(para(decoder: manual), LiveCadenceRemedy.none, reason: manual);
@@ -87,5 +92,31 @@ void main() {
     expect(m.forget('a', tag: InterlacedChannels.cadence), isTrue);
     expect(m.has('a'), isTrue);
     expect(m.remember('', tag: InterlacedChannels.cadence), isFalse);
+  });
+
+  test('re-temporizar exige la cadencia con la que trabaja el reproductor', () {
+    expect(liveRetimeAgrees(29.97, 29.97003), isTrue);
+    expect(liveRetimeAgrees(30, 30), isTrue);
+    expect(liveRetimeAgrees(29.97, 30), isFalse);
+    expect(liveRetimeAgrees(29.97, 25), isFalse);
+    expect(liveRetimeAgrees(29.97, null), isFalse);
+  });
+
+  test('vigilante: desfase de más de 80 ms durante 2 s, o descartes', () {
+    final w = LiveRetimeWatch();
+    expect([0.0, 0.05, -0.08, null].map(w.add), everyElement(isFalse));
+    expect([0.2, 0.2].map(w.add).toList(), [false, false]);
+    expect(w.add(0.01), isFalse, reason: 'se recuperó: vuelve a contar');
+    expect([-0.2, -0.2, -0.2].map(w.add).toList(), [false, false, true]);
+    expect([0.3, 0.3].map(w.add).toList(), [false, false],
+        reason: 'tras avisar empieza de nuevo');
+    expect([null, 0, 0, 1, 1, 3].map(w.dropped).toList(),
+        [false, false, false, true, false, true]);
+  });
+
+  test('app de pruebas: nombres del remedio', () {
+    expect(liveCadenceParse('nada'), LiveCadenceRemedy.none);
+    expect(liveCadenceParse(' copia '), LiveCadenceRemedy.copy);
+    expect(liveCadenceParse(''), isNull);
   });
 }
