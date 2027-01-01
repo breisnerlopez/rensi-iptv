@@ -432,7 +432,7 @@ class TvPlayerController extends ChangeNotifier {
           if (!repeat) togglePause();
           return KeyEventResult.handled;
         }
-        if (_shiftKey(key, repeat)) return KeyEventResult.handled;
+        if (_shiftKey(key, binding?.tap, repeat)) return KeyEventResult.handled;
         if (_promptKey(key, repeat, isArrow)) return KeyEventResult.handled;
       case TvPlayerLayer.pauseInfo:
       case TvPlayerLayer.dimmed:
@@ -1013,11 +1013,29 @@ class TvPlayerController extends ChangeNotifier {
     if (changed || _layer != TvPlayerLayer.none || live == false) _notify();
   }
 
-  /// IZQUIERDA y DERECHA, con el vídeo limpio o el banner: saltar en lo guardado.
-  bool _shiftKey(LogicalKeyboardKey key, bool repeat) {
+  /// IZQUIERDA y DERECHA (y las teclas de rebobinar y avanzar), con el vídeo
+  /// limpio o el banner: saltar en lo guardado. Con el retroceso encendido,
+  /// la cruceta deja su oficio de fábrica (lista y último canal); si el
+  /// usuario le puso OTRA cosa en «Mando», manda lo que eligió.
+  bool _shiftKey(LogicalKeyboardKey key, PlayerAction? tap, bool repeat) {
     final s = shift;
-    final forward = key == LogicalKeyboardKey.arrowRight;
-    if (!forward && key != LogicalKeyboardKey.arrowLeft) return false;
+    if (s == null && !shiftEnabled) return false;
+    const back = {PlayerAction.seekBack, PlayerAction.seekBackLarge};
+    const ahead = {PlayerAction.seekForward, PlayerAction.seekForwardLarge};
+    final bool forward;
+    if (key == LogicalKeyboardKey.arrowLeft &&
+        (tap == null || tap == PlayerAction.channelList || back.contains(tap))) {
+      forward = false;
+    } else if (key == LogicalKeyboardKey.arrowRight &&
+        (tap == null || tap == PlayerAction.lastChannel || ahead.contains(tap))) {
+      forward = true;
+    } else if (back.contains(tap)) {
+      forward = false;
+    } else if (ahead.contains(tap)) {
+      forward = true;
+    } else {
+      return false;
+    }
     if (s == null) {
       // Encendido pero sin nada que enseñar todavía: las teclas siguen siendo
       // del retroceso (que no cambien de oficio según el momento).

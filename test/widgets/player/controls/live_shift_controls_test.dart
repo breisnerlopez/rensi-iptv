@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/screens/help/remote_hints.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_key_map.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 
 import '../../../integration/harness.dart' show loadFonts;
@@ -214,6 +215,27 @@ void main() {
         physicalKey: PhysicalKeyboardKey.f1);
     await t.pump(const Duration(milliseconds: 20));
     expect(h.c.layer, TvPlayerLayer.panel);
+    await h.close();
+  });
+
+  testWidgets('si el usuario puso OTRA cosa en IZQUIERDA desde «Mando», manda '
+      'lo que eligió', (t) async {
+    final before = TvPlayerController.keyResolver;
+    addTearDown(() => TvPlayerController.keyResolver = before);
+    TvPlayerController.keyResolver = (context, key) =>
+        key == left
+            ? const PlayerKeyBinding(PlayerAction.streamInfo)
+            : defaultPlayerKeyResolver(context, key);
+    final d = FakeControlsDelegate.live()..liveShift.value = shift();
+    final h = await ControlsHarness.pump(t, d);
+    await send(t, [left]);
+    expect(h.c.isShifting, isFalse);
+    expect(h.c.layer, TvPlayerLayer.panel);
+    await send(t, [back]);
+    // DERECHA, que sigue de fábrica, es del retroceso.
+    await send(t, [right]);
+    expect(find.text('Ya estás en directo'), findsOneWidget);
+    await t.pump(s(4));
     await h.close();
   });
 
