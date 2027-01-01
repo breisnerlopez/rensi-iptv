@@ -33,17 +33,73 @@ class SyncRecord {
         if (rev > 0 && isAlive) 'r': rev,
       };
 
+  /// Límites de lo que se acepta de fuera (el archivo de otro aparato, de
+  /// otra versión o tocado a mano). Lo que no cabe no es un registro: se
+  /// descarta ese, y solo ese.
+  ///
+  /// Fechas hasta el año 2100: una mayor ganaría a todos para siempre.
+  static const maxTime = 4102444800000;
+  static const maxKeyLength = 1024;
+  static const maxDepth = 6;
+  static const maxNodes = 2000;
+  static const maxTextLength = 64 * 1024;
+
+  /// Enteros que cualquier plataforma representa sin perder.
+  static const _maxInt = 9007199254740991;
+
+  /// Si [key] puede ser la clave de un registro.
+  static bool validKey(Object? key) =>
+      key is String && key.isNotEmpty && key.length <= maxKeyLength;
+
+  /// El contenido, si cabe en los límites. Recorre sin recursión: un JSON
+  /// anidado cientos de miles de niveles no puede agotar la pila.
+  static bool _bounded(Map<String, dynamic> data) {
+    var nodes = 0, text = 0;
+    final pending = <(Object?, int)>[(data, 1)];
+    while (pending.isNotEmpty) {
+      final (value, depth) = pending.removeLast();
+      if (++nodes > maxNodes) return false;
+      switch (value) {
+        case null || bool():
+          break;
+        case final int v:
+          if (v.abs() > _maxInt) return false;
+        case final double v:
+          if (!v.isFinite) return false;
+        case final String v:
+          if ((text += v.length) > maxTextLength) return false;
+        case final List<dynamic> v:
+          if (depth >= maxDepth) return false;
+          for (final e in v) {
+            pending.add((e, depth + 1));
+          }
+        case final Map<dynamic, dynamic> v:
+          if (depth > maxDepth) return false;
+          for (final e in v.entries) {
+            final k = e.key;
+            if (k is! String) return false;
+            if ((text += k.length) > maxTextLength) return false;
+            pending.add((e.value, depth + 1));
+          }
+        default:
+          return false;
+      }
+    }
+    return true;
+  }
+
   static SyncRecord? tryParse(Object? j) {
     if (j is! Map) return null;
     int? time(String k) {
       final v = j[k] ?? 0;
-      return v is int && v >= 0 ? v : null;
+      return v is int && v >= 0 && v <= maxTime ? v : null;
     }
 
     final at = time('a'), del = time('x'), rev = time('r'), d = j['d'];
     if (at == null || del == null || rev == null) return null;
     if (d != null && d is! Map<String, dynamic>) return null;
     if (d == null && del == 0) return null;
+    if (d != null && !_bounded(d as Map<String, dynamic>)) return null;
     return SyncRecord(
         at: at, data: d as Map<String, dynamic>?, del: del, rev: rev);
   }

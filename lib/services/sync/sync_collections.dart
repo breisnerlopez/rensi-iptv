@@ -9,8 +9,10 @@ import 'package:rensi_iptv/models/favorite.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/tmdb_search_result.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
+import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/backup/device_fit.dart';
 import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart' show castSourceKey;
 import 'package:rensi_iptv/services/event_bus.dart';
@@ -269,7 +271,7 @@ class SyncPrivacy {
 
   /// Historial: [rowKey] de cada fila.
   Future<SyncPrivate> history(List<WatchHistory> rows) async {
-    if (rows.isEmpty) return (private: const {}, unknown: const {});
+    if (rows.isEmpty) return (private: const <String>{}, unknown: const <String>{});
     await _categories();
     final missing = [
       for (final h in rows)
@@ -299,7 +301,7 @@ class SyncPrivacy {
 
   /// Favoritos (canales, películas, series, episodios): [favoriteKey].
   Future<SyncPrivate> favorites(List<Favorite> rows) async {
-    if (rows.isEmpty) return (private: const {}, unknown: const {});
+    if (rows.isEmpty) return (private: const <String>{}, unknown: const <String>{});
     final closed = await _categories();
     final adult = {
       for (final r in await _db
@@ -875,11 +877,79 @@ class WishlistSync extends SyncCollection {
   }
 }
 
-/// Ajustes que son de la persona y no del aparato (idioma, idiomas de audio y
-/// subtítulos, apariencia…).
+/// Los ajustes de la aplicación: cruzan a cualquier aparato, sea del modelo
+/// que sea. Sale del registro de preferencias, no de una lista propia: cruza
+/// toda clave que la copia lleva a cualquier aparato (`PrefScope.backup`) y
+/// que sea un valor suelto. Lo físicamente del aparato (`backupPerModel`:
+/// volumen, retraso del sonido, carpetas, nombre en la red), lo que aprende o
+/// mide (`device`) y las cuentas no cruzan.
+///
+/// Quedan fuera, además, las claves de [notPersonal]: viajan en la copia pero
+/// no son una preferencia que tenga sentido en otro aparato encendido.
 class SettingsSync extends SyncCollection {
   @override
   String get name => 'settings';
+
+  /// Claves que la copia lleva y que aquí NO cruzan, con su porqué.
+  static const notPersonal = <String, String>{
+    // Datos que hablan de una lista, un canal o un título de ESTE aparato
+    // (sus identificadores no son los de otro) o que ya viajan por su cuenta.
+    'last_playlist': 'identificador de una lista de este aparato',
+    'source_order': 'identificadores de listas de este aparato',
+    'home_rows': 'filas que dependen de las listas de este aparato',
+    'live_hidden_channels': 'canales de una lista de este aparato',
+    'live_locked_channels': 'canales de una lista de este aparato',
+    'live_list_order': 'canales de una lista de este aparato',
+    'live_recent_channels': 'canales vistos en este aparato',
+    'epg_overrides': 'canales de una lista de este aparato',
+    'subtitle_delay_by_title': 'títulos de una lista de este aparato',
+    'skip_intro_by_series': 'series de una lista de este aparato',
+    'trakt_matches': 'títulos de una lista de este aparato',
+    'tmdb.matches': 'títulos de una lista de este aparato',
+    'tmdb.wishlist': 'Mi lista viaja como colección propia',
+    'recent.searches': 'lo buscado en este aparato',
+    'discovery_dismissed': 'avisos ya vistos en este aparato',
+    'remote_hint_counts': 'avisos ya vistos en este aparato',
+    'setup_card_dismissed': 'avisos ya vistos en este aparato',
+    'update_skipped_tag': 'una versión descartada en este aparato',
+    // Control parental: lo que se oculta o bloquea se decide en cada aparato;
+    // que otro lo relaje desde lejos sería un agujero.
+    'hidden_categories': 'control parental de este aparato',
+    'locked_categories': 'control parental de este aparato',
+    'parental_grace_min': 'control parental de este aparato',
+    'parental_scope': 'control parental de este aparato',
+    // Direcciones: suelen llevar usuario y clave.
+    'xmltv_url': 'dirección de la guía',
+    'epg_sources': 'direcciones de la guía',
+    'user_agent_global': 'cómo se presenta este aparato al proveedor',
+    // Cuentas y servicios que se vinculan en cada aparato.
+    'trakt_enabled': 'Trakt se vincula en cada aparato',
+    'trakt_send': 'Trakt se vincula en cada aparato',
+    'trakt_sync_scrobble': 'Trakt se vincula en cada aparato',
+    'trakt_sync_history': 'Trakt se vincula en cada aparato',
+    'trakt_sync_progress': 'Trakt se vincula en cada aparato',
+    'trakt_sync_watchlist': 'Trakt se vincula en cada aparato',
+    'backup_auto': 'la copia automática es de cada aparato',
+    'backup_auto_target': 'la copia automática es de cada aparato',
+    'drive_backup_auto': 'la copia automática es de cada aparato',
+    // La instalación.
+    'update_check': 'las actualizaciones son de cada instalación',
+    'update_channel': 'las actualizaciones son de cada instalación',
+    'tv_standalone_allowed': 'permiso dado en este aparato',
+    'dvr_experimental_enabled': 'función experimental activada en este aparato',
+  };
+
+  /// Si el ajuste [name] cruza entre aparatos.
+  static bool crosses(String name) {
+    final key = PrefsRegistry.find(name);
+    return key != null &&
+        key.scope == PrefScope.backup &&
+        !key.family &&
+        !key.isAccount &&
+        !notPersonal.containsKey(key.name);
+  }
+
+  static bool _scalar(Object? v) => v is bool || v is num || v is String;
 
   /// Un aparato que se suma adopta los ajustes de los demás en vez de
   /// imponerles los suyos.
@@ -890,10 +960,8 @@ class SettingsSync extends SyncCollection {
   Future<SyncContents> read(SyncSources sources) async {
     final all = await UserPreferences.exportSettings();
     return SyncContents({
-      for (final k in UserPreferences.driveSyncedKeys)
-        if (all[k] case final v?
-            when SourcePrivacy.setting(v) != null &&
-                !(PrefsRegistry.find(k)?.isAccount ?? false))
+      for (final MapEntry(key: k, value: v) in all.entries)
+        if (crosses(k) && _scalar(v) && SourcePrivacy.setting(v) != null)
           k: (at: null, data: {'v': v}),
     });
   }
@@ -901,8 +969,7 @@ class SettingsSync extends SyncCollection {
   /// Lo que otro aparato (de otra versión) publique y aquí no cruza no se
   /// guarda ni se reenvía desde este.
   @override
-  bool belongs(String key, SyncSources sources) =>
-      UserPreferences.driveSyncedKeys.contains(key);
+  bool belongs(String key, SyncSources sources) => crosses(key);
 
   /// Quien pinta con ajustes leídos al arrancar (tema, idioma) se entera.
   static const receivedEvent = 'settings_received';
@@ -912,12 +979,19 @@ class SettingsSync extends SyncCollection {
 
   @override
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
-    final values = {
+    final values = <String, Object>{
       for (final MapEntry(:key, :value) in changes.entries)
-        if (UserPreferences.driveSyncedKeys.contains(key) &&
-            value.data?['v'] != null)
-          key: value.data!['v'],
+        if (crosses(key))
+          if (value.data?['v'] case final Object v when _scalar(v)) key: v,
     };
+    final before = await UserPreferences.exportSettings();
+    // «Cómo se decodifica» y «por dónde sale el vídeo» elegidos a mano en
+    // otro aparato pueden dejar este sin imagen: si aquí no valen (o no se
+    // puede saber), este aparato se queda con lo suyo. No consta como puesto
+    // y tampoco pasa por un cambio de aquí, así que el otro conserva su
+    // preferencia.
+    final unfit = await DeviceFit.apply({...values}, current: before);
+    unfit.forEach(values.remove);
     await UserPreferences.importSettings(values);
     // Una versión distinta de la app puede no admitir un valor: entonces no
     // consta como puesto, y el de aquí no pasa por un cambio nuevo.

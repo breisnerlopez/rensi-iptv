@@ -1,47 +1,160 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
-import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/utils/source_privacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Qué ajustes cruzan entre aparatos: los de la persona. Lo físicamente del
-/// aparato, las cuentas y lo atado a una lista no cruzan nunca.
+/// Qué ajustes cruzan entre aparatos: los de la aplicación, derivados del
+/// registro. Lo físicamente del aparato, las cuentas y lo atado a una lista no
+/// cruzan nunca.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const synced = UserPreferences.driveSyncedKeys;
-  const bound = UserPreferences.driveDeviceBoundKeys;
 
-  test('cada ajuste sincronizado está declarado, es un valor suelto y no es '
-      'estado del aparato, caché ni cuenta', () {
-    expect(synced.toSet(), hasLength(synced.length), reason: 'repetidos');
+  /// Lo que cruza hoy. Una clave nueva del registro que viaje en la copia
+  /// cruza sola: esta lista obliga a decidirlo a sabiendas (o a apuntarla en
+  /// `SettingsSync.notPersonal` con su porqué).
+  const expected = {
+    'accent_id',
+    'afr_mode',
+    'afr_scope',
+    'amoled_enabled',
+    'audio_dialogue_boost',
+    'audio_night_mode',
+    'audio_passthrough',
+    'audio_track',
+    'auto_pip_on_home',
+    'autoplay_next',
+    'background_play',
+    'brightness_gesture',
+    'cast_auto_next',
+    'cast_receive',
+    'cast_volume_keys',
+    'catalog_view_movies',
+    'catalog_view_series',
+    'discovery_notify_episodes',
+    'dl_delete_watched',
+    'dl_max_parallel',
+    'dl_quota_gb',
+    'dl_smart',
+    'dl_tv_preview',
+    'dl_wifi_only',
+    'epg_auto_refresh_h',
+    'epg_future_days',
+    'epg_mobile_data',
+    'epg_phone_list',
+    'epg_preview',
+    'epg_retention_days',
+    'external_player_default',
+    'home_context_strip',
+    'index_ahead',
+    'interlaced_copy',
+    'launch_on_boot',
+    'live_all_sources',
+    'live_buffer_seconds',
+    'live_recents_count',
+    'live_shift_level',
+    'locale',
+    'long_press_ms',
+    'next_episode_card_s',
+    'pause_cast_on_call',
+    'playback_speed',
+    'player_exit_confirm',
+    'player_menu_duration',
+    'provider_response_text',
+    'remote_bindings_v1',
+    'seek_gesture',
+    'seek_on_double_tap',
+    'seek_step_long_s',
+    'seek_step_s',
+    'show_remote_hints',
+    'sources_refresh_h',
+    'speed_up_on_long_press',
+    'start_section',
+    'still_there_enabled',
+    'subtitle_background_color',
+    'subtitle_font_size',
+    'subtitle_font_weight',
+    'subtitle_forced',
+    'subtitle_height',
+    'subtitle_letter_spacing',
+    'subtitle_outline',
+    'subtitle_padding',
+    'subtitle_position',
+    'subtitle_text_align',
+    'subtitle_text_color',
+    'subtitle_track',
+    'subtitle_track_second',
+    'subtitle_word_spacing',
+    'theme_mode',
+    'tv_home_publish_live',
+    'tv_home_publish_movies',
+    'tv_home_publish_series',
+    'tv_home_watch_next',
+    'tv_overscan',
+    'tv_reduce_motion',
+    'tv_text_scale',
+    'video_decoder_mode',
+    'video_fit',
+    'video_quality',
+    'video_surface',
+    'volume_gesture',
+    'zap_invert',
+  };
+
+  final synced = {
+    for (final k in PrefsRegistry.keys)
+      if (SettingsSync.crosses(k.name)) k.name,
+  };
+
+  test('cruza exactamente lo esperado: una clave nueva se decide a sabiendas',
+      () {
+    expect(synced.difference(expected), isEmpty,
+        reason: 'claves nuevas que cruzarían sin haberlo decidido');
+    expect(expected.difference(synced), isEmpty,
+        reason: 'claves que han dejado de cruzar');
+  });
+
+  test('sale del registro: solo lo que la copia lleva a cualquier aparato, '
+      'valor suelto, ni familia ni cuenta', () {
     for (final name in synced) {
-      final key = PrefsRegistry.find(name);
-      expect(key, isNotNull, reason: '$name no está en el registro');
-      expect(key!.family, isFalse, reason: name);
+      final key = PrefsRegistry.find(name)!;
+      expect(key.scope, PrefScope.backup, reason: name);
+      expect(key.family, isFalse, reason: name);
       expect(key.isAccount, isFalse, reason: name);
-      expect(key.scope.travels, isTrue,
-          reason: '$name es estado de un aparato: no puede sincronizarse');
       expect(key.defaultValue, anyOf(isA<bool>(), isA<num>(), isA<String>()),
           reason: '$name no es un valor suelto');
     }
   });
 
-  test('lo físicamente del aparato no se sincroniza', () {
-    expect(synced.toSet().intersection(bound.toSet()), isEmpty);
-    for (final name in bound) {
-      expect(PrefsRegistry.find(name), isNotNull,
-          reason: '$name ya no existe: quítalo de la lista');
+  test('lo físicamente del aparato no cruza; decodificador y salida sí, y '
+      'los valida quien los recibe', () {
+    for (final name in [
+      'volume',
+      'audio_delay_ms.hdmi',
+      'rec_location',
+      'dl_location',
+      'cast_tv_name',
+      'cast_device_id',
+      'video_decoder_auto_memory',
+      'drive_sync_enabled',
+    ]) {
+      expect(SettingsSync.crosses(name), isFalse, reason: name);
     }
+    expect(SettingsSync.crosses('video_decoder_mode'), isTrue);
+    expect(SettingsSync.crosses('video_surface'), isTrue);
   });
 
-  test('lista cerrada: son 16, y ninguna es «por modelo»', () {
-    expect(synced, hasLength(16));
-    for (final name in synced) {
-      expect(PrefsRegistry.find(name)!.scope, PrefScope.backup, reason: name);
-    }
+  test('las excepciones existen en el registro, viajan en la copia y dicen '
+      'por qué no cruzan', () {
+    SettingsSync.notPersonal.forEach((name, reason) {
+      final key = PrefsRegistry.find(name);
+      expect(key, isNotNull, reason: '$name ya no existe: quítala');
+      expect(key!.scope, PrefScope.backup,
+          reason: '$name ya no viaja en la copia: sobra aquí');
+      expect(reason, isNotEmpty);
+    });
   });
 
   test('restaurar una copia en otro aparato no enciende la función, no clona '
@@ -65,9 +178,9 @@ void main() {
   test('nada que hable de cuentas, direcciones, listas o el PIN', () {
     for (final name in synced) {
       expect(
-        RegExp(r'url|token|pass|pin|account|user_agent|playlist|source|'
-                r'client|epg|xmltv|drive|trakt|parental|hidden|locked|'
-                r'matches|wishlist|recent_channels|searches|bindings')
+        RegExp(r'url|token|password|pin|account|user_agent|playlist|'
+                r'client|xmltv|drive|trakt|parental|hidden|locked|'
+                r'matches|wishlist|recent_channels|searches')
             .hasMatch(name),
         isFalse,
         reason: name,
@@ -96,14 +209,20 @@ void main() {
   test('lo que llega se aplica, y un valor que esta versión no admite no '
       'consta como puesto', () async {
     SharedPreferences.setMockInitialValues({});
+    final prefs0 = await SharedPreferences.getInstance();
     final applied = await SettingsSync().apply({
       'autoplay_next': const SyncRecord(at: 5, data: {'v': false}),
       'seek_step_s': const SyncRecord(at: 5, data: {'v': 20}),
       'subtitle_forced': const SyncRecord(at: 5, data: {'v': 'sí'}),
       'volume': const SyncRecord(at: 5, data: {'v': 3.0}),
-      'video_decoder_mode': const SyncRecord(at: 5, data: {'v': 'sw'}),
+      // Forzado a mano en otro aparato, y este no sabe decir qué es: no se
+      // fuerza a ciegas. «Automático» sí vale en cualquiera.
+      'video_decoder_mode': const SyncRecord(at: 5, data: {'v': 'software'}),
+      'video_surface': const SyncRecord(at: 5, data: {'v': 'auto'}),
+      'hidden_categories': const SyncRecord(at: 5, data: {'v': 'x'}),
     }, SyncSources(const []));
-    expect(applied, {'autoplay_next', 'seek_step_s'});
+    expect(applied, {'autoplay_next', 'seek_step_s', 'video_surface'});
+    expect(prefs0.containsKey('hidden_categories'), isFalse);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('autoplay_next'), isFalse);
     expect(prefs.getInt('seek_step_s'), 20);

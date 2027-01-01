@@ -368,4 +368,134 @@ void main() {
       expect(a.current['peli']!.data['v'], 1);
     });
   });
+
+  group('lo que viene de fuera se acota solo (SyncRecord.tryParse)', () {
+    /// Anidado [levels] veces, construido sin recursión.
+    Object deep(int levels, {bool list = false}) {
+      Object value = 1;
+      for (var i = 0; i < levels; i++) {
+        value = list ? <dynamic>[value] : <String, dynamic>{'a': value};
+      }
+      return value;
+    }
+
+    const good = {'t': 1, 'n': 'Título', 'p': 2400000, 'd': 6000000};
+    final extremeTimes = <Object?>[
+      -1,
+      -9223372036854775808,
+      9223372036854775807,
+      SyncRecord.maxTime + 1,
+      1.5,
+      double.infinity,
+      double.nan,
+      '5',
+      true,
+      <int>[1],
+      <String, dynamic>{},
+    ];
+
+    test('fechas: solo enteros entre 0 y el año 2100', () {
+      for (final field in ['a', 'x', 'r']) {
+        for (final value in extremeTimes) {
+          expect(
+            SyncRecord.tryParse({'a': 5, 'd': good, 'x': 0, 'r': 0, field: value}),
+            isNull,
+            reason: '$field = $value',
+          );
+        }
+        for (final value in [0, 1, SyncRecord.maxTime]) {
+          expect(
+            SyncRecord.tryParse({'a': 5, 'd': good, field: value}),
+            isNotNull,
+            reason: '$field = $value',
+          );
+        }
+      }
+    });
+
+    test('contenido: profundidad, tamaño y tipos', () {
+      SyncRecord? parse(Object? d) => SyncRecord.tryParse({'a': 5, 'd': d});
+      expect(parse(good), isNotNull);
+      // Cabe lo que la app escribe: una ficha de «Mi lista» con su sinopsis.
+      expect(parse({'id': 603, 'overview': 'x' * 4000, 'g': [1, 2, 3]}),
+          isNotNull);
+      expect(parse({'a': deep(SyncRecord.maxDepth - 1)}), isNotNull);
+      expect(parse({'a': deep(SyncRecord.maxDepth)}), isNull);
+      expect(parse({'a': deep(SyncRecord.maxDepth, list: true)}), isNull);
+      // 200 000 niveles: ni desborda la pila ni tarda.
+      for (final list in [false, true]) {
+        expect(parse({'a': deep(200000, list: list)}), isNull);
+      }
+      expect(parse({'a': 'x' * (SyncRecord.maxTextLength + 1)}), isNull);
+      expect(parse({'x' * (SyncRecord.maxTextLength + 1): 1}), isNull);
+      expect(parse({'a': List.filled(SyncRecord.maxNodes + 1, 0)}), isNull);
+      expect(
+          parse({
+            for (var i = 0; i <= SyncRecord.maxNodes; i++) 'k$i': i,
+          }),
+          isNull);
+      expect(parse({'a': 9223372036854775807}), isNull);
+      expect(parse({'a': double.nan}), isNull);
+      expect(parse({'a': double.infinity}), isNull);
+      expect(parse({'a': <dynamic, dynamic>{1: 2}}), isNull);
+      expect(parse({'a': DateTime(2026)}), isNull);
+      expect(parse('texto'), isNull);
+      expect(parse(<dynamic>[1]), isNull);
+    });
+
+    test('claves: texto, no vacío y de tamaño razonable', () {
+      expect(SyncRecord.validKey('fuente|7'), isTrue);
+      expect(SyncRecord.validKey('k' * SyncRecord.maxKeyLength), isTrue);
+      expect(SyncRecord.validKey('k' * (SyncRecord.maxKeyLength + 1)), isFalse);
+      expect(SyncRecord.validKey(''), isFalse);
+      expect(SyncRecord.validKey(7), isFalse);
+      expect(SyncRecord.validKey(null), isFalse);
+    });
+
+    test('propiedad: con cualquier mezcla de valores extremos, o no es un '
+        'registro o es uno con el que fusionar y escribir no falla', () {
+      final values = <Object? Function(Random)>[
+        (r) => r.nextInt(1 << 31),
+        (r) => extremeTimes[r.nextInt(extremeTimes.length)],
+        (r) => SyncRecord.maxTime - r.nextInt(3) + 1,
+        (r) => null,
+        (r) => good,
+        (r) => deep(r.nextInt(12)),
+        (r) => deep(1 + r.nextInt(12), list: true),
+        (r) => deep(50000 + r.nextInt(1000)),
+        (r) => 'x' * r.nextInt(3),
+        (r) => {'n': 'x' * (SyncRecord.maxTextLength - 2 + r.nextInt(5))},
+        (r) => {'l': List.filled(SyncRecord.maxNodes - 3 + r.nextInt(5), 0)},
+        (r) => {'v': r.nextBool() ? double.nan : -9223372036854775808},
+        (r) => <dynamic, dynamic>{r.nextInt(3): 1},
+      ];
+      var accepted = 0;
+      for (var seed = 0; seed < 400; seed++) {
+        final r = Random(seed);
+        Object? any() => values[r.nextInt(values.length)](r);
+        final raw = <String, dynamic>{
+          for (final field in ['a', 'd', 'x', 'r', 'otro'])
+            if (r.nextInt(4) > 0) field: any(),
+        };
+        final SyncRecord? record;
+        try {
+          record = SyncRecord.tryParse(raw);
+        } catch (e) {
+          fail('semilla $seed: $e');
+        }
+        if (record == null) continue;
+        accepted++;
+        for (final t in [record.at, record.del, record.rev]) {
+          expect(t, inInclusiveRange(0, SyncRecord.maxTime), reason: '$seed');
+        }
+        // Lo aceptado se puede comparar, fusionar, escribir y volver a leer.
+        final other = SyncRecord(at: 7, data: const {'v': 1}, del: 3);
+        final merged = mergeRecord(record, other);
+        expect(mergeRecord(other, record).toJson(), merged.toJson());
+        final again = SyncRecord.tryParse(jsonDecode(jsonEncode(merged.toJson())));
+        expect(again?.toJson(), merged.toJson(), reason: '$seed');
+      }
+      expect(accepted, greaterThan(5), reason: 'la prueba no ejercita nada');
+    });
+  });
 }

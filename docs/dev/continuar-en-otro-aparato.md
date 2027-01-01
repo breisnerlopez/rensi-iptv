@@ -37,7 +37,7 @@ una tele: todo corre contra `tool/fake_drive`.
 |---|---|
 | Avance e historial de cine y series | Directo |
 | Favoritos y Mi lista | Fuentes, usuario, clave, direcciones, carátulas de la fuente, PIN, permisos |
-| 16 ajustes personales (`UserPreferences.driveSyncedKeys`) | Lo físico del aparato (`driveDeviceBoundKeys`) |
+| Los ajustes de la aplicación (`SettingsSync.crosses`) | Lo físico del aparato: volumen, retraso del sonido, carpetas, nombre en la red |
 | Nombre del aparato y cuándo se vio (marcas del archivo) | Lo que AQUÍ está oculto, bloqueado o es de adultos |
 
 El filtro de lo bloqueado se aplica al subir y al recibir (`SyncPrivacy`) en el historial, los favoritos
@@ -53,6 +53,22 @@ queda marcado como «no se puede leer lo que guardó»; lo demás sigue.
 
 La huella de una fuente es la del envío local (`castSourceKey`). La huella anterior se sigue leyendo y se
 convierte (`SyncSources.current`). Una lista sin dirección conserva la anterior.
+
+### Ajustes
+
+Salen del registro de preferencias, no de una lista propia (`docs/AJUSTES-ENTRE-APARATOS.md`): cruza toda clave
+que la copia lleva a cualquier aparato (`PrefScope.backup`) y que sea un valor suelto, ni familia ni cuenta.
+Hoy son 85, fijadas en `test/services/sync/synced_settings_test.dart`: una clave nueva del registro obliga a
+decidirlo. No cruzan las de `SettingsSync.notPersonal` (39, cada una con su porqué): datos atados a una lista o
+a un título de ese aparato, control parental, direcciones, Trakt y copia automática, y la instalación.
+
+«Decodificación de vídeo» y «Salida de vídeo» cruzan, y el aparato que las recibe las valida (`DeviceFit`). Si
+aquí no valen o el aparato no sabe decir qué es, **se queda con lo suyo** (no se fuerza «Automático» ni se
+avisa): así no consta como cambio de este aparato y el otro conserva su preferencia. Es más conservador que la
+restauración de una copia, que sí pone «Automático» y avisa.
+
+Un aparato que se suma adopta los ajustes de los demás; no impone los suyos. Tema, color e idioma recibidos se
+ven sin reabrir la app (`ReceivedSettings`).
 
 ## Cuándo sube y baja
 
@@ -95,16 +111,6 @@ Lo recibido se guarda 10 s antes (`HistorySync.resumeBack`) y se recuerda de qu�
 
 ## Pendiente de otros
 
-- Derivar los ajustes del registro y retirar `driveSyncedKeys`: después de `test/copia-mando-completo`
-  (`docs/AJUSTES-ENTRE-APARATOS.md` de esa rama). Regla preparada: cruza toda clave del registro que viaje a
-  cualquier aparato (`PrefScope.backup`), sea un valor suelto (no familia, no cuenta) y no esté en la lista de
-  «no es un ajuste de la persona» (datos atados a una lista o a un título, direcciones, avisos ya vistos); lo
-  recibido de otro aparato pasa por `device_fit.dart` igual que al restaurar una copia. Hasta entonces cruza la
-  lista cerrada de 16, con su guarda en `test/services/sync/synced_settings_test.dart`.
-  Condiciones del revisor de esa rama, que la regla debe cumplir: `volume` no cruza nunca (puede dejar mudo el
-  destino); `audio_delay_ms.` solo para salidas con nombre propio; `video_decoder_mode` y `video_surface` solo
-  con validación en destino («Automático» con aviso si no se pueden validar). Hoy ninguno de los cuatro cruza
-  (`driveDeviceBoundKeys`).
 - «Activar también en {aparato}» desde la otra tele: necesita el módulo de red local.
 
 ## Decisión abierta para el dueño: cómo se da de alta la segunda tele

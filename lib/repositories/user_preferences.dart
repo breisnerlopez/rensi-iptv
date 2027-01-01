@@ -1119,59 +1119,6 @@ class UserPreferences {
 
   // ── Google Drive (lib/services/drive) ─────────────────────────────────────
 
-  /// Ajustes que la sincronización por Drive lleva de un aparato a otro: una
-  /// lista cerrada con los de la persona (idiomas, apariencia, cómo quiere que
-  /// se comporte al ver). Lo físicamente del aparato ([driveDeviceBoundKeys])
-  /// no cruza nunca; el resto (aspecto de subtítulos, sonido, inicio…) espera
-  /// a que el dueño decida el alcance. Añadir una clave exige pasar
-  /// `test/services/sync/synced_settings_test.dart`.
-  // Sin la dirección de la guía: suele llevar el usuario y la clave.
-  static const List<String> driveSyncedKeys = [
-    _keyLocale,
-    _keyAudioTrack,
-    _keySubtitleTrack,
-    _keyThemeMode,
-    _keyAmoled,
-    _keyAccentId,
-    'subtitle_track_second',
-    'subtitle_forced',
-    'autoplay_next',
-    'next_episode_card_s',
-    'still_there_enabled',
-    'player_exit_confirm',
-    'player_menu_duration',
-    'seek_step_s',
-    'seek_step_long_s',
-    'cast_auto_next',
-  ];
-
-  /// Lo físicamente de ESTE aparato: su pantalla, su decodificador, su equipo
-  /// de sonido, su almacenamiento, su mando y su identidad en la red. Nunca
-  /// se sincroniza, lleve la marca que lleve en la copia.
-  static const List<String> driveDeviceBoundKeys = [
-    'video_decoder_mode',
-    'video_surface',
-    'afr_mode',
-    'afr_scope',
-    'audio_passthrough',
-    'audio_delay_ms.',
-    'tv_overscan',
-    'tv_text_scale',
-    'tv_reduce_motion',
-    'interlaced_copy',
-    'live_shift_level',
-    'live_buffer_seconds',
-    'rec_location',
-    'dl_location',
-    'cast_receive',
-    'cast_tv_name',
-    'launch_on_boot',
-    'volume',
-    'video_fit',
-    'long_press_ms',
-    'remote_bindings_v1',
-  ];
-
   // Declaradas en `prefs/drive_prefs.dart`; aquí, los nombres de siempre.
   static Future<bool> getDriveSyncEnabled() => driveSyncEnabled.read();
   static Future<void> setDriveSyncEnabled(bool v) => driveSyncEnabled.write(v);

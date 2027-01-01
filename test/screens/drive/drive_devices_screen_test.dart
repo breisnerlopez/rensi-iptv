@@ -115,7 +115,7 @@ void main() {
           () => Future<void>.delayed(const Duration(milliseconds: 10)));
       await tester.pump(const Duration(milliseconds: 20));
     }
-    expect(until(), isTrue, reason: 'atascado en: ${service.sync.debugStage}');
+    expect(until(), isTrue);
     await settle(tester);
   }
 
@@ -203,8 +203,7 @@ void main() {
         for (var i = 0; i < 2000 && service.sync.isRunning; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
-        expect(service.sync.isRunning, isFalse,
-            reason: 'atascado en: ${service.sync.debugStage}');
+        expect(service.sync.isRunning, isFalse);
       });
 
   const toggle = 'f:drive-aparatos:sincronizar';

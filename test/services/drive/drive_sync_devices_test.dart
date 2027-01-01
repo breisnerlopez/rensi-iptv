@@ -832,6 +832,47 @@ void main() {
       expect(sala.sync.failures, 0);
     });
 
+    test('un registro anidado 200 000 niveles, fechas imposibles y claves '
+        'enormes en el archivo de otro: se saltan, no rompen la pasada y lo '
+        'bueno de ese archivo llega', () async {
+      await seeded();
+      final at = clock.millisecondsSinceEpoch;
+      final src = castSourceKey(url: 'http://panel.example.org', username: 'u');
+      final bomb = '${'{"a":' * 200000}1${'}' * 200000}';
+      final ok = jsonEncode({'t': 1, 'n': 'Buena', 'p': 600000, 'd': 6000000});
+      foreign(
+        'hostil',
+        content: '{"v":4,"records":{"history":{'
+            '"$src|8":{"a":$at,"d":$ok},'
+            '"$src|20":{"a":$at,"d":$bomb},'
+            '"$src|21":{"a":9223372036854775807,"d":$ok},'
+            '"$src|22":{"a":-5,"d":$ok},'
+            '"$src|23":{"a":$at,"d":$ok,"x":9223372036854775807},'
+            '"$src|24":{"a":4102444800001,"d":$ok},'
+            '"$src|${'9' * 5000}":{"a":$at,"d":$ok}'
+            '}}}',
+        marks: {'rensi_device_name': 'Hostil'},
+      );
+      later();
+      await sala.run();
+      expect(sala.sync.error, isNull);
+      expect(await minutes('a', '7'), 40, reason: 'lo propio no se toca');
+      expect(await minutes('a', '8'), 10, reason: 'lo bueno del archivo llega');
+      for (final id in ['20', '21', '22', '23', '24']) {
+        expect(await minutes('a', id), isNull, reason: id);
+      }
+      expect(sala.sync.devices.firstWhere((d) => d.id == 'hostil').state,
+          SyncDeviceState.damaged);
+      // Nada de eso pasa al archivo propio ni deja la sincronía reintentando.
+      final mine = utf8.decode(fileOf('tv-sala').bytes);
+      expect(mine.length, lessThan(5000));
+      expect(mine, isNot(contains('9223372036854775807')));
+      later();
+      await sala.run();
+      expect(sala.sync.error, isNull);
+      expect(sala.sync.failures, 0);
+    });
+
     test('ajustes que aquí no cruzan (volumen, decodificador…) recibidos de '
         'otro aparato ni se aplican ni se reenvían desde este', () async {
       await seeded();

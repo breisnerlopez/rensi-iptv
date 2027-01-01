@@ -73,11 +73,25 @@ class DriveSyncMemory {
   static Map<String, dynamic> encode(SyncRecords records) =>
       records.map((k, v) => MapEntry(k, v.toJson()));
 
-  static SyncRecords decode(Object? json) => {
-        if (json is Map)
-          for (final e in json.entries)
-            if (SyncRecord.tryParse(e.value) case final r?) '${e.key}': r,
-      };
+  /// Lo que no es un registro (mal tipado, fuera de límites) se descarta él
+  /// solo y se cuenta en [rejected].
+  static SyncRecords decode(Object? json, {void Function()? rejected}) {
+    final out = <String, SyncRecord>{};
+    if (json is! Map) {
+      if (json != null) rejected?.call();
+      return out;
+    }
+    for (final e in json.entries) {
+      final r =
+          SyncRecord.validKey(e.key) ? SyncRecord.tryParse(e.value) : null;
+      if (r == null) {
+        rejected?.call();
+      } else {
+        out[e.key as String] = r;
+      }
+    }
+    return out;
+  }
 
   factory DriveSyncMemory.fromJson(Map<String, dynamic> j) {
     if (j['v'] != version) return const DriveSyncMemory();
@@ -406,7 +420,8 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _lastAttempt;
 
   /// Lo leído de cada archivo ajeno, para no bajarlo otra vez sin cambios.
-  final _cache = <String, ({String tag, Map<String, SyncRecords> records})>{};
+  final _cache = <String,
+      ({String tag, Map<String, SyncRecords> records, int rejected})>{};
 
   bool get isRunning => _running != null;
   DriveSyncStatus get status => _status;
@@ -730,9 +745,19 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
               '${f.modified?.microsecondsSinceEpoch}';
           var cached = _cache[f.id];
           if (cached == null || cached.tag != tag) {
-            cached = (tag: tag, records: _parse(await client.download(f.id)));
+            // Ningún archivo legítimo se acerca a este tamaño.
+            if (f.size > _maxFileBytes) {
+              throw const FormatException('sync: demasiado grande');
+            }
+            var rejected = 0;
+            final records = _parse(await client.download(f.id),
+                rejected: () => rejected++);
+            cached = (tag: tag, records: records, rejected: rejected);
             _cache[f.id] = cached;
           }
+          // Registros sueltos que no se entienden: se saltan, lo demás vale
+          // y el aparato queda señalado.
+          if (cached.rejected > 0) state = SyncDeviceState.damaged;
           others.add(cached.records);
           otherNames.add(f.properties[DriveBackupEntry.deviceNameKey] ?? '');
           otherIds.add(owner);
@@ -1038,8 +1063,20 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   static const _format = 4;
 
-  static Map<String, SyncRecords> _parse(Uint8List bytes) {
-    final Object? j = jsonDecode(utf8.decode(bytes));
+  static const _maxFileBytes = 16 * 1024 * 1024;
+
+  static Map<String, SyncRecords> _parse(Uint8List bytes,
+      {void Function()? rejected}) {
+    if (bytes.length > _maxFileBytes) {
+      throw const FormatException('sync: demasiado grande');
+    }
+    final Object? j;
+    try {
+      j = jsonDecode(utf8.decode(bytes));
+    } on Error {
+      // Anidado hasta agotar la pila: no es un archivo nuestro.
+      throw const FormatException('sync');
+    }
     if (j is! Map) throw const FormatException('sync');
     final v = j['v'];
     if (v is int && v > _format) throw const _NewerFormat();
@@ -1048,7 +1085,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     }
     return {
       for (final e in (j['records'] as Map).entries)
-        '${e.key}': DriveSyncMemory.decode(e.value),
+        '${e.key}': DriveSyncMemory.decode(e.value, rejected: rejected),
     };
   }
 

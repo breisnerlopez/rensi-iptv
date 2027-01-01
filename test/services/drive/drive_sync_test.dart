@@ -23,6 +23,7 @@ import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_library.dart';
@@ -722,7 +723,8 @@ void main() {
           'h ${h.streamId} ${h.title} ${((h.watchDuration?.inSeconds ?? 0) + 30) ~/ 60} ${h.lastWatched}',
         for (final l in await PlaylistService.getPlaylists())
           'l ${l.name} ${l.url}',
-        for (final k in UserPreferences.driveSyncedKeys) 'a $k ${p.get(k)}',
+        for (final k in p.getKeys().toList()..sort())
+          if (SettingsSync.crosses(k)) 'a $k ${p.get(k)}',
         'w ${await wished()}',
       ]..sort();
       return rows.join('\n');
