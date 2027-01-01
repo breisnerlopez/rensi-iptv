@@ -511,6 +511,7 @@ class FakeFirestore {
           if (before == null) return false;
           if (_str(before['by']) == me) return true;
           final g = _str(before['g'])!;
+          if (!before.containsKey('p')) return ownerOf(g) == me;
           return before.containsKey('p') &&
               entering(g) &&
               _str(r.getAfter(head(g, me))?['inv']) == seg[1];
@@ -545,7 +546,11 @@ class FakeFirestore {
               return false;
             }
             if (n > 16 || pn > 8 || pn < 1 || n < pn) return false;
-            if (n == n0 + 1 && pn >= pn0 && pn <= pn0 + 1 && entering(g)) {
+            if (keys.every({'n', 'pn', 'gen'}.contains) &&
+                n == n0 + 1 &&
+                pn >= pn0 &&
+                pn <= pn0 + 1 &&
+                entering(g)) {
               return true;
             }
             final out = _str(a['out']);
@@ -553,6 +558,7 @@ class FakeFirestore {
                 pn <= pn0 &&
                 pn >= pn0 - 1 &&
                 out != null &&
+                out.length <= 128 &&
                 r.exists(head(g, out)) &&
                 !r.existsAfter(head(g, out));
           }
@@ -575,15 +581,20 @@ class FakeFirestore {
                     (!b.containsKey('since') ||
                         _micros(b['since']) < r.now - life));
           }
-          if (keys.every({'meta', 'gen'}.contains)) {
+          if (keys.every({'meta', 'gen', 'mt'}.contains)) {
             return _str(b['owner']) == me &&
-                (_bytesLength(a['meta']) ?? 1 << 30) <= 2048;
+                (_bytesLength(a['meta']) ?? 1 << 30) <= 2048 &&
+                _micros(a['mt']) == r.now &&
+                (!b.containsKey('mt') ||
+                    r.now >= _micros(b['mt']) + _writeGap);
           }
           return false;
         case 'delete':
           return before != null &&
               _str(before['owner']) == me &&
-              _int(before['n']) == 1;
+              _int(before['n']) == 1 &&
+              r.exists(head(g, me)) &&
+              !r.existsAfter(head(g, me));
       }
       return false;
     }
@@ -669,6 +680,7 @@ class FakeFirestore {
                   _int(next?['n']) == _int(seat['n'])! + 1 &&
                   countMoves(g, 1, 0);
             }
+            if (_str(invite['by']) != ownerOf(g)) return false;
             if (seat == null) {
               return _int(next?['n']) == 1 && countMoves(g, 1, 1);
             }

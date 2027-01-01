@@ -328,7 +328,7 @@ void main() {
       expect(caro.service.members.firstWhere((m) => m.name == 'Beto').isOwner,
           isTrue);
       await beto.use();
-      expect((await beto.service.invite()).code, hasLength(8));
+      expect((await beto.service.invite()).code, hasLength(12));
       // Ana vuelve un día: es una más.
       expect(await ana.sync(full: true), isTrue);
       expect(ana.service.membership!.isOwner, isFalse);

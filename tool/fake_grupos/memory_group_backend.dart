@@ -15,6 +15,9 @@ class MemoryGroup {
   /// Cuándo cambió de manos por última vez (ms); 0 = nunca.
   int since = 0;
 
+  /// Cuándo se volvió a cifrar el nombre por última vez (ms).
+  int metaAt = 0;
+
   /// Persona → candado, veces abierto.
   final persons = <String, ({String lock, int index})>{};
 }
@@ -217,7 +220,11 @@ class MemoryGroupBackend extends GroupBackend implements GroupWatchChannel {
     final me = _me;
     final i = server.invites[inviteId];
     if (i == null) return;
-    if (i.by != me) throw const GroupException(GroupError.notOwner);
+    // La mía; o la general de quien llevaba antes el grupo que ahora llevo.
+    final mine = i.by == me ||
+        (!i.invite.isForDevice &&
+            server.groups[i.invite.groupId]?.owner == me);
+    if (!mine) throw const GroupException(GroupError.notOwner);
     server.invites.remove(inviteId);
     _cost(writes: 1);
   }
@@ -262,6 +269,8 @@ class MemoryGroupBackend extends GroupBackend implements GroupWatchChannel {
         stored.invite.groupId != groupId ||
         !stored.invite.expires.isAfter(server.clock()) ||
         !_isMember(groupId, stored.by) ||
+        // La general solo vale si es de quien lleva el grupo ahora.
+        (!stored.invite.isForDevice && stored.by != g.owner) ||
         _isMember(groupId, me) ||
         !_validSeat(seat)) {
       _cost(reads: 2);
@@ -524,6 +533,12 @@ class MemoryGroupBackend extends GroupBackend implements GroupWatchChannel {
     if (g.owner != me || meta.length > 2048) {
       throw const GroupException(GroupError.notOwner);
     }
+    final now = server.stamp();
+    if (g.metaAt != 0 &&
+        now - g.metaAt < MemoryGroupServer.writeGap.inMilliseconds) {
+      throw const GroupException(GroupError.server, 'demasiado pronto');
+    }
+    g.metaAt = now;
     g.meta = meta;
     g.gen++;
     _cost(writes: 1);

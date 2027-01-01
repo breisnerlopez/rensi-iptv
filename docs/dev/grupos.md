@@ -15,7 +15,7 @@ registro y las reglas de fusión (`lib/services/sync/merge_rules.dart`); no comp
 | Qué | Cómo queda |
 |---|---|
 | Crear grupo | Ajustes › Cuentas › Grupo › «Crear grupo». Se pide un nombre de grupo y un apodo. |
-| Invitar | Pantalla con un **código de 8 caracteres** (`K7QM-2XRD`) y su **QR**. Caduca a las 48 h; se puede generar otro o anularlo. |
+| Invitar | Pantalla con un **código de 12 caracteres** (`K7QM-2XRD-9ABC`) y su **QR**. Caduca a las 48 h; se puede generar otro o anularlo. |
 | Unirse desde la TV | «Unirme a un grupo» → teclado de 32 teclas con el mando (sin O, I, L ni U) → apodo. En el móvil, el mismo teclado o pegar el código. |
 | Miembros | Lista con apodo, aparato y «visto por última vez». Cada instalación que se une es un miembro. Máximo 8 (lo hacen cumplir las reglas del servicio). |
 | Actividad del grupo | Qué está viendo y qué ha visto cada miembro, con su avance. «Abrir» lo busca en **mi** catálogo. |
@@ -93,16 +93,27 @@ lista      {"v":1,"records":{"movie|603":{"a":1767200000000,"d":{"n":"Matrix","y
 
 ### Cifrado de extremo a extremo
 
-Quien aloja el servicio (el dueño del proyecto, y Google o quien sea por debajo) **no puede leer** apodos,
-títulos ni avances:
+El **contenido** (apodos, nombre del grupo, títulos, avances, lista, citas) va cifrado en el aparato con una
+clave que el servicio no recibe. No es una promesa absoluta frente a quien lo aloja (el dueño del proyecto,
+y Google por debajo); lo que sí ve y lo que podría hacer:
+
+- **Metadatos, en claro:** qué identidades anónimas forman cada grupo y cuántas son, qué aparatos son de la
+  misma persona (una etiqueta opaca), quién lo lleva, cuándo escribe cada aparato y cuánto ocupa lo que
+  sube, la dirección IP de cada petición, y cuándo hay alguien «viendo a la vez». No ve qué se ve.
+- **El código de invitación** protege la clave mientras la invitación existe; quien tenga la base de datos
+  puede intentar adivinarlo (abajo, con su coste).
+- **Disponibilidad:** el servicio es gratuito y su cuota diaria la puede agotar un tercero a propósito (ver
+  «Abuso»); ese día no se sincroniza. No se pierde ni se expone nada.
+
+Cómo va cifrado:
 
 - Al crear el grupo el aparato genera una clave de 256 bits. Los documentos van comprimidos y cifrados con
   AES-256-GCM (`package:cryptography`, ya en la app), con el id del grupo y del miembro como datos asociados.
-- El código de invitación (8 caracteres, 40 bits) pasa por PBKDF2-HMAC-SHA256 con 300 000 vueltas
+- El código de invitación (12 caracteres, 60 bits) pasa por PBKDF2-HMAC-SHA256 con 300 000 vueltas
   (`BackupKdf`, nativo en Android) y una sal fija. De ahí salen el **identificador de la invitación** en el
   servicio y la clave que **envuelve la del grupo**.
 - El servicio guarda `invitación → grupo + clave envuelta`. Ni el código ni la clave pasan por él.
-- El QR y el enlace llevan el mismo código (`rensi-grupo:K7QM2XRD`, `…#K7QM-2XRD`), no la clave.
+- El QR y el enlace llevan el mismo código (`rensi-grupo:K7QM2XRD9ABC`, `…#K7QM-2XRD-9ABC`), no la clave.
 
 Lo que esto protege y lo que no, sin adornos:
 
@@ -110,16 +121,19 @@ Lo que esto protege y lo que no, sin adornos:
   pedir una por su identificador, así que adivinar un código es probar en línea, uno a uno, a 300 000
   vueltas y una lectura de cuota cada intento, contra invitaciones que caducan (48 h la general, 10 min la
   de aparato, de un solo uso). No es viable.
-- **Frente a quien tenga la base de datos** (Google, o quien entrara en la cuenta del dueño): 40 bits con sal
-  fija son un trabajo de GPU al alcance de alguien decidido (del orden de semanas de una GPU moderna), y al
-  ser la sal fija un mismo barrido sirve para **todas** las invitaciones vivas a la vez. La sal no puede ser
-  distinta en cada invitación sin más, porque el identificador con el que se busca sale del propio código.
-  Lo que lo acota es el tiempo: solo sirve mientras la invitación exista (por eso la general dura 48 h, se
-  anula al quitar a alguien y conviene activar su caducidad en el servicio, ver «Qué falta»), y la clave
-  cambia al quitar a alguien.
-- **Mejora posible, que es una decisión de producto:** un código largo (128 bits) para el enlace y el QR, y
-  el corto de 8 caracteres solo para teclear en la TV, con vida de minutos. Cierra el segundo caso para
-  quien invite por enlace. No está hecho: cambia lo que se enseña y se teclea en las pantallas.
+- **Frente a quien tenga la base de datos** (Google, o quien entrara en la cuenta del dueño): puede probar
+  códigos contra los identificadores guardados, y al ser la sal fija un mismo barrido sirve para **todas**
+  las invitaciones vivas a la vez. La sal no puede ser de cada invitación, porque el identificador con el
+  que se busca sale del propio código. Con 60 bits y 300 000 vueltas el barrido completo son del orden de
+  un millón de años de GPU (con los 40 bits de antes, alrededor de uno): no es un ataque realista. Además
+  solo sirve mientras la invitación exista (48 h la general; se anula al quitar a alguien; conviene activar
+  su caducidad en el servicio, ver «Qué falta»), y la clave cambia al quitar a alguien.
+- **Títeres:** el identificador de la invitación con la que entró cada aparato va en su cabecera, que leen
+  los miembros. Un miembro con un cliente modificado puede, mientras la invitación general siga viva, meter
+  identidades nuevas con ese identificador sin conocer el código. No les da nada que él no tenga (no
+  reciben la clave: quien lleva el grupo solo se la da a quien publica una cabecera que se abre con ella),
+  ocupan sitio hasta los topes (8 personas, 16 aparatos) y quien lleva el grupo los ve y los quita. Quien
+  fue quitado no puede hacerlo: la invitación se anula antes de quitarle y ya no lee cabeceras.
 - Lo que sube un miembro no se da por bueno: se descomprime con tope (4 MB), se descartan fechas que aún no
   han llegado, registros de más y contenidos desmesurados. Un miembro malintencionado puede llenar la lista
   común de títulos (es miembro), no dejarla inservible ni tumbar la app de los demás.
@@ -154,11 +168,11 @@ Future<void> load();
 
 // Crear, invitar, unirse
 Future<void> create({required String name, required String nick});
-Future<GroupInviteCode> invite();          // .code (8 caracteres) .expires; anula la anterior
+Future<GroupInviteCode> invite();          // .code (12 caracteres) .expires; anula la anterior
 GroupInviteCode? get liveInvite;
 Future<void> revokeInvite();
 Future<void> join({required String code, required String nick});   // acepta guion, minúsculas y el texto del QR
-// GroupCode.format(code) → «K7QM-2XRD»; GroupCode.parse(texto); GroupCode.alphabet (32 teclas);
+// GroupCode.format(code) → «K7QM-2XRD-9ABC»; GroupCode.parse(texto); GroupCode.alphabet (32 teclas);
 // GroupCode.qrPrefix. Constantes: GroupService.maxMembers (8), maxNick (20), maxName (30).
 
 // Personas
@@ -293,7 +307,7 @@ se pegan en una consola. El dueño ya tiene cuenta y proyecto de Google por Driv
   No añade dependencias, ni `google-services.json`, ni exige los servicios de Google Play en el aparato, y se
   prueba entero contra un servidor local.
 - El plan Spark no puede generar un cargo: si alguien abusa, el servicio se corta ese día y nada más.
-- Pega honesta: las reglas no limitan intentos por IP. Adivinar un código vivo es 1 entre 2⁴⁰ por intento y
+- Pega honesta: las reglas no limitan intentos por IP. Adivinar un código vivo es 1 entre 2⁶⁰ por intento y
   cada intento gasta una lectura de la cuota: antes de acertar se agota el día. El daño posible es dejar el
   servicio sin cuota ese día (molestia, no fuga). Ver apartado 6.
 - Plan B si un día hace falta tiempo real o limitar por IP: **(c) Cloudflare**. Como el servicio solo guarda
@@ -387,10 +401,12 @@ El archivo listo para pegar es `docs/dev/grupos.rules`. En claro:
    perderlo.
 3. `invites`: leer **una** por su id, nunca listar. La general, solo quien lleva el grupo y 7 días como
    mucho. La de aparato, cualquier miembro, con **su** persona y 10 min como mucho; la borra quien entra con
-   ella. Una invitación de quien ya no es miembro no vale.
+   ella. Una invitación de quien ya no es miembro no vale, y la general solo vale si es de quien lleva el
+   grupo **ahora**: al traspasarlo deja de servir, y quien lo lleva ahora puede borrarla.
 4. `groups/{g}`: después de crearlo solo cambian los contadores (en la misma escritura en que **un** aparato
    entra o sale, diciendo cuál sale), quién lo lleva (traspaso, o recogida si no da señal; se apunta
-   cuándo) o el nombre cifrado (quien lo lleva). Se borra solo cuando queda un aparato.
+   cuándo) o el nombre cifrado (quien lo lleva, una vez por minuto). Al entrar no se puede tocar nada más
+   que los contadores. Se borra solo cuando queda un aparato, y llevándose su cabecera.
 5. `persons/{p}`: nace con su primer aparato; suma con invitación de aparato o abriendo el candado; resta
    cuando sale uno de sus aparatos; desaparece con el último. Máximo 4.
 6. `members/{uid}`: leer si soy miembro. **Crear** solo el mío, por una de las tres vías de arriba y sin
@@ -473,6 +489,11 @@ miembro: ~4 000 activos al día ≈ 5 $/mes; ~40 000 ≈ 65 $/mes. Las alertas d
   invitaciones de 7 días. Acotado por Google: 100 identidades nuevas por hora y por IP.
 - **No acotado:** alguien con la clave pública puede gastar lecturas a propósito y dejar el servicio sin
   cuota ese día. No puede leer ni borrar nada de nadie.
+- **Ritmos que las reglas no pueden imponer** (no guardan memoria de lo que ya no existe): crear y anular
+  invitaciones, vetar y retirar vetos, crear y borrar un grupo, entrar y salir. Cada una de esas vueltas le
+  cuesta a quien la da sus propias peticiones y solo gasta cuota de escrituras del día (20 000); no toca
+  datos de otros. Lo que sí tiene ritmo: cada documento de un aparato (1 por minuto, también borrando y
+  volviendo a crear), el estado de «ver a la vez» (cada 5 s) y el nombre del grupo (1 por minuto).
 - **App Check no es viable sin SDK:** sus proveedores (Play Integrity) viven en el SDK de Firebase y en los
   servicios de Google Play, y el proveedor propio exige un servidor con el Admin SDK, que no tenemos.
 - Si el abuso llegara a darse: Blaze con alerta (el coste de un ataque de lecturas es de céntimos por
@@ -501,7 +522,13 @@ que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada pa
   cuatro meses. Se borra `groups/{g}` con sus subcolecciones (`members`, `persons`, `watch`, `banned`) y
   `owners/{owner}`. Quien vuelva después ve «el grupo ya no existe» y conserva su historial local.
   No activar el borrado automático de cuentas anónimas de Authentication: borraría identidades en uso.
-- Texto de privacidad (`docs/PRIVACIDAD.md`) cuando se encienda de verdad.
+- Texto de privacidad (`docs/PRIVACIDAD.md`) cuando se encienda de verdad. Debe decir lo que dice el
+  apartado «Cifrado» sin redondear: el contenido va cifrado, pero Google ve metadatos (quién está con quién,
+  cuándo, desde qué IP) y el servicio puede quedarse sin cuota un día por abuso de terceros. Nada de
+  «nadie más puede verlo» ni de cifrado «frente al operador» en términos absolutos.
+- **Títeres, cierre pendiente:** no guardar en la cabecera el identificador de la invitación exige que las
+  reglas lo lean de otro documento que los miembros no puedan leer (un documento más por aparato, y una
+  escritura más al entrar y al salir). No es trivial y no está hecho; el riesgo que queda está en «Cifrado».
 
 ## Cómo se prueba
 
@@ -516,7 +543,9 @@ que hay que mandar, cómo comprobarlo y cómo ver el uso. Región recomendada pa
 `tool/fake_grupos/fake_firestore.dart` repite las reglas a mano. Para que no se aparte de las publicadas, el
 guion de reglas (`group_rules_scenario.dart`: un grupo de principio a fin, lo que intentaría un cliente
 modificado, los topes y la caducidad) es **uno solo** y corre en dos sitios: siempre, contra el simulador
-(`group_backend_test.dart`), y a mano contra el emulador oficial y el proyecto real. Si uno de los dos deja
+(`group_backend_test.dart`), y a mano contra el emulador oficial y el proyecto real. Lo que depende de
+que pasen semanas (recoger un grupo a los 45 días) también corre en el emulador: la prueba atrasa las fechas
+con el acceso de administración del propio emulador. Si uno de los dos deja
 de decir lo mismo, falla. Cada cambio en `grupos.rules` se pasa por el emulador oficial antes de publicarlo:
 
 ```sh

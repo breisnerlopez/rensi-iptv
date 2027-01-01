@@ -7,11 +7,12 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:rensi_iptv/services/backup/backup_kdf.dart';
 
-/// Código de invitación: 8 caracteres de un alfabeto de 32 sin letras que se
-/// confunden al leerlas en voz alta o escribirlas con el mando (O, I, L, U).
+/// Código de invitación: 12 caracteres (60 bits) de un alfabeto de 32 sin
+/// letras que se confunden al leerlas en voz alta o escribirlas con el mando
+/// (O, I, L, U). Se enseña en tres grupos de cuatro.
 abstract final class GroupCode {
   static const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-  static const length = 8;
+  static const length = 12;
 
   /// Lo que lleva el QR delante del código.
   static const qrPrefix = 'rensi-grupo:';
@@ -21,10 +22,11 @@ abstract final class GroupCode {
     return [for (var i = 0; i < length; i++) alphabet[r.nextInt(32)]].join();
   }
 
-  /// `K7QM-2XRD`.
-  static String format(String code) => code.length <= 4
-      ? code
-      : '${code.substring(0, 4)}-${code.substring(4)}';
+  /// `K7QM-2XRD-9ABC`. También sirve para lo que se lleva tecleado.
+  static String format(String code) => [
+        for (var i = 0; i < code.length; i += 4)
+          code.substring(i, i + 4 > code.length ? code.length : i + 4),
+      ].join('-');
 
   /// El enlace que se comparte: el código va tras la almohadilla, que el
   /// navegador no manda a ningún servidor. Null si la app se compiló sin
@@ -64,9 +66,12 @@ class GroupCodeKeys {
 }
 
 /// Cifrado de extremo a extremo del grupo. El servicio guarda lo que sale de
-/// aquí y no puede leerlo: la clave del grupo nunca pasa por él, y el código de
-/// invitación tampoco (solo un identificador derivado con PBKDF2, que no se
-/// puede invertir probando códigos a un coste asumible).
+/// aquí y no puede leerlo: la clave del grupo nunca pasa por él, y el código
+/// de invitación tampoco: solo un identificador derivado con PBKDF2. Quien
+/// tuviera la base de datos podría probar códigos contra ese identificador
+/// (la sal es fija: no puede ser de cada invitación, porque con él se busca);
+/// lo encarecen los 60 bits del código y las vueltas, y lo acota que la
+/// invitación caduca. Ver docs/dev/grupos.md, «Cifrado».
 class GroupCrypto {
   GroupCrypto({
     this.iterations = 300000,
@@ -121,11 +126,12 @@ class GroupCrypto {
   /// Comprime y cifra. [context] ata el resultado a su sitio (grupo y miembro):
   /// un documento copiado a otro sitio no se abre.
   Future<Uint8List> seal(Object json, Uint8List groupKey, String context) =>
-      _encrypt(
-        Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode(json)))),
-        groupKey,
-        context,
-      );
+      sealBytes(utf8.encode(jsonEncode(json)), groupKey, context);
+
+  /// Lo mismo, con el JSON ya escrito.
+  Future<Uint8List> sealBytes(
+          List<int> json, Uint8List groupKey, String context) =>
+      _encrypt(Uint8List.fromList(gzip.encode(json)), groupKey, context);
 
   /// Null si no se puede abrir: otra clave, dañado o de otro sitio.
   Future<Object?> open(

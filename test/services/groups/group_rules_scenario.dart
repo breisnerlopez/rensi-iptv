@@ -22,10 +22,16 @@ abstract class RulesLab {
   /// Deja pasar el tiempo: de verdad, o moviendo el reloj del simulador.
   Future<void> wait(Duration time);
 
+  /// Envejece un grupo [time]: en el simulador pasa el tiempo; en el
+  /// emulador se atrasan, con su acceso de administración, las fechas que
+  /// miran las reglas (la señal de cada aparato y desde cuándo lo lleva
+  /// quien lo lleva). Solo si [canTravel].
+  Future<void> age(String groupId, List<String> devices, Duration time);
+
   /// Se puede esperar un minuto (en el proyecto real no se hace por defecto).
   bool get canWait;
 
-  /// Se pueden saltar semanas (solo con reloj simulado).
+  /// Se pueden saltar semanas (con reloj simulado, o en el emulador).
   bool get canTravel;
 
   /// Admite muchas identidades (en el proyecto real, no).
@@ -353,6 +359,60 @@ Future<void> hostileScenario(RulesLab lab) async {
   }
   expect(await ana.read(g), hasLength(3));
 
+  // Entrar colando algo más que los contadores en el grupo (un `out`
+  // enorme, que luego leería todo el mundo): no. Sin eso, la misma escritura
+  // entra: la negativa es por el campo.
+  final dora = lab.device();
+  final d = await dora.signIn();
+  List<Map<String, dynamic>> entering({String? extra}) => [
+        {
+          'update': {
+            'name': ana.debugName('groups/$g/members/$d'),
+            'fields': {
+              'blob': {'bytesValue': 'ZG9yYQ=='},
+              'inv': {'stringValue': inv},
+              'v': {'integerValue': '1'},
+              'p': {'stringValue': dora.person.id},
+            },
+          },
+          'updateTransforms': [
+            {'fieldPath': 'at', 'setToServerValue': 'REQUEST_TIME'},
+          ],
+          'currentDocument': {'exists': false},
+        },
+        {
+          'update': {
+            'name': ana.debugName('groups/$g/persons/${dora.person.id}'),
+            'fields': {
+              'n': {'integerValue': '1'},
+              'h': {'stringValue': dora.person.lock(0)},
+              'i': {'integerValue': '0'},
+            },
+          },
+          'currentDocument': {'exists': false},
+        },
+        if (extra == null)
+          {
+            'transform': {
+              'document': ana.debugName('groups/$g'),
+              'fieldTransforms': [
+                for (final k in ['n', 'pn', 'gen'])
+                  {
+                    'fieldPath': k,
+                    'increment': {'integerValue': '1'},
+                  },
+              ],
+            },
+          }
+        else
+          out(extra, n: 1, pn: 1),
+      ];
+  expect(await dora.debugCommit(entering(extra: 'x' * 100000)), isFalse);
+  expect(await dora.debugCommit(entering(extra: d)), isFalse);
+  expect(await dora.debugCommit(entering()), isTrue);
+  expect((await ana.group(g)).devices, 4);
+  await ana.remove(g, d);
+
   // Borrar lo recién escrito para volver a crearlo sin esperar: no. Tampoco
   // quien lleva el grupo.
   await beto.put(g, GroupPart.progress, bytes('uno'));
@@ -369,6 +429,9 @@ Future<void> hostileScenario(RulesLab lab) async {
   await expectLater(ana.setMeta(g, Uint8List(2049)), failsSomehow);
   await ana.setMeta(g, bytes('nombre nuevo'));
   expect(String.fromCharCodes((await caro.group(g)).meta), 'nombre nuevo');
+  // Y no a ráfagas.
+  await expectLater(
+      ana.setMeta(g, bytes('otra vez')), failsWith(GroupError.server));
 
   // Al vetado se le dice que lo está.
   await ana.remove(g, c, ban: true);
@@ -379,21 +442,51 @@ Future<void> hostileScenario(RulesLab lab) async {
   // sea vieja: tiene 45 días para dar señal.
   await ana.transfer(g, b);
   await expectLater(ana.claim(g), failsWith(GroupError.notOwner));
+  // La invitación de quien lo llevaba deja de valer en el acto, y quien lo
+  // lleva ahora puede anularla.
+  final eva = lab.device();
+  await expectLater(
+      eva.enter(g, inv, bytes('eva')), failsWith(GroupError.codeExpired));
+  // Otro cualquiera, no.
+  await eva.deleteInvite(inv);
+  expect(await eva.findInvite(inv), isNotNull);
+  await beto.deleteInvite(inv);
+  expect(await eva.findInvite(inv), isNull);
   var owner = beto;
   if (lab.canTravel) {
-    await lab.wait(const Duration(days: 40));
+    await lab.age(g, [a, b], const Duration(days: 40));
     await expectLater(ana.claim(g), failsWith(GroupError.notOwner));
-    await lab.wait(const Duration(days: 6));
+    await lab.age(g, [a, b], const Duration(days: 6));
     await ana.claim(g);
     // Ahora las dos cabeceras tienen 46 días. Ana lo pasa a Beto y, antes de
     // que Beto se entere, intenta quedárselo otra vez (o lo intenta Caro, o
     // cualquiera): no.
     await ana.transfer(g, b);
     await expectLater(ana.claim(g), failsWith(GroupError.notOwner));
-    await lab.wait(const Duration(days: 46));
+    await lab.age(g, [a, b], const Duration(days: 46));
     await ana.claim(g);
     owner = ana;
   }
+
+  // Quien lo lleva sale (su cabecera ya no está) y pretende borrarlo con
+  // otro aparato dentro: no. Lo recoge quien queda.
+  final g4 = lab.id('g'), inv4 = lab.id('i');
+  final eli = lab.device(), fer = lab.device();
+  await eli.make(g4, bytes('meta'), bytes('eli'));
+  await eli.putInvite(lab.invite(inv4, g4));
+  await fer.enter(g4, inv4, bytes('fer'));
+  final e = await eli.signIn();
+  await eli.remove(g4, e);
+  expect(
+      await eli.debugCommit([
+        {'delete': eli.debugName('groups/$g4')},
+        {'delete': eli.debugName('owners/$e')},
+      ]),
+      isFalse);
+  expect((await fer.group(g4)).devices, 1);
+  await fer.claim(g4);
+  await eli.deleteInvite(inv4);
+  await fer.deleteGroup(g4);
 
   // Borrado de verdad: no queda nada, y ese identificador vuelve a valer
   // para un grupo nuevo, vacío.
@@ -405,5 +498,11 @@ Future<void> hostileScenario(RulesLab lab) async {
   await owner.make(g, bytes('meta'), bytes('otra vez'));
   expect(await owner.read(g), hasLength(1));
   expect((await owner.group(g)).devices, 1);
+  // Borrarlo dejando dentro la cabecera propia (para seguir «dentro» de lo
+  // que se cree después con ese identificador): no.
+  expect(
+      await owner.debugCommit(
+          [del('groups/$g'), del('owners/${await owner.signIn()}')]),
+      isFalse);
   await owner.deleteGroup(g);
 }

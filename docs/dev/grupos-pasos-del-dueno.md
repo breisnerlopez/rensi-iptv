@@ -192,6 +192,9 @@ service cloud.firestore {
         );
       allow delete: if signedIn() && (
         resource.data.by == me()
+        // La general de quien llevaba antes el grupo: la anula quien lo
+        // lleva ahora.
+        || (!('p' in resource.data) && isOwner(resource.data.g))
         // La de aparato se gasta al usarla: la borra quien entra con ella.
         || ('p' in resource.data && entering(resource.data.g)
           && getAfter(memberDoc(resource.data.g, me())).data.inv == i)
@@ -223,8 +226,9 @@ service cloud.firestore {
             && request.resource.data.n <= 16 && request.resource.data.pn <= 8
             && request.resource.data.pn >= 1 && request.resource.data.n >= request.resource.data.pn
             && (
-              // Entro.
-              (request.resource.data.n == resource.data.n + 1
+              // Entro: nada más que los contadores.
+              (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'pn', 'gen'])
+                && request.resource.data.n == resource.data.n + 1
                 && request.resource.data.pn >= resource.data.pn
                 && request.resource.data.pn <= resource.data.pn + 1
                 && entering(g))
@@ -234,6 +238,7 @@ service cloud.firestore {
                 && request.resource.data.pn <= resource.data.pn
                 && request.resource.data.pn >= resource.data.pn - 1
                 && request.resource.data.out is string
+                && request.resource.data.out.size() <= 128
                 && exists(memberDoc(g, request.resource.data.out))
                 && !existsAfter(memberDoc(g, request.resource.data.out)))
             ))
@@ -260,22 +265,32 @@ service cloud.firestore {
                       || resource.data.since
                           < request.time - duration.value(45, 'd')))))
             ))
-          // Quien lo lleva vuelve a cifrar el nombre (tras cambiar la clave).
-          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meta', 'gen'])
+          // Quien lo lleva vuelve a cifrar el nombre (tras cambiar la clave),
+          // no más de una vez por minuto.
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meta', 'gen', 'mt'])
             && resource.data.owner == me()
             && request.resource.data.meta is bytes
-            && request.resource.data.meta.size() <= 2048)
+            && request.resource.data.meta.size() <= 2048
+            && request.resource.data.mt == request.time
+            && (!('mt' in resource.data)
+              || request.time >= resource.data.mt + duration.value(1, 'm')))
         );
-      // Solo cuando ya no queda nadie más: un grupo borrado no deja dentro
-      // aparatos que luego no se contarían.
+      // Solo cuando ya no queda nadie más, y llevándose su cabecera: un grupo
+      // borrado no deja dentro aparatos que luego no se contarían, ni a quien
+      // lo borra como miembro de uno nuevo con ese identificador.
       allow delete: if signedIn() && resource.data.owner == me()
-        && resource.data.n == 1;
+        && resource.data.n == 1
+        // Ese único aparato soy yo (no otro, con quien lo lleva ya fuera)…
+        && exists(memberDoc(g, me()))
+        && !existsAfter(memberDoc(g, me()));
 
       // Cada persona del grupo y cuántos aparatos tiene. `h` es el candado de
       // su sitio: quien restaura una copia lo abre una vez (`proof`) y deja
       // otro puesto.
       match /persons/{p} {
-        // La etiqueta no se puede adivinar: quien la lee ya es esa persona.
+        // La etiqueta la conocen los miembros (va en cada cabecera). Lo que
+        // hay aquí no es secreto: cuántos aparatos tiene y un candado que
+        // solo abre quien tiene su semilla.
         allow get: if signedIn();
         // Persona nueva: con quien crea el grupo o con quien entra.
         allow create: if signedIn()
@@ -346,13 +361,16 @@ service cloud.firestore {
                   && getAfter(personDoc(g, request.resource.data.p)).data.n
                       == get(personDoc(g, request.resource.data.p)).data.n + 1
                   && countMoves(g, 1, 0))
-                // Invitación general: persona nueva…
+                // Invitación general (vale la de quien lleva el grupo AHORA;
+                // la de quien lo llevó antes, no): persona nueva…
                 || (!('p' in get(inviteDoc(request.resource.data.inv)).data)
+                  && get(inviteDoc(request.resource.data.inv)).data.by == get(groupDoc(g)).data.owner
                   && !exists(personDoc(g, request.resource.data.p))
                   && getAfter(personDoc(g, request.resource.data.p)).data.n == 1
                   && countMoves(g, 1, 1))
                 // …o una que vuelve a su sitio (lo prueba en su documento).
                 || (!('p' in get(inviteDoc(request.resource.data.inv)).data)
+                  && get(inviteDoc(request.resource.data.inv)).data.by == get(groupDoc(g)).data.owner
                   && exists(personDoc(g, request.resource.data.p))
                   && getAfter(personDoc(g, request.resource.data.p)).data.i
                       == get(personDoc(g, request.resource.data.p)).data.i + 1
@@ -489,7 +507,7 @@ ve el código en grande y un botón para copiarlo. Sin esta página todo funcion
 - Se publica como la de Drive, en GitHub Pages: copia ese archivo a una carpeta `grupo/` del sitio
   (por ejemplo `https://TU-USUARIO.github.io/TU-SITIO/grupo/`).
 - Mándanos esa dirección: entra al compilar como `GRUPOS_LINK_BASE`. Tampoco es un secreto.
-- Comprobación: abre la dirección seguida de `#K7QM-2XRD` y debe verse ese código con el botón «Copiar».
+- Comprobación: abre la dirección seguida de `#K7QM-2XRD-9ABC` y debe verse ese código con el botón «Copiar».
 
 ## 9. Limpieza (opcional, sin prisa)
 
