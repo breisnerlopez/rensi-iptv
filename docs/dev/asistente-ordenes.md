@@ -16,7 +16,7 @@ Niveles: **leer** (no cambia nada), **actuar** (abre o reproduce), **cambiar** (
 | Ficha de un título (sinopsis, reparto, duración) | `get_details` | leer | Textos acotados y sin datos de acceso |
 | Abrir la ficha | `open_title` | actuar | PIN si el título está protegido |
 | Reproducir película, episodio o canal; seguir una serie | `play` | actuar | PIN; no abre nada con todas las conexiones de la cuenta ocupadas; cierra lo que suena y espera a que suelte su conexión antes de abrir (`replacePlayer`) |
-| Tráiler | `play_trailer` | actuar | Ninguno |
+| Tráiler | `play_trailer` | actuar | Solo de títulos del catálogo: un nombre que no esté no se busca fuera |
 | Añadir o quitar de Mi lista | `set_favorite` | cambiar | «Deshacer» 8 s; del segundo cambio de la petición en adelante, pregunta |
 | Marcar visto o no visto | `set_watched` | cambiar | Igual; desmarcar guarda el avance para poder devolverlo |
 | Ver los ajustes y su valor | `list_settings` | leer | PIN si Ajustes está protegido; sin los del control parental |
@@ -45,7 +45,14 @@ Niveles: **leer** (no cambia nada), **actuar** (abre o reproduce), **cambiar** (
 
 - Un «no» en una pregunta cierra las demás preguntas de esa petición.
 - Un cambio sin preguntar por petición; como mucho dos borrados de un título sin preguntar.
-- Cada referencia a un título se revalida contra el control parental en cada uso.
+- Cada referencia a un título se revalida contra el control parental en cada uso. Lo
+  oculto y lo que lleva candado (categorías, y canales marcados a mano con `LiveRules`)
+  no sale nunca, tampoco con el PIN dado en la sesión.
+- Toda orden que acaba en reproducción (`play`, y `open_title` de un canal o de una
+  lista sin fichas) y las tarjetas pasan por `AssistantToolbox.playbackGate`.
+- `backup_auto`, `dl_wifi_only`, `dl_delete_watched`, `dl_smart`, `dl_max_parallel`,
+  `update_channel` y `launch_on_boot` se preguntan siempre (`alwaysAsked`).
+- «Pedido hace poco» (`assistant_recent`) no viaja en la copia.
 - Con la app cerrada por PIN no contesta ninguna orden.
 - Topes: 6 vueltas por petición, 6 órdenes por vuelta, 20 resultados, 6 000 letras por
   resultado y 24 000 por petición, 30 s de espera al servicio, 8 peticiones de

@@ -4,9 +4,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/user_info.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_app_host.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_key_screen.dart';
@@ -154,6 +159,76 @@ void main() {
       var opened = 0;
       expect(await host.afterRelease((_) async => opened++), isTrue);
       expect(opened, 1);
+    });
+  });
+
+  group('conexiones ocupadas, con la cuenta y las descargas de verdad', () {
+    final list = Playlist(
+      id: 'pc',
+      name: 'Prueba',
+      type: PlaylistType.xtream,
+      url: 'http://servidor.example',
+      username: 'u',
+      password: 'c',
+      createdAt: DateTime(2026),
+    );
+    Future<void> account(String max) =>
+        harnessDb.insertOrUpdateUserInfo(UserInfo(
+            playlistId: 'pc',
+            username: 'u',
+            password: 'p',
+            message: '',
+            auth: 1,
+            status: 'Active',
+            expDate: '',
+            isTrial: '0',
+            activeCons: '0',
+            createdAt: '',
+            maxConnections: max,
+            allowedOutputFormats: const []));
+    Future<void> download(String status) =>
+        harnessDb.into(harnessDb.downloads).insert(DownloadsCompanion.insert(
+            contentId: status,
+            contentType: 'vod',
+            title: 't',
+            addedAt: 1,
+            playlistId: 'pc',
+            status: Value(status)));
+
+    test('cuenta de 1: una descarga en cola la llena; lo que suena no cuenta '
+        '(se cierra antes); terminada o en pausa tampoco', () async {
+      await harnessDb.insertPlaylist(list);
+      AppState.currentPlaylist = list;
+      addTearDown(() => AppState.currentPlaylist = null);
+      final host = AssistantAppHost(() => throw StateError('sin pantalla'));
+      await account('1');
+      expect(await host.connectionsFull(), isFalse);
+      await download('complete');
+      await download('paused');
+      expect(await host.connectionsFull(), isFalse);
+      PlayerState.isPlayerActive = true;
+      expect(await host.connectionsFull(), isFalse,
+          reason: 'lo que suena se releva: su conexión se suelta antes');
+      await download('queued');
+      expect(await host.connectionsFull(), isTrue);
+      PlayerState.isPlayerActive = false;
+      expect(await host.connectionsFull(), isTrue);
+    });
+
+    test('cuenta de 3 con 3 descargas: llena; con 2, no; sin dato del '
+        'proveedor, no se corta', () async {
+      await harnessDb.insertPlaylist(list);
+      AppState.currentPlaylist = list;
+      addTearDown(() => AppState.currentPlaylist = null);
+      final host = AssistantAppHost(() => throw StateError('sin pantalla'));
+      await account('3');
+      await download('downloading');
+      await download('queued');
+      expect(await host.connectionsFull(), isFalse);
+      await download('downloading');
+      expect(await host.connectionsFull(), isTrue);
+      await account('');
+      expect(await host.connectionsFull(), isFalse);
     });
   });
 

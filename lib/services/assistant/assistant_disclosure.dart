@@ -85,6 +85,8 @@ abstract final class AssistantDisclosure {
     'seasons_note': AssistantData.details,
     // Categorías
     'categories': AssistantData.categories,
+    'unknown_category_movie': AssistantData.categories,
+    'unknown_category_series': AssistantData.categories,
     // Lo visto y lo guardado
     'watched': AssistantData.activity,
     'progress_percent': AssistantData.activity,

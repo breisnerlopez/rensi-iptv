@@ -12,6 +12,8 @@ un ajuste o borrar parte del historial.
    **Poner la clave**. Sale un código QR.
 3. Escanéalo con el teléfono, en la misma wifi, y pega la clave en la página que se abre.
    Rensi la comprueba al momento y te dice si no vale o si la cuenta no tiene saldo.
+   La clave va del teléfono a la TV sin cifrar dentro de tu red: hazlo en una wifi de
+   confianza, no en una pública.
 
 En el teléfono basta con copiar la clave y pulsar **Pegar clave**.
 
@@ -38,8 +40,11 @@ conversación** quita además lo pedido hace poco.
   **Cancelar** y, si no contestas en un minuto, no hace nada.
 - Cambiar el PIN y restaurar una copia: solo te abre la pantalla.
 
-El control parental manda: lo oculto o protegido no aparece, y con el PIN pendiente no
-contesta.
+El control parental manda: lo oculto o protegido no aparece nunca, ni después de dar el
+PIN, y con la app cerrada por PIN no contesta. Poner la clave, borrar el historial y
+desvincular una cuenta piden el PIN de Ajustes si lo tienes puesto. Los ajustes de la
+copia de seguridad, las descargas, el canal de versiones y el arranque automático los
+pregunta siempre antes de cambiarlos.
 
 ## Qué sale de tu aparato
 
@@ -48,15 +53,17 @@ Solo lo que hace falta para contestar cada petición, de esta lista:
 - tu petición;
 - títulos, géneros, años, notas, idioma y duración de tu catálogo, y la sinopsis, el
   reparto, el director y la fecha de un título cuando se consulta;
-- nombres de categorías (no los de las ocultas ni las que llevan candado);
+- nombres de categorías;
 - lo que has visto y por dónde vas, lo guardado en Mi lista y tu lista de deseos;
 - tus ajustes y su valor (no los del control parental);
 - cuántas listas tienes, nunca su nombre;
 - el idioma, si es TV o teléfono y la fecha.
 
-No se envían la dirección de tu lista, tu usuario, tu contraseña, el nombre de la lista
-ni el PIN. Tus últimas peticiones se guardan en el aparato y van en la copia de
-seguridad; **Borrar conversación** las quita. La clave se guarda solo en ese aparato y
+Lo que has ocultado o protegido con PIN (categorías, canales y sus títulos) no se envía
+nunca, ni con el PIN dado: el asistente no lo ve y no puede abrirlo. No se envían la
+dirección de tu lista, tu usuario, tu contraseña, el nombre de la lista ni el PIN. Tus
+últimas peticiones se guardan solo en el aparato, fuera de la copia de seguridad;
+**Borrar conversación** las quita. La clave se guarda solo en ese aparato y
 no va en las copias.
 
 ## Cuánto gasta

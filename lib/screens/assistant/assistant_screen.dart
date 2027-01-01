@@ -6,6 +6,8 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_key_screen.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_runtime.dart';
@@ -66,6 +68,7 @@ class AssistantScreen extends StatefulWidget {
     this.settings,
     this.dictate,
     this.limitReached,
+    this.onCounted,
     this.tv,
     this.panel = false,
   });
@@ -85,6 +88,9 @@ class AssistantScreen extends StatefulWidget {
 
   /// El tope del día si ya se alcanzó. Para los tests.
   final Future<int?> Function()? limitReached;
+
+  /// Cada petición que se cuenta para el tope. Para los tests.
+  final VoidCallback? onCounted;
   final AssistantHost? host;
   final AssistantSettings? settings;
   final Future<String?> Function(BuildContext context)? dictate;
@@ -239,18 +245,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Future<void> _send(String text) async {
     final phrase = text.trim();
     if (phrase.isEmpty || _session.busy) return;
-    // El tope del día: el servicio cobra cada petición.
-    if (widget.session == null || widget.limitReached != null) {
-      final cap = await (widget.limitReached ??
-          AssistantRuntime.instance.limitReached)();
-      if (!mounted) return;
-      if (cap != null) {
-        RensiToast.show(context, context.loc.asi_cap_reached(cap),
-            isError: true);
-        return;
-      }
-      if (_session.busy) return;
-    }
+    if (!await _mayAsk()) return;
     _field.clear();
     _slowTimer?.cancel();
     _slow = false;
@@ -261,10 +256,37 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final recent = await assistantRecent.read();
       if (mounted) setState(() => _recent = recent);
     }));
+    _count();
+    await _session.ask(phrase);
+  }
+
+  /// El tope del día: el servicio cobra cada petición, también la repetida.
+  Future<bool> _mayAsk() async {
+    if (widget.session == null || widget.limitReached != null) {
+      final cap = await (widget.limitReached ??
+          AssistantRuntime.instance.limitReached)();
+      if (!mounted) return false;
+      if (cap != null) {
+        RensiToast.show(context, context.loc.asi_cap_reached(cap),
+            isError: true);
+        return false;
+      }
+    }
+    return mounted && !_session.busy;
+  }
+
+  void _count() {
+    widget.onCounted?.call();
     if (widget.session == null) {
       unawaited(AssistantRuntime.instance.countQuestion());
     }
-    await _session.ask(phrase);
+  }
+
+  /// «Reintentar» es otra petición al servicio: cuenta y respeta el tope.
+  Future<void> _retry() async {
+    if (!await _mayAsk()) return;
+    _count();
+    await _session.retry();
   }
 
   Future<void> _dictate() async {
@@ -291,6 +313,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   Future<void> _putKey() async {
     final preset = _config?.preset ?? AssistantPreset.deepseek;
+    // Poner o cambiar la clave es cosa de Ajustes: con su PIN, también aquí.
+    if (!await parentalAllows(context, ParentalScope.settings)) return;
+    if (!mounted) return;
     await Navigator.of(context).push<bool>(MaterialPageRoute(
         builder: (_) => AssistantKeyScreen(preset: preset)));
     await _load();
@@ -573,7 +598,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       key: const ValueKey('f:asistente:reintentar'),
                       label: loc.asi_retry,
                       autofocus: true,
-                      onPressed: _session.retry,
+                      onPressed: _retry,
                     ),
                   RensiButton(
                     key: const ValueKey('f:asistente:a-mano'),
@@ -663,9 +688,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               },
               chevron: true,
               focusNode: last && i == 0 ? _firstCard : null,
-              onPressed: () => unawaited(item.kind == AssistantKind.live
-                  ? _playCard(item)
-                  : _host.open(item)),
+              onPressed: () => unawaited(_openCard(item)),
               onLongPress: () => unawaited(_playCard(item)),
             ),
         ],
@@ -674,11 +697,21 @@ class _AssistantScreenState extends State<AssistantScreen> {
   /// Reproducir desde una tarjeta respeta lo mismo que la orden `play`: con
   /// todas las conexiones de la cuenta ocupadas no se abre otra.
   Future<void> _playCard(AssistantItem item) async {
-    if (await _host.connectionsFull()) {
-      if (mounted) RensiToast.show(context, context.loc.asi_done_connections);
-      return;
-    }
+    if (await _full(item)) return;
     await _host.play(item);
+  }
+
+  /// Abrir un canal (o algo de una lista sin fichas) ya es reproducir.
+  Future<void> _openCard(AssistantItem item) async {
+    if (AssistantToolbox.opensPlayer(item) && await _full(item)) return;
+    await _host.open(item);
+  }
+
+  /// La misma puerta que las órdenes: [AssistantToolbox.playbackGate].
+  Future<bool> _full(AssistantItem item) async {
+    if (await AssistantToolbox.playbackGate(_host, item) == null) return false;
+    if (mounted) RensiToast.show(context, context.loc.asi_done_connections);
+    return true;
   }
 
   Widget _cards(BuildContext context, AssistantTurn turn, bool last) {
@@ -700,7 +733,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           final item = turn.cards[i];
           final node = last && i == 0 ? _firstCard : null;
           final key = ValueKey('f:asistente:tarjeta-${item.ref}');
-          void open() => unawaited(_host.open(item));
+          void open() => unawaited(_openCard(item));
           void play() => unawaited(_playCard(item));
           return Align(
             alignment: AlignmentDirectional.topStart,

@@ -62,6 +62,8 @@ void main() {
     final series = ((await send('search_catalog', {'type': 'series'}))
         .result['items'] as List).first['ref'] as String;
     await send('search_catalog', {'genre': 'no-existe'});
+    await send('search_catalog', {'category': 'no-existe'});
+    await send('search_catalog', {'category': 'no-existe', 'type': 'series'});
     await send('search_catalog', {'type': 'live', 'category': 'no-existe'});
     await send('search_catalog', {'type': 'live', 'query': 'a'});
     await send('search_catalog', {});
@@ -133,12 +135,21 @@ void main() {
     await UserPreferences.setLockedCategories(['vx', 'lx']);
     await ParentalService.instance.setPin('1234');
     expect(await ParentalService.instance.verifyPin('1234'), isTrue);
-    // Con el PIN dado los títulos sí se ven; el nombre de la categoría, no.
+    // Con el PIN dado tampoco: ni el nombre ni sus títulos.
     expect(await names('movie'), isNot(contains('Adultos')));
     expect(await names('live'), isNot(contains(live.first)));
     final wrong = await run(
         'search_catalog', {'type': 'live', 'category': 'no-existe'});
     expect(jsonEncode(wrong.result), isNot(contains(live.first)));
+    for (final type in ['movie', 'series']) {
+      final o = await run('search_catalog', {'category': 'no-existe', 'type': type});
+      final text = jsonEncode(o.result);
+      expect(text, contains('unknown_category_$type'));
+      expect(text, isNot(contains('Adultos')));
+    }
+    final titles = jsonEncode(
+        (await run('search_catalog', {'query': 'secreto'})).result);
+    expect(titles, isNot(contains('Secreto de alcoba')));
   });
 
   test('el texto fijo solo lleva idioma, tipo de aparato y fecha', () {

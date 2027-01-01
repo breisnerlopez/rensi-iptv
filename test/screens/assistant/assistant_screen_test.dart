@@ -343,6 +343,67 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('«Reintentar» cuenta como otra petición y respeta el tope',
+      (tester) async {
+    start([
+      const AssistantException(AssistantErrorKind.network),
+      const AssistantException(AssistantErrorKind.network),
+      const ChatTurn(text: 'no debería llegar'),
+    ]);
+    await AssistantSettings.instance.setKey('deepseek', _key);
+    var counted = 0;
+    int? cap;
+    await pumpScreen(
+      tester,
+      AssistantScreen(
+        session: session,
+        host: host,
+        tv: true,
+        dictate: (_) async => 'ponme algo de risa',
+        limitReached: () async => cap,
+        onCounted: () => counted++,
+      ),
+      size: tvSize,
+    );
+    await ok(tester);
+    await settle(tester);
+    expect((counted, script.seen.length), (1, 1));
+    expect(focusedLabel(), contains('Reintentar'));
+    await ok(tester);
+    await settle(tester);
+    expect((counted, script.seen.length), (2, 2),
+        reason: 'la repetida también gasta');
+    // Ya en el tope: Reintentar lo dice y no llama al servicio.
+    cap = 25;
+    expect(focusedLabel(), contains('Reintentar'));
+    await ok(tester);
+    await settle(tester);
+    expect((counted, script.seen.length), (2, 2));
+    expect(find.textContaining('Has llegado a tu tope de hoy (25 peticiones)'),
+        findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('las tarjetas pasan por la puerta de conexiones: con todas '
+      'ocupadas, mantener pulsado no reproduce', (tester) async {
+    start([
+      _calls(['search_catalog']),
+      const ChatTurn(text: 'Mira estas.'),
+    ]);
+    await open(tester, tv: false, request: 'algo');
+    await settle(tester);
+    host.full = true;
+    await tester.longPress(find.text('Duna').first);
+    await settle(tester);
+    expect(host.log.where((l) => l.startsWith('play:')), isEmpty);
+    expect(find.textContaining('no admite más conexiones'), findsOneWidget);
+    host.full = false;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.longPress(find.text('Duna').first);
+    await settle(tester);
+    expect(host.log.where((l) => l.startsWith('play:')), hasLength(1));
+  });
+
   testWidgets('sin clave: lo dice y lleva a ponerla', (tester) async {
     start([]);
     await open(tester, withKey: false);

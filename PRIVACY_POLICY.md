@@ -135,18 +135,20 @@ what is needed to answer that request, out of this list:
 - your request, as you say or type it;
 - from your catalogue: titles, genres, years, ratings, language and running time, and a
   title's details when looked up (plot, cast, director and release date);
-- category names from your playlist, up to 60. Your provider writes them. Names of
-  hidden or locked categories are not sent;
+- category names from your playlist, up to 60. Your provider writes them;
 - what you have watched and how far, the last watched episode of a series, what you
   saved to My List and the titles on your wish list;
 - the name and value of your settings, except parental-control ones, which are not sent;
 - how many playlists you have and of which kind, never their names;
 - the app language, whether it is a TV or a phone, and the date.
 
-Your playlist address, username, password, playlist name, video addresses and PIN are
-not sent. Your latest requests (up to 6) are stored on the device so you can repeat them,
-are included in your backup and are deleted with "Clear conversation"; answers are not
-stored. The daily request counter stays on the device. The key is stored only on that
+Anything you have hidden or protected with the PIN (categories, channels and their
+titles) is never sent, not even after you enter the PIN: the PIN lets you see it on
+screen, not send it out. Your playlist address, username, password, playlist name, video
+addresses and PIN are not sent. Your latest requests (up to 6) are stored only on the
+device so you can repeat them, are not included in the backup and are deleted with
+"Clear conversation"; answers are not stored. When you enter the key from your phone, it
+travels to the TV over your home network, unencrypted inside that network. The daily request counter stays on the device. The key is stored only on that
 device, is not included in backups or diagnostics, and you can remove it at any time. The
 service bills its use separately and handles what it receives under its own policy:
 [DeepSeek](https://www.deepseek.com/privacy) or [OpenAI](https://openai.com/policies/privacy-policy).

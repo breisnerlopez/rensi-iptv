@@ -33,11 +33,15 @@ List<String>? _phrases(List<String> v) => [
     ];
 
 /// Últimas peticiones hechas al asistente, la más nueva primero. Son frases
-/// del usuario, no respuestas; «Borrar conversación» las quita.
+/// del usuario, no respuestas; «Borrar conversación» las quita. No viajan en
+/// la copia: son lo que alguien dijo en voz alta en su casa.
 const assistantRecent = PrefKey<List<String>>(
   'assistant_recent',
   defaultValue: [],
   normalize: _phrases,
+  scope: PrefScope.device,
+  reason: 'frases dichas al asistente: se quedan en el aparato, fuera de '
+      'la copia y de Drive',
 );
 
 /// Topes de peticiones al día que se ofrecen; 0 es «sin tope».

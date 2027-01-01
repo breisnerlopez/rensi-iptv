@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
@@ -208,10 +209,26 @@ void main() {
           ['El Padrino']);
     });
 
-    test('con el PIN dado sí', () async {
+    test('con el PIN dado tampoco: el PIN deja verlo en la pantalla, no '
+        'mandarlo a un servicio de fuera', () async {
       expect(await ParentalService.instance.verifyPin('1234'), isTrue);
-      expect(titles(await run('search_catalog', {'query': 'secreto'})),
-          ['Secreto de alcoba']);
+      for (final o in [
+        await run('search_catalog', {'query': 'secreto'}),
+        await run('search_catalog', {'type': 'movie'}),
+        await run('search_catalog', {'type': 'live', 'query': 'canal'}),
+        await run('recommend'),
+      ]) {
+        expect(titles(o), isNot(contains('Secreto de alcoba')));
+        expect(titles(o), isNot(contains('Canal Privado')));
+      }
+      await saveHistory(db, '6', ContentType.vod, title: 'Secreto de alcoba');
+      expect(titles(await run('get_library', {'list': 'history'})),
+          isNot(contains('Secreto de alcoba')));
+      for (final type in ['movie', 'series']) {
+        final o = await run(
+            'search_catalog', {'type': type, 'category': 'no-existe'});
+        expect(jsonEncode(o.result), isNot(contains('Adultos')));
+      }
     });
 
     test('reproducir algo que pide PIN y no se da: bloqueado, y se dice',
@@ -221,6 +238,162 @@ void main() {
       final o = await run('play', {'ref': ref});
       expect(o.result['error'], 'parental_lock');
       expect(o.done!.kind, AssistantDoneKind.blocked);
+    });
+  });
+
+  group('canales ocultos o con candado puestos a mano', () {
+    late String ref;
+    Future<String> key() async {
+      final o = await run('search_catalog', {'type': 'live', 'query': 'deportes uno'});
+      final item = tools.item((o.result['items'] as List).first['ref'] as String)!;
+      return item.channelKey!;
+    }
+
+    setUp(() async {
+      ref = await refOf('deportes uno', type: 'live');
+      await FavoritesRepository()
+          .addFavorite((await tools.item(ref)!.content())!);
+    });
+
+    for (final (what, mark) in <(String, Future<void> Function(String))>[
+      ('oculto', (k) => LiveRules.setHidden('pl-asistente', [k], true)),
+      ('con candado', (k) => LiveRules.setLocked('pl-asistente', [k], true)),
+    ]) {
+      test('$what: no sale al buscar, ni en Mi lista, ni se describe, ni se '
+          'abre; aunque la referencia sea de antes', () async {
+        final k = await key();
+        expect(k, isNotEmpty);
+        await mark(k);
+        // Con el PIN dado tampoco.
+        await ParentalService.instance.setPin('1234');
+        expect(await ParentalService.instance.verifyPin('1234'), isTrue);
+        for (final o in [
+          await run('search_catalog', {'type': 'live', 'query': 'deportes'}),
+          await run('search_catalog', {'type': 'live', 'category': 'deportes'}),
+          await run('search_catalog', {'query': 'deportes uno'}),
+          await run('get_library', {'list': 'favorites'}),
+          await run('get_library', {'list': 'favorites', 'type': 'live'}),
+        ]) {
+          expect(titles(o), isNot(contains('Deportes Uno HD')),
+              reason: '${o.result}');
+          expect(o.cards.map((c) => c.title), isNot(contains('Deportes Uno HD')));
+        }
+        expect(
+            titles(await run(
+                'search_catalog', {'type': 'live', 'query': 'deportes'})),
+            contains('Deportes Dos'),
+            reason: 'los demás canales siguen saliendo');
+        for (final (order, args) in <(String, Map<String, Object?>)>[
+          ('get_details', {'ref': ref}),
+          ('open_title', {'ref': ref}),
+          ('play', {'ref': ref}),
+          ('set_favorite', {'ref': ref, 'favorite': false}),
+        ]) {
+          final o = await run(order, args);
+          expect(o.result['error'], 'parental_lock', reason: order);
+          expect(jsonEncode(o.result), isNot(contains('Deportes Uno')));
+        }
+        expect(host.log, isEmpty, reason: 'ni se abre ni se reproduce');
+      });
+    }
+  });
+
+  group('toda reproducción pasa por la misma puerta', () {
+    test('con las conexiones ocupadas: ni `play` ni `open_title` de un canal '
+        'abren nada; la ficha de una película sí', () async {
+      final movie = await refOf('duna');
+      final channel = await refOf('deportes uno', type: 'live');
+      host.full = true;
+      for (final (order, args) in <(String, Map<String, Object?>)>[
+        ('play', {'ref': movie}),
+        ('play', {'ref': channel}),
+        ('open_title', {'ref': channel}),
+      ]) {
+        final o = await run(order, args);
+        expect(o.result['error'], 'connections_full', reason: order);
+        expect(o.done!.kind, AssistantDoneKind.connectionsFull);
+      }
+      expect(host.log, isEmpty, reason: 'cero órdenes a la pantalla');
+      // Abrir una ficha no gasta conexión.
+      final o = await run('open_title', {'ref': movie});
+      expect(o.isError, isFalse);
+      expect(host.log, ['open:Duna']);
+    });
+
+    test('qué abre el reproductor directamente', () {
+      AssistantItem item(AssistantKind kind, PlaylistType type) => AssistantItem(
+            ref: 't1',
+            kind: kind,
+            playlist: Playlist(
+                id: 'x', name: 'x', type: type, createdAt: DateTime(2026)),
+            id: '1',
+            title: 't',
+            image: '',
+            resolve: () async => null,
+          );
+      expect(
+          AssistantToolbox.opensPlayer(
+              item(AssistantKind.live, PlaylistType.xtream)),
+          isTrue);
+      expect(
+          AssistantToolbox.opensPlayer(
+              item(AssistantKind.movie, PlaylistType.m3u)),
+          isTrue);
+      expect(
+          AssistantToolbox.opensPlayer(
+              item(AssistantKind.movie, PlaylistType.xtream)),
+          isFalse);
+    });
+  });
+
+  group('tráiler', () {
+    test('un nombre que no está en el catálogo no se busca fuera', () async {
+      final o = await run('play_trailer', {'title': 'Cualquier cosa rara 9000'});
+      expect(o.result['error'], 'not_in_catalog');
+      expect(host.log, isEmpty);
+    });
+
+    test('por nombre: se usa el título del catálogo, no el texto del modelo',
+        () async {
+      final o = await run('play_trailer', {'title': 'duna', 'year': 1066});
+      expect(o.isError, isFalse);
+      final line = host.log.single;
+      expect(line, startsWith('trailer:'));
+      expect(line, isNot(contains('1066')));
+    });
+  });
+
+  group('ajustes que se preguntan siempre', () {
+    for (final id in AssistantToolbox.alwaysAsked) {
+      test('$id: pregunta aunque sea el primer cambio de la petición',
+          () async {
+        host.list = [
+          ...host.list,
+          AssistantSetting(
+            id: id,
+            title: 'Ajuste $id',
+            section: 'Otros',
+            kind: 'toggle',
+            value: true,
+          ),
+        ];
+        host.confirmAnswer = false;
+        final no = await run('set_setting', {'id': id, 'value': false});
+        expect(host.changeQuestions, hasLength(1), reason: 'pregunta');
+        expect(host.log.where((l) => l.startsWith('set:')), isEmpty);
+        expect(no.done?.kind, isNot(AssistantDoneKind.settingChanged));
+        host.confirmAnswer = true;
+        await run('set_setting', {'id': id, 'value': false});
+        expect(host.changeQuestions, hasLength(2));
+        expect(host.log.where((l) => l.startsWith('set:')), hasLength(1));
+      });
+    }
+
+    test('la lista es la acordada', () {
+      expect(AssistantToolbox.alwaysAsked, {
+        'backup_auto', 'dl_wifi_only', 'dl_delete_watched', 'dl_smart', //
+        'dl_max_parallel', 'update_channel', 'launch_on_boot',
+      });
     });
   });
 
@@ -302,9 +475,10 @@ void main() {
 
     test('tráiler: el vídeo si se conoce, si no la búsqueda', () async {
       await run('play_trailer', {'ref': await refOf('duna', type: 'movie')});
-      await run('play_trailer', {'title': 'Oppenheimer', 'year': 2023});
+      await run('play_trailer', {'ref': await refOf('scream')});
       expect(host.log.first, 'trailer:abcDEF12345');
-      expect(host.log.last, 'trailer:Oppenheimer 2023 trailer');
+      expect(host.log.last, startsWith('trailer:Scream'));
+      expect(host.log.last, endsWith(' trailer'));
     });
 
     test('Mi lista: añadir, quitar y deshacer', () async {

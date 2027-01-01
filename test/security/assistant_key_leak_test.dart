@@ -50,7 +50,7 @@ void main() {
     await env.tearDown();
   });
 
-  test('la copia lleva el servicio y las peticiones, nunca la clave',
+  test('la copia lleva el servicio; nunca la clave ni lo pedido',
       () async {
     for (final includeSecrets in [false, true]) {
       for (final settingsOnly in [false, true]) {
@@ -69,7 +69,9 @@ void main() {
           expect(plain, isNot(contains('assistant.api_key')));
           expect(plain, contains('assistant_provider'));
           expect(plain, contains('openai'));
-          expect(plain, contains('¿Qué veo esta noche?'));
+          // Lo dicho al asistente se queda en el aparato.
+          expect(plain, isNot(contains('¿Qué veo esta noche?')));
+          expect(plain, isNot(contains('assistant_recent')));
         }
       }
     }

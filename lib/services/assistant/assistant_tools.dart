@@ -15,6 +15,7 @@ import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
@@ -83,7 +84,11 @@ class AssistantItem {
     this.favorite = false,
     this.progress,
     this.reason,
+    this.channelKey,
   }) : _resolve = resolve;
+
+  /// Clave del canal en las reglas de En vivo; null si no es un canal.
+  final String? channelKey;
 
   /// Nombre corto que usa el modelo («t7»). Vale lo que dura la conversación.
   final String ref;
@@ -449,11 +454,20 @@ class AssistantToolbox {
 
   /// Un cambio suelto: gratis el primero de la petición, con pregunta los
   /// demás. [change] null es quitar un título del historial.
+  /// Ajustes que se preguntan SIEMPRE: tocan la copia de seguridad, las
+  /// descargas (datos móviles, borrado, espacio), qué versión se instala o si
+  /// la app arranca sola. Un cambio suelto aquí no es «pequeño».
+  static const alwaysAsked = {
+    'backup_auto', 'dl_wifi_only', 'dl_delete_watched', 'dl_smart', //
+    'dl_max_parallel', 'update_channel', 'launch_on_boot',
+  };
+
   Future<bool> _changeAllowed(AssistantChange? change, String subject,
-      {bool removal = false}) async {
+      {bool removal = false, bool always = false}) async {
     subject = label(subject);
     final left = _changesLeft;
-    final free = (left == null || left > 0) &&
+    final free = !always &&
+        (left == null || left > 0) &&
         (!removal || _removals < looseRemovals) &&
         !(change == AssistantChange.changeSetting && _tainted);
     if (free) {
@@ -511,6 +525,10 @@ class AssistantToolbox {
       }
     }
     final item = _itemOf(args);
+    if (item != null && _isPrivate(item)) {
+      // Un canal que se ocultó o se cerró a mano: ni se abre ni se describe.
+      return ToolOutcome.error('parental_lock');
+    }
     if (item != null && item.categoryId != null) {
       // El candado pudo cerrarse desde que se vio el título.
       if ((await _excluded()).contains(item.categoryId)) {
@@ -742,6 +760,7 @@ class AssistantToolbox {
     }
     try {
       _known = await PlaylistService.getPlaylists();
+      if (AppState.currentPlaylist != null) await _loadPrivateChannels();
       final stop = await _gate(name, args);
       if (stop != null) return stop;
       if (_reads.contains(name)) _tainted = true;
@@ -827,20 +846,38 @@ class AssistantToolbox {
         ...await UserPreferences.getLockedCategories(),
       };
 
-  Future<Set<String>> _excluded() async {
-    final hidden = await UserPreferences.getHiddenCategories();
-    final locked = await UserPreferences.getLockedCategories();
-    if (locked.isEmpty || ParentalService.instance.isUnlocked) {
-      return hidden.toSet();
-    }
-    bool pin;
+  /// Categorías que el asistente no ve: las ocultas y las que llevan candado,
+  /// SIEMPRE, también con el PIN ya dado en esta sesión. El PIN autoriza a
+  /// verlas en la pantalla, no a mandar sus títulos a un servicio de fuera.
+  Future<Set<String>> _excluded() => _unnamed();
+
+  /// Canales ocultos o con candado puestos a mano, uno a uno
+  /// (`LiveRules`): la misma regla que la app usa para lo que sale fuera.
+  Set<String> _privateChannels = const {};
+
+  Future<void> _loadPrivateChannels() async {
+    _privateCategories = await _unnamed();
     try {
-      pin = await ParentalService.instance.hasPin();
+      final rules = await LiveRules.load(_playlist.id);
+      _privateChannels = {...rules.hidden, ...rules.locked};
     } catch (_) {
-      pin = true; // ante la duda, no enseñar
+      // Sin poder leer las reglas, ningún canal sale.
+      _privateChannels = const {'*'};
     }
-    return {...hidden, if (pin) ...locked};
   }
+
+  /// Las categorías que no salen, leídas al empezar la orden.
+  Set<String> _privateCategories = const {};
+
+  /// Ni se lista, ni se describe, ni se abre: está en una categoría oculta o
+  /// con candado, o es un canal marcado a mano.
+  bool _isPrivate(AssistantItem item) =>
+      (item.categoryId != null &&
+          _privateCategories.contains(item.categoryId)) ||
+      (item.kind == AssistantKind.live &&
+          (_privateChannels.contains('*') ||
+              (item.channelKey != null &&
+                  _privateChannels.contains(item.channelKey))));
 
   String _ref(AssistantKind kind, String id) =>
       _refByKey['${kind.name}|${_playlist.id}|$id'] ??= 't${_refByKey.length + 1}';
@@ -892,12 +929,17 @@ class AssistantToolbox {
           c.seriesStream?.categoryId ??
           c.m3uItem?.categoryId,
       favorite: favorite,
+      channelKey: kind == AssistantKind.live ? LiveRules.keyOf(c) : null,
       resolve: () async => c,
     ));
   }
 
   ToolOutcome _list(List<AssistantItem> items, int limit,
       [Map<String, Object?> more = const {}]) {
+    items = [
+      for (final i in items)
+        if (!_isPrivate(i)) i,
+    ];
     final shown = items.take(limit).toList();
     return ToolOutcome({
       'count': shown.length,
@@ -1370,9 +1412,36 @@ class AssistantToolbox {
         HostResult.unavailable => ToolOutcome.error('unavailable'),
       };
 
+  /// Abrir [item] arranca ya la reproducción: un canal, o cualquier cosa de
+  /// una lista M3U, que no tienen ficha.
+  static bool opensPlayer(AssistantItem item) =>
+      item.kind == AssistantKind.live ||
+      item.playlist.type != PlaylistType.xtream;
+
+  /// LA puerta de todo lo que acaba en una reproducción, venga de la orden
+  /// que venga (y de las tarjetas): con todas las conexiones de la cuenta
+  /// ocupadas no se abre ninguna más. Null si se puede.
+  static Future<ToolOutcome?> playbackGate(
+      AssistantHost host, AssistantItem item) async {
+    if (!await host.connectionsFull()) return null;
+    return ToolOutcome(
+      {
+        'error': 'connections_full',
+        'hint': 'the provider account has no free connection (downloads '
+            'are using them); tell the user, do not retry',
+      },
+      done:
+          AssistantDone(AssistantDoneKind.connectionsFull, subject: item.title),
+    );
+  }
+
   Future<ToolOutcome> _open(Map<String, Object?> args) async {
     final item = _itemOf(args);
     if (item == null) return _badRef;
+    if (opensPlayer(item)) {
+      final full = await playbackGate(host, item);
+      if (full != null) return full;
+    }
     return _hosted(await host.open(item), item, AssistantDoneKind.opened);
   }
 
@@ -1387,24 +1456,29 @@ class AssistantToolbox {
       return ToolOutcome.error('not_a_series');
     }
     // Nunca una conexión de más: con todas ocupadas no se abre nada.
-    if (await host.connectionsFull()) {
-      return ToolOutcome(
-        {
-          'error': 'connections_full',
-          'hint': 'the provider account has no free connection (downloads '
-              'are using them); tell the user, do not retry',
-        },
-        done: AssistantDone(AssistantDoneKind.connectionsFull,
-            subject: item.title),
-      );
-    }
+    final full = await playbackGate(host, item);
+    if (full != null) return full;
     return _hosted(await host.play(item, season: season, episode: episode),
         item, AssistantDoneKind.playing);
   }
 
   Future<ToolOutcome> _trailer(Map<String, Object?> args) async {
-    final item = _itemOf(args);
-    final title = item?.title ?? _text(args['title']);
+    var item = _itemOf(args);
+    final asked = _text(args['title']);
+    if (item == null && asked != null) {
+      // El nombre que escribe el modelo no se busca fuera tal cual: tiene que
+      // ser un título del catálogo, y se usa el del catálogo.
+      final found = (await _search({'query': asked, 'limit': 5})).cards;
+      item = found.where((c) => _sameText(c.title, asked)).firstOrNull ??
+          found
+              .where((c) => foldText(c.title).contains(foldText(asked)))
+              .firstOrNull;
+      if (item == null) {
+        return ToolOutcome.error('not_in_catalog',
+            const {'hint': 'trailers only for titles in the catalogue'});
+      }
+    }
+    final title = item?.title;
     if (title == null) return ToolOutcome.error('need_ref_or_title');
     String? key;
     if (item != null && item.kind != AssistantKind.live) {
@@ -1421,7 +1495,7 @@ class AssistantToolbox {
       ).getSingleOrNull();
       key = row?.readNullable<String>('y')?.trim();
     }
-    final year = item?.year ?? _whole(args['year']);
+    final year = item?.year;
     final ok = await host.trailer(
       youtubeKey: key != null && RegExp(r'^[\w-]{6,20}$').hasMatch(key)
           ? key
@@ -1609,7 +1683,8 @@ class AssistantToolbox {
     // Con texto del catálogo leído en la petición, siempre se pregunta: pudo
     // traer la orden escondida.
     if (!setting.sensitive &&
-        !await _changeAllowed(AssistantChange.changeSetting, setting.title)) {
+        !await _changeAllowed(AssistantChange.changeSetting, setting.title,
+            always: alwaysAsked.contains(setting.id))) {
       return _declined(setting.title);
     }
     final before = setting.value;
