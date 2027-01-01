@@ -134,7 +134,11 @@ class ImageSubtitles {
   }
 
   /// ¿Está encendido el motor propio y es esa la libmpv que lleva la app?
-  static bool get available => _lib != null;
+  static bool get available => debugAvailable ?? _lib != null;
+
+  /// En las pruebas: como si la libmpv fuera la nuestra, sin pintar nada.
+  @visibleForTesting
+  static bool? debugAvailable;
 
   // No esperan al núcleo de mpv: solo a un cerrojo propio de la exportación.
   static final _setCallback = _lib!.lookupFunction<
@@ -168,7 +172,7 @@ class ImageSubtitles {
 
   /// Empieza a escuchar al reproductor [handle] (`await player.handle`).
   void start(int handle) {
-    if (_disposed || running || !available) return;
+    if (_disposed || running || _lib == null) return;
     _handle = Pointer.fromAddress(handle);
     final callable = _callable = NativeCallable<_NativeBlock>.listener(_onBlock)
       ..keepIsolateAlive = false;
