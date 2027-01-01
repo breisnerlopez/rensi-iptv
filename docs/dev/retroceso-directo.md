@@ -254,3 +254,6 @@ también por `onEvent`, sin `url` ni `path` (el reproductor los apunta en el reg
 | `grabación espera` | `ms` | Sin proveedor, reintentando |
 | `grabación vuelve` | — | Vuelven los datos |
 
+Por `onEvent`, `directo` (el canal no es un flujo continuo y no pasa por el relevo: no se puede grabar aquí)
+lleva `url` además de `motivo`.
+

@@ -95,6 +95,9 @@ class _Proveedor {
   /// Contesta una página en vez del canal.
   bool pagina = false;
 
+  /// Contesta una lista HLS en vez de un flujo continuo.
+  bool lista = false;
+
   /// A qué canal le toca [estado] y [pagina] (`null`: a todos).
   String? solo;
 
@@ -111,6 +114,12 @@ class _Proveedor {
       final nombre = r.uri.pathSegments.last;
       final c = de(nombre);
       c.conexiones++;
+      if (lista) {
+        r.response.headers.contentType =
+            ContentType('application', 'vnd.apple.mpegurl');
+        r.response.write('#EXTM3U\n#EXT-X-VERSION:3\n');
+        return r.response.close().catchError((_) {});
+      }
       bool falla() =>
           (solo == null || solo == nombre) &&
           (estado != HttpStatus.ok || pagina);
@@ -459,6 +468,25 @@ void main() {
       expect(p.de('1').maxVivas, 1);
       await LiveRelay.stopRecording(a);
       o3.cierra();
+    });
+
+    test('un canal que no es un flujo continuo: «directo» dice de qué canal '
+        'es', () async {
+      p.lista = true;
+      final url = p.canal('7');
+      final o = _Oyente();
+      await o.abre(LiveRelay.urlFor(url));
+      await _hasta(() => pasa.any((e) => e.$1 == 'directo'));
+      final directo = pasa.singleWhere((e) => e.$1 == 'directo').$2;
+      expect(directo['url'], url);
+      expect(directo['motivo'], 'application/vnd.apple.mpegurl');
+      // Y un canal así no se graba por el relevo, ni abriéndolo él.
+      expect(
+          await LiveRelay.startRecording(url, '${carpeta.path}/l.ts',
+              reserveBytes: 0, open: true),
+          isFalse);
+      expect(File('${carpeta.path}/l.ts').existsSync(), isFalse);
+      o.cierra();
     });
 
     test('sin grabación, el fin de un canal no dice «grabando»', () async {

@@ -665,7 +665,9 @@ class _Channel {
         direct.add(url);
         main.send(('direct', url));
       }
-      _note('directo', {'motivo': type.isEmpty ? 'no_es_ts' : type});
+      // Con de qué canal es: quien lo oye descarta así el tardío de otro.
+      _note('directo',
+          {'motivo': type.isEmpty ? 'no_es_ts' : type, 'url': url});
       answer.statusCode = HttpStatus.found;
       answer.headers.set(HttpHeaders.locationHeader, url);
       return answer.close();
