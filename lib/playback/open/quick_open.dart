@@ -30,6 +30,11 @@ abstract final class QuickOpen {
   static final _ids = <String, int>{};
   static final _urls = <String, String>{};
   static final _failures = StreamController<QuickOpenFailure>.broadcast();
+  static final _saved = StreamController<bool>.broadcast();
+
+  /// Cada pieza que acaba de escribirse en el disco: `true`, un índice.
+  @visibleForTesting
+  static Stream<bool> get saved => _saved.stream;
 
   /// En pruebas el proveedor es un servidor de esta misma máquina.
   @visibleForTesting
@@ -81,6 +86,7 @@ abstract final class QuickOpen {
       ].join();
       final started = Completer<(SendPort, int)>();
       final port = ReceivePort();
+      SendPort? mine;
       port.listen((message) {
         switch (message) {
           case (final SendPort commands, final int number):
@@ -117,9 +123,12 @@ abstract final class QuickOpen {
             debugPrint('RENSI_ARRANQUE falla');
             _refusedAt = DateTime.now();
             _failures.add(QuickOpenFailure(url));
+          case ('saved', final bool tail):
+            if (identical(_server, mine)) _saved.add(tail); // no de uno ya parado
           default: // el isolate no pudo abrir el puerto o terminó
             if (!started.isCompleted) started.completeError(StateError('$message'));
-            _server = null;
+            // El aviso de uno ya parado puede llegar con el siguiente en marcha.
+            if (identical(_server, mine)) _server = null;
             port.close();
         }
       });
@@ -127,7 +136,7 @@ abstract final class QuickOpen {
           debugName: 'arranque', onExit: port.sendPort);
       final (commands, number) = await started.future;
       _base = 'http://127.0.0.1:$number/$secret';
-      _server = commands;
+      _server = mine = commands;
     } catch (e) {
       debugPrint('intermediario de arranque: ${e.runtimeType}');
     }

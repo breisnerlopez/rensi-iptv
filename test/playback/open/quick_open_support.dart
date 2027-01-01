@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_test/flutter_test.dart';
+
 /// Un proveedor de mentira que apunta cada petición.
 class FakeProvider {
   FakeProvider._(this._server, this.files) {
@@ -29,6 +31,10 @@ class FakeProvider {
   Duration grace = Duration.zero;
   /// Espera entre trozos de 64 KB.
   Duration pace = Duration.zero;
+  /// Una red lenta, sin depender del reloj: de lo pedido desde el byte 0 solo da estos
+  /// bytes y se queda esperando.
+  int? holdAfter;
+
   /// Como un canal: sin tamaño ni saltos.
   bool endless = false;
   final _over = Stopwatch();
@@ -112,6 +118,10 @@ class FakeProvider {
       const step = 64 * 1024;
       for (var at = from; at < bytes.length && !gone; at += step) {
         if (cut != null && at - from >= cut) return; // faltan bytes
+        while (from == 0 && at >= (holdAfter ?? bytes.length) && !gone) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        if (gone) return;
         final end = at + step < bytes.length ? at + step : bytes.length;
         socket.add(Uint8List.sublistView(bytes, at, end));
         await socket.flush();
@@ -150,6 +160,16 @@ Uint8List clipWithFarIndex(int padding) {
         ..add(Uint8List(padding - 8))
         ..add(Uint8List.sublistView(clip, at)))
       .toBytes();
+}
+
+/// Compara muchos megas en un momento: `expect` con dos listas tarda segundos, y con
+/// la máquina cargada se come el plazo de la prueba.
+void expectBytes(Uint8List got, Uint8List all, int from, [int? to]) {
+  final end = to ?? all.length;
+  expect(got.length, end - from, reason: 'bytes recibidos desde $from');
+  for (var i = 0; i < got.length; i++) {
+    if (got[i] != all[from + i]) fail('el byte ${from + i} no es el del archivo');
+  }
 }
 
 /// Un lector como FFmpeg: conexión cruda, un salto = otra conexión.

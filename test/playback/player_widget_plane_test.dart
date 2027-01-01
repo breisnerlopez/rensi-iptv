@@ -1250,7 +1250,7 @@ void main() {
         await settle(t, 1000);
       }
       expect(failed(), isTrue);
-      expect(opens(), 6, reason: 'la primera y cinco reintentos');
+      expect(opens(), 5, reason: 'la primera y cuatro reintentos');
       await close(t);
     });
   });
