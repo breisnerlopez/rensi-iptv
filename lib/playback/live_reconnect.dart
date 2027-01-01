@@ -26,7 +26,7 @@ abstract final class LiveReconnect {
   static String _options = standard;
   static String get options => _options;
 
-  static final _plainShapes = <String>{}, _plainUrls = <String>{};
+  static final _plainUrls = <String>{};
 
   /// Las opciones con las que abrir [url]. Se mira la ruta tal como se pide
   /// (antes de cualquier redirección) y sin la consulta: un flujo continuo
@@ -37,38 +37,30 @@ abstract final class LiveReconnect {
   /// parar y no llega a abrir. Como una dirección sin extensión también puede
   /// ser una lista, [LiveReconnectGuard] vigila y [givenUp] lo recuerda.
   static String optionsFor(String url) {
-    final shape = _shape(url);
-    if (shape == null) return '';
-    if (_plainShapes.contains(shape) || _plainUrls.contains(url)) {
+    if (!_continuous(url)) return '';
+    if (_plainUrls.contains(url)) {
       return '';
     }
     return _options;
   }
 
-  /// Servidor y forma de la dirección (`.ts` o sin extensión); `null` si no es
-  /// un flujo continuo.
-  static String? _shape(String url) {
+  /// La dirección parece un flujo continuo: `.ts` o sin extensión.
+  static bool _continuous(String url) {
     final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasAuthority) return null;
+    if (uri == null || !uri.hasAuthority) return false;
     final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
     final dot = name.lastIndexOf('.');
     final extension = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
-    if (extension != '' && extension != 'ts') return null;
-    return '${uri.authority} $extension';
+    return extension == '' || extension == 'ts';
   }
 
-  /// Reponer la conexión de [url] no trajo nada: hasta cerrar la app se abre
-  /// como siempre. [neverPlayed]: ni llegó a verse (lo que pasa con una lista),
-  /// y entonces vale para las direcciones de esa forma de su servidor.
-  static void givenUp(String url, {required bool neverPlayed}) {
-    final shape = _shape(url);
-    if (neverPlayed && shape != null) _plainShapes.add(shape);
-    _plainUrls.add(url);
-  }
+  /// [url] resultó ser una lista (o algo que reponer no arregla): hasta cerrar
+  /// la app ese canal se abre como siempre. Solo ese canal: los demás del
+  /// mismo servidor pueden ser flujos continuos.
+  static void givenUp(String url) => _plainUrls.add(url);
 
   @visibleForTesting
   static void forgetSession() {
-    _plainShapes.clear();
     _plainUrls.clear();
   }
 
@@ -92,34 +84,44 @@ class LiveReconnectGuard {
   /// Algo que cambia mientras el canal va (por dónde va la imagen). `null`: ahora
   /// no se puede saber (en pausa), y esa mirada no cuenta.
   final String? Function() marker;
-  final void Function() onStuck;
+
+  /// [list]: con la señal de una lista HLS en bucle; si no, solo que en
+  /// [limit] no avanzó nada.
+  final void Function(bool list) onStuck;
   final Duration limit, every;
 
   Timer? _timer;
   String? _mark;
   int _still = 0, _quiet = 0, _burst = 0;
 
-  String? _burstMark;
+  String? _burstAt;
 
-  /// Reposiciones seguidas, sin que la imagen se mueva, que ya son un bucle.
+  /// Se abre (o reabre) un canal: la cuenta del bucle empieza de cero.
+  void opened() {
+    _burst = 0;
+    _burstAt = null;
+  }
+
+  /// Reposiciones seguidas en el mismo punto que ya son un bucle.
   static const burst = 8;
 
   /// FFmpeg acaba de reponer la conexión.
-  void reconnected() {
+  /// [at]: el punto del flujo que dice FFmpeg.
+  void reconnected([String? at]) {
     _quiet = 0;
     if (_closed) return;
-    // Una lista HLS pedida en bucle: varias por segundo y la imagen sin
-    // moverse. No hace falta esperar al tope.
-    final now = marker();
-    if (now != null) {
-      if (now != _burstMark) {
-        _burstMark = now;
+    // Una lista HLS pedida en bucle: FFmpeg la repone una y otra vez en el
+    // MISMO punto (el tamaño de la lista). Un canal que se corta no: cada vez
+    // es otro punto. Cuenta por apertura ([opened]) y también en pausa.
+    if (at != null) {
+      if (at != _burstAt) {
+        _burstAt = at;
         _burst = 0;
       }
       if (++_burst >= burst) {
         cancel();
         _burst = 0;
-        return onStuck();
+        return onStuck(true);
       }
     }
     if (_timer != null) return;
@@ -140,7 +142,7 @@ class LiveReconnectGuard {
     _mark = now;
     if (_still >= max) {
       cancel();
-      return onStuck();
+      return onStuck(false);
     }
     // Hace rato que no repone nada: el canal va bien.
     if (++_quiet > max) cancel();

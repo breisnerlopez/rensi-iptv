@@ -2956,7 +2956,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Cada canal, lo suyo: uno continuo repone la conexión; una lista HLS, no.
     await MpvProperties.write(
         _player, 'stream-lavf-o', LiveReconnect.optionsFor(contentItem.url));
+    _reconnectGuard.opened();
   }
+
+  static final _reconnectAt = RegExp(r'Will reconnect at (\S+) in');
 
   /// Ver [LiveReconnectGuard].
   late final _reconnectGuard = LiveReconnectGuard(
@@ -2969,15 +2972,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
     onStuck: _onReconnectStuck,
   );
 
-  void _onReconnectStuck() {
+  /// Veces seguidas que un canal, sin llegar a verse, agotó el tope.
+  (String, int)? _stuckUnseen;
+
+  void _onReconnectStuck(bool list) {
     if (!mounted || _playerDisposed || hasError) return;
     if (contentItem.contentType != ContentType.liveStream) return;
+    final url = contentItem.url;
     final never = _player.state.position <= Duration.zero;
-    LiveReconnect.givenUp(contentItem.url, neverPlayed: never);
-    debugPrint('RENSI_DIRECTO reconexion_interna=agotada visto=${!never}');
-    LiveEvents.instance
-        .note('reconexion_interna agotada', {'visto': never ? 'no' : 'si'});
-    // Sin las opciones, como se abría siempre.
+    // Una vez puede ser un canal caído o un arranque lento; dos sin verse, ya
+    // es que reponer no le sirve.
+    final again = never && _stuckUnseen?.$1 == url ? _stuckUnseen!.$2 + 1 : 1;
+    _stuckUnseen = never ? (url, again) : null;
+    if (list || again >= 2) LiveReconnect.givenUp(url);
+    debugPrint('RENSI_DIRECTO reconexion_interna=agotada visto=${!never}'
+        ' lista=$list');
+    LiveEvents.instance.note('reconexion_interna agotada',
+        {'visto': never ? 'no' : 'si', 'lista': list ? 'si' : 'no'});
+    // Por el camino de siempre (y sin las opciones, si era una lista).
     unawaited(never ? _reopenWhenFree() : _autoReopen());
   }
 
@@ -4498,7 +4510,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
 
     _player.stream.log.listen((l) {
-      if (l.text.contains('Will reconnect at')) _reconnectGuard.reconnected();
+      final m = _reconnectAt.firstMatch(l.text);
+      if (m != null) _reconnectGuard.reconnected(m[1]);
     });
     _player.stream.error.listen((error) async {
       if (_held) return; // de los que venían detrás del título retenido
