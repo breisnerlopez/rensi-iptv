@@ -1242,9 +1242,24 @@ class TvPlayerController extends ChangeNotifier {
     _goToChannel(next, wait: true);
   }
 
-  void _lastChannel() {
+  /// El canal al que vuelve «último canal»; null si en esta lista no hay
+  /// ninguno visto antes (recién abierto, o el anterior era de otra lista).
+  int? get _lastChannelIndex {
     final i = _snap.previousChannelIndex;
-    if (i == null || i == _snap.queueIndex) {
+    return i == null || i == _snap.queueIndex ? null : i;
+  }
+
+  /// Su nombre, para la ficha (recortado: la ficha es estrecha).
+  String? get lastChannelTitle {
+    final i = _lastChannelIndex;
+    final title = i == null ? null : delegate.queueEntryAt(i)?.title;
+    if (title == null || title.isEmpty) return null;
+    return title.length > 14 ? '${title.substring(0, 13)}…' : title;
+  }
+
+  void _lastChannel() {
+    final i = _lastChannelIndex;
+    if (i == null) {
       showToast(loc.rep_toast_no_last_channel);
       return;
     }
@@ -1539,8 +1554,14 @@ class TvPlayerController extends ChangeNotifier {
       case 'channels':
         openPanel(TvPanelKind.channels);
       case 'last_channel':
-        _close();
-        _lastChannel();
+        // Sin canal anterior no hay a dónde ir: se dice y las fichas siguen.
+        if (_lastChannelIndex == null) {
+          showToast(loc.rep_toast_no_last_channel);
+          _arm();
+        } else {
+          _close();
+          _lastChannel();
+        }
       case 'favorite':
         _toggleFavorite();
         _navigated = true;
