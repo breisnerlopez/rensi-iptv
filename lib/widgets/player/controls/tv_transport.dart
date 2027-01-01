@@ -387,6 +387,7 @@ class TvOptionsBar extends StatelessWidget {
           loc.rep_channels,
           '${s.queueIndex + 1} / ${s.queueLength}',
         ),
+      'last_channel' => (RensiIcons.history, loc.rep_last_channel, ''),
       'favorite' => (
           s.isFavorite ? RensiIcons.favoriteOn : RensiIcons.favorite,
           loc.rep_favorite,

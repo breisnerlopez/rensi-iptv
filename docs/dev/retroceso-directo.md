@@ -42,8 +42,10 @@ Con el retroceso encendido, en la TV en vivo:
 | ATRÁS (por detrás del directo) | salir del canal | volver al directo; la siguiente sale |
 | ATRÁS (en directo) | salir | salir |
 
-La lista sigue en **OK › Canales** y en la tecla **GUÍA**; el último canal, en las teclas TV y «último canal» de los
-mandos que las tienen. No se ha ocupado otra tecla: en el directo no queda ninguna libre que tengan todos los mandos
+La lista sigue en **OK › Canales** y en la tecla **GUÍA**; el último canal pasa a una ficha nueva, **OK › Último
+canal** (solo con el retroceso encendido), además de las teclas TV y «último canal» de los mandos que las tienen.
+Una tecla con «Último canal» puesto a mano en «Mando» sigue yendo: las asignaciones del usuario las atiende
+`remote_key_interceptor` antes de llegar aquí. No se ha ocupado otra tecla: en el directo no queda ninguna libre que tengan todos los mandos
 (los colores, MENÚ, INFO y la estrella ya tienen oficio). Las teclas son del retroceso desde que el ajuste está
 encendido, aunque aún no haya nada guardado (dicen «Aún no hay nada guardado»): no cambian de oficio según el
 momento. Si el usuario puso otra acción en IZQUIERDA o DERECHA desde «Mando», manda la suya. La guía rápida del

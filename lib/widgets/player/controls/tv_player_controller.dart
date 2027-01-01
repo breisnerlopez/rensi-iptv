@@ -308,6 +308,9 @@ class TvPlayerController extends ChangeNotifier {
           'subs',
           'fit',
           if (_snap.queueLength > 1) 'channels',
+          // Con el retroceso encendido DERECHA ya no es «último canal»: aquí
+          // lo tiene cualquier mando.
+          if (_snap.queueLength > 1 && shiftEnabled) 'last_channel',
           if (_snap.canFavorite) 'favorite',
           'more',
         ]
@@ -1535,6 +1538,9 @@ class TvPlayerController extends ChangeNotifier {
         openPanel(TvPanelKind.episodes);
       case 'channels':
         openPanel(TvPanelKind.channels);
+      case 'last_channel':
+        _close();
+        _lastChannel();
       case 'favorite':
         _toggleFavorite();
         _navigated = true;

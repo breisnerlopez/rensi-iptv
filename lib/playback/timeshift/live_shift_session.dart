@@ -171,7 +171,8 @@ class LiveShiftSession {
       return _canPunch[root.path] =
           await puncher.punch(probe.path, 0, 32 * 1024);
     } catch (_) {
-      return false;
+      // También el fallo se recuerda: no se repite la prueba en cada canal.
+      return _canPunch[root.path] = false;
     } finally {
       puncher.close();
       try {

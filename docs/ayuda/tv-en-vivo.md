@@ -12,7 +12,7 @@ Viene encendido: la app guarda los últimos 15 minutos del canal que ves (Ajuste
 Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 
 - **◀ / ▶** retroceden y avanzan dentro de lo guardado; mantener pulsado va más rápido.
-- **OK** abre las opciones: Pausa, Volver al directo, **Canales** (la lista), audio…
+- **OK** abre las opciones: Pausa, Volver al directo, **Canales** (la lista), **Último canal**, audio…
 - **ATRÁS**, si vas por detrás del directo, vuelve al directo; otra vez, sale del canal.
 - La lista de canales también está en la tecla **GUÍA**, si tu mando la tiene.
 - Lo guardado se borra al cambiar de canal y al salir. Siempre quedan 1 GB libres y

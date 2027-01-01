@@ -239,6 +239,39 @@ void main() {
     await h.close();
   });
 
+  testWidgets('«Último canal» pasa a las fichas de OK (junto a «Canales»): '
+      'DERECHA ya no lo hace', (t) async {
+    final d = FakeControlsDelegate.live()..liveShift.value = shift();
+    final h = await ControlsHarness.pump(t, d);
+    final ids = h.c.optionIds;
+    expect(ids.indexOf('last_channel'), ids.indexOf('channels') + 1);
+    await send(t, [ok]);
+    expect(find.text('Último canal'), findsOneWidget);
+    // Con la cruceta hasta la ficha, y OK.
+    for (var i = 0; i < ids.length && h.c.focusId != 'last_channel'; i++) {
+      await send(t, [right]);
+    }
+    expect(h.c.focusId, 'last_channel');
+    d.log.clear();
+    await send(t, [ok]);
+    await t.pump(s(1));
+    expect(h.c.layer, isNot(TvPlayerLayer.options));
+    // Aún no se ha visto otro canal: lo dice; con uno visto, va a él.
+    expect(find.text('Aún no has visto otro canal'), findsOneWidget);
+    await t.pump(s(4));
+    // Una tecla con «último canal» puesto a mano en «Mando» sigue yendo.
+    h.c.run(PlayerAction.lastChannel);
+    await t.pump();
+    expect(find.text('Aún no has visto otro canal'), findsOneWidget);
+    await t.pump(s(4));
+    await h.close();
+  });
+
+  run('apagado: no hay ficha «Último canal» (DERECHA lo sigue haciendo)', null,
+      (t, h, d) async {
+    expect(h.c.optionIds, isNot(contains('last_channel')));
+  });
+
   run('ATRÁS por detrás del directo: la primera vuelve al directo (con su '
       'banner) y solo la siguiente sale', shift(behind: 155), (t, h, d) async {
     expect(h.c.layer, TvPlayerLayer.none);
@@ -285,7 +318,7 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.byKey(hint), findsOneWidget, reason: 'vez ${i + 1}');
-      expect(find.textContaining('OK › Canales'), findsOneWidget);
+      expect(find.textContaining('la lista de canales y el último canal'), findsOneWidget);
       await t.pump(s(8)); // el banner se va solo
       expect(find.byKey(hint), findsNothing);
     }

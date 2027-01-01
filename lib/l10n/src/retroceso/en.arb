@@ -64,5 +64,5 @@
   "ret_rec_missing": "The file is gone: the drive may be unplugged.",
   "ret_limit_space": "This device is low on storage right now: you can only rewind the last minute. Free up space to keep more.",
   "ret_limit_storage": "This device's storage cannot keep more: you can only rewind the last minute.",
-  "ret_hint_first": "The channel list is in OK › Channels. BACK returns to live."
+  "ret_hint_first": "OK opens the list (Channels) and Last channel. BACK returns to live."
 }

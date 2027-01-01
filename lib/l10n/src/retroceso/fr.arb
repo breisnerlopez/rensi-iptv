@@ -33,5 +33,5 @@
   "ret_rec_missing": "Le fichier n'est plus là : le disque est peut-être débranché.",
   "ret_limit_space": "Il reste peu d'espace sur cet appareil : vous ne pouvez reculer que sur la dernière minute. Libérez de l'espace pour garder plus.",
   "ret_limit_storage": "Le stockage de cet appareil ne permet pas de garder plus : vous ne pouvez reculer que sur la dernière minute.",
-  "ret_hint_first": "La liste des chaînes est dans OK › Chaînes. RETOUR revient au direct."
+  "ret_hint_first": "OK ouvre la liste (Chaînes) et Dernière chaîne. RETOUR revient au direct."
 }
