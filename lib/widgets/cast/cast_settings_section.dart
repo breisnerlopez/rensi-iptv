@@ -15,7 +15,6 @@ import 'cast_receiver_runtime.dart';
 import '../../screens/companion/companion_screen.dart';
 import '../../screens/devices/conectar_movil_screen.dart';
 import 'handoff_sheet.dart';
-import 'tv_only_scope.dart';
 
 class CastSettingsSection extends StatelessWidget {
   const CastSettingsSection({super.key, this.runtime});
@@ -29,12 +28,9 @@ class CastSettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ResponsiveHelper.isTelevisionDevice
-      // Esta sección lleva los interruptores de recibir, de «Enviar a otro
-      // aparato» y la entrada a «Conectar el móvil»: solo delante de la TV.
-      ? TvOnlyScope(
-          reason: 'ajustes-enviar',
-          whileFocused: true,
-          child: _TvCastSettings(runtime ?? CastReceiverRuntime.instance))
+      // En la TV el apartado entero de Ajustes ya es solo de quien está
+      // delante (lo marca la pantalla de Ajustes).
+      ? _TvCastSettings(runtime ?? CastReceiverRuntime.instance)
       : const _PhoneCastSettings();
 }
 

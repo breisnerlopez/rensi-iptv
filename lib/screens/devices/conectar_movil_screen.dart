@@ -14,7 +14,7 @@ import '../../services/commands/app_commands.dart';
 import '../../services/local_hub/hub_sessions.dart';
 import '../../widgets/cast/cast_receiver_runtime.dart';
 import '../../widgets/cast/handoff_sheet.dart';
-import '../../widgets/cast/tv_only_scope.dart';
+import '../companion/companion_marks.dart';
 import 'conectar_movil_model.dart';
 
 /// Abre «Conectar el móvil» (desde Ajustes, desde «Mis aparatos» o desde la
@@ -175,7 +175,7 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
   // conectado no la maneja con sus teclas.
   @override
   Widget build(BuildContext context) =>
-      TvOnlyScope(reason: 'conectar-movil', child: _content(context));
+      TvOnlyScreen(reason: 'conectar-movil', child: _content(context));
 
   Widget _content(BuildContext context) {
     final loc = context.loc;

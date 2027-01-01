@@ -14,6 +14,7 @@ import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/cast/handoff_client.dart';
 import 'package:rensi_iptv/services/commands/areas/text_commands.dart'
     show TvOnlyPrompts;
+import 'package:rensi_iptv/controllers/companion_tv_host.dart' show tvDialogOnTop;
 import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 
@@ -241,6 +242,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(TvPinPad), findsNothing);
       expect(TvOnlyPrompts.active, isFalse, reason: 'panel cerrado');
+    });
+
+    testWidgets('el panel se recorre también con el mando del móvil (no es '
+        'una pregunta); el paso del código, no', (tester) async {
+      addTearDown(TvOnlyPrompts.reset);
+      final c = _Ctl(draft: HandoffDraft(_ref()));
+      await _mount(tester, c);
+      await _state(tester, c, HandoffPhase.devices, devices: [_dorm, _cocina]);
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      expect(find.byType(HandoffPanel), findsOneWidget);
+      expect(tvDialogOnTop(nav), isFalse,
+          reason: 'elegir aparato: navegable desde fuera');
+      expect(TvOnlyPrompts.active, isFalse);
+      await _state(tester, c, HandoffPhase.pin, device: _dorm);
+      expect(TvOnlyPrompts.active, isTrue, reason: 'código de otra tele');
     });
 
     testWidgets('código: teclado propio de la TV (ninguno del sistema), se '

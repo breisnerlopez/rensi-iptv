@@ -84,7 +84,7 @@ const decisions = <String, String>{
   'lib/widgets/cast/cast_tv_overlays.dart': 'TTT',
   'lib/widgets/cast/casting_screen.dart': 'QQQ',
   'lib/widgets/cast/handoff_host.dart': 'Q',
-  'lib/widgets/cast/handoff_sheet.dart': 'QQ',
+  'lib/widgets/cast/handoff_sheet.dart': 'QN',
   'lib/widgets/cast/paste_offer.dart': 'T',
   'lib/widgets/confirm_exit_scope.dart': 'Q',
   'lib/widgets/discovery/discovery_actions.dart': 'NN',

@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../controllers/handoff_controller.dart';
 import '../../controllers/handoff_remote_send.dart';
 import '../../l10n/app_localizations.dart';
+import '../../screens/companion/companion_marks.dart';
 import '../../l10n/localization_extension.dart';
 import '../../models/playlist_content_model.dart';
 import '../../repositories/user_preferences.dart';
@@ -477,15 +478,21 @@ Future<HandoffNext?> showHandoffPanel(
   final loc = context.loc;
   unawaited(controller.start());
   try {
-    return await showRensiPanel<HandoffNext>(
-      context,
-      title: controller.mode == HandoffMode.send
-          ? (controller.live ? loc.env_send_channel_title : loc.env_send_title)
-          : loc.env_bring,
-      overVideo: overVideo,
-      builder: (_) => HandoffPanel(controller,
-          offerBring: offerBring, closeAfter: closeAfter),
-    );
+    // Elegir aparato se puede hacer también con el mando del móvil; el paso
+    // del código de otra tele, no (lo marca el propio panel).
+    return await remoteNavigable(
+        context,
+        () => showRensiPanel<HandoffNext>(
+              context,
+              title: controller.mode == HandoffMode.send
+                  ? (controller.live
+                      ? loc.env_send_channel_title
+                      : loc.env_send_title)
+                  : loc.env_bring,
+              overVideo: overVideo,
+              builder: (_) => HandoffPanel(controller,
+                  offerBring: offerBring, closeAfter: closeAfter),
+            ));
   } finally {
     controller.dispose();
   }
