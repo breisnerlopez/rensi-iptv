@@ -1,7 +1,11 @@
+import 'dart:math';
+
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_progress.dart';
+import 'package:rensi_iptv/services/groups/group_quota.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -69,7 +73,10 @@ class GroupDevice {
   DateTime get now => clock.now.add(skew);
 
   /// Otro servicio sobre los mismos datos: cerrar y abrir la app.
-  GroupService create() => service = GroupService(
+  GroupService create({GroupBudget budget = const GroupBudget()}) =>
+      service = GroupService(
+        budget: budget,
+        random: Random(name.hashCode),
         backend: backend,
         progress: GroupProgress(
           db,
@@ -125,9 +132,39 @@ class GroupDevice {
         episode: episode, playlist: playlist, title: title));
   }
 
-  Future<bool> sync({bool full = false}) async {
+  Future<bool> sync(
+      {bool full = false, bool auto = false, bool push = false}) async {
     await use();
-    return service.sync(full: full);
+    return service.sync(full: full, auto: auto, push: push);
+  }
+
+  String _context(GroupPart part) {
+    final m = service.membership!;
+    return part == GroupPart.head
+        ? '${m.groupId}|${m.memberId}'
+        : '${m.groupId}|${m.memberId}|${part.name}';
+  }
+
+  /// Lo que hay en el servicio de una de mis partes, descifrado.
+  Future<Map<dynamic, dynamic>?> plain(GroupPart part) async {
+    final m = service.membership!;
+    final doc =
+        server.docs[m.groupId]![MemoryGroupServer.keyOf(m.memberId, part)];
+    if (doc == null) return null;
+    return await fastCrypto().open(doc.blob, m.key, _context(part)) as Map?;
+  }
+
+  /// Pone en el servicio, en mi sitio, un documento hecho a mano: lo que
+  /// escribiría otra versión de la app.
+  Future<void> plant(GroupPart part, Map<String, dynamic> doc) async {
+    final m = service.membership!;
+    server.docs[m.groupId]![MemoryGroupServer.keyOf(m.memberId, part)] =
+        GroupDoc(
+      memberId: m.memberId,
+      part: part,
+      blob: await fastCrypto().seal(doc, m.key, _context(part)),
+      at: server.stamp(),
+    );
   }
 
   Future<double?> fractionOf(String streamId) async {
