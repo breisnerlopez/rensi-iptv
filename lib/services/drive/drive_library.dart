@@ -474,8 +474,11 @@ class DriveLibrary extends ChangeNotifier {
   /// permiso mínimo (`drive.file`) no las abre: quien las tiene debe reconectar
   /// por el camino que lee el Drive entero, y nadie debe cambiarlas por «lo
   /// elegido en Google».
-  bool get hasWholeFolders => _folders
-      .any((f) => !f.byLink && !f.isPicked && !f.file && !f.viaPicker);
+  bool get hasWholeFolders => wholeFolders.isNotEmpty;
+  List<DriveFolderRef> get wholeFolders => [
+        for (final f in _folders)
+          if (!f.byLink && !f.isPicked && !f.file && !f.viaPicker) f,
+      ];
 
   /// Hay vídeos de la cuenta (no de un enlace compartido).
   bool get hasAccountVideos => _videos.any((v) => !v.byLink);
@@ -700,6 +703,9 @@ class DriveLibrary extends ChangeNotifier {
           await _saveFolders([
             DriveFolderRef.picked,
             ...granted,
+            // Las carpetas enteras de antes no se abren con este permiso, pero
+            // se recuerdan: vuelven en cuanto haya lectura de todo el Drive.
+            ...wholeFolders,
             ..._folders.where((f) => f.byLink),
           ]);
           if (stale()) return;

@@ -122,11 +122,14 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
     if (ok == true && mounted) {
       final links = _library.folders.where((f) => f.byLink);
       if (_service.picksFiles) {
-        // Quien tenía carpetas enteras las conserva: el permiso mínimo no las
-        // abre, pero cambiarlas por «lo elegido» se las haría perder.
-        if (!_library.hasWholeFolders) {
-          await _library.setFolders([DriveFolderRef.picked, ...links]);
-        }
+        // Quien tenía carpetas enteras las conserva (el permiso mínimo no las
+        // abre; vuelven al dar lectura de todo el Drive), y a su lado entra
+        // «lo elegido en Google», que es lo que ahora sí se ve.
+        await _library.setFolders([
+          DriveFolderRef.picked,
+          ..._library.wholeFolders,
+          ...links,
+        ]);
       } else if (!await _library.adoptPickedFolders()) {
         // Ya se lee todo: las carpetas marcadas en Google se recorren enteras;
         // si no había ninguna, se eligen aquí con el mando.
@@ -140,7 +143,20 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
   bool get _needsAll =>
       _service.picksFiles &&
       !_library.isIndexing &&
-      (_library.pickedFolders.isNotEmpty || !_library.hasAccountVideos);
+      (_blockedFolders.isNotEmpty || !_library.hasAccountVideos);
+
+  /// Carpetas que el permiso mínimo no abre: las marcadas en Google y las que
+  /// se eligieron cuando se leía todo el Drive.
+  List<String> get _blockedFolders => !_service.picksFiles
+      ? const []
+      : [
+          for (final f in _library.pickedFolders) f.name,
+          for (final f in _library.wholeFolders) f.name,
+        ];
+
+  /// Leer el Drive entero solo se puede pedir con el cliente de escritorio:
+  /// una compilación sin él no debe ofrecerlo.
+  bool get _canGrantAll => _service.config.desktopClient.isConfigured;
 
   void _grantAll() => unawaited(_connect(all: true));
 
@@ -252,8 +268,24 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
           onSecondary: _chooseFolders,
         );
       }
+      if (_needsAll && !_canGrantAll) {
+        final names = _blockedFolders;
+        return RensiStateView.empty(
+          icon: DriveIcons.folder,
+          title: l.drv_pick_only_title,
+          message: [
+            if (names.isNotEmpty) l.drv_folders_blocked(names.join(', ')),
+            l.drv_pick_only_body,
+          ].join('\n'),
+          actionLabel: l.drv_src_pick_more,
+          onAction: _chooseFolders,
+          secondaryLabel: l.drv_reindex,
+          onSecondary: _library.reindex,
+          messageLines: 7,
+        );
+      }
       if (_needsAll) {
-        final names = [for (final f in _library.pickedFolders) f.name];
+        final names = _blockedFolders;
         return RensiStateView.empty(
           icon: DriveIcons.folder,
           title: l.drv_need_all_title,
@@ -334,9 +366,16 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
         ? _indexingText(context, _library.progress!)
         : _library.error != null
             ? driveErrorText(l, _library.error!.error)
-            : _needsAll
-                ? l.drv_need_all_title
-                : _missingText(context);
+            : _blockedFolders.isNotEmpty &&
+                    (_library.hasWholeFolders || !_canGrantAll)
+                // Cuáles son; la salida está al lado («Dar lectura de todo mi
+                // Drive» si esta compilación puede, «Elegir más en Google»).
+                ? l.drv_folders_blocked(_blockedFolders.join(', '))
+                : _needsAll && _canGrantAll
+                    ? l.drv_need_all_title
+                    : _needsAll
+                        ? null
+                        : _missingText(context);
 
     if (m.isTv) {
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -447,7 +486,7 @@ class _DriveLibraryScreenState extends State<DriveLibraryScreen> {
             context.loc.drv_src_open,
             () => unawaited(_openAsSource())
           ),
-        if (_needsAll)
+        if (_needsAll && _canGrantAll)
           ('todo', DriveIcons.folderOpen, context.loc.drv_src_all, _grantAll),
         if (!_service.picksFiles)
           (

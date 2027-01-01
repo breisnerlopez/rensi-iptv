@@ -172,5 +172,8 @@
   "drv_pair_offline": "Keine Internetverbindung. Rensi versucht es von selbst weiter.",
   "drv_pair_step_accept_direct": "Bestätige mit deinem Google-Konto.",
   "drv_pair_page_down": "Die Seite zum Auswählen der Videos antwortet gerade nicht. Dieser Code verbindet nur dein Konto; die Videos kannst du später auswählen.",
-  "drv_pair_page_down_linked": "Die Seite zum Auswählen der Videos antwortet gerade nicht. Dein Konto ist bereits verknüpft: Versuch es später noch einmal."
+  "drv_pair_page_down_linked": "Die Seite zum Auswählen der Videos antwortet gerade nicht. Dein Konto ist bereits verknüpft: Versuch es später noch einmal.",
+  "drv_folders_blocked": "Mit der aktuellen Berechtigung lassen sich nicht öffnen: {names}",
+  "drv_pick_only_title": "Rensi sieht nur die Videos, die du bei Google markierst",
+  "drv_pick_only_body": "Diese Version von Rensi kann keine ganzen Ordner lesen. Drücke „Mehr bei Google auswählen“, öffne deine Ordner und markiere die Videos einzeln; mehrere auf einmal sind möglich."
 }

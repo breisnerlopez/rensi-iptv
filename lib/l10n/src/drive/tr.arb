@@ -172,5 +172,8 @@
   "drv_pair_offline": "İnternet bağlantısı yok. Rensi kendiliğinden denemeye devam ediyor.",
   "drv_pair_step_accept_direct": "Google hesabınızla onaylayın.",
   "drv_pair_page_down": "Video seçme sayfası şu anda yanıt vermiyor. Bu kod yalnızca hesabınızı bağlar; videoları daha sonra seçebilirsiniz.",
-  "drv_pair_page_down_linked": "Video seçme sayfası şu anda yanıt vermiyor. Hesabınız zaten bağlı: daha sonra yeniden deneyin."
+  "drv_pair_page_down_linked": "Video seçme sayfası şu anda yanıt vermiyor. Hesabınız zaten bağlı: daha sonra yeniden deneyin.",
+  "drv_folders_blocked": "Geçerli izinle açılamıyor: {names}",
+  "drv_pick_only_title": "Rensi yalnızca Google’da işaretlediğiniz videoları görür",
+  "drv_pick_only_body": "Rensi’nin bu sürümü klasörleri bütün olarak okuyamaz. “Google’da daha fazlasını seç”e basın, klasörlerinize girin ve videoları tek tek işaretleyin; aynı anda birkaçını işaretleyebilirsiniz."
 }

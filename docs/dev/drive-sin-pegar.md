@@ -123,9 +123,13 @@ haría el enlace más creíble. Medidas:
   aviso «Continúa solo si este código es el que ves ahora mismo en tu tele. Si
   el enlace te llegó por un mensaje o no estás delante de tu tele, cierra esta
   página.» (10 idiomas).
-- El daño posible es acotado: el permiso es `drive.file`, que recién concedido
-  no alcanza a **ningún** archivo; haría falta además que la víctima marcara
-  archivos en el selector. La propia pantalla de Google avisa del aparato.
+- El daño posible es acotado pero no nulo: el permiso es `drive.file`, que
+  recién concedido alcanza a los archivos que **creó la propia app** en esa
+  cuenta —las copias de seguridad de Rensi y el archivo de sincronización, si
+  la víctima los usa— y a lo que ya hubiera marcado antes para Rensi. No alcanza
+  al resto del Drive: para eso la víctima tendría además que marcar archivos en
+  el selector. Una copia con contraseña va cifrada; la que se sube sin
+  contraseña no lleva credenciales ni sesiones.
 - **Límite:** no se puede impedir del todo; es inherente al flujo de
   dispositivo de Google (su página acepta el código en la dirección con o sin
   la nuestra).
@@ -140,8 +144,15 @@ haría el enlace más creíble. Medidas:
 
 - TV, sin carpetas enteras elegidas antes → código y QR (lo nuevo).
 - **Quien ya tenía carpetas enteras** (lectura de todo el Drive) y reconecta →
-  el camino anterior: el código solo da `drive.file` y con él las perdería.
-  Además, la biblioteca nunca cambia carpetas enteras por «lo elegido».
+  el camino anterior: el código solo da `drive.file` y con él no se abren.
+  Si aun así acaba con el permiso de «solo lo elegido» (eligió «Elegir vídeos
+  en Google» en el camino anterior, o la compilación no trae cliente de
+  escritorio), la biblioteca guarda «lo elegido» **junto a** sus carpetas: los
+  vídeos marcados aparecen, las carpetas se recuerdan y la pantalla dice cuáles
+  no se pueden abrir («Con el permiso actual no se pueden abrir: …») con la
+  salida al lado: «Dar lectura de todo mi Drive» o, si la compilación no puede
+  pedirla, «Elegir más en Google» y la explicación de que esa versión no lee
+  carpetas enteras. Al dar lectura completa, las carpetas vuelven solas.
 - «Dar lectura de todo el Drive» → siempre el camino anterior.
 - Móvil → su navegador (ya vuelve solo), salvo que no haya cliente de escritorio.
 - Permiso de «solo lo elegido» ya existente (del código o del camino anterior) →

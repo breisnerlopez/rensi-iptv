@@ -1817,9 +1817,7 @@ void main() {
         await finish(tester);
       });
 
-      testWidgets(
-          'sin camino anterior se vincula con código, pero las carpetas no se tocan',
-          (tester) async {
+      Future<void> pickOnlyBuild() async {
         auth = fakeAuth(drive,
             config: const DriveConfig(
               tvClient: DriveOAuthClient(id: 'tv', secret: 's'),
@@ -1829,24 +1827,114 @@ void main() {
             ));
         service = newService();
         await service.library.load();
-        await show(
-          tester,
-          DriveLibraryScreen(
+      }
+
+      Widget library() => DriveLibraryScreen(
             service: service,
             onPlay: (_, __) {},
             connectScreen: (fullOnly) => DriveLibraryConnectScreen(
-                service: service, openBrowser: (_) async => false),
-          ),
-          tvSurface,
-        );
+              service: service,
+              fullOnly: fullOnly,
+              createServer: (texts) =>
+                  server = _FakeConsentServer(auth: auth, texts: texts),
+              openBrowser: (_) async => false,
+            ),
+          );
+
+      List<String> folderIds() =>
+          [for (final f in service.library.folders) f.id];
+      List<String> videoIds() =>
+          [for (final v in service.library.videos) v.id]..sort();
+
+      testWidgets(
+          'sin cliente de escritorio: lo marcado aparece, las carpetas se '
+          'recuerdan y no se ofrece leer todo el Drive', (tester) async {
+        await pickOnlyBuild();
+        await show(tester, library(), tvSurface);
         await key(tester, _ok);
         expect(find.byType(DrivePairScreen), findsOneWidget);
         await accept(tester);
-        await key(tester, _ok); // «Listo»
-        await settle(tester);
+        await key(tester, _ok); // «Listo», sin haber marcado nada
+        await settleReal(tester, () => !service.library.isIndexing);
         expect(service.picksFiles, isTrue);
-        expect([for (final f in service.library.folders) f.id], ['pelis'],
-            reason: 'no se cambian por «lo elegido en Google»');
+        expect(folderIds(), ['__picked__', 'pelis']);
+        expect(videoIds(), isEmpty);
+        // Vacía: dice qué carpeta no abre, por qué, y la única salida que hay.
+        expect(find.text('Rensi solo ve los vídeos que marcas en Google'),
+            findsOneWidget);
+        expect(
+            find.textContaining(
+                'Con el permiso actual no se pueden abrir: Películas'),
+            findsOneWidget);
+        expect(find.textContaining('no puede leer carpetas enteras'),
+            findsOneWidget);
+        expect(find.text('Dar lectura de todo mi Drive'), findsNothing);
+        expect(find.text('Elegir más en Google'), findsOneWidget);
+
+        // La salida: elegir en Google. Marca dos vídeos y aparecen.
+        await key(tester, _ok);
+        expect(find.byType(DrivePairScreen), findsOneWidget);
+        expect(find.text('Tele vinculada'), findsOneWidget);
+        drive.webPick(['v1', 'v2']);
+        await tester.pump(const Duration(seconds: 4));
+        await settle(tester);
+        expect(count(tester), 'Vídeos encontrados: 2');
+        await key(tester, _ok); // «Listo»
+        await settleReal(tester, () => !service.library.isIndexing);
+        expect(videoIds(), ['v1', 'v2']);
+        expect(folderIds(), ['__picked__', 'pelis'],
+            reason: 'la carpeta entera se recuerda');
+        expect(find.textContaining('Night Harbor'), findsWidgets);
+        // Con vídeos a la vista sigue diciendo qué no se abre, sin ofrecer lo
+        // que esta compilación no puede pedir.
+        expect(
+            find.textContaining(
+                'Con el permiso actual no se pueden abrir: Películas'),
+            findsOneWidget);
+        expect(find.text('Dar lectura de todo mi Drive'), findsNothing);
+        expect(find.text('Elegir más en Google'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await finish(tester);
+      });
+
+      testWidgets(
+          'compilación oficial: reconectar por el camino anterior eligiendo '
+          'vídeos en Google también los enseña, y ofrece leer todo',
+          (tester) async {
+        drive.add(FakeFile(
+            id: 'p1',
+            name: 'Ocean Deep (2001).mkv',
+            parents: const ['pelis'],
+            bytes: List.filled(9, 0)));
+        await show(tester, library(), tvSurface);
+        await key(tester, _ok);
+        expect(find.byType(DrivePairScreen), findsNothing);
+        // En el teléfono pulsa «Elegir vídeos en Google» y marca dos.
+        final r = auth.startConsent('http://127.0.0.1:8976/', pick: true);
+        final t = await auth.finishConsent(
+            r, r.readCode('${drive.consent(r.url, picks: ['v1', 'v2'])}'));
+        server!.accept(t);
+        await settleReal(tester,
+            () => service.picksFiles && !service.library.isIndexing);
+        expect(folderIds(), ['__picked__', 'pelis']);
+        expect(videoIds(), ['v1', 'v2']);
+        expect(
+            find.textContaining(
+                'Con el permiso actual no se pueden abrir: Películas'),
+            findsOneWidget);
+        expect(find.text('Dar lectura de todo mi Drive'), findsOneWidget);
+
+        // La salida: dar lectura de todo. La carpeta vuelve sola, con lo suyo.
+        final full = auth.startConsent('http://127.0.0.1:8976/');
+        await auth.finishConsent(
+            full, full.readCode('${drive.consent(full.url)}'));
+        await service.onConnected(DriveGrant.library);
+        expect(service.picksFiles, isFalse);
+        expect(await service.library.adoptPickedFolders(), isTrue);
+        await settleReal(tester, () => !service.library.isIndexing);
+        expect(folderIds(), contains('pelis'));
+        expect(folderIds(), isNot(contains('__picked__')));
+        expect(videoIds(), containsAll(['p1', 'v1', 'v2']));
         await finish(tester);
       });
     });

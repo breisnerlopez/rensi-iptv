@@ -172,5 +172,8 @@
   "drv_pair_offline": "没有互联网连接。Rensi 会自动继续尝试。",
   "drv_pair_step_accept_direct": "用您的 Google 账号同意。",
   "drv_pair_page_down": "用于选择视频的页面目前没有响应。此代码只会连接您的账号；视频可以稍后再选。",
-  "drv_pair_page_down_linked": "用于选择视频的页面目前没有响应。您的账号已关联：请稍后再试。"
+  "drv_pair_page_down_linked": "用于选择视频的页面目前没有响应。您的账号已关联：请稍后再试。",
+  "drv_folders_blocked": "当前权限无法打开：{names}",
+  "drv_pick_only_title": "Rensi 只能看到您在 Google 中勾选的视频",
+  "drv_pick_only_body": "此版本的 Rensi 无法读取整个文件夹。请按“在 Google 中选择更多”，进入文件夹并逐个勾选视频；可以一次勾选多个。"
 }

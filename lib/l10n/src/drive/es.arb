@@ -172,5 +172,8 @@
   "drv_pair_offline": "Sin conexión a internet. Rensi lo sigue intentando sola.",
   "drv_pair_step_accept_direct": "Acepta con tu cuenta de Google.",
   "drv_pair_page_down": "La página para elegir los vídeos no responde ahora. Este código solo conecta tu cuenta; los vídeos podrás elegirlos más tarde.",
-  "drv_pair_page_down_linked": "La página para elegir los vídeos no responde ahora. Tu cuenta ya está vinculada: inténtalo más tarde."
+  "drv_pair_page_down_linked": "La página para elegir los vídeos no responde ahora. Tu cuenta ya está vinculada: inténtalo más tarde.",
+  "drv_folders_blocked": "Con el permiso actual no se pueden abrir: {names}",
+  "drv_pick_only_title": "Rensi solo ve los vídeos que marcas en Google",
+  "drv_pick_only_body": "Esta versión de Rensi no puede leer carpetas enteras. Pulsa «Elegir más en Google», entra en tus carpetas y marca los vídeos uno a uno; puedes marcar varios a la vez."
 }
