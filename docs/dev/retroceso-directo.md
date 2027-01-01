@@ -84,3 +84,7 @@ error»). `DvrService.engineCanRecord` lo pregunta al motor (`av_guess_format("m
   dos solo el índice, así que no se da por lleno antes de tiempo.
 - Sin sitio, la vigilancia mira al motor (`file-cache-bytes`), no a la carpeta: mientras mpv siga con un archivo de
   caché abierto, se insiste en reabrir, aunque el archivo ya esté borrado.
+- El recorte va por la hora a la que se escribió cada trozo, y lo que se ve se escribió «colchón» segundos antes:
+  el margen del recortador es 30 s + el colchón (el elegido o, si es mayor, lo que el motor lleve de verdad por
+  delante). Con un margen fijo de 45 s y colchón de 60 s, el extremo de la ventana caía en lo ya liberado (medido
+  con libmpv: el salto acababa ~15 s más adelante).

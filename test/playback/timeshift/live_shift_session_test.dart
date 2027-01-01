@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 
 const gb = 1024 * 1024 * 1024;
@@ -388,6 +389,53 @@ void main() {
     expect(engine.onDisk, isFalse);
     await live(s, 20);
     expect(engine.reopened, 2);
+    await s.dispose();
+  });
+
+  // El archivo se recorta por la hora a la que se escribió cada trozo; lo que
+  // se ve se escribió «colchón» segundos antes. El extremo de la ventana tiene
+  // que caer en lo que sigue en el archivo.
+  for (final (buffer, lag) in [(60, 60.0), (60, 75.0), (15, 19.0), (30, 8.0)]) {
+    test('colchón $buffer s, motor $lag s por delante: el punto más antiguo '
+        'tras recortar sigue guardado', () async {
+      LiveBuffer.cacheOptions(seconds: buffer);
+      addTearDown(() => LiveBuffer.cacheOptions(seconds: 15));
+      final s = make();
+      await s.applyOptions();
+      // La ráfaga inicial: el motor tiene [lag] s y la imagen empieza.
+      engine.end = lag;
+      engine.pos = 0;
+      await live(s, 30 * 60);
+      expect(punched, isNotEmpty);
+      final freedUpTo = punched.last.$1 + punched.last.$2;
+      final shift = s.state.value!;
+      expect(shift.available, const Duration(minutes: 15),
+          reason: 'la ventana se enseña entera');
+      await s.seekBehind(shift.available);
+      final pts = double.parse(
+          engine.log.lastWhere((l) => l.startsWith('seek ')).substring(5));
+      // En este canal de 1 MB/s, lo de PTS p se escribió en el byte (p−lag) MB.
+      final offset = ((pts - lag) * mb).round();
+      expect(offset, greaterThan(freedUpTo + 20 * mb),
+          reason: 'con holgura para el desorden de audio y vídeo');
+      // Y no se guarda de más: la holgura no pasa de colchón + 1 min.
+      expect(offset - freedUpTo, lessThan((lag.round() + 60) * mb));
+      await s.dispose();
+    });
+  }
+
+  test('el salto nunca va antes de lo que el motor dice tener', () async {
+    final s = make();
+    await s.applyOptions();
+    engine.end = 3;
+    await live(s, 10 * 60);
+    // El motor soltó por su cuenta lo más antiguo.
+    engine.start = engine.end - 120;
+    await live(s, 2);
+    await s.seekBehind(const Duration(minutes: 9));
+    final pts = double.parse(
+        engine.log.lastWhere((l) => l.startsWith('seek ')).substring(5));
+    expect(pts, greaterThanOrEqualTo(engine.start + 1));
     await s.dispose();
   });
 
