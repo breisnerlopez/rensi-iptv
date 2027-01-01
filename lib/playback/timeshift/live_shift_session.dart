@@ -128,6 +128,10 @@ class LiveShiftSession {
   @visibleForTesting
   static Future<Directory> Function()? directoryOverride;
 
+  /// En pruebas, lo libre que se finge (para el modo sin sitio).
+  @visibleForTesting
+  static Future<int?> Function(String path)? freeSpaceOverride;
+
   static Future<Directory> _root() async {
     if (directoryOverride case final d?) return d();
     final cache = await getApplicationCacheDirectory();
@@ -193,7 +197,9 @@ class LiveShiftSession {
     try {
       final root = await _root();
       root.createSync(recursive: true);
-      final free = await (freeSpace ?? liveShiftFreeBytes)(root.path);
+      final free = await (freeSpace ??
+          freeSpaceOverride ??
+          liveShiftFreeBytes)(root.path);
       liveShiftLimit.value =
           liveShiftBudget(minutes: minutes, freeBytes: free) == null
               ? LiveShiftLimit.noSpace
@@ -226,7 +232,9 @@ class LiveShiftSession {
       await sweep();
       final root = await _root();
       root.createSync(recursive: true);
-      final free = await (freeSpace ?? liveShiftFreeBytes)(root.path);
+      final free = await (freeSpace ??
+          freeSpaceOverride ??
+          liveShiftFreeBytes)(root.path);
       final budget = liveShiftBudget(minutes: minutes, freeBytes: free);
       if (budget == null) return memory(LiveShiftLimit.noSpace);
       if (!await (canPunch ?? _probePunch)(root)) {
