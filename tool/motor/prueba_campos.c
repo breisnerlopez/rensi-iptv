@@ -4,9 +4,12 @@
 // Decodifica el vídeo por software, con el filtro delante si se da, y escribe una
 // línea: fotogramas, cuántos salen marcados como entrelazados, cuántas veces cambia
 // la marca de uno al siguiente, una suma de todos los píxeles, otra de los bytes
-// que recibe el decodificador, y cuántos paquetes recibe y cuántos sin hora.
+// que recibe el decodificador, y cuántos paquetes recibe, cuántos sin hora y
+// cuántos con la misma hora que el anterior. Con SIN_HORA=1 en el entorno, uno de
+// cada dos paquetes llega al filtro sin hora.
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavcodec/bsf.h>
@@ -20,6 +23,8 @@ static uint64_t suma(uint64_t h, const uint8_t *p, int n)
 }
 
 static int fotogramas, entrelazados, cambios, antes = -1, paquetes, sin_hora;
+static int leidos, repetidas;
+static int64_t hora = AV_NOPTS_VALUE;
 static uint64_t pixeles = 1469598103934665603ULL, bytes = 1469598103934665603ULL;
 
 static void saca(AVCodecContext *dec, AVFrame *f)
@@ -66,6 +71,9 @@ int main(int argc, char **argv)
     AVFrame *f = av_frame_alloc();
     while (av_read_frame(in, pkt) >= 0) {
         if (pkt->stream_index == v) {
+            // Como llega un canal: el segundo campo de cada fotograma, sin hora.
+            if (getenv("SIN_HORA") && leidos++ % 2)
+                pkt->pts = AV_NOPTS_VALUE;
             if (bsf) {
                 if (av_bsf_send_packet(bsf, pkt) < 0)
                     return 3;
@@ -77,6 +85,8 @@ int main(int argc, char **argv)
             }
             paquetes++;
             sin_hora += pkt->pts == AV_NOPTS_VALUE;
+            repetidas += pkt->pts != AV_NOPTS_VALUE && pkt->pts == hora;
+            hora = pkt->pts;
             bytes = suma(bytes, pkt->data, pkt->size);
             if (avcodec_send_packet(dec, pkt) < 0)
                 return 4;
@@ -87,8 +97,9 @@ int main(int argc, char **argv)
     avcodec_send_packet(dec, NULL);
     saca(dec, f);
     printf("fotogramas=%d entrelazados=%d cambios=%d pixeles=%016" PRIx64
-           " bytes=%016" PRIx64 " paquetes=%d sin_hora=%d filtro=%s\n",
+           " bytes=%016" PRIx64 " paquetes=%d sin_hora=%d repetidas=%d filtro=%s\n",
            fotogramas, entrelazados, cambios, pixeles, bytes, paquetes, sin_hora,
+           repetidas,
            argc > 2 ? (bsf ? "si" : "no_montado") : "ninguno");
     av_bsf_free(&bsf);
     return 0;

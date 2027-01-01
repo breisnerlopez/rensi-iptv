@@ -10,8 +10,10 @@
 #   ffmpeg -fflags +genpts -r 25 -f h264 -i X.264 -c copy \
 #     -bsf:v "setts=ts=N/(50*TB):duration=1/(50*TB)" -f mpegts X.ts
 # Con ellos se prueba que «junta» da un paquete por fotograma con la misma imagen y
-# que «pts» no cambia ni un byte. (Así hechos, todos los campos traen hora: que
-# «pts» se la pone al que no la trae no queda probado aquí.)
+# que «pts» no cambia ni un byte. Los que son solo campos (CVFI1_Sony_D.jsv,
+# CVNLFI1_Sony_C.jsv; el nombre debe llevar «FI») se prueban además quitando la hora
+# al segundo campo de cada fotograma, como llega un canal: «pts» se la pone a todos,
+# sin repetir ninguna, y «junta» no deja ninguno sin ella.
 set -euo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd)
 MOTOR_DIR=${MOTOR_DIR:-$AQUI/../../build/motor}
@@ -86,6 +88,18 @@ if [ -n "${2:-}" ]; then
     espera "$f pts" "$l" pixeles "$(campo pixeles "$sin")"
     espera "$f pts" "$l" bytes "$(campo bytes "$sin")"
     espera "$f pts" "$l" sin_hora 0
+    case $f in *FI*)
+      l=$(SIN_HORA=1 mira "$f" 0); echo "$f sin hora  $l"
+      espera "$f sin hora" "$l" sin_hora $((fot))
+      l=$(SIN_HORA=1 mira "$f" 4); echo "$f sin hora, pts  $l"
+      espera "$f sin hora pts" "$l" sin_hora 0
+      espera "$f sin hora pts" "$l" repetidas 0
+      espera "$f sin hora pts" "$l" pixeles "$(campo pixeles "$sin")"
+      l=$(SIN_HORA=1 mira "$f" 3); echo "$f sin hora, junta  $l"
+      espera "$f sin hora junta" "$l" sin_hora 0
+      espera "$f sin hora junta" "$l" paquetes "$fot"
+      espera "$f sin hora junta" "$l" pixeles "$(campo pixeles "$sin")";;
+    esac
   done
 fi
 [ $mal = 0 ] && echo "h264_rensi_campos: bien"
