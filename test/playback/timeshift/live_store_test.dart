@@ -152,6 +152,20 @@ void main() {
           2 * gb);
     });
 
+    test('FAT32 con 60 min: dos ventanas no caben en un archivo; vale con el '
+        'archivo más grande posible', () {
+      expect(
+          liveShiftBudget(minutes: 60, freeBytes: 58 * gb, holes: false,
+              fileLimit: kFat32MaxFileBytes,
+              reserveBytes: LiveStore.usbReserveBytes),
+          inInclusiveRange(3500 * mb, 3585 * mb));
+      expect(
+          liveShiftBudget(minutes: 60, freeBytes: 10 * gb, holes: false,
+              fileLimit: kFat32MaxFileBytes,
+              reserveBytes: LiveStore.usbReserveBytes),
+          isNull);
+    });
+
     test('sin trozos y sin sitio para dos ventanas: no merece la pena', () {
       // 15 min de un canal corriente son 675 MB: hacen falta 1350 de tope.
       expect(

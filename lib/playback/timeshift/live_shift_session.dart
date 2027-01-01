@@ -311,7 +311,15 @@ class LiveShiftSession {
       // Un archivo de caché por sesión: dos reproductores no se pisan.
       final dir = Directory('${target.root!.path}/s${pid}_${_serial++}');
       _live.add(dir.path);
-      await dir.create(recursive: true).timeout(const Duration(seconds: 3));
+      try {
+        await dir.create(recursive: true).timeout(const Duration(seconds: 3));
+      } catch (_) {
+        // El volumen se fue entre elegirlo y usarlo: este canal, en memoria.
+        _live.remove(dir.path);
+        LiveStore.markFailed(target.volumeId);
+        return LiveShiftSession.memory(
+            engine: engine, minutes: minutes, onNotice: onNotice);
+      }
       return LiveShiftSession(
         engine: engine,
         minutes: minutes,

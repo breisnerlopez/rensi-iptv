@@ -801,10 +801,13 @@ class LiveStore {
     _onEject.add(lost);
     if (!Platform.isAndroid) return;
     try {
-      _sigint ??=
-          ProcessSignal.sigint.watch().listen((_) => _eject('SIGINT'));
-      _sigterm ??=
-          ProcessSignal.sigterm.watch().listen((_) => _eject('SIGTERM'));
+      // Si el sistema no deja atender señales, se sigue sin ello.
+      _sigint ??= ProcessSignal.sigint
+          .watch()
+          .listen((_) => _eject('SIGINT'), onError: (Object _) {});
+      _sigterm ??= ProcessSignal.sigterm
+          .watch()
+          .listen((_) => _eject('SIGTERM'), onError: (Object _) {});
     } catch (_) {}
   }
 

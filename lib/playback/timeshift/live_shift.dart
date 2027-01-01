@@ -87,8 +87,15 @@ int? liveShiftBudget({
     return math.min(ceiling, math.min(room, share));
   }
   var cap = math.min(kLiveShiftNoHolesMaxBytes, math.min(room, share));
-  if (fileLimit != null) cap = math.min(cap, liveShiftFileCeiling(fileLimit));
-  return cap < liveShiftNoHolesMinBytes(minutes) ? null : cap;
+  var need = liveShiftNoHolesMinBytes(minutes);
+  if (fileLimit != null) {
+    final ceiling = liveShiftFileCeiling(fileLimit);
+    cap = math.min(cap, ceiling);
+    // Con 60 min, dos ventanas (5,4 GB) no caben en un archivo de FAT32:
+    // basta con que quepa el archivo más grande posible.
+    need = math.min(need, ceiling);
+  }
+  return cap < need ? null : cap;
 }
 
 /// Hasta dónde se deja crecer un archivo cuyo sistema de archivos corta en
