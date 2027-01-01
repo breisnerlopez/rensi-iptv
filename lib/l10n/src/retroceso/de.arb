@@ -79,5 +79,6 @@
   "ret_rec_end_pause": "Beim Pausieren des Kanals gestoppt",
   "ret_rec_stopped_filesize": "Die Aufnahme hat die maximale Dateigröße dieses Laufwerks erreicht (4 GB). Sie ist gespeichert.",
   "ret_rec_end_filesize": "Maximale Dateigröße des Laufwerks erreicht (4 GB)",
-  "ret_rec_open_failed": "Die Aufnahme konnte nicht geöffnet werden."
+  "ret_rec_open_failed": "Die Aufnahme konnte nicht geöffnet werden.",
+  "ret_rec_need_play": "Zum Aufnehmen zuerst die Pause beenden."
 }

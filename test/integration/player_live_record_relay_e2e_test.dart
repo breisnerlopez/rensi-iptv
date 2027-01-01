@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr/recording_server.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
@@ -58,6 +59,9 @@ void main() {
     }, 45);
     expect(d.peticiones, greaterThanOrEqualTo(cuts + 2));
     expect(dvr.isRecording, isTrue, reason: 'un corte no para la grabación');
+    // Ni se toma por una pausa: al reconectar el reproductor no «pausa».
+    expect(find.textContaining('al pausar el canal'), findsNothing);
+    expect(RecordingCard.read(path)!.end, isNull);
     expect(back, Duration.zero, reason: 'la imagen no vuelve atrás');
     expect(lineas('reapertura n='), isEmpty);
     expect(lineas('relevo grabación fin'), isEmpty);

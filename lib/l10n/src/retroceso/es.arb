@@ -79,5 +79,6 @@
   "ret_rec_end_pause": "Se paró al pausar el canal",
   "ret_rec_stopped_filesize": "La grabación llegó al tamaño máximo de archivo de esta unidad (4 GB). Está guardada.",
   "ret_rec_end_filesize": "Llegó al tamaño máximo de archivo de la unidad (4 GB)",
-  "ret_rec_open_failed": "No se pudo abrir la grabación."
+  "ret_rec_open_failed": "No se pudo abrir la grabación.",
+  "ret_rec_need_play": "Para grabar, quita antes la pausa."
 }

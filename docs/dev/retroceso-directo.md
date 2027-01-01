@@ -252,6 +252,24 @@ llega a crear su contexto gráfico.
 - Retroceso en el reproductor táctil (móvil): hoy solo tiene mando la interfaz de TV.
 - Medir en la TV real la escritura y la liberación de espacio (f2fs).
 
+## Tramo B (grabar sin reproductor): lista de lo que la app tiene que cerrar
+
+Al pasar a la firma R1 del relevo (`keepAlive`), además de lo evidente (`DvrService` sin `Player`, REC global,
+pregunta al cambiar de canal), estos son los caminos por los que la app abriría una SEGUNDA conexión al
+proveedor mientras se graba, cada uno con su test:
+
+- `PlayerLinks.httpStatus` (pregunta directa al proveedor cuando un canal falla; la llaman `_diagnose`,
+  `_liveFailedOnce`, `_onWaitError`, `_askFailure`, `_giveUp`): la guarda va DENTRO de `httpStatus`, un solo
+  sitio: si el relevo graba ese canal (`LiveRelay.isRecording(url)`, y también mientras un
+  `startRecording(open: true)` está pendiente) no se pregunta y se contesta «temporal».
+- La cura de extensión (`swapUrlExtension`) cambia `contentItem.url`; el relevo casa el canal por cadena
+  exacta: grabando no se cambia la dirección (o se compara por `LiveRelay.channelKey`).
+- «Enviar a la tele» (`_recastToTv`): el receptor abre su propia conexión con la misma cuenta. Grabando se
+  avisa («Se está grabando aquí: la otra TV usará otra conexión») o se impide si se llega al límite.
+- `directo` se compara por `data['canal'] == LiveRelay.channelKey(url)` (cierra el aviso tardío de otro canal).
+- `DvrService.survivesPause` pasa a cierto para el motor `relay`: pausar e INICIO dejan de cerrar la grabación.
+- FAT32: `rotateRecording(url, nextPath)` antes de 4 GB (evento `grabación parte`), tramo C.
+
 ## Cambios que harían falta en el relevo (propuesta, sin hacer)
 
 Hoy (`lib/playback/live_relay/live_relay.dart`) un canal del relevo (`_Channel`) vive lo que vive la conexión

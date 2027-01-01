@@ -79,5 +79,6 @@
   "ret_rec_end_pause": "Arrêté à la mise en pause de la chaîne",
   "ret_rec_stopped_filesize": "L'enregistrement a atteint la taille maximale de fichier de ce support (4 Go). Il est enregistré.",
   "ret_rec_end_filesize": "A atteint la taille maximale de fichier du support (4 Go)",
-  "ret_rec_open_failed": "Impossible d'ouvrir l'enregistrement."
+  "ret_rec_open_failed": "Impossible d'ouvrir l'enregistrement.",
+  "ret_rec_need_play": "Pour enregistrer, reprenez d'abord la lecture."
 }

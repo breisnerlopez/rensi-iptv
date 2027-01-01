@@ -235,5 +235,6 @@
   "ret_rec_end_pause": "Stopped when the channel was paused",
   "ret_rec_stopped_filesize": "The recording reached this drive's maximum file size (4 GB). It has been saved.",
   "ret_rec_end_filesize": "Reached the drive's maximum file size (4 GB)",
-  "ret_rec_open_failed": "The recording could not be opened."
+  "ret_rec_open_failed": "The recording could not be opened.",
+  "ret_rec_need_play": "To record, resume the channel first."
 }

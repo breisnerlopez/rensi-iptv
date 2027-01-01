@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
@@ -2251,9 +2252,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // Con límite: si mpv no responde, aún hay que soltar el decodificador.
         // El relevo necesita algo más para escribir lo que tenía en cola.
         final relay = DvrService.instance.engine == DvrEngine.relay;
+        final closing = DvrService.instance.activePath;
         final saved = await DvrService.instance
             .stop(_player, why: DvrProblem.channelClosed)
-            .timeout(Duration(seconds: relay ? 3 : 1), onTimeout: () => null);
+            // Vencido el tope, el archivo se acaba de cerrar por detrás: si
+            // ya tiene algo, está guardado (no se dice «falló»).
+            .timeout(Duration(seconds: relay ? 3 : 1),
+                onTimeout: () => _hasData(closing) ? closing : null);
         _tellRecordingClosed(saved);
       } catch (_) {}
     }
@@ -5204,10 +5209,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// pausado el usuario, solo se pausa.
   Future<void> _suspendTv({required bool opening}) async {
     final live = contentItem.contentType == ContentType.liveStream;
+    // Una grabación que sobrevive a la pausa mantiene el canal abierto; la
+    // que no, se cierra aquí (guardada, con su motivo) y el canal se para
+    // como siempre: en pausa seguiría ocupando una conexión del proveedor.
+    final keeps = _recording && DvrService.instance.survivesPause;
     if (live &&
         !_planeFailed && // ya parado: al volver sigue el error
-        !_recording && (opening || _player.state.playing)) {
+        !keeps && (opening || _player.state.playing)) {
       _tvResumeOnReturn = true;
+      if (_recording) {
+        await _player.pause();
+        await _stopRecordingForPause(confirm: false);
+      }
       await _player.stop();
     } else {
       await _player.pause();
@@ -5320,6 +5333,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       } else {
         final shift = _shift;
         final from = shift != null && shift.active ? shift.oldestPts : null;
+        // En pausa el reproductor no lee y el relevo no copia: no se empieza
+        // una grabación que nacería parada.
+        if (_recordNeedsPlaying && !_player.state.playing) {
+          _tellRecording(loc.ret_rec_need_play, isError: true);
+          return;
+        }
         final program = await _programNow();
         if (!mounted) return;
         final problem = await DvrService.instance.record(
@@ -5340,7 +5359,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
           return;
         }
         setState(() => _recording = true);
-        final fits = await DvrService.instance.fits();
+        // Se pausó mientras arrancaba: igual que pausar grabando.
+        if (!_player.state.playing) {
+          await _stopRecordingForPause(confirm: false);
+          return;
+        }
+        final fits = await DvrService.instance.fits(
+            bytesPerSecond: await _inputRate());
         if (!mounted) return;
         _tellRecording(fits == null
             ? loc.dvr_recording
@@ -5379,8 +5404,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
           DvrProblem.failed => loc.ret_rec_stopped_error,
           DvrProblem.maxDuration => loc.ret_rec_stopped_limit,
+          // Pausado antes de que llegara a guardarse nada: no es un fallo.
           DvrProblem.paused =>
-            saved == null ? loc.dvr_failed : loc.ret_rec_stopped_pause,
+            saved == null ? loc.ret_rec_need_play : loc.ret_rec_stopped_pause,
           DvrProblem.fileTooBig => loc.ret_rec_stopped_filesize,
         },
         isError: saved == null ||
@@ -5391,10 +5417,31 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   bool _stoppingForPause = false;
 
+  /// Con lo que grabaría este canal, pausar corta la copia: hay que estar
+  /// reproduciendo para empezar. (Con muxers en mpv, o con el relevo R1, no.)
+  bool get _recordNeedsPlaying =>
+      !DvrService.instance.engineCanRecord && _relayedUrl != null;
+
+  /// Lo que llega del canal ahora, en bytes por segundo; null si no se sabe.
+  Future<int?> _inputRate() async {
+    try {
+      final v = double.tryParse(await MpvProperties.read(_player, 'cache-speed')
+          .timeout(const Duration(seconds: 1)));
+      // Por debajo de 100 kb/s no es un canal de TV: es un dato sin asentar.
+      return v == null || v < 12500 ? null : v.round();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// El canal deja de leerse (pausa, o la app en segundo plano): el relevo
   /// dejaría de copiar sin decirlo, con REC contando en falso. La grabación
   /// se cierra aquí, guardada y con su aviso.
-  Future<void> _stopRecordingForPause() async {
+  ///
+  /// [confirm]: mira antes si de verdad es una pausa. Al recargar o reconectar
+  /// el canal el reproductor también deja de «reproducir» un instante, y eso
+  /// no es una pausa (si el canal se cierra, lo dice el relevo con su motivo).
+  Future<void> _stopRecordingForPause({bool confirm = true}) async {
     final dvr = DvrService.instance;
     if (!_recording || !dvr.isRecording || _stoppingForPause) return;
     // mpv con muxers graba lo que llega aunque la imagen esté parada; y con
@@ -5402,11 +5449,27 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (dvr.survivesPause) return;
     _stoppingForPause = true;
     try {
+      if (confirm) {
+        final path = dvr.activePath;
+        final paused = await MpvProperties.read(_player, 'pause')
+            .timeout(const Duration(seconds: 1), onTimeout: () => 'yes');
+        if (paused != 'yes' || dvr.activePath != path || !dvr.isRecording) {
+          return;
+        }
+      }
       final saved = await dvr.stop(_player, why: DvrProblem.paused);
       _onRecordingStopped(DvrProblem.paused, saved);
     } catch (_) {
     } finally {
       _stoppingForPause = false;
+    }
+  }
+
+  static bool _hasData(String? path) {
+    try {
+      return path != null && File(path).lengthSync() > 0;
+    } catch (_) {
+      return false;
     }
   }
 

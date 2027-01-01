@@ -79,5 +79,6 @@
   "ret_rec_end_pause": "暂停频道时已停止",
   "ret_rec_stopped_filesize": "录制已达到此存储设备的单文件上限（4 GB），已保存。",
   "ret_rec_end_filesize": "已达到存储设备的单文件上限（4 GB）",
-  "ret_rec_open_failed": "无法打开录制。"
+  "ret_rec_open_failed": "无法打开录制。",
+  "ret_rec_need_play": "要录制，请先取消暂停。"
 }

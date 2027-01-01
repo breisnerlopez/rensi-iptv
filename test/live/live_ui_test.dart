@@ -398,6 +398,57 @@ void main() {
       expect(focusedKey(), 'f:live:channel:0');
       expect(played, isEmpty);
     });
+
+    testWidgets('con el mando: Opciones › Grabaciones abre la lista; ATRÁS '
+        'vuelve a TV en vivo con el foco donde estaba', (tester) async {
+      DvrService.relayOffered = true;
+      final dir = Directory.systemTemp.createTempSync('grab_vivo_tv');
+      File('${dir.path}/Canal_Uno-20270101-210000.ts')
+          .writeAsBytesSync(List.filled(4096, 0));
+      DvrService.instance.internalDirectory = () async => dir;
+      addTearDown(() {
+        DvrService.relayOffered = null;
+        DvrService.instance.internalDirectory = null;
+        dir.deleteSync(recursive: true);
+      });
+      await seed(tester);
+      await pumpLive(tester, tv960);
+      await key(tester, kLeft);
+      await key(tester, kUp, times: 6);
+      await key(tester, kRight);
+      expect(focusedKey(), 'f:live:options');
+      await key(tester, kOk);
+      await settle(tester);
+      bool on(String text) {
+        final c = FocusManager.instance.primaryFocus!.context!;
+        return find
+            .descendant(
+                of: find.byElementPredicate((e) => e == c),
+                matching: find.text(text))
+            .evaluate()
+            .isNotEmpty;
+      }
+
+      for (var i = 0; i < 10 && !on('Grabaciones'); i++) {
+        await key(tester, kDown);
+      }
+      expect(on('Grabaciones'), isTrue);
+      await key(tester, kOk);
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(RecordingsScreen), findsOneWidget);
+      expect(on('Canal Uno'), isTrue, reason: 'el foco en la primera');
+      expectFocusVisible(tester, 'en Grabaciones');
+      await androidBack(tester);
+      await settle(tester);
+      expect(find.byType(RecordingsScreen), findsNothing);
+      expect(focusedKey(), 'f:live:options');
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('teléfono', () {

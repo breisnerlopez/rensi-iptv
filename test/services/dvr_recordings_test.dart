@@ -121,6 +121,18 @@ void main() {
     expect((await dvr.fits())!.inHours, greaterThan(50), reason: 'sin límite');
     free = 500 * 1024 * 1024;
     expect(await dvr.fits(), Duration.zero, reason: 'por debajo del margen');
+    // El caudal de verdad del canal manda: un 4K (20 Mb/s) ocupa el triple.
+    free = 1 * gb + 90 * 45 * 1024 * 1024;
+    expect(await dvr.fits(bytesPerSecond: 2500000),
+        Duration(minutes: 90 * 45 * 1024 * 1024 ~/ (2500000 * 60)));
+    // En una unidad externa, además, un archivo no pasa de 4 GB (FAT32).
+    SharedPreferences.setMockInitialValues(
+        {'rec_location': usb.path, 'rec_max_minutes': 0});
+    free = 200 * gb;
+    expect(await dvr.fits(),
+        Duration(minutes: DvrService.fatFileLimit ~/ (45 * 1024 * 1024)),
+        reason: 'unos 91 min, no las horas que caben en la unidad');
+    expect((await dvr.fits())!.inMinutes, inInclusiveRange(85, 95));
     free = null;
     expect(await dvr.fits(), isNull, reason: 'no se sabe: no se dice');
   });

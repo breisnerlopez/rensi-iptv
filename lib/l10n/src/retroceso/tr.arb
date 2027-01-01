@@ -79,5 +79,6 @@
   "ret_rec_end_pause": "Kanal duraklatılınca durdu",
   "ret_rec_stopped_filesize": "Kayıt bu sürücünün en büyük dosya boyutuna ulaştı (4 GB). Kaydedildi.",
   "ret_rec_end_filesize": "Sürücünün en büyük dosya boyutuna ulaştı (4 GB)",
-  "ret_rec_open_failed": "Kayıt açılamadı."
+  "ret_rec_open_failed": "Kayıt açılamadı.",
+  "ret_rec_need_play": "Kaydetmek için önce duraklatmayı kaldır."
 }
