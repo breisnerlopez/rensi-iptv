@@ -269,6 +269,12 @@ void main() {
       expect(sent, isNotEmpty);
       expect(sent.last['ev'], 'text');
       expect((sent.last['d'] as Map)['label'], 'Nombre de la lista');
+      // Y lo que se escribe en la TV con su mando, también.
+      final before = sent.length;
+      await tester.enterText(find.byType(TextField), 'Casa');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(sent.length, greaterThan(before));
+      expect((sent.last['d'] as Map)['value'], 'Casa');
       commands.events.unsubscribe(connection);
       stopPublishingTextChanges();
       await tester.pump(const Duration(milliseconds: 300));
