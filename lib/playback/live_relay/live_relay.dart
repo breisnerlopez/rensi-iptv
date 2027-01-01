@@ -279,6 +279,12 @@ abstract final class LiveRelay {
   /// (una grabación programada), como lo abriría él ([agent]). Implica
   /// [keepAlive].
   ///
+  /// [maxPartBytes] (0: sin tope): ningún archivo pasa de ahí. Antes de
+  /// llegar, el relevo sigue solo en otro (como [rotateRecording]), llamado
+  /// como [path] con `.partNNN` antes de la extensión (`a.ts`, `a.part002.ts`,
+  /// `a.part003.ts`…), y lo dice con `grabación parte`. Para unidades FAT32,
+  /// que no admiten archivos de 4 GB.
+  ///
   /// Falso si ese canal no pasa por el relevo, no está abierto (sin [open]) o
   /// el proveedor no da vídeo (con [open]), si no se pudo crear el archivo o
   /// si ya hay otra grabación (una a la vez). [path] lo elige la app: nunca
@@ -289,6 +295,7 @@ abstract final class LiveRelay {
       bool keepAlive = false,
       bool open = false,
       Duration giveUpAfter = const Duration(minutes: 10),
+      int maxPartBytes = 0,
       @visibleForTesting int? freeBytes}) async {
     final answer = await _ask(
         (
@@ -301,6 +308,7 @@ abstract final class LiveRelay {
           open,
           giveUpAfter.inMilliseconds,
           agent,
+          maxPartBytes,
         ),
         // Abrir con el proveedor tarda lo suyo.
         within: recordingPatience ?? Duration(seconds: open ? 30 : 10));
@@ -460,7 +468,8 @@ abstract final class LiveRelay {
               final bool keep,
               final bool openIt,
               final int giveUp,
-              final String agent
+              final String agent,
+              final int maxPart
             )
           )) {
         drop();
@@ -476,7 +485,7 @@ abstract final class LiveRelay {
           unawaited(found._ready.future
               .then((ok) => ok
                   ? found.startRecording(path, reserve, free,
-                      keep: keep, giveUp: giveUp)
+                      keep: keep, giveUp: giveUp, maxPart: maxPart)
                   : false)
               .then(reply.send, onError: (_) => reply.send(false)));
         } else if (openIt && !direct.contains(url)) {
@@ -490,7 +499,7 @@ abstract final class LiveRelay {
           }
 
           unawaited(alone
-              .runAlone(path, reserve, free, giveUp, tell)
+              .runAlone(path, reserve, free, giveUp, maxPart, tell)
               .catchError((_) {})
               .whenComplete(() {
             tell(false);
@@ -828,7 +837,7 @@ class _Channel {
   /// El canal lo abre el relevo, sin reproductor, para grabarlo. [started]:
   /// si se ha empezado a grabar.
   Future<void> runAlone(String path, int reserve, int? free, int giveUp,
-      void Function(bool ok) started) async {
+      int maxPart, void Function(bool ok) started) async {
     _alone = true;
     _queued = true;
     final first = await _open();
@@ -862,7 +871,7 @@ class _Channel {
     _look(start);
     final out = _splicer.add(start);
     final ok = await startRecording(path, reserve, free,
-        keep: true, giveUp: giveUp);
+        keep: true, giveUp: giveUp, maxPart: maxPart);
     _alone = false;
     if (!ok || _gone) {
       await input.cancel().catchError((_) {});
@@ -1441,6 +1450,28 @@ class _Channel {
   /// Ya se ha dicho que no se puede medir el sitio libre.
   bool _recBlind = false;
 
+  /// Partes de tamaño acotado: el primer archivo, por cuál se va, lo ya
+  /// mandado a escribir en esta y el tope de cada una (0: sin tope).
+  String _recFirst = '';
+  int _recPart = 1, _recPartPut = 0, _recMaxPart = 0;
+
+  /// Lo que se guarda de margen para que el corte (que espera a una imagen
+  /// completa) caiga antes del tope.
+  int get _partMargin {
+    final eighth = _recMaxPart ~/ 8;
+    return eighth < (32 << 20) ? eighth : 32 << 20;
+  }
+
+  /// El archivo de la parte siguiente: `a.ts` → `a.part002.ts`.
+  String _nextPart() {
+    final n = (_recPart + 1).toString().padLeft(3, '0');
+    final slash = _recFirst.lastIndexOf(Platform.pathSeparator);
+    final dot = _recFirst.lastIndexOf('.');
+    return dot > slash + 1
+        ? '${_recFirst.substring(0, dot)}.part$n${_recFirst.substring(dot)}'
+        : '$_recFirst.part$n';
+  }
+
   /// Sigue en [path] desde la siguiente imagen completa.
   bool rotate(String path) {
     if (!_taping) return false;
@@ -1450,7 +1481,7 @@ class _Channel {
   }
 
   Future<bool> startRecording(String path, int reserve, int? fakeFree,
-      {bool keep = false, int giveUp = 600000}) async {
+      {bool keep = false, int giveUp = 600000, int maxPart = 0}) async {
     if (!_active || _rec != null || _recStarting) return false;
     _recStarting = true;
     _recCancel = false;
@@ -1493,6 +1524,10 @@ class _Channel {
       _recJoining = true;
       _recNext = null;
       _recJoin.reset();
+      _recFirst = path;
+      _recPart = 1;
+      _recPartPut = 0;
+      _recMaxPart = maxPart;
       return true;
     } catch (_) {
       if (created) {
@@ -1540,11 +1575,21 @@ class _Channel {
       _recJoining = false;
       _put(_splicer.tables);
       if (at > 0) data = Uint8List.sublistView(data, at);
-    } else if (_recNext case final next?) {
+    } else {
+      // Cerca del tope de esta parte: se sigue en otra, sola.
+      if (_recMaxPart > 0 &&
+          _recNext == null &&
+          _recPartPut + data.length >= _recMaxPart - _partMargin) {
+        rotate(_nextPart());
+      }
+    }
+    if (_recNext case final next?) {
       final at = _recJoin.at(data, _splicer.tables);
       if (at >= 0) {
         if (at > 0) _put(Uint8List.sublistView(data, 0, at));
         _recNext = null;
+        _recPart++;
+        _recPartPut = 0;
         _recQueue.add(_Part(next));
         if (!_recBusy) unawaited(_drain());
         _put(_splicer.tables);
@@ -1563,6 +1608,7 @@ class _Channel {
     }
     _recQueue.add(data);
     _recQueued += data.length;
+    _recPartPut += data.length;
     if (!_recBusy) unawaited(_drain());
   }
 

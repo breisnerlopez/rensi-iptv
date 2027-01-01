@@ -194,6 +194,7 @@ static Future<bool> startRecording(String url, String path,
     bool keepAlive = false, // true: no muere con el reproductor
     bool open = false, // true: si el canal no está abierto, lo abre el relevo
     Duration giveUpAfter = const Duration(minutes: 10), // sola y sin proveedor
+    int maxPartBytes = 0, // tope de cada archivo (0: sin tope); parte solo
     @visibleForTesting int? freeBytes});
 
 /// Cierra el archivo y devuelve los bytes. Sin reproductor enganchado, cierra
@@ -261,9 +262,12 @@ static void Function(String event, Map<String, Object> data)? onRecording;
 - **Un `false` o un `stopRecording` son firmes.** Si `startRecording` devuelve false (también porque la
   respuesta no llegó a tiempo: 10 s, 30 s con `open`) o se llama a `stopRecording` mientras arranca, no queda
   grabación, ni conexión abierta por ella, ni archivo.
-- **Partes (FAT32).** El relevo no parte solo ni sabe de sistemas de archivos: la app llama a
-  `rotateRecording` antes de llegar al tope (p. ej. a los 3,9 GB) y el relevo cambia de archivo sin cerrar la
-  conexión. `recording().path` y `stopRecording` hablan de la parte en curso.
+- **Partes (FAT32).** Con `maxPartBytes` el relevo parte solo: antes de que un archivo llegue al tope sigue
+  en otro, sin cerrar la conexión, cortando en una imagen completa (guarda de margen un octavo del tope, 32 MiB
+  como mucho). Las partes se llaman como `path` con `.partNNN` antes de la extensión (`a.ts`, `a.part002.ts`…)
+  y cada cambio se dice con `grabación parte`. El relevo no sabe de sistemas de archivos: el tope lo da la app
+  (p. ej. 3,9 GB en FAT32). `rotateRecording` hace lo mismo a petición. `recording().path` y `stopRecording`
+  hablan de la parte en curso.
 - **Rechazos al reconectar.** Grabando, un 401/403/404 suelto no acaba la grabación: hacen falta 3 seguidos,
   cada uno en su intento (hay paneles que los dan de forma pasajera). Al ABRIR (`open`), el primero basta.
 - **Pedir grabar con el canal abriéndose** espera a que abra (o a que falle) en vez de devolver false.

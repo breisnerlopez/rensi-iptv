@@ -879,6 +879,47 @@ void main() {
       expect(de('fin'), isEmpty);
     });
 
+    test('con tope por parte el relevo parte solo: ningún archivo pasa del '
+        'tope, cada uno se abre solo y seguidos no tienen saltos', () async {
+      const tope = 600000;
+      final url = p.canal('1');
+      final primero = '${carpeta.path}/m.ts';
+      expect(
+          await LiveRelay.startRecording(url, primero,
+              reserveBytes: 0, open: true, maxPartBytes: tope),
+          isTrue);
+      await _hasta(() => de('parte').length >= 3, 40);
+      final ultima = await LiveRelay.stopRecording(url);
+      final partes = de('parte');
+      final archivos = [
+        primero,
+        for (var n = 2; n <= partes.length + 1; n++)
+          '${carpeta.path}/m.part${'$n'.padLeft(3, '0')}.ts',
+      ];
+      for (var i = 0; i < partes.length; i++) {
+        expect(partes[i]['path'], archivos[i]);
+        expect(partes[i]['siguiente'], archivos[i + 1]);
+        expect(partes[i]['bytes'], File(archivos[i]).lengthSync());
+      }
+      expect(File(archivos.last).lengthSync(), ultima);
+      final todo = BytesBuilder();
+      for (final archivo in archivos) {
+        final ts = File(archivo).readAsBytesSync();
+        expect(ts.length, lessThanOrEqualTo(tope), reason: archivo);
+        if (archivo != archivos.last) {
+          expect(ts.length, greaterThan(tope ~/ 2), reason: archivo);
+        }
+        expect(_pid(ts, 0), 0, reason: 'PAT');
+        expect(_pid(ts, 188), _pmt, reason: 'PMT');
+        expect(ts[376 + 5] & 0x40, isNot(0), reason: 'imagen completa');
+        todo.add(ts);
+      }
+      final s = _saltos(todo.toBytes());
+      expect((s.cc, s.serie, s.pcr), (0, 0, 0));
+      expect(de('fin'), isEmpty);
+      expect(p.de('1').maxVivas, 1);
+    }, timeout: const Timeout(Duration(seconds: 90)));
+
     test('parar mientras aún arranca una grabación con open: no llega a '
         'grabar, no queda conexión ni archivo', () async {
       p.retraso = 400;
