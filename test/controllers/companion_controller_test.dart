@@ -263,6 +263,9 @@ void main() {
       expect(salon.app.player.playing, isFalse);
       expect(phases, contains(CompanionPhase.reconnecting));
       expect(c.phase, CompanionPhase.ready);
+      // Reconectar usa el pase que ya tenía: no deja otro en la TV.
+      expect(salon.tokens, hasLength(1));
+      expect(net.trust.tokens, hasLength(1));
     });
 
     test('una tecla no se repite tras reconectar (no da lo mismo dos veces)',

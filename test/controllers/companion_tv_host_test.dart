@@ -256,6 +256,8 @@ void main() {
       final commands = AppCommands();
       final sent = <Map<String, dynamic>>[];
       final connection = Object();
+      var on = true;
+      defineCompanionTopics(commands.events, enabled: () => on);
       const ctx = CommandContext(role: CommandRole.device, face: CommandFace.app);
       commands.events.subscribe(connection, ctx,
           (event, data) async => sent.add({'ev': event, 'd': data}), {'text'});
@@ -275,9 +277,33 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(sent.length, greaterThan(before));
       expect((sent.last['d'] as Map)['value'], 'Casa');
+      // Apagan «Conectar el móvil»: ya no sale nada, aunque siga suscrito.
+      on = false;
+      final quiet = sent.length;
+      await tester.enterText(find.byType(TextField), 'Casa 2');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(sent.length, quiet);
       commands.events.unsubscribe(connection);
       stopPublishingTextChanges();
       await tester.pump(const Duration(milliseconds: 300));
+    });
+
+    test('los avisos son para quien puede manejar, con la función encendida',
+        () {
+      final events = AppCommands().events;
+      const full = CommandContext(role: CommandRole.device);
+      const limited =
+          CommandContext(role: CommandRole.device, allowed: {'send', 'bring'});
+      const guest = CommandContext(role: CommandRole.guest);
+      expect(events.allows('text', full), isFalse, reason: 'sin declarar');
+      var on = true;
+      defineCompanionTopics(events, enabled: () => on);
+      expect(events.allows('text', full), isTrue);
+      expect(events.allows('state', full), isTrue);
+      expect(events.allows('text', limited), isFalse);
+      expect(events.allows('text', guest), isFalse);
+      on = false;
+      expect(events.allows('text', full), isFalse);
     });
 
     test('registrar el área dos veces no la duplica', () {
