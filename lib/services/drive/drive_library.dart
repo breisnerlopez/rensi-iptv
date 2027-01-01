@@ -16,7 +16,7 @@ import 'package:rensi_iptv/services/tmdb_service.dart';
 
 class DriveFolderRef {
   const DriveFolderRef(this.id, this.name,
-      {this.byLink = false, this.missing = false});
+      {this.byLink = false, this.missing = false, this.viaPicker = false});
   final String id;
   final String name;
 
@@ -27,8 +27,13 @@ class DriveFolderRef {
   /// recuerda para poder decirlo y dejar quitarla.
   final bool missing;
 
-  DriveFolderRef withMissing(bool missing) =>
-      DriveFolderRef(id, name, byLink: byLink, missing: missing);
+  /// Marcada en el selector de Google con el permiso mínimo: Drive da la
+  /// carpeta pero no su contenido. Se recuerda para leerla entera en cuanto
+  /// haya lectura de todo el Drive.
+  final bool viaPicker;
+
+  DriveFolderRef withMissing(bool missing) => DriveFolderRef(id, name,
+      byLink: byLink, missing: missing, viaPicker: viaPicker);
 
   /// No es una carpeta: «todo lo que la persona eligió en Google», cuando el
   /// permiso alcanza solo a eso.
@@ -42,6 +47,7 @@ class DriveFolderRef {
         'name': name,
         if (byLink) 'link': true,
         if (missing) 'gone': true,
+        if (viaPicker) 'pick': true,
       };
 
   /// El identificador de carpeta de un enlace de Drive, o null.
@@ -66,6 +72,7 @@ class DriveFolderRef {
               '${f['name'] ?? ''}',
               byLink: f['link'] == true,
               missing: f['gone'] == true,
+              viaPicker: f['pick'] == true,
             ),
       ];
     } catch (_) {
@@ -410,6 +417,9 @@ class DriveLibrary extends ChangeNotifier {
   static const maxVideos = 20000;
   static const _batch = 20;
 
+  /// Propiedad con la que Rensi marca lo que crea (copias de seguridad).
+  static const _ownKindKey = 'rensi_kind';
+
   List<DriveVideo> _videos = const [];
   List<DriveFolderRef> _folders = const [];
   DateTime? _indexedAt;
@@ -425,6 +435,28 @@ class DriveLibrary extends ChangeNotifier {
   /// Las elegidas que ya no existen.
   List<DriveFolderRef> get missingFolders =>
       [for (final f in _folders) if (f.missing) f];
+
+  /// Carpetas marcadas en el selector de Google que el permiso mínimo no deja
+  /// abrir.
+  List<DriveFolderRef> get pickedFolders =>
+      [for (final f in _folders) if (f.viaPicker) f];
+
+  /// Hay vídeos de la cuenta (no de un enlace compartido).
+  bool get hasAccountVideos => _videos.any((v) => !v.byLink);
+
+  /// Con lectura de todo el Drive: lo que eran carpetas marcadas en Google pasa
+  /// a leerse entero, con sus subcarpetas. Falso si no había ninguna (toca
+  /// elegirlas en el explorador).
+  Future<bool> adoptPickedFolders() async {
+    final own = [
+      for (final f in _folders)
+        if (!f.byLink && !f.isPicked) DriveFolderRef(f.id, f.name),
+    ];
+    if (own.isEmpty) return false;
+    await setFolders([...own, ..._folders.where((f) => f.byLink)]);
+    return true;
+  }
+
   DateTime? get indexedAt => _indexedAt;
   DriveIndexProgress? get progress => _progress;
   bool get isIndexing => _progress != null;
@@ -572,12 +604,28 @@ class DriveLibrary extends ChangeNotifier {
       // cuenta, que va primero.
       final found = <String, DriveVideo>{};
       final missing = <String>{};
+      final granted = <DriveFolderRef>[];
       for (final byLink in [false, true]) {
         if (!_folders.any((f) => f.byLink == byLink)) continue;
-        for (final v in await _crawl(stale, missing, byLink: byLink)) {
+        for (final v
+            in await _crawl(stale, missing, granted, byLink: byLink)) {
           found.putIfAbsent(v.id, () => v);
         }
         if (stale()) return;
+      }
+      // Con el permiso mínimo, las carpetas marcadas en Google se apuntan: no
+      // se pueden abrir, y hay que poder decirlo y arreglarlo.
+      if (_folders.any((f) => f.isPicked)) {
+        final before = {for (final f in pickedFolders) f.id};
+        final after = {for (final f in granted) f.id};
+        if (before.length != after.length || !before.containsAll(after)) {
+          await _saveFolders([
+            DriveFolderRef.picked,
+            ...granted,
+            ..._folders.where((f) => f.byLink),
+          ]);
+          if (stale()) return;
+        }
       }
       if (_folders.any((f) => f.missing != missing.contains(f.id))) {
         await _saveFolders([
@@ -617,10 +665,12 @@ class DriveLibrary extends ChangeNotifier {
     }
   }
 
-  /// Apunta en [missing] las carpetas elegidas que ya no existen.
+  /// Apunta en [missing] las carpetas elegidas que ya no existen y en
+  /// [granted] las marcadas en el selector de Google.
   Future<List<DriveVideo>> _crawl(
     bool Function() stale,
-    Set<String> missing, {
+    Set<String> missing,
+    List<DriveFolderRef> granted, {
     required bool byLink,
   }) async {
     final client = byLink ? linkClient : this.client;
@@ -664,6 +714,10 @@ class DriveLibrary extends ChangeNotifier {
       final all = await client.listAll('trashed = false');
       if (stale()) return const [];
       for (final f in all.where((f) => f.isFolder)) {
+        // La carpeta de las copias la creó Rensi: nadie la marcó.
+        if (!f.properties.containsKey(_ownKindKey)) {
+          granted.add(DriveFolderRef(f.id, f.name, viaPicker: true));
+        }
         names[f.id] = f.name;
         if (f.parents.isNotEmpty) parentOf[f.id] = f.parents.first;
         if (visited.add(f.id)) pending.add(f.id);

@@ -21,11 +21,16 @@ class DriveLibraryConnectScreen extends StatefulWidget {
   const DriveLibraryConnectScreen({
     super.key,
     required this.service,
+    this.fullOnly = false,
     this.createServer,
     this.openBrowser,
   });
 
   final DriveService service;
+
+  /// Solo la lectura de todo el Drive, en un paso: para ver carpetas enteras
+  /// cuando ya se eligió con el permiso mínimo.
+  final bool fullOnly;
 
   /// Sustituibles en los tests.
   final DriveConsentServer Function(DriveConsentTexts texts)? createServer;
@@ -63,7 +68,11 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
     setState(() => _server = _error = null);
     await old?.stop();
     final server = widget.createServer?.call(texts) ??
-        DriveConsentServer(auth: widget.service.auth, texts: texts);
+        DriveConsentServer(
+          auth: widget.service.auth,
+          texts: texts,
+          fullOnly: widget.fullOnly,
+        );
     try {
       await server.start();
       if (!mounted) return await server.stop();
@@ -78,7 +87,7 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
   }
 
   /// Lo último que se eligió, para reintentar lo mismo.
-  bool _pick = true;
+  late bool _pick = !widget.fullOnly;
 
   Future<void> _startBrowser({bool? pick}) async {
     _pick = pick ?? _pick;
@@ -167,8 +176,18 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (widget.fullOnly)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: RensiSpace.s4),
+                    child: Text(l.drv_need_all_title,
+                        style: t.bodyLarge.weight(700)),
+                  ),
                 step(1, l.drv_library_step_scan),
-                step(2, l.drv_library_step_accept),
+                step(
+                    2,
+                    widget.fullOnly
+                        ? l.drv_library_step_accept_all
+                        : l.drv_library_step_accept),
                 step(3, l.drv_library_step_paste),
                 Text(l.drv_library_address(server.address, server.pin),
                     style: t.body.copyWith(color: c.text2)),
@@ -226,24 +245,35 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l.drv_library_phone_intro, style: t.bodyLarge),
+          if (widget.fullOnly) ...[
+            Text(l.drv_need_all_title, style: t.bodyLarge.weight(700)),
+            const SizedBox(height: RensiSpace.s2),
+            Text(l.drv_need_all_body, style: t.bodyLarge),
+          ] else
+            Text(l.drv_library_phone_intro, style: t.bodyLarge),
           const SizedBox(height: RensiSpace.s3),
           Text(l.drv_unverified_note, style: t.body.copyWith(color: c.text2)),
           const SizedBox(height: RensiSpace.s5),
-          RensiButton.primary(
-            key: const ValueKey('f:drive-videos-conectar:google'),
-            label: l.drv_src_pick,
-            autofocus: true,
-            expand: true,
-            loading: waiting != null && _pick,
-            onPressed: () => _startBrowser(pick: true),
-          ),
-          const SizedBox(height: RensiSpace.s1),
-          Text(l.drv_src_pick_note, style: t.body.copyWith(color: c.text2)),
-          const SizedBox(height: RensiSpace.s4),
+          if (!widget.fullOnly) ...[
+            RensiButton.primary(
+              key: const ValueKey('f:drive-videos-conectar:google'),
+              label: l.drv_src_pick,
+              autofocus: true,
+              expand: true,
+              loading: waiting != null && _pick,
+              onPressed: () => _startBrowser(pick: true),
+            ),
+            const SizedBox(height: RensiSpace.s1),
+            Text(l.drv_src_pick_note, style: t.body.copyWith(color: c.text2)),
+            const SizedBox(height: RensiSpace.s4),
+          ],
           RensiButton(
             key: const ValueKey('f:drive-videos-conectar:todo'),
             label: l.drv_src_all,
+            style: widget.fullOnly
+                ? RensiButtonStyle.primary
+                : RensiButtonStyle.secondary,
+            autofocus: widget.fullOnly,
             expand: true,
             loading: waiting != null && !_pick,
             onPressed: () => _startBrowser(pick: false),

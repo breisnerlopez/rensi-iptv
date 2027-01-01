@@ -53,8 +53,8 @@
   "drv_library_address": "Keine Kamera? Öffne {address} und gib {pin} ein",
   "drv_library_connect_title": "Zugriff auf deine Videos erlauben",
   "drv_library_intro": "Spiele Filme und Serien aus deinem Google Drive ab, mit Fortschritt und Untertiteln.",
-  "drv_library_phone_intro": "Der Browser wird geöffnet. Wähle, welche Videos und Ordner Rensi sieht, oder lass es dein ganzes Drive lesen. Rensi ändert oder löscht deine Dateien nie.",
-  "drv_library_step_accept": "Wähle, welche Videos Rensi sieht, oder lass es dein ganzes Drive lesen, und stimme zu.",
+  "drv_library_phone_intro": "Der Browser wird geöffnet. Wähle die Videos, die Rensi sieht (die Videos, nicht den Ordner), oder lass es dein ganzes Drive lesen, um ganze Ordner zu zeigen. Rensi ändert oder löscht deine Dateien nie.",
+  "drv_library_step_accept": "Wähle die Videos, die Rensi sieht (die Videos, nicht den Ordner), oder lass es dein ganzes Drive lesen, um ganze Ordner zu zeigen, und stimme zu.",
   "drv_library_step_paste": "Die letzte Seite lädt nicht: Das ist normal. Kopiere ihre Adresse und füge sie auf der ersten Seite ein.",
   "drv_library_step_scan": "Scanne den Code mit dem Handy, im selben WLAN.",
   "drv_library_title": "Google-Drive-Videos",
@@ -138,7 +138,7 @@
   "drv_revoke_done": "Rensi hat keinen Zugriff mehr auf dein Google Drive",
   "drv_opening_backup": "Sicherung wird geöffnet…",
   "drv_src_pick": "Videos bei Google auswählen",
-  "drv_src_pick_note": "Rensi sieht nur die Dateien und Ordner, die du markierst. Markiere auch die Untertitel. Google nennt das die Berechtigung, Markiertes anzusehen, zu ändern und zu löschen. Rensi liest es nur und ändert oder löscht deine Videos nie.",
+  "drv_src_pick_note": "Wähle die Videos, nicht den Ordner: Öffne den Ordner und markiere die Videos und ihre Untertitel; du kannst mehrere markieren. Rensi sieht nur, was du markierst. Google nennt das die Berechtigung, Markiertes anzusehen, zu ändern und zu löschen. Rensi liest es nur und ändert oder löscht deine Videos nie.",
   "drv_src_all": "Rensi mein ganzes Drive lesen lassen",
   "drv_src_all_note": "Rensi findet neue Videos von selbst. Google zeigt eine Warnung, weil die App nicht geprüft ist.",
   "drv_src_open": "In Filme und Serien ansehen",
@@ -146,5 +146,8 @@
   "drv_src_type_help": "Deine eigenen Filme und Serien in deinem Drive",
   "drv_src_folders_gone": "Nicht verfügbare Ordner: {names}",
   "drv_src_gone": "Nicht verfügbar · entfernen oder neu freigeben",
-  "drv_err_catalogue": "Die Videoliste konnte auf diesem Gerät nicht gespeichert werden. Versuche es erneut."
+  "drv_err_catalogue": "Die Videoliste konnte auf diesem Gerät nicht gespeichert werden. Versuche es erneut.",
+  "drv_need_all_title": "Um ganze Ordner zu zeigen, muss Rensi dein Drive lesen",
+  "drv_need_all_body": "Mit der aktuellen Berechtigung sieht Rensi nur die einzeln markierten Dateien, nicht den Inhalt eines Ordners. Lass Rensi dein ganzes Drive lesen, dann zeigt es deine Ordner mit allen Unterordnern. Rensi ändert oder löscht deine Dateien nie.",
+  "drv_library_step_accept_all": "Tippe auf „Rensi mein ganzes Drive lesen lassen“ und stimme zu."
 }

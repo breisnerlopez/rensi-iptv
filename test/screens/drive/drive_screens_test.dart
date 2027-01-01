@@ -32,6 +32,7 @@ import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_catalog.dart';
 import 'package:rensi_iptv/services/drive/drive_consent_server.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
+import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
 import 'package:rensi_iptv/services/drive/drive_playback.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
@@ -65,6 +66,15 @@ class _FakeConsentServer extends DriveConsentServer {
   String get qrData => '$address?k=$pin';
   @override
   Future<void> start() async {}
+
+  final _granted = Completer<DriveTokens?>();
+  @override
+  Future<DriveTokens?> get result => _granted.future;
+
+  /// La persona aceptó en su teléfono.
+  void accept(DriveTokens tokens) => _granted.complete(tokens);
+  @override
+  Future<void> stop() async {}
 }
 
 /// En TV un campo no se edita hasta pulsar OK (aquí, tocarlo).
@@ -646,6 +656,164 @@ void main() {
     expect(find.text('Elegir vídeos en Google'), findsOneWidget);
     expect(find.text('Dar lectura de todo mi Drive'), findsOneWidget);
     await finish(tester);
+  });
+
+  group('carpetas marcadas en Google con el permiso mínimo', () {
+    _FakeConsentServer? server;
+    bool? askedFull;
+
+    setUp(() {
+      server = null;
+      askedFull = null;
+      drive
+        ..addFolder('pelis', 'Películas')
+        ..addFolder('accion', 'Acción', parent: 'pelis');
+      void v(String id, String name, String parent) => drive.add(FakeFile(
+          id: id, name: name, parents: [parent], bytes: List.filled(2000, 0)));
+      v('a1', 'Night Harbor (2019).mkv', 'accion');
+      v('a1s', 'Night Harbor (2019).es.srt', 'accion');
+      v('p1', 'Ocean Drive (2004).mkv', 'pelis');
+      v('suelto', 'Cumpleaños de Ana.mp4', 'root');
+    });
+
+    Future<DriveTokens> consent(
+        {bool pick = false, List<String> picks = const []}) {
+      final r = auth.startConsent('http://127.0.0.1:8976/', pick: pick);
+      return auth.finishConsent(
+          r, r.readCode('${drive.consent(r.url, picks: picks)}'));
+    }
+
+    Future<void> picked(List<String> picks) async {
+      await consent(pick: true, picks: picks);
+      await service.refresh();
+      await service.library.load();
+      await service.library.setFolders(const [DriveFolderRef.picked]);
+    }
+
+    Widget library() => DriveLibraryScreen(
+          service: service,
+          onPlay: (_, __) {},
+          connectScreen: (fullOnly) {
+            askedFull = fullOnly;
+            return DriveLibraryConnectScreen(
+              service: service,
+              fullOnly: fullOnly,
+              createServer: (texts) => server = _FakeConsentServer(
+                  auth: auth, texts: texts),
+            );
+          },
+        );
+
+    for (final (name, surface) in [
+      ('TV', tvSurface),
+      ('teléfono', phoneSurface),
+    ]) {
+      testWidgets('$name · carpeta marcada: se explica y hay botón, nunca un '
+          'cero sin salida', (tester) async {
+        await picked(['pelis']);
+        expect(service.library.videos, isEmpty);
+        await show(tester, library(), surface);
+        expect(
+            find.text(
+                'Para ver carpetas enteras, Rensi necesita leer tu Drive'),
+            findsOneWidget);
+        expect(find.textContaining('Películas'), findsWidgets);
+        expect(find.text('Dar lectura de todo mi Drive'), findsOneWidget);
+        expect(find.text('Elegir más en Google'), findsOneWidget);
+        expect(find.text('No se encontraron vídeos'), findsNothing);
+        await finish(tester);
+      });
+    }
+
+    testWidgets('TV · un paso: OK, aceptar en el teléfono y la carpeta sale '
+        'entera, con subcarpetas', (tester) async {
+      await picked(['pelis']);
+      await show(tester, library(), tvSurface);
+      await key(tester, _ok);
+      expect(askedFull, isTrue);
+      expect(
+          find.text('Para ver carpetas enteras, Rensi necesita leer tu Drive'),
+          findsOneWidget);
+      expect(find.textContaining('41235/drive'), findsOneWidget);
+
+      server!.accept(await consent());
+      await settle(tester);
+      await settle(tester);
+      expect(service.picksFiles, isFalse);
+      expect(service.library.folders.map((f) => f.id), ['pelis']);
+      expect({for (final v in service.library.videos) v.id}, {'a1', 'p1'});
+      expect(service.library.byId('a1')!.subtitles.single.id, 'a1s');
+      expect(find.text('Night Harbor (2019)'), findsWidgets);
+      expect(find.text('Para ver carpetas enteras, Rensi necesita leer tu Drive'),
+          findsNothing);
+
+      // Ya se puede recorrer la carpeta con el mando.
+      expect(find.byKey(const ValueKey('f:drive:explorar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('f:drive:todo')), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('TV · vídeos sueltos y una carpeta: se ven los vídeos y se '
+        'ofrece ver la carpeta', (tester) async {
+      await picked(['suelto', 'pelis']);
+      expect(service.library.videos.single.id, 'suelto');
+      await show(tester, library(), tvSurface);
+      expect(find.byKey(const ValueKey('f:drive:todo')), findsOneWidget);
+      expect(
+          find.text('Para ver carpetas enteras, Rensi necesita leer tu Drive'),
+          findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('TV · solo vídeos sueltos: no se pide nada más',
+        (tester) async {
+      await picked(['suelto', 'a1']);
+      await show(tester, library(), tvSurface);
+      expect(find.byKey(const ValueKey('f:drive:todo')), findsNothing);
+      expect(
+          find.text('Para ver carpetas enteras, Rensi necesita leer tu Drive'),
+          findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('TV · sin red al leer: se dice y se puede reintentar',
+        (tester) async {
+      await consent();
+      await service.refresh();
+      await service.library.load();
+      for (var i = 0; i < 8; i++) {
+        drive.failures.add(('/drive/v3/files', FakeResponse(0, const [])));
+      }
+      // Los reintentos esperan al reloj de la prueba: avanza al pintar.
+      final indexing =
+          service.library.setFolders(const [DriveFolderRef('pelis', 'P')]);
+      await show(tester, library(), tvSurface);
+      await indexing;
+      await settle(tester);
+      expect(service.library.error?.error, DriveError.offline);
+      expect(find.text('Reintentar'), findsOneWidget);
+      drive.failures.clear();
+      await key(tester, _ok);
+      await settle(tester);
+      expect(service.library.videos, hasLength(2));
+      await finish(tester);
+    });
+
+    testWidgets('teléfono · un paso: solo se ofrece la lectura completa',
+        (tester) async {
+      await show(
+        tester,
+        DriveLibraryConnectScreen(
+          service: service,
+          fullOnly: true,
+          openBrowser: (_) async => false,
+        ),
+        phoneSurface,
+      );
+      expect(find.text('Dar lectura de todo mi Drive'), findsOneWidget);
+      expect(find.text('Elegir vídeos en Google'), findsNothing);
+      await finish(tester);
+    });
   });
 
   group('biblioteca con contenido', () {

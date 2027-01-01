@@ -121,8 +121,8 @@
   },
   "drv_library_connect_title": "Allow access to your videos",
   "drv_library_intro": "Play the movies and series you keep in your Google Drive, with your progress and subtitles.",
-  "drv_library_phone_intro": "The browser will open. Choose which videos and folders Rensi will see, or let it read your whole Drive. Rensi never changes or deletes your files.",
-  "drv_library_step_accept": "Choose which videos Rensi will see, or let it read your whole Drive, and accept.",
+  "drv_library_phone_intro": "The browser will open. Choose the videos Rensi will see (the videos, not the folder), or let it read your whole Drive to show whole folders. Rensi never changes or deletes your files.",
+  "drv_library_step_accept": "Choose the videos Rensi will see (the videos, not the folder), or let it read your whole Drive to show whole folders, and accept.",
   "drv_library_step_paste": "The last page will not load: that is expected. Copy its address and paste it on the first page.",
   "drv_library_step_scan": "Scan the code with your phone, on this same Wi-Fi.",
   "drv_library_title": "Google Drive videos",
@@ -297,7 +297,7 @@
     "description": "Busy label while downloading a backup"
   },
   "drv_src_pick": "Choose videos in Google",
-  "drv_src_pick_note": "Rensi will only see the files and folders you tick. Tick the subtitles too. Google describes this as permission to see, change and delete what you tick; Rensi only reads it: it never changes or deletes your videos.",
+  "drv_src_pick_note": "Choose the videos, not the folder: open the folder and tick the videos and their subtitles; you can tick several. Rensi will only see what you tick. Google describes this as permission to see, change and delete what you tick; Rensi only reads it: it never changes or deletes your videos.",
   "drv_src_all": "Let Rensi read my whole Drive",
   "drv_src_all_note": "Rensi finds new videos by itself. Google shows a warning because it has not verified the app.",
   "drv_src_open": "See in Movies and Series",
@@ -312,5 +312,8 @@
     }
   },
   "drv_src_gone": "Not available · remove it or share it again",
-  "drv_err_catalogue": "The video list could not be saved on this device. Try again."
+  "drv_err_catalogue": "The video list could not be saved on this device. Try again.",
+  "drv_need_all_title": "To show whole folders, Rensi needs to read your Drive",
+  "drv_need_all_body": "With the current permission Rensi only sees the files you ticked one by one, not what is inside a folder. Let it read your whole Drive and it will show your folders with their subfolders. Rensi never changes or deletes your files.",
+  "drv_library_step_accept_all": "Tap “Let Rensi read my whole Drive” and accept."
 }

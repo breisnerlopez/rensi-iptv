@@ -191,6 +191,37 @@ void main() {
     });
   });
 
+  test('un paso: la página solo ofrece leer todo el Drive, y dice por qué',
+      () async {
+    final server = DriveConsentServer(
+      auth: auth,
+      texts: const DriveConsentTexts(
+        title: 'T', intro: 'I', codeLabel: 'C', stepOne: '1', openGoogle: 'G',
+        warning: 'W', pickNote: 'PN', openGoogleAll: 'GA', allNote: 'AN',
+        needAll: 'CARPETAS ENTERAS', stepTwo: '2', pasteHint: 'P', send: 'S',
+        success: 'LISTO', wrongCode: 'PIN MAL', wrongAddress: 'DIR MAL',
+        failed: 'FALLO', //
+      ),
+      fullOnly: true,
+      bindAddress: InternetAddress.loopbackIPv4,
+      host: '127.0.0.1',
+    );
+    await server.start();
+    addTearDown(server.stop);
+    final (status, html) = await get(server.qrData);
+    expect(status, 200);
+    expect(html, contains('CARPETAS ENTERAS'));
+    expect(html, isNot(contains('>PN<')));
+    final links = RegExp('href="([^"]+)"').allMatches(html).toList();
+    expect(links, hasLength(1));
+    final link = Uri.parse(links.single
+        .group(1)!
+        .replaceAll('&amp;', '&')
+        .replaceAll('&#47;', '/'));
+    expect(link.queryParameters['scope'], endsWith('/drive.readonly'));
+    expect(link.queryParameters, isNot(contains('trigger_onepick')));
+  });
+
   test('camino A′: el navegador del teléfono vuelve solo', () async {
     final consent = DriveLoopbackConsent(
       auth: auth,
