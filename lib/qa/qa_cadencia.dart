@@ -3,19 +3,27 @@
 /// app de pruebas nada de esto se lee.
 library;
 
-/// Las únicas opciones de mpv que se dejan escribir con `qa_mpv`.
+/// Las únicas opciones de mpv que se dejan escribir con `qa_mpv`: sincronía
+/// del vídeo con la pantalla y cola de fotogramas ya decodificados.
 const qaMpvAllowed = {
   'video-sync',
   'override-display-fps',
   'interpolation',
   'video-timing-offset',
+  'video-latency-hacks',
+  'framedrop',
+  'hwdec-extra-frames',
+  'vd-queue-enable',
+  'vd-queue-max-samples',
+  'vd-queue-max-secs',
 };
 
-/// `clave=valor,clave=valor` → solo las de [qaMpvAllowed], con valor corto y
-/// sin rarezas. Lo demás se ignora.
+/// `clave=valor;clave=valor` → solo las de [qaMpvAllowed], con valor corto y
+/// sin rarezas. Lo demás se ignora. Se separa con `;` porque `qa_pref` ya
+/// parte por comas.
 Map<String, String> qaMpvOptions(String raw) {
   final out = <String, String>{};
-  for (final part in raw.split(',')) {
+  for (final part in raw.split(RegExp('[;,]'))) {
     final at = part.indexOf('=');
     if (at <= 0) continue;
     final key = part.substring(0, at).trim();

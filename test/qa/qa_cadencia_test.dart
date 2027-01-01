@@ -13,6 +13,16 @@ void main() {
           'video-timing-offset': '0.05',
         });
     expect(qaMpvOptions(''), isEmpty);
+    // Como llega por `qa_pref`, que ya parte por comas: con `;`.
+    expect(
+        qaMpvOptions('video-sync=display-vdrop;override-display-fps=60;'
+            'vd-queue-enable=yes;vd-queue-max-samples=3'),
+        {
+          'video-sync': 'display-vdrop',
+          'override-display-fps': '60',
+          'vd-queue-enable': 'yes',
+          'vd-queue-max-samples': '3',
+        });
     expect(qaMpvOptions('speed=0.96,vo=null,hwdec=no'), isEmpty,
         reason: 'nada fuera de la lista');
     expect(qaMpvOptions('video-sync=a b,video-sync=x;y,video-sync='), isEmpty);
