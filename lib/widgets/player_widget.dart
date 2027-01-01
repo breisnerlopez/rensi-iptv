@@ -3493,7 +3493,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<bool> _mountOutput(String decoderMode, {bool software = false}) async {
     _softwareTrial?.cancel();
     _softwareTrial = null;
-    final channel = contentItem.id;
+    final channel = PlayerLinks.recallKey(contentItem);
     final onPlane = await openOnPlane(
       _player,
       decoderMode: decoderMode,
@@ -3725,22 +3725,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _onFields(int owner, String url, bool interlaced,
       Map<String, Object> data) async {
     if (owner != _relayOwner || url != contentItem.url) return;
-    final channel = contentItem.id;
+    // Con la lista: dos listas pueden usar el mismo id para canales distintos.
+    final channel = PlayerLinks.recallKey(contentItem);
     LiveEvents.instance.note('campos', {'entrelazado': interlaced ? 1 : 0, ...data});
     final turn = ++_fieldsTurn;
     bool stale() =>
         !mounted ||
         _playerDisposed ||
         turn != _fieldsTurn ||
-        contentItem.id != channel;
-    // Una apertura en marcha acaba antes: remontar en medio la dejaría a medias.
-    for (var i = 0; _reopenInProgress && i < 50; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    if (stale() || _reopenInProgress) return;
-    final allowed = await InterlacedCopy.allowedNow(
-        decoder: await UserPreferences.getVideoDecoder(),
-        isLive: contentItem.contentType == ContentType.liveStream);
+        PlayerLinks.recallKey(contentItem) != channel;
+    // Una apertura en marcha acaba antes (12 s como mucho): remontar en medio
+    // la dejaría a medias, y lo que se sabe del canal no debe perderse.
+    if (!await _openingDone() || stale()) return;
+    // Solo donde se ha medido: en otra TV con el plano forzado no pinta mpv.
+    final allowed = await planeIsDefaultHere() &&
+        await InterlacedCopy.allowedNow(
+            decoder: await UserPreferences.getVideoDecoder(),
+            isLive: contentItem.contentType == ContentType.liveStream);
     if (stale()) return;
     final plane = _plane;
     final first = data['primero'] == 1;
@@ -3758,6 +3759,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (stale()) return;
     }
     if (move == InterlacedMove.none || hasError || _planeFailed) return;
+    // Cambió a mitad de emisión con el usuario en pausa o viendo lo de antes:
+    // remontar le haría perder el sitio. Ya está apuntado para la próxima vez.
+    if (!first &&
+        (!_player.state.playing ||
+            !(_shift?.state.value?.atLive ?? true))) {
+      LiveEvents.instance
+          .note('entrelazado', {'modo': 'pendiente', 'motivo': 'retroceso'});
+      return;
+    }
     _fieldsMoved = channel;
     if (move == InterlacedMove.toDirect) {
       LiveEvents.instance
@@ -3766,14 +3776,24 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await _remountOutput(_resumePoint);
   }
 
+  /// Espera a que acabe la apertura en marcha. False si no acaba o se cerró.
+  Future<bool> _openingDone() async {
+    for (var i = 0; _reopenInProgress && i < 150; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (!mounted || _playerDisposed) return false;
+    }
+    return !_reopenInProgress;
+  }
+
   /// Al elegir [item]: ¿va por un camino distinto del que está montado? El
   /// recordado entrelazado, por copia; cualquier otro, de vuelta al directo.
   Future<bool> _fieldsNeedRemount(ContentItem item) async {
     final plane = _plane;
     if (plane == null) return false;
-    final byCopy = await InterlacedCopy.remembered(item.id,
-        decoder: await UserPreferences.getVideoDecoder(),
-        isLive: item.contentType == ContentType.liveStream);
+    final byCopy = await planeIsDefaultHere() &&
+        await InterlacedCopy.remembered(PlayerLinks.recallKey(item),
+            decoder: await UserPreferences.getVideoDecoder(),
+            isLive: item.contentType == ContentType.liveStream);
     return byCopy
         ? plane.engine == PlaneEngine.direct
         : plane.forInterlaced;
@@ -4829,6 +4849,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 LiveEvents.instance.note(
                     'entrelazado', {'modo': 'directo', 'motivo': 'otro_canal'});
               }
+              // Con una apertura aún en marcha la reapertura se descartaría y
+              // quedaría el canal anterior.
+              await _openingDone();
+              if (_playerDisposed || !identical(contentItem, item)) return;
               await _remountOutput(Duration.zero);
             } else {
               await _primeLiveAudio();

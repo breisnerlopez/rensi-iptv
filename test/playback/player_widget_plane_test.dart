@@ -10,6 +10,8 @@ import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:media_kit_video/media_kit_video.dart' show Video;
 import 'package:meta/meta.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
@@ -31,6 +33,7 @@ import 'package:rensi_iptv/services/video_decoder_session.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
 
 import '../helpers/player/fake_player.dart';
@@ -1611,7 +1614,8 @@ void main() {
   group('TV MediaTek: canales entrelazados por copia', () {
     const mtk = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
     const si = {'alto': 1088, 'mbaff': 0, 'primero': 1};
-    String clave(ContentItem item) => InterlacedChannels.keyOf(item.id);
+    String clave(ContentItem item) =>
+        InterlacedChannels.keyOf(PlayerLinks.recallKey(item));
     setUp(LiveEvents.instance.clear);
 
     /// Lo que el relevo diría al leer el vídeo del canal [item].
@@ -1731,6 +1735,60 @@ void main() {
         await close(t);
       });
     }
+
+    testPlane('otra TV con el plano forzado: ni remonta ni recuerda', (t) async {
+      final q = canales();
+      await open(t,
+          surface: 'plano',
+          facts: const {'isTelevision': true, 'socManufacturer': 'Amlogic'},
+          item: q.first,
+          queue: q,
+          extra: {
+            'interlaced_channels': [clave(q[1])]
+          });
+      expect(abiertos(), 1);
+      await campos(t, q.first, true);
+      expect(abiertos(), 1);
+      expect(await recordados(), [clave(q[1])]);
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 3000);
+      expect(abiertos(), 1, reason: 'al recordado tampoco');
+      expect(registro(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('cambia a entrelazado a mitad, en pausa: se apunta y no se remonta',
+        (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await campos(t, canal, false);
+      engine.state = engine.state.copyWith(playing: false);
+      await campos(t, canal, true, first: false);
+      expect(abiertos(), 1);
+      expect(await recordados(), [clave(canal)]);
+      expect(registro(), ['entrelazado modo=pendiente motivo=retroceso']);
+      // Viéndose en directo sí se cambia.
+      engine.state = engine.state.copyWith(playing: true);
+      await campos(t, canal, true, first: false);
+      expect(abiertos(), 2);
+      expect(salida(), containsPair('salida', 'gpu'));
+      await close(t);
+    });
+
+    test('el mismo id en dos listas son dos canales', () {
+      ContentItem de(String lista) => ContentItem(
+          'http://panel.invalid/7.ts', 'Canal', '', ContentType.liveStream,
+          liveStream: LiveStream(
+              streamId: '7',
+              name: 'Canal',
+              streamIcon: '',
+              categoryId: 'c',
+              epgChannelId: 'e',
+              playlistId: lista));
+      expect(de('a').id, de('b').id);
+      expect(clave(de('a')), isNot(clave(de('b'))));
+      expect(clave(de('a')), clave(de('a')));
+    });
 
     testPlane('fuera del plano (otra TV, textura) no hace nada', (t) async {
       final canal = canales().first;
