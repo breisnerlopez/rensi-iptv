@@ -301,7 +301,10 @@ class TraktService extends ChangeNotifier
   /// Cierto si lo ha apagado.
   Future<bool> _settleSend() async {
     if (await UserPreferences.hasTraktSend()) return false;
-    await UserPreferences.setTraktSend(_settings.scrobble);
+    // Con la 2.24.1 ya contestó qué enviar: apagó solo los avisos.
+    final chosen = store.sending == true &&
+        store.decision != TraktUploadDecision.pending;
+    await UserPreferences.setTraktSend(_settings.scrobble || chosen);
     _settings = await TraktSettings.load();
     return !_settings.send;
   }

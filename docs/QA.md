@@ -35,8 +35,7 @@ RENSI_QA_KEYSTORE=/ruta/clave.keystore ./gradlew assembleQa \
   de la máquina. Todos los APK QA deben llevar la misma o `install -r` fallará.
 - `versionCode` sale de `pubspec.yaml`. Para instalar un APK más antiguo:
   `adb uninstall info.breisner.rensi.iptv.qa` (borra solo los datos de QA).
-- Comparar motores de dibujo: `-PrensiQaImpeller=false` compila la QA con Skia en vez de
-  Impeller (logcat lo dice al arrancar).
+- Comparar motores de dibujo: el mismo APK, con `qa_pref qa_motor=skia` (abajo).
 - `tool/perf/perf_tv.py SERIE ETIQUETA` mide arranque, Inicio, catálogo, fichas, búsqueda y
   memoria en una TV con la app QA ya sembrada.
 - Dependencias solo para pruebas: `"qaImplementation"(…)`, en el lugar marcado de
@@ -105,6 +104,10 @@ Con `"type": "m3u"` bastan `url` y `name`.
 | `--es qa_decoder auto` | modo de decodificador (`auto`, `hw_direct`, `software`…); **queda guardado** |
 | `--es qa_surface plano` | salida de vídeo en TV (`plano`, `textura`, `auto`); **queda guardada** y vale desde el **siguiente arranque**: la ventana se crea transparente o no antes de que corra Dart |
 | `--es qa_pref 'clave=valor,…'` | preferencias; tipo deducido, `s:` fuerza texto |
+| `--es qa_pref qa_letras=false` | remedio automático de letras en blanco (de fábrica, solo en TV MediaTek); `true` o `false` lo fuerzan desde el siguiente arranque, y `s:aviso` detecta sin recrear. Logcat: `RENSI_LETRAS sanas`, `detectado`, `curado` o `sin-curar` |
+| `--es qa_pref qa_letras_rotas=true` | cada arranque empieza con la hoja de control rota, para ver actuar el remedio; no toca lo que guarda el motor |
+| `--es qa_pref qa_letras_perder=400` | el motor pierde **de verdad** las letras que suba en los primeros 400 ms de cada arranque: faltan en pantalla. Con `0`, solo deja listo `glyphs-lose`. Logcat: `RENSI_QA_LETRAS: enganche=2` |
+| `--es qa_pref qa_motor=skia` | motor de dibujo: `skia` o `impeller` (el de fábrica); vale desde el **siguiente arranque**. Logcat: `RENSI_NATIVE: motor=…` |
 | `--es qa_cmd pause` | `pause`, `resume`, `stop` (volver a Inicio), `state` |
 | `--es qa_cmd seek --ei qa_ms 60000` | salta a esa posición |
 
@@ -134,6 +137,11 @@ app; `qa_play_url` empieza siempre en `qa_ms` (0 por defecto) y no toca el histo
 | `hold` | tecla (`20` o `DPAD_DOWN`) y `--ei qa_ms 3000` | tecla mantenida: repite a los 500 ms y después cada 50. `CMD` llega al soltarla |
 | `frame` | `240` | pausa en ese fotograma |
 | `audio-probe` | — | baliza `AUDIO`: formato del audio al entrar y al salir de mpv |
+| `glyphs` | `--ei qa_ms 4000` (opcional) | baliza `GLYPHS`: letras que el motor dejó en blanco; con ms, deja la hoja en pantalla para capturarla |
+| `glyphs-stress` | `--ei qa_ms 60000` | una tanda de letras nuevas por cuadro; baliza `GLYPHS_STRESS` con cuántas se perdieron |
+| `glyphs-lose` | `--ei qa_ms 1500` y tamaño del texto (`1.15`) | con `qa_letras_perder` puesta: pierde de verdad las letras nuevas durante ese tiempo y cambia el tamaño del texto, que **queda guardado**, para que las haya; baliza `GLYPHS_LOST` |
+| `glyphs-break` | — | rompe la hoja de control: el remedio debe detectarlo y curarlo (una vez por arranque) |
+| `glyphs-heal` | igual | recrea antes la superficie de dibujo, que vacía las letras guardadas |
 | `texts`, `focusables` | — | lo que hay en pantalla, con rectángulos en dp (en una TV a 1080p, la mitad de los píxeles de la captura) |
 | `seed-db` | `películas\|series\|canales\|panel` (todo opcional) | catálogo sintético sin red; por defecto 40000, 5000 y 2900 |
 | `tv-rows` | `1` / `0` | publica o retira las filas de Google TV y «Seguir viendo»; responde `ROWS` |

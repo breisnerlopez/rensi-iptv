@@ -68,12 +68,22 @@ largos sueltos (`build` p99 de 75 ms en el catálogo).
 
 ## Motor de dibujo
 
-Sin decidir. Hace falta la comparación alternada (`perf_tv.py SERIE comparar`): tres
-pasadas por motor y carátulas ya vistas en ambos.
+Se queda Impeller. En la TV de 55" ya va fluido con los cambios de arriba (catálogo, 4–8 %
+de cuadros tardíos; Inicio, 0–2 %), y las letras que faltan las arregla la app. Skia queda
+como plan B, sin comparar entero: en la app de pruebas, `qa_motor=skia`.
 
 ## Letras que faltan en negrita
 
-Fallo intermitente en la TV de 55": 1 de 6 siembras desde cero con Impeller sobre Vulkan;
-0 de 2 con Skia, que con esa frecuencia no demuestra nada. Reabrir la app lo curó. Sin
-confirmar la causa. El motor de fábrica no se cambia hasta comparar unas 20 siembras por
-motor.
+Fallo intermitente en TV MediaTek con Impeller sobre Vulkan: falta una tanda entera de
+letras y nada lo escribe en el registro. Causa probable, sin confirmar: una barrera que no
+espera a la GPU antes de subir letras nuevas (el mismo patrón que flutter/flutter#195695).
+
+`GlyphGuard` dibuja aparte una muestra de letras, la compara y, si falta alguna, recrea la
+superficie. Mira al abrir o volver a la app, tras estrenar una portada, al volver a Inicio
+y al cambiar de idioma o de tamaño de letra. Nunca con vídeo, ni más de dos curas por
+arranque. Registro: `RENSI_LETRAS`.
+
+- TV de 55", fallo fingido: 5 de 5 detectados y curados, con un parpadeo negro de 0,2 s y
+  el foco en su sitio. En 20 arranques, ninguna falsa alarma.
+- Emulador (OpenGL), pérdida real provocada: 5 de 5. Con Vulkan en la TV, pendiente.
+- El primer trozo de la muestra tarda 170–380 ms en dibujarse en el emulador; falta la TV.
