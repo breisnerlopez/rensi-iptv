@@ -182,6 +182,25 @@ class _HomeNoticesState extends State<HomeNotices> {
           ],
         );
       }
+      if (_trakt.asksSendOff) {
+        return _NoticeCard(
+          padding: widget.padding,
+          id: 'trakt_envio',
+          icon: RensiIcons.history,
+          title: loc.trk_send_off_q,
+          body: loc.trk_send_off_body,
+          actions: [
+            (
+              loc.trk_send_off_keep,
+              () => _closing(() => _trakt.answerSendOff(turnOn: false)),
+            ),
+            (
+              loc.trk_send_off_on,
+              () => _closing(() => _trakt.answerSendOff(turnOn: true)),
+            ),
+          ],
+        );
+      }
       if (_trakt.isConnected && _trakt.heldCount > 0) {
         return _NoticeCard(
           padding: widget.padding,

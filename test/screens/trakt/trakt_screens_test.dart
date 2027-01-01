@@ -547,6 +547,33 @@ void main() {
       expect(tester.widget<RensiListRow>(row).onPressed, isNotNull);
     });
 
+    for (final on in [true, false]) {
+      testWidgets('envío apagado por la 2.24.1: ${on ? 'Encender' : 'Dejarlo'}',
+          (tester) async {
+        await tester.runAsync(() async {
+          await h.connect();
+          await UserPreferences.setTraktSend(false);
+          await h.service.updateSettings(() async {});
+          h.service.store.askSendOff = true;
+        });
+        await show(tester, card(), tv: true);
+        for (var i = 0; i < 4 && focused() != 'f:trakt:envio_apagado'; i++) {
+          await key(tester, down);
+        }
+        expect(focused(), 'f:trakt:envio_apagado');
+        await key(tester, ok);
+        await settle(tester);
+        expect(focused(), 'f:trakt:envio_sigue_apagado');
+        if (on) await key(tester, LogicalKeyboardKey.arrowRight);
+        await key(tester, ok);
+        await settle(tester);
+        expect(h.service.settings.send, on);
+        expect(find.byKey(const ValueKey('f:trakt:envio_apagado')),
+            findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('interruptor de envío y línea de última sincronización',
         (tester) async {
       await tester.runAsync(() async {
