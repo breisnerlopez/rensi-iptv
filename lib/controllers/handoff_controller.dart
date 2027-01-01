@@ -10,7 +10,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../services/cast/cast_handoff.dart';
-import '../services/cast/cast_protocol_v2.dart';
 import '../services/cast/cast_sender_channel.dart' show CastDevice;
 import '../services/cast/handoff_client.dart';
 import '../services/commands/areas/handoff_commands.dart';
@@ -92,6 +91,7 @@ class HandoffController extends ChangeNotifier {
     this.confirmEvery = const Duration(milliseconds: 700),
     this.confirmFor = const Duration(seconds: 10),
     this.pinFor = const Duration(seconds: 90),
+    this.onLateParental,
   }) : assert(mode == HandoffMode.bring || draft != null);
 
   final HandoffMode mode;
@@ -125,6 +125,10 @@ class HandoffController extends ChangeNotifier {
 
   /// Cuánto se espera a que escriban el PIN parental aquí, al traer.
   final Duration pinFor;
+
+  /// Cómo acabó la espera tras un `parental` al enviar: true = el otro puso
+  /// su PIN, ya se ve allí y aquí se ha soltado; false = venció y aquí sigue.
+  final void Function(bool moved)? onLateParental;
 
   HandoffPhase _phase = HandoffPhase.searching;
   HandoffPhase get phase => _phase;
@@ -309,6 +313,12 @@ class HandoffController extends ChangeNotifier {
     }
     if (reply.code != HandoffCode.opened) {
       resume();
+      // El otro pide su PIN parental: aquí se sigue viendo, pero si allí lo
+      // ponen y empieza, habría dos flujos. Se le sigue mirando un rato (con
+      // el panel ya cerrado, si hace falta) y entonces se suelta lo de aquí.
+      if (reply.code == HandoffCode.parental && stop != null) {
+        _pinTail = _afterPinThere(client, ref, stop);
+      }
       return reply.code;
     }
     if (turn == _turn) _set(HandoffPhase.confirming);
@@ -426,6 +436,47 @@ class HandoffController extends ChangeNotifier {
     return HandoffCode.opened;
   }
 
+  /// Tras un `parental` al enviar: hasta [pinFor], mira si el otro acaba
+  /// reproduciendo lo enviado; si sí, suelta lo de aquí. Avisa del final por
+  /// [onLateParental].
+  Future<void> _afterPinThere(HandoffClient client, HandoffRef ref,
+      Future<void> Function() stop) async {
+    var moved = false;
+    try {
+      final clock = Stopwatch()..start();
+      // Lo que ya reproducía sin contar qué no vale como «lo enviado»: solo
+      // si antes se le vio sin reproducir o abriendo.
+      var sawIdle = false;
+      while (clock.elapsed < pinFor && !moved) {
+        await Future<void>.delayed(confirmEvery);
+        final now = await client.playingNow();
+        if (now.code == HandoffCode.unreachable) break;
+        if (now.code != HandoffCode.playing) {
+          sawIdle = sawIdle || now.code == HandoffCode.nothing;
+          continue;
+        }
+        if (now.state == HandoffReply.opening) {
+          sawIdle = true;
+          continue;
+        }
+        final there = now.ref;
+        if (there == null) {
+          moved = sawIdle && now.state == HandoffReply.nowPlaying;
+        } else if (sameHandoffRef(ref, there)) {
+          moved = true;
+        }
+      }
+      if (moved) {
+        await stop(); // allí ya se ve: un solo flujo
+        _stoppedHere = true;
+      }
+    } catch (_) {/* aquí se sigue viendo */}
+    await client.close();
+    try {
+      onLateParental?.call(moved);
+    } catch (_) {}
+  }
+
   Future<void> _afterPinHere(HandoffClient client, HandoffRef ref,
       String Function(String url) urlKey) async {
     try {
@@ -482,7 +533,8 @@ class HandoffController extends ChangeNotifier {
     final client = _client;
     _client = null;
     _set(HandoffPhase.done);
-    await client?.close();
+    // La espera del PIN sigue usando el canal: lo cuelga ella al acabar.
+    if (_pinTail == null) await client?.close();
   }
 
   /// Pone el panel en un estado concreto, para pintarlo en una prueba sin red.
@@ -514,7 +566,9 @@ class HandoffController extends ChangeNotifier {
     _turn++;
     // A medio pasar, el canal aún hace falta para deshacerlo (que el otro
     // cierre lo que abrió): lo cuelga quien lo está usando, al acabar.
-    if (_phase != HandoffPhase.working && _phase != HandoffPhase.confirming) {
+    if (_phase != HandoffPhase.working &&
+        _phase != HandoffPhase.confirming &&
+        _pinTail == null) {
       unawaited(_client?.close());
     }
     super.dispose();

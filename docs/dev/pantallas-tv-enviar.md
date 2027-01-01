@@ -103,3 +103,36 @@ se leen igual y se ven aunque «Conectar el móvil» esté apagado.
   `test/services/cast/handoff/handoff_e2e_test.dart`,
   `test/screens/settings/settings_tv_test.dart`,
   `test/widgets/cast/cast_receiver_runtime_test.dart`.
+
+## «Pasar a la otra TV» pedido desde fuera
+
+La página del navegador y la app del móvil no descubren aparatos: lo hace la
+TV. `lib/services/commands/areas/handoff_send_commands.dart` (órdenes) y
+`lib/controllers/handoff_remote_send.dart` (el «Enviar a…» de la TV sin
+panel, con el mismo `HandoffController`). Las apunta
+`registerHandoffSendArea()` (lo llama `AppHandoffNotices.install()`).
+
+| Orden | Respuesta | Errores |
+|---|---|---|
+| `handoff.targets` | `{items:[{id, name}]}` | `none` |
+| `handoff.send {id}` | `{code:'moved'}` | `no_source`, `parental`, `unreachable`, `failed`, `cannot_move`, `nothing`, `busy` |
+
+Miembros (la visita no), permiso `control`, interruptores `companion_control`
+Y `cast_handoff`; `locked` con la app cerrada con PIN. `id` son 16 hex opacos
+y `name` va saneado. Solo son destino las TV a la vista con las que esta ya
+está conectada: el código entre teles se escribe delante de la TV.
+
+Con `parental` la orden contesta enseguida y aquí se sigue viendo; la TV mira
+al destino 90 s: si allí ponen el PIN y empieza, aquí se para; si no, aquí
+sigue. El final se avisa por el tema `notice`:
+`{kind:'handoff', code:'moved'|'parental_timeout', name}`. El panel con mando
+hace la misma espera (`HandoffController.onLateParental`).
+
+## Pendiente declarado
+
+- Alta TV↔TV con «OK en la otra tele»: no existe; sigue el código en pantalla.
+- QR e interruptor del navegador en «Conectar el móvil»: construidos y
+  probados, ocultos hasta que la puerta sirva la página.
+- El camino real de `handoff.send` hasta el reproductor de la app está
+  probado por piezas (dos aparatos en 127.0.0.1 con reproductor de prueba);
+  falta validarlo en dos TV.

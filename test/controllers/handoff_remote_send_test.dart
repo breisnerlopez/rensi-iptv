@@ -21,10 +21,12 @@ void main() {
   late List<PairDevice> inSight;
   RemoteSendBlock block = RemoteSendBlock.none;
   HandoffRef? watching;
+  final late = <String>[];
 
   setUp(() async {
     HttpOverrides.global = null;
     block = RemoteSendBlock.none;
+    late.clear();
     provider = FakeProvider();
     salon = PairDevice('Salón', 'tv-salon', provider, pin: '111111');
     dormitorio =
@@ -48,11 +50,13 @@ void main() {
             : null,
         block: watching == null ? RemoteSendBlock.nothing : block,
       ),
-      newController: (draft, to) => salon.controller(
+      onLate: (code, name) => late.add('$code $name'),
+      newController: (draft, to, onLateParental) => salon.controller(
           [for (final d in inSight) if (d.id == to.tvId) d],
           draft: draft,
           preferId: to.tvId,
-          preferName: to.name),
+          preferName: to.name,
+          onLateParental: onLateParental),
       cacheFor: Duration.zero,
     );
     registry = AppCommands()..registerAll(handoffSendCommands(host));
@@ -119,11 +123,61 @@ void main() {
     expect(provider.open, 1);
   });
 
-  test('la otra TV pide su PIN parental: parental, y aquí no se suelta',
-      () async {
+  Future<void> until(bool Function() ok, String why) async {
+    for (var i = 0; i < 400 && !ok(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(ok(), isTrue, reason: why);
+  }
+
+  test('la otra TV pide su PIN parental: contesta parental enseguida y aquí '
+      'se sigue viendo; cuando allí ponen el PIN y empieza, aquí se suelta y '
+      'se avisa «moved»: nunca quedan dos flujos', () async {
+    dormitorio.host.parental = true;
+    final clock = Stopwatch()..start();
+    final r = await call(HandoffSendCommands.send, {'id': dorm});
+    expect(r, {'ok': false, 'e': 'parental'});
+    expect(clock.elapsed, lessThan(const Duration(seconds: 1)),
+        reason: 'no espera al PIN para contestar');
+    expect(salon.host.stops, 0);
+    expect(salon.host.streaming, isTrue);
+    expect(provider.open, 1);
+    expect(late, isEmpty);
+    // Mientras nadie pone el PIN, nada cambia.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(salon.host.stops, 0);
+    // Lo ponen en la otra TV.
+    dormitorio.host.pendingPin!();
+    await until(() => late.isNotEmpty, 'avisa del final');
+    expect(late, ['moved Dormitorio']);
+    expect(salon.host.stops, 1);
+    expect(dormitorio.host.streaming, isTrue);
+    expect(provider.open, 1, reason: 'un solo flujo al acabar');
+    expect(provider.max, 2);
+    expect(provider.log, ['abre Salón', 'abre Dormitorio', 'cierra Salón']);
+  });
+
+  test('nadie pone el PIN: vence, se avisa «parental_timeout» y aquí se '
+      'sigue viendo, con un solo flujo', () async {
     dormitorio.host.parental = true;
     final r = await call(HandoffSendCommands.send, {'id': dorm});
     expect(r, {'ok': false, 'e': 'parental'});
+    await until(() => late.isNotEmpty, 'avisa del final');
+    expect(late, ['parental_timeout Dormitorio']);
+    expect(salon.host.stops, 0);
+    expect(salon.host.streaming, isTrue);
+    expect(provider.open, 1);
+    expect(provider.max, 1);
+  });
+
+  test('la otra TV ya veía otra cosa y nadie pone el PIN: eso no cuenta como '
+      '«ya se ve lo enviado»', () async {
+    dormitorio.host.watch(channel());
+    dormitorio.host.parental = true;
+    final r = await call(HandoffSendCommands.send, {'id': dorm});
+    expect(r, {'ok': false, 'e': 'parental'});
+    await until(() => late.isNotEmpty, 'avisa del final');
+    expect(late, ['parental_timeout Dormitorio']);
     expect(salon.host.stops, 0);
   });
 

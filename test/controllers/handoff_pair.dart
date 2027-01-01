@@ -260,8 +260,10 @@ class PairDevice {
     String preferName = '',
     Future<bool> Function()? playingHere,
     Duration confirmFor = const Duration(milliseconds: 1800),
+    void Function(bool moved)? onLateParental,
   }) =>
       HandoffController(
+        onLateParental: onLateParental,
         mode: draft == null ? HandoffMode.bring : HandoffMode.send,
         draft: draft,
         discover: () async => [for (final d in found) d.asDevice],

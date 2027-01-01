@@ -25,6 +25,8 @@ import '../../services/cast/handoff_client.dart';
 import '../../services/cast/phone_sender_service.dart';
 import '../../services/commands/app_commands.dart';
 import '../../services/commands/areas/handoff_send_commands.dart';
+import '../../services/local_hub/hub_events.dart';
+import '../../services/local_hub/hub_sessions.dart' show HubPermission;
 import '../../services/player_state.dart';
 import '../../utils/responsive_helper.dart';
 import '../tv/tv_pin_pad.dart';
@@ -329,8 +331,10 @@ HandoffController _appController(
   Future<void> Function()? stopLocal,
   String preferId = '',
   String preferName = '',
+  void Function(bool moved)? onLateParental,
 }) =>
     HandoffController(
+      onLateParental: onLateParental,
       mode: mode,
       draft: draft,
       positionMs: positionMs,
@@ -362,7 +366,17 @@ CastReceiverRuntime? _sendRuntime;
 void registerHandoffSendArea() {
   if (_sendAreaAdded) return;
   _sendAreaAdded = true;
-  CastReceiverRuntime.beforeStart.add((runtime) => _sendRuntime = runtime);
+  bool on() {
+    final r = _sendRuntime ?? CastReceiverRuntime.instance;
+    return r.companionOn && r.handoffOn;
+  }
+
+  CastReceiverRuntime.beforeStart.add((runtime) {
+    _sendRuntime = runtime;
+    // Cómo acabó un `parental`: solo a quien puede manejar.
+    AppCommands.instance.events.define(HubTopic.notice,
+        (c) => on() && c.can(HubPermission.control));
+  });
   HandoffIdentity? identity;
   final host = HandoffRemoteSend(
     discover: _discover,
@@ -383,7 +397,17 @@ void registerHandoffSendArea() {
         block: draft == null ? RemoteSendBlock.nothing : RemoteSendBlock.none,
       );
     },
-    newController: (draft, to) => _appController(
+    onLate: (code, name) {
+      if (AppLock.locked.value) return;
+      unawaited(AppCommands.instance.events.publish(
+          HubTopic.notice,
+          (_) => {
+                'kind': HandoffSendCode.noticeKind,
+                'code': code,
+                'name': name,
+              }));
+    },
+    newController: (draft, to, onLateParental) => _appController(
       identity!,
       mode: HandoffMode.send,
       draft: draft,
@@ -396,16 +420,14 @@ void registerHandoffSendArea() {
       discover: () async => [to],
       preferId: to.tvId,
       preferName: to.name,
+      onLateParental: onLateParental,
     ),
   );
   CastReceiverRuntime.areas.add(CommandArea(
     HandoffSendCommands.names,
     () => handoffSendCommands(
       host,
-      enabled: () {
-        final r = _sendRuntime ?? CastReceiverRuntime.instance;
-        return r.companionOn && r.handoffOn;
-      },
+      enabled: on,
       locked: () => AppLock.locked.value,
     ),
   ));

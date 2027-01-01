@@ -19,6 +19,7 @@ class HandoffRemoteSend implements HandoffSendHost {
     required this.ownId,
     required this.playing,
     required this.newController,
+    this.onLate,
     this.cacheFor = const Duration(seconds: 20),
   });
 
@@ -34,8 +35,15 @@ class HandoffRemoteSend implements HandoffSendHost {
       playing;
 
   /// El controlador de «Enviar a…» hacia [to], ya con cómo soltar lo de aquí.
-  final HandoffController Function(HandoffDraft draft, CastDevice to)
-      newController;
+  /// [onLateParental]: cómo acabó la espera tras un `parental` (ver
+  /// [HandoffController.onLateParental]).
+  final HandoffController Function(HandoffDraft draft, CastDevice to,
+      void Function(bool moved) onLateParental) newController;
+
+  /// Lo que pasó DESPUÉS de contestar `parental`: [HandoffSendCode.moved]
+  /// (pusieron el PIN allí, ya se ve y aquí se ha parado) o
+  /// [HandoffSendCode.parentalTimeout] (no lo pusieron; aquí se sigue viendo).
+  final void Function(String code, String name)? onLate;
 
   /// Cuánto vale la última búsqueda: quien pide la lista y luego envía no
   /// espera dos búsquedas.
@@ -92,7 +100,13 @@ class HandoffRemoteSend implements HandoffSendHost {
 
     final to = find(await _candidates()) ?? find(await _candidates(fresh: true));
     if (to == null) return HandoffSendCode.unreachable;
-    final controller = newController(draft, to);
+    final name = handoffTargetName(to.name);
+    final controller = newController(
+        draft,
+        to,
+        (moved) => onLate?.call(
+            moved ? HandoffSendCode.moved : HandoffSendCode.parentalTimeout,
+            name));
     try {
       await controller.start();
       if (controller.outcome == null &&

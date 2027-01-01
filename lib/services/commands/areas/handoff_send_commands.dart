@@ -7,6 +7,8 @@
 //   handoff.send {id}      → {code: 'moved'}
 //                            errores: no_source, parental, unreachable,
 //                            failed, cannot_move, nothing, busy
+//   aviso (tema `notice`)  → {kind:'handoff', code:'moved'|'parental_timeout',
+//                             name}: cómo acabó un `parental`
 //
 // `id` es opaco (no es una dirección de red ni el identificador del aparato)
 // y `name` va saneado. Ninguna dirección sale de aquí.
@@ -43,8 +45,17 @@ abstract final class HandoffSendCode {
   /// La otra TV no tiene esa lista.
   static const noSource = 'no_source';
 
-  /// La otra TV pide su PIN parental: se sigue allí, con su mando.
+  /// La otra TV pide su PIN parental: se sigue allí, con su mando. Esta TV
+  /// se queda mirando 90 s: si lo ponen y empieza, aquí se para y se avisa
+  /// [moved] por el tema `notice`; si no, [parentalTimeout].
   static const parental = 'parental';
+
+  /// Aviso (no respuesta): venció la espera del PIN; aquí se sigue viendo.
+  static const parentalTimeout = 'parental_timeout';
+
+  /// `kind` de los avisos de esta área en el tema `notice`:
+  /// `{kind: 'handoff', code: 'moved' | 'parental_timeout', name}`.
+  static const noticeKind = 'handoff';
 
   /// No contesta (apagada, dormida, otra red) o ya no está en la lista.
   static const unreachable = 'unreachable';
