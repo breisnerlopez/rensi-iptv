@@ -244,6 +244,32 @@ void main() {
       expect(focusKey(), 'f:ficha:trailer');
     });
 
+    for (final answers in [true, false]) {
+      testWidgets('el del proveedor está retirado y TMDb aún no ha contestado: '
+          '${answers ? 'lo espera' : 'busca a los 3 s'}', (tester) async {
+        final gate = Completer<void>();
+        final s = _full()
+          ..goneTrailers.add('abcdefghijk')
+          ..tmdbResult = _withVideos
+          ..tmdbGate = gate.future;
+        await setUpDetail(s, tv: true);
+        await openDetail(tester, MovieScreen(contentItem: movieItem()));
+        await key(tester, derecha, times: 2);
+        await tester.sendKeyEvent(okKey);
+        await tester.pump(const Duration(seconds: 1));
+        expect(s.trailers, isEmpty);
+        expect(s.trailerSearches, isEmpty, reason: 'aún espera');
+        if (answers) gate.complete();
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(s.trailers, answers ? ['tmdbTrailer'] : isEmpty);
+        expect(s.trailerSearches, hasLength(answers ? 0 : 1));
+        if (!answers) gate.complete();
+        await calm(tester);
+      });
+    }
+
     testWidgets('sin YouTube ni navegador: aviso y el botón sigue', (
       tester,
     ) async {

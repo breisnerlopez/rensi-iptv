@@ -135,22 +135,27 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
       if (last != null && last.since.elapsed < _trailerTooShort) {
         _badTrailers.add(last.key);
       }
-      // Recién abierta la ficha, TMDb aún puede estar contestando.
-      for (var i = 0; i < 15 && trailerKeys.isEmpty && trailersLoading; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-        if (!mounted) return;
-      }
-      for (final key in trailerKeys) {
-        if (_badTrailers.contains(key)) continue;
+      // Recién abierta la ficha, TMDb aún puede estar contestando: antes de
+      // rendirse se le espera un poco.
+      var waits = 15; // de 200 ms: 3 s
+      while (true) {
+        final key = trailerKeys
+            .where((k) => !_badTrailers.contains(k))
+            .firstOrNull;
+        if (key == null) {
+          if (!trailersLoading || waits-- == 0) break;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          if (!mounted) return;
+          continue;
+        }
         final gone = await services.trailerGone(key);
         if (!mounted) return;
-        if (gone) {
-          _badTrailers.add(key);
-        } else if (await services.openTrailer(key)) {
+        if (!gone && await services.openTrailer(key, tv: tv)) {
           _trailerOpened = (key: key, since: Stopwatch()..start());
           return;
         }
         if (!mounted) return;
+        _badTrailers.add(key);
       }
       _badTrailers.clear();
       final query = [detailTitle, ?trailerYear, context.loc.trailer].join(' ');

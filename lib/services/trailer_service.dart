@@ -67,25 +67,39 @@ class TrailerService {
   static Uri searchUri(String query) =>
       Uri.https('www.youtube.com', '/results', {'search_query': query});
 
-  Future<bool> open(String key) => _launch(watchUri(key));
+  Future<bool> open(String key, {required bool tv}) async {
+    final uri = watchUri(key);
+    return tv &&
+            await _inTvApp(
+              AndroidIntent(
+                action: 'android.intent.action.VIEW',
+                data: uri.toString(),
+                package: _tvApp,
+              ),
+            ) ||
+        await _launch(uri);
+  }
 
-  Future<bool> search(String query, {required bool tv}) async {
-    if (tv) {
-      try {
-        final intent = AndroidIntent(
-          action: 'android.intent.action.SEARCH',
-          package: _tvApp,
-          arguments: {'query': query},
-        );
-        if (await intent.canResolveActivity() ?? false) {
-          await intent.launch();
-          return true;
-        }
-      } catch (_) {
-        /* queda el enlace */
-      }
+  Future<bool> search(String query, {required bool tv}) async =>
+      tv &&
+          await _inTvApp(
+            AndroidIntent(
+              action: 'android.intent.action.SEARCH',
+              package: _tvApp,
+              arguments: {'query': query},
+            ),
+          ) ||
+      await _launch(searchUri(query));
+
+  /// Por su nombre: un navegador instalado podría quedarse con el enlace.
+  Future<bool> _inTvApp(AndroidIntent intent) async {
+    try {
+      if (!(await intent.canResolveActivity() ?? false)) return false;
+      await intent.launch();
+      return true;
+    } catch (_) {
+      return false;
     }
-    return _launch(searchUri(query));
   }
 
   Future<bool> _launch(Uri uri) async {

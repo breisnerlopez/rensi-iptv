@@ -725,7 +725,8 @@ class DetailServices {
 
   Future<bool> trailerGone(String key) => TrailerService().isGone(key);
 
-  Future<bool> openTrailer(String key) => TrailerService().open(key);
+  Future<bool> openTrailer(String key, {required bool tv}) =>
+      TrailerService().open(key, tv: tv);
 
   Future<bool> searchTrailer(String query, {required bool tv}) =>
       TrailerService().search(query, tv: tv);
