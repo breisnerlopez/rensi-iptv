@@ -9,6 +9,7 @@
 * **TV en vivo, cortes de conexión:** si el servidor deja de contestar, Rensi avisa «Se perdió la conexión. Reintentando…» y el canal vuelve solo. Solo se detiene si el proveedor rechaza el acceso; un canal que no existe acaba en error con «Intentar de nuevo»
 * **TV en vivo, canales mudos:** si la imagen llega sin audio, lo dice: «Sin sonido en esta emisión»
 * **Películas y series:** ante un error temporal, Rensi reintenta sola y conserva el punto
+* **Películas y series, cortes de conexión:** si la red se cae a mitad, Rensi avisa «Se perdió la conexión. Reintentando…» y vuelve sola al mismo título y al mismo punto, sin pasar al episodio siguiente (tampoco si el corte cae cerca del final). Reintenta a los 2, 4, 8, 15 y 30 s, cada 30 s durante cinco minutos y después cada 2 minutos; al volver la red o con «Intentar de nuevo», en el acto. Solo se detiene si el proveedor rechaza el acceso o ya no tiene el título. Límites: lo que no llega a abrir se reintenta cuatro veces; una respuesta que no es vídeo a mitad acaba en error; en el teléfono no se reintenta en segundo plano, y con la red caída el reproductor puede abrir un instante una segunda conexión (en la TV, nunca)
 * **Inicio:** las filas aparecen según llegan, y con la actualización manual ya no dice que la lista está vacía
 * **Tráiler:** si un vídeo no está disponible, prueba otro y, si no hay, lo abre en YouTube
 * **Ventana «Preparando»:** ya no muestra datos vacíos

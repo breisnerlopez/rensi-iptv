@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_links.dart';
@@ -109,14 +110,16 @@ void main() {
     await b.avanza(_s * 2);
     expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
     expect(PlayerState.currentContent!.id, episodios()[1].id);
-    // Otra vez en el mismo sitio, nada más volver: tampoco pasa, y se reabre
-    // (una red que va y viene corta así).
-    b.motor.ordenes.clear();
-    b.motor.avanzaSolo(2);
-    await b.avanza(_s * 5);
-    expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
-    expect(PlayerState.currentContent!.id, episodios()[1].id);
-    expect(b.capas(), isNot(contains('error')));
+    // Otra vez en el mismo sitio, nada más volver, y otra: tampoco pasa, y se
+    // reabre (una red que va y viene corta así).
+    for (final espera in [5, 9]) {
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2);
+      await b.avanza(_s * espera);
+      expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @600s']);
+      expect(PlayerState.currentContent!.id, episodios()[1].id);
+      expect(b.capas(), isNot(contains('error')));
+    }
     // Y otra: el archivo acaba ahí. Se dice y se queda en el episodio, como
     // una película.
     b.motor.ordenes.clear();
@@ -274,7 +277,7 @@ void main() {
     b.motor.estadoHttp = 404;
     await _falla(b, 100);
     expect(b.capas(), ['error']);
-    expect(_aperturas(b) - antes, lessThanOrEqualTo(2));
+    expect(_aperturas(b) - antes, lessThanOrEqualTo(3));
     expect(preguntas.length, greaterThan(1));
   });
 
@@ -386,11 +389,14 @@ void main() {
       await b.avanza(_s * 30);
       expect(find.textContaining('Se perdió'), findsNothing);
       expect(_aperturas(b), 0);
-      // «Cargando»: lo lleva el motor, y aquí no se reabre.
+      // «Cargando» puede ser una red lenta: más margen antes de reabrir.
       b.motor.emitePlaying(true);
       b.motor.emiteBuffering(true);
-      await b.avanza(_s * 30);
+      await b.avanza(_s * 25);
       expect(_aperturas(b), 0);
+      b.motor.cargaSolo = false;
+      await b.avanza(_s * 12);
+      expect(_aperturas(b), 1);
     });
 
     testReproductor('el directo no entra aquí', (b) async {
@@ -400,6 +406,267 @@ void main() {
       await b.avanza(_s * 8);
       expect(find.textContaining('Se perdió'), findsNothing);
     });
+  });
+
+  group('ritmo contra el proveedor', () {
+    testReproductor(
+        'caída de media hora: pasados 6 min, menos de una petición por '
+        'minuto', (b) async {
+      await peliculaReproduciendo(b);
+      final preguntas = _cuentaPreguntas(b);
+      b.motor.estadoHttp = 503;
+      b.motor.ordenes.clear();
+      b.motor.cargaSolo = false;
+      b.motor.emiteError(_noAbre);
+      // Peticiones (aperturas y preguntas) por minuto.
+      final porMinuto = <int>[];
+      for (var min = 0; min < 30; min++) {
+        final antes = _aperturas(b) + preguntas.length;
+        for (var seg = 0; seg < 60; seg++) {
+          final a = _aperturas(b);
+          await b.avanza(_s);
+          if (_aperturas(b) > a) b.motor.emiteError(_noAbre);
+        }
+        porMinuto.add(_aperturas(b) + preguntas.length - antes);
+      }
+      expect(b.capas(), isNot(contains('error')));
+      expect(porMinuto.first, lessThanOrEqualTo(7), reason: '$porMinuto');
+      expect(porMinuto.skip(1).take(5).every((n) => n <= 3), isTrue,
+          reason: '$porMinuto');
+      // Ya cada 2 min: una apertura, y de cada tres, además una pregunta.
+      final lento = porMinuto.skip(6).toList();
+      for (var i = 0; i + 6 <= lento.length; i += 6) {
+        expect(lento.skip(i).take(6).fold(0, (a, b) => a + b),
+            lessThanOrEqualTo(4),
+            reason: '$porMinuto');
+      }
+      expect(lento.every((n) => n <= 2), isTrue, reason: '$porMinuto');
+      final total = porMinuto.fold(0, (a, b) => a + b);
+      expect(total, lessThanOrEqualTo(40), reason: '$porMinuto');
+      // Las preguntas van en el mismo presupuesto: una por cada tres fallos.
+      expect(preguntas.length, lessThanOrEqualTo(_aperturas(b) ~/ 3 + 1));
+      expect(preguntas, isNotEmpty);
+    });
+
+    testReproductor('el servidor ya contesta bien: reabre sin agotar la espera',
+        (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.estadoHttp = 503;
+      await _falla(b, 200); // ya va cada 30 s
+      final preguntas = _cuentaPreguntas(b);
+      b.motor.estadoHttp = 206;
+      // Hasta la próxima pregunta (una de cada tres aperturas): de esa
+      // apertura fallida a la siguiente no pasan los 30 s.
+      b.motor.cargaSolo = true; // la que venga ya abre
+      var fallo = -1, reabre = -1;
+      for (var seg = 0; seg < 150 && reabre < 0; seg++) {
+        final a = _aperturas(b);
+        await b.avanza(_s);
+        if (_aperturas(b) == a) continue;
+        if (fallo >= 0 || preguntas.isNotEmpty) {
+          reabre = seg;
+        } else {
+          // Sin preguntar aún, esta sigue fallando.
+        }
+        if (preguntas.isEmpty) {
+          fallo = seg;
+          b.motor.cargaSolo = false;
+          b.motor.emiteError(_noAbre);
+          await b.avanza(const Duration(milliseconds: 400)); // y pregunta
+          b.motor.cargaSolo = true;
+          if (preguntas.isEmpty) fallo = -1;
+          if (_aperturas(b) > a + 1) reabre = seg;
+        }
+      }
+      expect(preguntas, hasLength(1));
+      expect(reabre, greaterThanOrEqualTo(0));
+      expect(reabre - fallo, lessThanOrEqualTo(2), reason: 'no espera los 30 s');
+      expect(b.capas(), isNot(contains('error')));
+    });
+  });
+
+  group('teléfono en segundo plano', () {
+    Future<void> estado(PlayerBench b, AppLifecycleState s) async {
+      b.t.binding.handleAppLifecycleStateChanged(s);
+      await b.asienta();
+    }
+
+    testReproductor('no reintenta; al volver reabre en su punto', (b) async {
+      addTearDown(() => b.t.binding
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await peliculaReproduciendo(b);
+      final en = b.motor.state.position;
+      final preguntas = _cuentaPreguntas(b);
+      b.motor.estadoHttp = 503;
+      await _falla(b, 10);
+      expect(b.capas(), isNot(contains('error')));
+      b.motor.ordenes.clear();
+      preguntas.clear();
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        await estado(b, s);
+      }
+      await _falla(b, 600);
+      expect(_aperturas(b), 0, reason: 'nadie mira');
+      expect(preguntas, isEmpty);
+      b.motor.cargaSolo = true;
+      await estado(b, AppLifecycleState.hidden);
+      await estado(b, AppLifecycleState.inactive);
+      expect(_aperturas(b), 0);
+      await estado(b, AppLifecycleState.resumed);
+      await b.avanza(_s);
+      expect(b.motor.ordenes.where((o) => o.startsWith('open')),
+          ['open pelicula.mkv @${en.inSeconds}s']);
+      expect(b.capas(), isNot(contains('error')));
+    }, tv: false);
+
+    testReproductor('la imagen parada tampoco se reabre por detrás',
+        (b) async {
+      addTearDown(() => b.t.binding
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await peliculaReproduciendo(b);
+      b.motor.propiedades['stream-pos'] = '123456';
+      b.motor.propiedades['demuxer-cache-duration'] = '0.000000';
+      b.motor.ordenes.clear();
+      await estado(b, AppLifecycleState.inactive);
+      await estado(b, AppLifecycleState.hidden);
+      await estado(b, AppLifecycleState.paused);
+      await b.avanza(_s * 300);
+      expect(_aperturas(b), 0);
+      await estado(b, AppLifecycleState.resumed);
+      await b.avanza(_s * 20);
+      expect(_aperturas(b), 1);
+    }, tv: false);
+
+    testReproductor('solo dejar de estar delante (un diálogo) no lo para',
+        (b) async {
+      addTearDown(() => b.t.binding
+          .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await peliculaReproduciendo(b);
+      b.motor.estadoHttp = 503;
+      await _falla(b, 3);
+      b.motor.ordenes.clear();
+      await estado(b, AppLifecycleState.inactive);
+      await _falla(b, 60);
+      expect(_aperturas(b), greaterThanOrEqualTo(3));
+    }, tv: false);
+  });
+
+  group('corte cerca del final', () {
+    const casi = Duration(minutes: 58); // de 60: en el último 5 %
+
+    testReproductor(
+        'episodio: no pasa al siguiente; se reabre ahí y sigue', (b) async {
+      await serieReproduciendo(b);
+      b.motor.emitePosicion(casi);
+      await b.avanza(_s);
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2); // mpv lo da por acabado
+      await b.avanza(_s * 3);
+      expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @3480s']);
+      expect(PlayerState.currentContent!.id, episodios()[1].id);
+      expect(b.capas(), isNot(contains('error')));
+      // Era un corte: sigue, y el final de verdad sí pasa.
+      b.motor.emitePosicion(casi + _s * 30);
+      await b.avanza(_s);
+      b.motor.ordenes.clear();
+      b.motor.terminaYSigue(2);
+      await b.avanza(_s * 2);
+      expect(b.motor.ordenes, isEmpty);
+      expect(PlayerState.currentContent!.id, episodios()[2].id);
+    });
+
+    testReproductor(
+        'episodio que de verdad acaba ahí: comprobado una vez, pasa', (b) async {
+      await serieReproduciendo(b);
+      b.motor.emitePosicion(casi);
+      await b.avanza(_s);
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2);
+      await b.avanza(_s * 3);
+      expect(b.motor.ordenes, ['stop', 'open ep2.mkv [2/3] @3480s']);
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2); // vuelve a acabar en el mismo punto
+      await b.avanza(_s * 10);
+      expect(b.motor.ordenes, isEmpty);
+      expect(PlayerState.currentContent!.id, episodios()[2].id);
+      expect(b.capas(), isNot(contains('error')));
+    });
+
+    testReproductor('sin red: se queda en el episodio y reintenta', (b) async {
+      await serieReproduciendo(b);
+      b.motor.emitePosicion(casi);
+      await b.avanza(_s);
+      b.motor.ordenes.clear();
+      b.motor.cargaSolo = false;
+      b.motor.avanzaSolo(2);
+      for (var seg = 0; seg < 90; seg++) {
+        final a = _aperturas(b);
+        await b.avanza(_s);
+        if (_aperturas(b) > a) {
+          b.motor.emiteError(_noAbre);
+          b.motor.avanzaSolo(2);
+        }
+        expect(PlayerState.currentContent!.id, episodios()[1].id);
+      }
+      expect(b.motor.ordenes.where((o) => o.startsWith('open')).toSet(),
+          {'open ep2.mkv [2/3] @3480s'});
+      expect(_aperturas(b), greaterThanOrEqualTo(5));
+    });
+
+    testReproductor('película: se reabre ahí antes de darla por vista',
+        (b) async {
+      await peliculaReproduciendo(b);
+      b.motor.emitePosicion(casi);
+      await b.avanza(_s);
+      b.motor.ordenes.clear();
+      b.motor.emiteCompletado(true);
+      b.motor.emitePlaying(false);
+      await b.avanza(_s * 6);
+      expect(b.motor.ordenes, ['open pelicula.mkv @3480s']);
+      expect(b.capas(), isNot(contains('error')));
+    });
+
+    testReproductor('a menos de 5 s del final es el final', (b) async {
+      await serieReproduciendo(b);
+      b.motor.emitePosicion(const Duration(minutes: 59, seconds: 57));
+      await b.avanza(_s);
+      b.motor.ordenes.clear();
+      b.motor.avanzaSolo(2);
+      await b.avanza(_s * 2);
+      expect(b.motor.ordenes, isEmpty);
+      expect(PlayerState.currentContent!.id, episodios()[2].id);
+    });
+  });
+
+  testReproductor(
+      'elegir otro episodio durante la recuperación: empieza de cero, y si '
+      'falla se reabre de cero', (b) async {
+    await serieReproduciendo(b);
+    b.motor.cargaSolo = false;
+    for (var i = 0; i < 2; i++) {
+      b.motor.emiteError(_noAbre);
+      b.motor.avanzaSolo(2);
+      await b.avanza(_s * 3);
+    }
+    b.motor.ordenes.clear();
+    await b.emite('player_content_item_index_changed', 2);
+    await b.avanza(_s);
+    for (var i = 0; i < 3; i++) {
+      b.motor.emiteError(_noAbre);
+      await b.avanza(_s * 9);
+    }
+    final abiertas =
+        b.motor.ordenes.where((o) => o.startsWith('open')).toList();
+    expect(abiertas.length, greaterThanOrEqualTo(2));
+    for (final o in abiertas) {
+      expect(o, startsWith('open ep3.mkv [3/3]'));
+      expect(o, isNot(contains('@600s')), reason: 'no el punto del anterior');
+    }
+    expect(PlayerState.currentContent!.id, episodios()[2].id);
   });
 
   testReproductor('el final de verdad sí pasa al siguiente', (b) async {

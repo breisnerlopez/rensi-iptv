@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/playback/open/vod_recovery.dart';
 
 import 'player_controls_delegate.dart';
 import 'player_links.dart';
@@ -2135,8 +2136,10 @@ class TvPlayerController extends ChangeNotifier {
     final p = delegate.progress.value;
     // Un corte de red también se anuncia como «terminado»: solo cuenta el final
     // de verdad.
+    // Tampoco cerca del final sin llegar a él: el reproductor lo comprueba
+    // reabriendo en ese punto, y salir ahora lo dejaría a medias.
     final atEnd = p.duration > Duration.zero &&
-        p.position.inMilliseconds >= p.duration.inMilliseconds * 0.95;
+        VodRecovery.endOf(p.position, p.duration) == VodEnd.real;
     final stay = _sleepAtEnd || _snap.hasNextEpisode || !atEnd || !_snap.canExitAtEnd;
     if (_sleepAtEnd) {
       _sleepAtEnd = false;

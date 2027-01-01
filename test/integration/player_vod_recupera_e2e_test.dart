@@ -41,7 +41,8 @@ void main() {
             bool grande,
             bool error,
             int indice,
-            Duration callado
+            Duration callado,
+            int pedidas
           })>
       corte(PeliculaDePrueba p, String caida, int seg) async {
     await p.abre();
@@ -110,7 +111,8 @@ void main() {
       grande: grande,
       error: error,
       indice: indice,
-      callado: callado
+      callado: callado,
+      pedidas: pedidas - 1
     );
   }
 
@@ -141,6 +143,10 @@ void main() {
       expect(r.vuelve, lessThan(r.tope + const Duration(seconds: 4)),
           reason: 'ni se salta nada');
       expect(p.simultaneas, 1, reason: 'una sola conexión al volver');
+      // El ritmo contra el proveedor: el reenganche de FFmpeg, las
+      // reaperturas (2, 4, 8, 15, 30 s…) y alguna pregunta; no el doble.
+      expect(r.pedidas, lessThanOrEqualTo(seg > 60 ? 10 : 6),
+          reason: 'peticiones durante la caída');
       if (caida == 'rechaza') {
         expect(p.registro.where((l) => l.contains('abiertas 2')), isEmpty,
             reason: 'tampoco durante la caída');
@@ -161,6 +167,47 @@ void main() {
     expect(r.vuelve, lessThan(r.tope + const Duration(seconds: 4)));
     expect(p.simultaneas, 1);
   });
+
+  prueba(
+      'episodio, corte en el tramo final: no pasa al siguiente; el final de '
+      'verdad, sí', (t) async {
+    final p = PeliculaDePrueba(t, episodios: 2, pausaMs: 90);
+    await p.abre();
+    await p.hasta(() => p.posicion.inSeconds >= 3, 30);
+    // A la mitad de 40 s: ni «lejos del final» (faltan menos de 30 s).
+    await t.runAsync(() => p.sonido.motor!.seek(const Duration(seconds: 18)));
+    await p.hasta(() => p.posicion.inSeconds >= 20, 30);
+    expect(p.posicion.inSeconds, inInclusiveRange(20, 30));
+    p.caida = 'rechaza';
+    var indice = 0, error = false;
+    var tope = p.posicion;
+    bool mira() {
+      if (PlayerState.currentIndex > indice) indice = PlayerState.currentIndex;
+      error |= p.error();
+      return false;
+    }
+
+    await p.hasta(() {
+      if (p.posicion > tope) tope = p.posicion;
+      return mira();
+    }, 8);
+    p.caida = null;
+    await p.hasta(() {
+      mira();
+      return p.posicion >= tope + const Duration(seconds: 5);
+    }, 60);
+    debugPrint('VOD corte cerca del final: visto hasta $tope, sigue en '
+        '${p.posicion}, índice $indice\n${p.registro.join('\n')}');
+    expect(error, isFalse);
+    expect(indice, 0, reason: 'un corte no es el final');
+    expect(PlayerState.currentIndex, 0);
+    expect(p.posicion, greaterThanOrEqualTo(tope + const Duration(seconds: 5)));
+    expect(p.pedidos.where((x) => x != '/e1.mp4'), isEmpty);
+    // Y al acabar de verdad pasa al segundo.
+    await p.hasta(() => PlayerState.currentIndex == 1, 60);
+    expect(PlayerState.currentIndex, 1, reason: 'el final sí pasa');
+    expect(p.error(), isFalse);
+  }, plazo: 240);
 
   prueba('a mitad, 500 tres veces y luego va: sigue en su punto', (t) async {
     final p = PeliculaDePrueba(t, pausaMs: 90);

@@ -371,14 +371,14 @@ void main() {
       await b.avanza(_s * seg);
     }
 
-    // 3 s de margen al decodificador y la espera que toque (2 s, 4 s).
-    for (final seg in [6, 8]) {
+    // 3 s de margen al decodificador y la espera que toque (2, 4 y 8 s).
+    for (final seg in [6, 8, 12]) {
       await corta(seg);
       expect(b.motor.ordenes, ['open pelicula.mkv @600s']);
       expect(b.capas(), isNot(contains('error')));
       b.motor.ordenes.clear();
     }
-    // Reabierta dos veces, acaba en el mismo punto: el archivo termina ahí.
+    // Reabierta tres veces, acaba en el mismo punto: el archivo termina ahí.
     await corta(40);
     expect(b.motor.ordenes, isEmpty);
     expect(b.capas(), contains('error'));

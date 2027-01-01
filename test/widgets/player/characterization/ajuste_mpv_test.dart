@@ -90,6 +90,9 @@ void main() {
       'demuxer-max-back-bytes': '${16 * mib}',
       'demuxer-readahead-secs': '10.000000',
       'cache-pause': 'no',
+      // Un solo reenganche y en el acto: las reaperturas las lleva la app.
+      'demuxer-lavf-o':
+          'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=0,reconnect_delay_max=2',
     };
     expect(await ajuste(t, pelicula, esperado), esperado);
   });

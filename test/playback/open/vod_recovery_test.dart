@@ -6,11 +6,63 @@ import 'package:rensi_iptv/utils/player_error_handler.dart';
 
 void main() {
   group('VodRecovery', () {
-    test('tras un corte espera 2, 4, 8, 15 y 30 s, y luego cada 30 s', () {
-      expect([for (var n = 0; n < 8; n++) VodRecovery.wait(n).inSeconds],
-          [2, 4, 8, 15, 30, 30, 30, 30]);
-      expect(VodRecovery.wait(100000).inSeconds, 30);
+    test('tras un corte espera 2, 4, 8, 15 y 30 s, cada 30 s durante 5 min y '
+        'después cada 2 min', () {
+      final esperas = [
+        for (var n = 0; n < 20; n++) VodRecovery.wait(n).inSeconds
+      ];
+      expect(esperas.take(5), [2, 4, 8, 15, 30]);
+      expect(esperas.skip(5).take(10), List.filled(10, 30));
+      expect(esperas.skip(15), List.filled(5, 120));
+      expect(VodRecovery.wait(100000).inSeconds, 120);
       expect(VodRecovery.wait(-1).inSeconds, 2);
+    });
+
+    test('una caída de un día entero no pasa de unas 750 aperturas', () {
+      var t = 0, n = 0;
+      while (t < 24 * 3600) {
+        t += VodRecovery.wait(n).inSeconds;
+        n++;
+      }
+      expect(n, lessThan(750));
+      // Y las preguntas al servidor, una de cada tres.
+      final preguntas = [
+        for (var f = 1; f <= n; f++)
+          if (VodRecovery.shouldAsk(wasPlaying: true, failures: f, asked: true))
+            f
+      ];
+      expect(preguntas.take(3), [2, 5, 8]);
+      expect(preguntas.length, lessThan(n ~/ 3 + 2));
+    });
+
+    test('¿acabó de verdad?', () {
+      const h = Duration(hours: 1);
+      VodEnd fin(Duration en, [Duration total = h]) =>
+          VodRecovery.endOf(en, total);
+      expect(fin(const Duration(minutes: 20)), VodEnd.cut);
+      expect(fin(const Duration(minutes: 56, seconds: 59)), VodEnd.cut);
+      // Cerca del final, pero no en él: se comprueba.
+      expect(fin(const Duration(minutes: 58)), VodEnd.doubtful);
+      expect(fin(const Duration(minutes: 59, seconds: 50)), VodEnd.doubtful);
+      expect(fin(const Duration(minutes: 59, seconds: 56)), VodEnd.real);
+      expect(fin(h), VodEnd.real);
+      // Un corto: los últimos 30 s tampoco se dan por buenos sin más.
+      expect(fin(const Duration(seconds: 20), const Duration(seconds: 40)),
+          VodEnd.doubtful);
+      expect(fin(const Duration(seconds: 5), const Duration(seconds: 40)),
+          VodEnd.cut);
+      // Sin saber cuánto dura o hasta dónde se vio no hay cómo dudar.
+      expect(VodRecovery.endOf(null, h), VodEnd.real);
+      expect(fin(const Duration(minutes: 5), Duration.zero), VodEnd.real);
+    });
+
+    test('el servidor contesta bien: solo con un 2xx', () {
+      for (final e in [200, 206]) {
+        expect(VodRecovery.answersWell(e), isTrue);
+      }
+      for (final e in [null, 301, 403, 404, 500, 503]) {
+        expect(VodRecovery.answersWell(e), isFalse);
+      }
     });
 
     test('lo que se estaba viendo no tiene tope; lo que no abre, cuatro', () {
@@ -39,12 +91,15 @@ void main() {
       }
     });
 
-    test('al abrir se pregunta una vez; tras un corte, cada vez', () {
+    test('al abrir se pregunta una vez; tras un corte, una de cada tres', () {
       expect(
           VodRecovery.shouldAsk(wasPlaying: false, failures: 3, asked: true),
           isFalse);
-      expect(VodRecovery.shouldAsk(wasPlaying: true, failures: 30, asked: true),
-          isTrue);
+      expect([
+        for (var f = 1; f <= 12; f++)
+          if (VodRecovery.shouldAsk(wasPlaying: true, failures: f, asked: true))
+            f
+      ], [2, 5, 8, 11]);
     });
 
     test('solo lo pasajero se reintenta', () {
@@ -76,7 +131,9 @@ void main() {
         falla();
         async.elapse(const Duration(minutes: 20));
         expect(a.take(7), [2, 6, 14, 29, 59, 89, 119]);
-        expect(a.length, 5 + (20 * 60 - 59) ~/ 30);
+        // 59 s + diez de 30 s = 359 s; después, cada 2 min.
+        expect(a[14], 359);
+        expect(a.length, 15 + (20 * 60 - 359) ~/ 120);
         expect(errores, isEmpty, reason: 'nunca se rinde');
         expect(h.hasPending, isTrue);
         h.reset();
