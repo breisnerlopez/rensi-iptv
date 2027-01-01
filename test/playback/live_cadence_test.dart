@@ -119,4 +119,14 @@ void main() {
     expect(liveCadenceParse(' copia '), LiveCadenceRemedy.copy);
     expect(liveCadenceParse(''), isNull);
   });
+
+  test('tope de anclas: seis por minuto', () {
+    final b = LiveRetimeBudget();
+    expect([for (var s = 0; s < 6; s++) b.allow(s * 3)], everyElement(isTrue));
+    expect(b.allow(20), isFalse);
+    expect(b.allow(59), isFalse);
+    expect(b.allow(60), isTrue, reason: 'la primera ya tiene un minuto');
+    b.reset();
+    expect(b.allow(61), isTrue);
+  });
 }

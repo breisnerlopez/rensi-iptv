@@ -171,3 +171,28 @@ LiveCadenceRemedy liveCadenceFor({
 
 /// `29.97p`, para el registro.
 String liveCadenceReason(double fps) => '${fps.toStringAsFixed(2)}p';
+
+/// Cada cuántos segundos se vuelve a anclar por si acaso: nada dice cuánto se
+/// ha ido de verdad la imagen respecto al audio (cada imagen que falte son
+/// 33 ms, y la cadencia del contenedor puede no ser exacta: hasta 40 ms por
+/// minuto con el margen de [liveRetimeAgrees]). Cada ancla puede costar un
+/// hueco de 67 ms: una por minuto son 0,017 por segundo.
+const liveRetimePeriod = 60;
+
+/// Tope de anclas por minuto. Pasado, el remedio se quita en ese canal.
+const liveRetimeMaxAnchors = 6;
+
+/// Cuenta las anclas del último minuto.
+class LiveRetimeBudget {
+  final _at = <int>[];
+
+  /// ¿Cabe otra en el segundo [second] (un contador que solo sube)?
+  bool allow(int second) {
+    _at.removeWhere((s) => second - s >= 60);
+    if (_at.length >= liveRetimeMaxAnchors) return false;
+    _at.add(second);
+    return true;
+  }
+
+  void reset() => _at.clear();
+}

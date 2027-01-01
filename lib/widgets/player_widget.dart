@@ -2151,9 +2151,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
     _retimeTimer?.cancel();
-    for (final t in _retimeAnchors) {
-      t.cancel();
-    }
+    _retimeBack?.cancel();
     _liveBuffer?.dispose();
     _liveStart?.dispose();
     // Solo lo suyo: si otro reproductor ya abrió su canal, ese sigue.
@@ -3172,6 +3170,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     LiveRelay.closeAll();
     // «Empezar cuando haya N s»: se pide antes de cada apertura.
     await _liveStart?.arm();
+    await _retimeBeforeOpen();
   }
 
   late final int _relayOwner = LiveRelay.newOwner();
@@ -4034,8 +4033,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
           (liveCadencePath == LiveCadencePath.copy
               ? now.forInterlaced
               : now.engine == PlaneEngine.direct);
-      if (!wanted) return _clearRetime();
-      await _applyRetime(channel, fps, again: first);
+      if (!wanted) return _clearRetime('otra_cadencia');
+      await _applyRetime(channel, fps);
     }
 
     if (move == InterlacedMove.none || hasError || _planeFailed) {
@@ -4064,89 +4063,196 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   /// Canal que va re-temporizado ([LiveCadenceRemedy.retime]): mpv ignora las
-  /// marcas de tiempo del decodificador y reparte las imágenes a cadencia
-  /// constante desde un ancla (la primera que decodifica tras un salto).
+  /// marcas de tiempo del decodificador y reparte las imágenes a la cadencia
+  /// con la que lo creó (la del contenedor), contando desde la última marca
+  /// real. Por eso se pone SIEMPRE con el canal ya en marcha (`correct-pts=no`
+  /// surte efecto en caliente), nunca antes de abrir: abierto así, el ancla
+  /// sería la marca del primer paquete, no la de la primera imagen.
+  ///
+  /// Volver a anclar es conmutar: `yes`, unas imágenes con su marca real, y
+  /// `no` otra vez. Sin saltos: no toca la caché ni el audio.
   String? _retimed;
-  Timer? _retimeTimer;
-  final _retimeAnchors = <Timer>[];
-  final _retimeWatch = LiveRetimeWatch();
 
-  /// [again]: el canal ya iba así y se ha vuelto a abrir (otra conexión): hay
-  /// que anclar de nuevo.
-  Future<void> _applyRetime(String channel, double fps,
-      {bool again = false}) async {
-    final was = _retimed == channel;
-    if (was && !again) return;
+  /// Canal en el que se retiró por pasarse de anclas: hasta el siguiente.
+  String? _retimeDropped;
+
+  /// La opción está puesta ahora mismo.
+  bool _retimeOn = false;
+
+  /// Se puso alguna vez en este reproductor: antes de abrir se quita.
+  bool _retimeEver = false;
+  bool _retimeTold = false;
+  bool _retimePaused = false;
+  double _retimeFps = 0;
+  int _retimeSteady = 0, _retimeSince = 0, _retimeSeconds = 0;
+  String? _retimePending;
+  Duration? _retimeAt, _retimeSplice, _retimeSpliceFrom;
+  Timer? _retimeTimer, _retimeBack;
+  final _retimeWatch = LiveRetimeWatch();
+  final _retimeBudget = LiveRetimeBudget();
+
+  Future<void> _applyRetime(String channel, double fps) async {
+    if (_retimed == channel || _retimeDropped == channel) return;
     _retimed = channel;
-    if (!was) {
-      await MpvProperties.write(_player, 'fps', fps.toStringAsFixed(3));
-      await MpvProperties.write(_player, 'correct-pts', 'no');
+    _retimeFps = fps;
+    _retimeOn = _retimeTold = _retimePaused = false;
+    _retimeSteady = _retimeSince = 0;
+    _retimePending = 'inicio';
+    _retimeAt = _retimeSplice = _retimeSpliceFrom = null;
+    _retimeWatch.reset();
+    _retimeBudget.reset();
+    _retimeTimer?.cancel();
+    _retimeTimer = Timer.periodic(
+        const Duration(seconds: 1), (_) => unawaited(_retimeTick()));
+  }
+
+  /// Antes de cada apertura: nunca se abre con la opción puesta. Si el canal
+  /// sigue siendo de esos, se vuelve a poner con la imagen ya en marcha.
+  Future<void> _retimeBeforeOpen() async {
+    if (!_retimeEver) return;
+    _retimeBack?.cancel();
+    _retimeOn = false;
+    _retimeSteady = 0;
+    _retimeAt = _retimeSplice = _retimeSpliceFrom = null;
+    if (_retimed != null) _retimePending = 'reapertura';
+    await MpvProperties.write(_player, 'correct-pts', 'yes');
+  }
+
+  /// Fuera el re-temporizado. [always]: se escribe aunque aquí no conste
+  /// puesto (al cambiar de canal no debe quedar pegado por una carrera).
+  Future<void> _clearRetime(
+      [String why = 'otro_canal', bool always = false]) async {
+    final had = _retimed != null;
+    _retimed = null;
+    _retimeOn = false;
+    _retimePending = null;
+    _retimeTimer?.cancel();
+    _retimeTimer = null;
+    _retimeBack?.cancel();
+    _retimeBack = null;
+    if (_playerDisposed || !(had || (always && _retimeEver))) return;
+    await MpvProperties.write(_player, 'correct-pts', 'yes');
+    if (had) {
+      LiveEvents.instance.note('cadencia',
+          {'remedio': LiveCadenceRemedy.none.label, 'motivo': why});
+    }
+  }
+
+  /// Una vez por segundo con un canal re-temporizado: lo pone cuando la imagen
+  /// lleva dos segundos en marcha, y decide cuándo volver a anclar.
+  Future<void> _retimeTick() async {
+    final channel = _retimed;
+    if (channel == null || _playerDisposed) return;
+    bool gone() => _retimed != channel || _playerDisposed;
+    _retimeSeconds++;
+    if (PlayerLinks.recallKey(contentItem) != channel) return _clearRetime();
+    final plane = _plane;
+    // Remontando la salida: se espera.
+    if (plane == null) {
+      _retimeSteady = 0;
+      return;
+    }
+    // Otro decodificador (software, o lo cambió el usuario): fuera.
+    final onPath = liveCadencePath == LiveCadencePath.copy
+        ? plane.forInterlaced
+        : plane.engine == PlaneEngine.direct;
+    if (!onPath) return _clearRetime('salida');
+    if (!_player.state.playing || _player.state.buffering) {
+      _retimeSteady = 0;
+      _retimeAt = null;
+      _retimePaused = true;
+      return;
+    }
+    final pos = _player.state.position;
+    final last = _retimeAt;
+    _retimeAt = pos;
+    _retimeSteady++;
+    if (!_retimeOn) {
+      if (_retimeSteady >= 2) await _retimeSet(channel);
+      return;
+    }
+    _retimeSince++;
+    Future<String> read(String name) => MpvProperties.read(_player, name)
+        .timeout(const Duration(seconds: 1), onTimeout: () => '');
+    final avsync = double.tryParse(await read('avsync'));
+    final drops = int.tryParse(await read('decoder-frame-drop-count'));
+    if (gone() || !_retimeOn) return;
+    final splice = _retimeSplice, from = _retimeSpliceFrom;
+    final jumped =
+        last != null && ((pos - last).inMilliseconds - 1000).abs() > 1500;
+    String? why;
+    if (_retimePaused) {
+      why = 'reanuda';
+    } else if (jumped) {
+      why = 'salto';
+    } else if (splice != null &&
+        (pos >= splice ||
+            (from != null && pos < from - const Duration(seconds: 5)))) {
+      why = 'empalme';
+    } else if (_retimeWatch.dropped(drops)) {
+      why = 'descartes';
+    } else if (_retimeWatch.add(avsync)) {
+      why = 'desfase';
+    } else if (_retimeSince >= liveRetimePeriod) {
+      why = 'periodo';
+    }
+    _retimePaused = false;
+    if (why == null) return;
+    if (why == 'empalme' || jumped) _retimeSplice = _retimeSpliceFrom = null;
+    if (!_retimeBudget.allow(_retimeSeconds)) {
+      _retimeDropped = channel;
+      return _clearRetime('reanclajes');
+    }
+    // Conmutar: unas imágenes con su marca real, y otra vez a repartir.
+    _retimeOn = false;
+    _retimePending = why;
+    await MpvProperties.write(_player, 'correct-pts', 'yes');
+    if (gone()) return;
+    _retimeBack?.cancel();
+    _retimeBack = Timer(const Duration(milliseconds: 200), () {
+      if (!gone() && _player.state.playing) unawaited(_retimeSet(channel));
+    });
+  }
+
+  /// Pone la opción y dice, después, cómo quedó.
+  Future<void> _retimeSet(String channel) async {
+    if (_retimed != channel || _playerDisposed || _retimeOn) return;
+    final why = _retimePending ?? 'inicio';
+    _retimeOn = _retimeEver = true;
+    _retimePending = null;
+    _retimeSince = 0;
+    _retimePaused = false;
+    _retimeWatch.reset();
+    await MpvProperties.write(_player, 'correct-pts', 'no');
+    final now = await MpvProperties.read(_player, 'correct-pts')
+        .timeout(const Duration(seconds: 1), onTimeout: () => '');
+    if (_playerDisposed) return;
+    // Se cambió de canal mientras tanto: que no quede puesta.
+    if (_retimed != channel) {
+      if (!_retimeOn) await MpvProperties.write(_player, 'correct-pts', 'yes');
+      return;
+    }
+    if (!_retimeTold) {
+      _retimeTold = true;
       LiveEvents.instance.note('cadencia', {
         'remedio': LiveCadenceRemedy.retime.label,
         'camino': liveCadencePath.label,
-        'fps': fps.toStringAsFixed(2),
-      });
-      _retimeWatch.reset();
-      _retimeTimer?.cancel();
-      _retimeTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
-        if (_retimed == null || _playerDisposed || !_player.state.playing) {
-          return _retimeWatch.reset();
-        }
-        final avsync = double.tryParse(await MpvProperties.read(
-                _player, 'avsync')
-            .timeout(const Duration(seconds: 1), onTimeout: () => ''));
-        final drops = int.tryParse(await MpvProperties.read(
-                _player, 'decoder-frame-drop-count')
-            .timeout(const Duration(seconds: 1), onTimeout: () => ''));
-        if (_retimed == null || _playerDisposed) return;
-        if (_retimeWatch.dropped(drops)) {
-          _retimeWatch.reset();
-          await _reanchor('descartes');
-        } else if (_retimeWatch.add(avsync)) {
-          await _reanchor('desfase');
-        }
+        'fps': _retimeFps.toStringAsFixed(2),
       });
     }
-    await _reanchor(was ? 'reapertura' : 'inicio');
-  }
-
-  /// Fuera el re-temporizado: el canal que viene (u otra cadencia) va con las
-  /// marcas de siempre.
-  Future<void> _clearRetime() async {
-    if (_retimed == null) return;
-    _retimed = null;
-    _retimeTimer?.cancel();
-    _retimeTimer = null;
-    for (final t in _retimeAnchors) {
-      t.cancel();
-    }
-    _retimeAnchors.clear();
-    if (_playerDisposed) return;
-    await MpvProperties.write(_player, 'correct-pts', 'yes');
-    await MpvProperties.write(_player, 'fps', '0');
-    LiveEvents.instance.note('cadencia',
-        {'remedio': LiveCadenceRemedy.none.label, 'motivo': 'otro_canal'});
-  }
-
-  /// Vuelve a anclar el reparto de imágenes al audio: un salto al mismo sitio
-  /// hace que mpv reinicie el decodificador en la imagen clave anterior y
-  /// cuente desde ella (una fracción de segundo de imagen quieta).
-  Future<void> _reanchor(String why) async {
-    if (_retimed == null || _playerDisposed) return;
-    final platform = _player.platform;
-    if (platform is! NativePlayer || platform.disposed) return;
-    LiveEvents.instance.note('cadencia', {'reancla': why});
-    try {
-      await platform.command(['seek', '0', 'relative+exact']);
-    } catch (_) {
-      // Sin sitio al que saltar (acaba de abrir): el ancla es la de apertura.
+    final result = now == 'no' ? 'ok' : (now.isEmpty ? 'sin_lectura' : 'fallo');
+    LiveEvents.instance.note('cadencia', {'reancla': why, 'resultado': result});
+    if (result == 'fallo') {
+      _retimeDropped = channel;
+      await _clearRetime('sin_efecto');
     }
   }
 
   /// El relevo ha empalmado o ha pasado una discontinuidad: las imágenes que
   /// falten descolocarían el reparto. Se vuelve a anclar cuando ese punto
-  /// llega a la pantalla (lo que haya guardado por delante).
-  Future<void> _reanchorAfterSplice() async {
+  /// llega a la pantalla: por posición, así que la pausa y el retroceso lo
+  /// retrasan lo que toque.
+  Future<void> _retimeSpliced() async {
     final channel = _retimed;
     if (channel == null || _playerDisposed) return;
     final ahead = double.tryParse(await MpvProperties.read(
@@ -4154,12 +4260,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
             .timeout(const Duration(seconds: 1), onTimeout: () => '')) ??
         0;
     if (_retimed != channel || _playerDisposed) return;
-    late final Timer timer;
-    timer = Timer(Duration(milliseconds: (ahead * 1000).round() + 500), () {
-      _retimeAnchors.remove(timer);
-      if (_retimed == channel) unawaited(_reanchor('empalme'));
-    });
-    _retimeAnchors.add(timer);
+    final pos = _player.state.position;
+    _retimeSpliceFrom = pos;
+    _retimeSplice =
+        pos + Duration(milliseconds: (ahead * 1000).round() + 500);
   }
 
   /// Canal que va a [liveCadenceSlowRate] por su cadencia
@@ -5282,7 +5386,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
               _cadenceSlow = null;
               if (_player.state.rate != 1) await _player.setRate(1);
             }
-            await _clearRetime();
+            _retimeDropped = null;
+            await _clearRetime('otro_canal', true);
             await _silenceLive(false);
             if (_planeFailed) {
               await _reopenCurrent();
@@ -5686,7 +5791,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
           }
           LiveEvents.instance.note('relevo $event', data);
           if (event == 'empalme' || event == 'discontinuidad') {
-            unawaited(_reanchorAfterSplice());
+            unawaited(_retimeSpliced());
+          }
+          // Ya no es un flujo continuo: la regla no lo cubre.
+          if (event == 'directo' && _retimed != null) {
+            unawaited(_clearRetime('no_ts'));
           }
           // No es un flujo continuo: el relevo no puede decir cómo es. Si se
           // abrió por copia porque se recordaba entrelazado, ya no vale.
