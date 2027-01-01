@@ -4,6 +4,7 @@ import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/playback/live_start.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/playback/vod_cache.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/repositories/prefs/respuesta_prefs.dart';
@@ -5493,19 +5494,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
             limit: seconds,
           );
         } else {
-          set('cache', 'yes');
-          // Root cause of the stutter on TV boxes: media_kit defaults to
-          // caching to DISK; on slow eMMC/flash that causes periodic I/O
-          // stalls. Cache in RAM instead.
-          set('cache-on-disk', 'no');
-          // 64 MiB deja holgura para VOD 4K de bitrate alto (10 s a ~50 Mbps
-          // ≈ 62 MB); lo que gobierna el consumo y la ráfaga inicial es
-          // readahead-secs: mpv solo llena esos segundos.
-          set('demuxer-max-bytes', '64MiB');
-          set('demuxer-max-back-bytes', '16MiB');
-          set('demuxer-readahead-secs', '10');
-          // Don't freeze on brief network hiccups.
-          set('cache-pause', 'no');
+          // Cine y series: lo decide [VodCache] (20 s por delante; ver ahí por
+          // qué `demuxer-readahead-secs` no limitaba nada).
+          int? qaSeconds;
+          var hold = false;
+          if (kRensiQa) {
+            qaSeconds = await qaVodCacheSecs.read();
+            hold = await qaVodHold.read() == 1;
+          }
+          VodCache.options(qaSeconds: qaSeconds, hold: hold).forEach(set);
+          debugPrint(VodCache.logLine(qaSeconds: qaSeconds, hold: hold));
         }
         // AUTO-RECONEXIÓN de red (ffmpeg): si el stream HTTP se corta un instante
         // (señal débil), reconecta solo en vez de quedarse entrecortado o parar

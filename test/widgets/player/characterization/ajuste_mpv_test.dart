@@ -83,11 +83,12 @@ void main() {
   };
   const mib = 1024 * 1024;
 
-  testWidgets('película: 64 + 16 MiB y 10 s de lectura anticipada', (t) async {
+  testWidgets('película: 64 + 16 MiB de tope y 20 s por delante (cache-secs)', (t) async {
     final esperado = {
       ...comunes,
       'demuxer-max-bytes': '${64 * mib}',
       'demuxer-max-back-bytes': '${16 * mib}',
+      'cache-secs': '20.000000',
       'demuxer-readahead-secs': '10.000000',
       'cache-pause': 'no',
     };
