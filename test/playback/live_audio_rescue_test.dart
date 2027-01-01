@@ -166,4 +166,26 @@ void main() {
       expect(rescue.armed, isFalse);
     });
   });
+
+  test('dos elecciones solapadas no dejan un temporizador huérfano', () {
+    fakeAsync((async) {
+      runs = false;
+      // La lectura tarda: la segunda llamada llega con la primera a medias.
+      final slow = LiveAudioRescue(
+          read: () async {
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+            return now;
+          },
+          reopen: () => reopened++);
+      slow.arm();
+      async.elapse(const Duration(milliseconds: 100));
+      slow.arm();
+      async.elapse(const Duration(seconds: 1));
+      expect(async.periodicTimerCount, 1);
+      slow.cancel();
+      expect(async.periodicTimerCount, 0);
+      tick(async, 30);
+      expect(reopened, 0);
+    });
+  });
 }

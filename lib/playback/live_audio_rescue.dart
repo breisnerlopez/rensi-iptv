@@ -44,14 +44,17 @@ class LiveAudioRescue {
 
   Timer? _timer;
   bool _busy = false;
+  int _turn = 0;
 
   bool get armed => _timer != null;
 
   /// Empieza a mirar; si ya miraba, de nuevo desde cero.
   Future<void> arm() async {
     cancel();
+    final turn = _turn;
     var last = await read();
-    if (last == null) return;
+    // Otra elección (u otro cierre) mientras se leía: manda esa.
+    if (last == null || turn != _turn) return;
     var left = beats;
     _timer = Timer.periodic(every, (t) async {
       if (_busy) return;
@@ -92,6 +95,7 @@ class LiveAudioRescue {
   }
 
   void cancel() {
+    _turn++;
     _timer?.cancel();
     _timer = null;
   }

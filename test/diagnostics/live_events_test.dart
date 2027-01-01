@@ -183,4 +183,18 @@ void main() {
       async.flushMicrotasks();
     });
   });
+
+  test('al zapear, el cierre tardío del canal anterior no apaga el nuevo', () {
+    final next = LiveMonitor(Player(platformPlayer: FakePlayer()),
+        every: const Duration(days: 1), fast: false);
+    addTearDown(next.dispose);
+    log.clear();
+    monitor.dispose(); // el de antes, después de abrirse el nuevo
+    expect(log.active, isTrue);
+    log.note('descartes', {'vo': '+1'});
+    expect(events(), ['canal anterior cerrado', 'descartes vo=+1']);
+    next.dispose();
+    expect(log.active, isFalse);
+    expect(events().last, 'canal cerrado');
+  });
 }

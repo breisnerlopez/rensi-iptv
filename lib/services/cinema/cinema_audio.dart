@@ -35,17 +35,20 @@ class CinemaAudio {
 
   bool get _live => reopenLive != null;
 
-  /// Lecturas (una cada 2 s) en las que un silencio se achaca al cambio de pista
-  /// que acaba de hacer el usuario, no al equipo: mpv calla hasta un minuto si
-  /// la pista se cambió en caliente (grabando no se puede reabrir).
-  static const _userGrace = 45;
-  int _grace = 0;
+  /// Cuánto se achaca un silencio al cambio de pista EN CALIENTE que acaba de
+  /// hacer el usuario, y no al equipo: mpv calla lo que tenía adelantado (hasta
+  /// un minuto) porque de la pista que no estaba puesta no guardó nada.
+  static const userGrace = Duration(seconds: 90);
+  Timer? _graceTimer;
 
-  /// El usuario acaba de elegir pista en un canal. Si luego «no suena», no es
-  /// el equipo: ni se pasa a estéreo ni se apunta como fallido.
-  void userChangedTrack() {
-    if (!_live) return;
-    _grace = _userGrace;
+  /// El usuario acaba de cambiar de pista en un canal SIN reabrirlo (grabando
+  /// no se puede). Si «no suena» dentro de [userGrace], no es el equipo: ni se
+  /// pasa a estéreo ni se apunta como fallido. Con el canal reabierto, o al
+  /// volver de «Sin audio», no se llama: ahí un silencio sí es un fallo.
+  void userSwitchedTrackHot() {
+    if (!_live || _disposed) return;
+    _graceTimer?.cancel();
+    _graceTimer = Timer(userGrace, () => _graceTimer = null);
     _startWatch();
   }
 
@@ -227,12 +230,9 @@ class CinemaAudio {
             currentAo: ao,
             audioTrack: track == 'no' && _wantsSound ? 'auto' : track,
             audioPts: double.tryParse(pts));
-        if (_grace > 0) {
-          _grace--;
-          if (silent) {
-            debugPrint('RENSI_CINE sonido calla motivo=cambio_de_pista');
-            watch = AudioWatch();
-          }
+        if (silent && _graceTimer != null) {
+          debugPrint('RENSI_CINE sonido calla motivo=cambio_de_pista');
+          watch = AudioWatch();
           return;
         }
         if (silent) {
@@ -348,6 +348,7 @@ class CinemaAudio {
     _disposed = true;
     _watchTimer?.cancel();
     _filterTimer?.cancel();
+    _graceTimer?.cancel();
     for (final s in _subs) {
       unawaited(s.cancel());
     }

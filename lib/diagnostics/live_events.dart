@@ -28,6 +28,10 @@ class LiveEvents {
   /// Solo se apunta con un canal abierto ([LiveMonitor]).
   bool active = false;
 
+  /// El canal abierto ahora. Al zapear, el anterior puede cerrarse después de
+  /// crearse el nuevo: su cierre no debe apagar el registro del nuevo.
+  Object? owner;
+
   @visibleForTesting
   DateTime Function() clock = DateTime.now;
 
@@ -127,8 +131,10 @@ class LiveEvents {
 class LiveMonitor {
   LiveMonitor(this.player,
       {this.every = const Duration(seconds: 2), this.fast = true}) {
-    _log.active = true;
-    _log.note('canal abierto');
+    _log
+      ..owner = this
+      ..active = true
+      ..note('canal abierto');
     _subs = [
       // mpv avisa así cada vez que el decodificador cambia de formato.
       player.stream.videoParams.listen((p) {
@@ -313,12 +319,17 @@ class LiveMonitor {
     _disposed = true;
     _timer?.cancel();
     _fast?.cancel();
-    _log.onNote = null;
+    final mine = identical(_log.owner, this);
+    if (mine) _log.onNote = null;
     for (final s in _subs) {
       unawaited(s.cancel());
     }
-    _log.note('canal cerrado');
-    _log.active = false;
+    _log.note(mine ? 'canal cerrado' : 'canal anterior cerrado');
+    if (mine) {
+      _log
+        ..active = false
+        ..owner = null;
+    }
     _log.save();
   }
 }
