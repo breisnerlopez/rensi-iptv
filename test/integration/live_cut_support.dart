@@ -225,6 +225,12 @@ class Proveedor extends DirectoDePrueba {
   Proveedor(super.tester,
       {this.corte = 8, this.rafaga = 10, this.ritmo, this.calla = 0});
 
+  /// Entrega a ráfagas: [pulso] s mandando y [pulso] s callado, sin cerrar.
+  int pulso = 0;
+
+  /// Al reconectar, lo que tarda el primer byte tras las cabeceras.
+  int primerByte = 0;
+
   /// El canal se ha muerto: las conexiones abiertas dejan de mandar y las
   /// nuevas contestan 200 y nada más.
   bool muerto = false;
@@ -291,7 +297,9 @@ class Proveedor extends DirectoDePrueba {
     var enviado = byte(_reloj.elapsedMilliseconds);
     try {
       while ((abierta.elapsed.inSeconds < corte || muerto) && !fuera && !_fin) {
-        if (muerto) {
+        if (muerto ||
+            (pulso > 0 && (abierta.elapsed.inSeconds ~/ pulso).isOdd) ||
+            (!primera && abierta.elapsed.inSeconds < primerByte)) {
           await Zone.root.run(
               () => Future<void>.delayed(const Duration(milliseconds: 50)));
           continue;

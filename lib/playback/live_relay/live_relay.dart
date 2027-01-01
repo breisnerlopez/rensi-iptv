@@ -28,6 +28,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// como lo notaba y manda el reintento de siempre.
 ///
 /// Corre en su propio aislado: nada de esto pasa por el hilo de la pantalla.
+/// ¿Hay que decir «Reintentando…»? Lo que era, tras el evento [event] del
+/// relevo: `espera` lo enciende (lleva rato sin nada que entregar) y lo apaga
+/// que vuelva a haber imagen o que se abra otro. Que el flujo se acabe (`fin`)
+/// no: ahí sigue reintentando el reproductor, y el aviso no debe parpadear.
+bool relayWaits(String event, bool was) => switch (event) {
+      'espera' => true,
+      'empalme' ||
+      'discontinuidad' ||
+      'activo' ||
+      'directo' ||
+      'vuelve' =>
+        false,
+      _ => was,
+    };
+
 abstract final class LiveRelay {
   /// Clave del ajuste oculto (y de la orden QA `qa_pref`): `false` lo apaga.
   static const preference = 'live_relay';
@@ -48,7 +63,15 @@ abstract final class LiveRelay {
   /// Con el canal en marcha, lo más que se aguanta una conexión abierta por la
   /// que no llega ni un byte antes de darla por cortada: se cierra, se abre
   /// otra y se empalma. Un canal de verdad entrega sin parar.
-  static Duration silence = const Duration(seconds: 2);
+  static Duration silence = const Duration(milliseconds: silenceDefault);
+
+  /// De fábrica. Hay proveedores que entregan a ráfagas con pausas de más de
+  /// 2 s que son normales; los parones de verdad duran mucho más.
+  static const silenceDefault = 5000;
+
+  /// Clave (orden QA `qa_pref`) para probar otro umbral sin recompilar, en
+  /// milisegundos. Se lee al abrir cada canal.
+  static const silencePreference = 'live_relay_silence_ms';
 
   /// `relevo corte`, `relevo empalme …`, `relevo discontinuidad`, `relevo fin`.
   static void Function(String event, Map<String, Object> data)? onEvent;
@@ -64,6 +87,10 @@ abstract final class LiveRelay {
     try {
       final prefs = await SharedPreferences.getInstance();
       _enabled = forced ?? prefs.getBool(preference) ?? true;
+      final ms = prefs.get(silencePreference);
+      if (ms is num) {
+        silence = Duration(milliseconds: ms.round().clamp(500, 60000));
+      }
     } catch (_) {
       _enabled = forced ?? true;
     }
@@ -244,7 +271,7 @@ abstract final class LiveRelay {
 /// Un canal abierto por el reproductor.
 /// Lo que se aguanta una conexión abierta por la que no llega nada (dentro
 /// del aislado; lo manda [LiveRelay.silence]).
-var _silenceMs = 2000;
+var _silenceMs = LiveRelay.silenceDefault;
 
 class _Channel {
   _Channel(this.request, this.url, this.agent, this.main, this.direct,
@@ -343,6 +370,13 @@ class _Channel {
     if (!_isTs(type, start)) {
       await input.cancel();
       _client?.close(force: true);
+      if (start.isEmpty) {
+        // 200 y nada más: ni se sabe qué es ni hay qué dar. No se manda al
+        // reproductor a probar por su cuenta (otra conexión): que reintente.
+        _note('fin', const {'motivo': 'vacio'});
+        answer.statusCode = HttpStatus.gatewayTimeout;
+        return answer.close();
+      }
       // Un 200 sin nada dentro no dice qué es: que se vuelva a mirar.
       if (start.isNotEmpty) {
         direct.add(url);
@@ -363,7 +397,7 @@ class _Channel {
     _note('activo', const {});
     _beat();
     await _send(_splicer.add(start));
-    if (!ended) await _pump(input);
+    if (!ended) await _pump(input, started: true);
     // Conexiones seguidas de las que no salió nada que entregar (una página,
     // un cierre nada más abrir): cuentan como intentos fallidos.
     var empty = 0;
@@ -403,6 +437,9 @@ class _Channel {
   /// Lo más que se espera, latiendo, a dar con el punto donde seguir.
   static const _seekPatience = Duration(seconds: 25);
 
+  /// A partir de cuánto sin entregar nada se avisa a la app (`espera`).
+  static const waitNotice = Duration(seconds: 8);
+
   Timer? _beating;
 
   /// Mientras la sesión viva no tenga nada que entregar (se repone la
@@ -416,17 +453,26 @@ class _Channel {
     if (_beating != null) return;
     final quiet = Stopwatch()..start();
     var last = _sent;
+    var waitingTold = false;
     _beating = Timer.periodic(const Duration(milliseconds: 400), (timer) {
       if (_gone) {
         timer.cancel();
         _beating = null;
         return;
       }
-      if (_sent != last) {
-        // Ha salido algo de verdad: no hace falta.
+      if (_sent != last || _writing) {
+        // Ha salido algo de verdad, o hay qué dar y es el reproductor quien
+        // no lo lee (una pausa): no hace falta, ni cuenta como silencio.
         last = _sent;
         quiet.reset();
+        if (waitingTold) _note('vuelve', const {});
+        waitingTold = false;
         return;
+      }
+      // Mucho rato sin nada que entregar: que la app lo sepa y avise.
+      if (!waitingTold && quiet.elapsed > waitNotice) {
+        waitingTold = true;
+        _note('espera', {'ms': quiet.elapsedMilliseconds});
       }
       if (quiet.elapsed > _seekPatience) {
         _note('fin',
@@ -448,40 +494,69 @@ class _Channel {
   /// La última conexión no se cerró: se quedó callada.
   bool _silent = false;
 
-  // Vigilante de silencio, con retroceso: cortar a los 2 s está bien una vez;
-  // contra un proveedor que calla a ratos sería llamarle sin parar.
-  int _silenceFactor = 1, _silenceRuns = 0, _markSent = 0;
-  int? _markClock;
+  // Vigilante de silencio. Hay proveedores que entregan a ráfagas, con pausas
+  // de varios segundos que son normales: cortar en cada una sería llamarles
+  // sin parar. Por eso el umbral APRENDE y, dentro de la sesión, no se
+  // perdona: cada corte que resultó no hacer falta (al reconectar el proveedor
+  // dio enseguida contenido nuevo) lo sube un escalón, y nunca baja de dos
+  // veces la pausa normal más larga vista.
+  int _silenceLevel = 0, _needless = 0, _longestPause = 0;
   final _silenceCuts = <int>[];
   final _alive = Stopwatch()..start();
 
-  /// Lo más que crece el umbral (2 → 4 → 8 s).
-  static const _silenceMaxFactor = 4;
+  /// Techo del umbral: el colchón de fábrica del reproductor son ~15 s.
+  static const _silenceTop = 12000;
+  static const _silenceSteps = [8000, _silenceTop];
+
+  /// Cortes por silencio que no hacían falta que se toleran en una sesión:
+  /// superados, el umbral se queda en el techo.
+  static const _needlessMax = 4;
 
   /// Cortes por silencio que se permiten en un minuto. Superado, ya no se
   /// corta por silencio: decide el camino de siempre (latido y su tope).
   static const _silenceCutsPerMinute = 6;
 
-  /// Contenido nuevo seguido que devuelve el umbral al de partida.
-  static const _freshSeconds = 10;
+  /// Con la conexión recién abierta aún no ha llegado nada: el primer tramo
+  /// puede tardar, y eso no es un silencio.
+  static const _firstChunkMs = 10000;
 
-  /// Desde el último corte por silencio ya se han entregado [_freshSeconds]
-  /// de contenido nuevo: ese proveedor vuelve a merecer el umbral corto.
-  void _forgive() {
-    if (_silenceRuns == 0 || _sent == _markSent) return;
-    final now = _splicer.clock, mark = _markClock;
-    final bool fresh;
-    if (now != null && mark != null) {
-      var diff = (now - mark) % (1 << 33);
-      if (diff > 1 << 32) diff -= 1 << 33;
-      fresh = diff >= _freshSeconds * 90000;
-    } else {
-      fresh = _sent - _markSent >= 4 << 20; // sin reloj: por tamaño
+  int get _threshold {
+    final top = _silenceMs > _silenceTop ? _silenceMs : _silenceTop;
+    if (_needless >= _needlessMax) return top;
+    var ms = _silenceMs;
+    if (_silenceLevel > 0) {
+      final step = _silenceSteps[
+          (_silenceLevel - 1).clamp(0, _silenceSteps.length - 1)];
+      if (step > ms) ms = step;
     }
-    if (fresh) {
-      _silenceFactor = 1;
-      _silenceRuns = 0;
+    if (_longestPause * 2 > ms) ms = _longestPause * 2;
+    return ms > top ? top : ms;
+  }
+
+  // Cuánto contenido se lleva entregado por delante del reloj de pared desde
+  // que empezó el canal, por el reloj del flujo: lo más que puede tener el
+  // reproductor guardado. Solo para el registro.
+  int? _clock0, _wall0;
+
+  int? get _ahead {
+    final now = _splicer.clock;
+    if (now == null) return null;
+    final c0 = _clock0, w0 = _wall0;
+    if (c0 == null || w0 == null) {
+      _clock0 = now;
+      _wall0 = _alive.elapsedMilliseconds;
+      return 0;
     }
+    var diff = (now - c0) % (1 << 33);
+    if (diff > 1 << 32) diff -= 1 << 33;
+    final ahead = diff ~/ 90 - (_alive.elapsedMilliseconds - w0);
+    // Un salto de reloj (otra emisión): se empieza a contar de nuevo.
+    if (ahead < -5000 || ahead > 120000) {
+      _clock0 = now;
+      _wall0 = _alive.elapsedMilliseconds;
+      return 0;
+    }
+    return ahead;
   }
 
   /// Ha vencido el umbral con la conexión abierta y muda. ¿Se corta?
@@ -497,42 +572,70 @@ class _Channel {
     }
     _silenceCapped = false;
     _silenceCuts.add(now);
-    _silenceRuns++;
     _note('silencio', {
       'ms': waited,
-      'umbral': _silenceMs * _silenceFactor,
-      'seguidas': _silenceRuns,
+      'umbral': _threshold,
+      'seguidas': _silenceCuts.length,
+      'colchon_ms': _ahead ?? -1,
     });
-    // La siguiente, con más paciencia, hasta que vuelva a dar contenido.
-    if (_silenceFactor < _silenceMaxFactor) _silenceFactor *= 2;
-    _markSent = _sent;
-    _markClock = _splicer.clock;
+    _judge = (_sent, now);
     return true;
   }
 
   bool _silenceCapped = false;
 
-  Future<void> _pump(StreamIterator<List<int>> input) async {
+  /// Tras un corte por silencio: lo entregado entonces y cuándo fue.
+  (int, int)? _judge;
+
+  /// ¿Hacía falta el último corte por silencio? Si al reconectar el proveedor
+  /// da enseguida contenido nuevo, estaba sano: era una pausa de las suyas.
+  void _learn() {
+    final judge = _judge;
+    if (judge == null || _sent == judge.$1) return;
+    _judge = null;
+    if (_alive.elapsedMilliseconds - judge.$2 > 3000) return;
+    _needless++;
+    if (_silenceLevel < _silenceSteps.length) _silenceLevel++;
+    _note('umbral', {'ms': _threshold, 'innecesarios': _needless});
+  }
+
+  Future<void> _pump(StreamIterator<List<int>> input,
+      {bool started = false}) async {
     try {
+      // El vigilante no se arma hasta que llega el primer tramo.
+      var armed = started;
       while (!_gone) {
         final next = input.moveNext();
+        final wait = _alive.elapsedMilliseconds;
+        var threshold = _threshold;
+        if (!armed && threshold < _firstChunkMs) threshold = _firstChunkMs;
         bool more;
         try {
-          more = await next
-              .timeout(Duration(milliseconds: _silenceMs * _silenceFactor));
+          more = await next.timeout(Duration(milliseconds: threshold));
         } on TimeoutException {
           // Abierta y muda: se da por cortada. Fuera, y a por otra.
-          if (_onSilence(_silenceMs * _silenceFactor)) {
+          if (_onSilence(threshold)) {
             _silent = true;
             break;
           }
           more = await next; // sin cortes que gastar: decide el latido
         }
         if (!more) break;
+        // Las pausas del proveedor que no llegan a corte, para conocerlas.
+        final paused = _alive.elapsedMilliseconds - wait;
+        if (armed && paused >= 1000) {
+          if (paused > _longestPause) _longestPause = paused;
+          _note('pausa', {
+            'ms': paused,
+            'umbral': _threshold,
+            'colchon_ms': _ahead ?? -1,
+          });
+        }
+        armed = true;
         final chunk = input.current;
         await _send(_splicer
             .add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk)));
-        _forgive();
+        _learn();
       }
     } catch (_) {
     } finally {
