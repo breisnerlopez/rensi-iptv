@@ -252,18 +252,22 @@ void main() {
       expect(ids(), {'a1', 'c1'});
     });
 
-    test('un suelto que ya sale por una carpeta elegida no se cuenta aparte',
-        () async {
+    test('un suelto que también sale por una carpeta elegida entra una vez, y '
+        'sigue ahí al quitar esa carpeta', () async {
       await consent(pick: true, picks: ['a1', 'suelto']);
       await lib.load();
       await lib.setFolders(const [DriveFolderRef.picked]);
       await consent();
       await lib.adoptPickedFolders();
       await lib.chooseFolders(const [DriveFolderRef('accion', 'Acción')]);
-      expect(lib.looseFiles.single.id, 'suelto');
       expect(ids(), {'a1', 'c1', 'suelto'});
-      // El de la carpeta conserva su carpeta.
+      expect(lib.videos, hasLength(3));
+      // Gana el de la carpeta, que sabe su carpeta y sus subtítulos.
       expect(lib.byId('a1')!.subtitles.single.id, 'a1s');
+      expect(lib.byId('a1')!.folder, 'Acción');
+
+      await lib.chooseFolders(const [DriveFolderRef('vacia', 'Vacía')]);
+      expect(ids(), {'a1', 'suelto'});
     });
 
     test('los enlaces compartidos no se pierden al elegir carpetas', () async {

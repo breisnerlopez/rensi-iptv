@@ -698,8 +698,7 @@ class DriveLibrary extends ChangeNotifier {
           if (stale()) return;
         }
       }
-      // Un suelto que ya sale por una carpeta elegida, o que ya no existe, no
-      // hace falta recordarlo.
+      // Un suelto que ya no existe no hace falta recordarlo.
       if (_folders.any((f) => f.file && dropFiles.contains(f.id))) {
         await _saveFolders([
           for (final f in _folders)
@@ -866,7 +865,7 @@ class DriveLibrary extends ChangeNotifier {
       _notify();
     }
 
-    // Los sueltos: uno a uno, y solo los que no salieron ya por una carpeta.
+    // Los sueltos: uno a uno, salvo los que ya salieron por una carpeta.
     final loose = [
       for (final f in roots)
         if (f.file) f.id,
@@ -878,10 +877,9 @@ class DriveLibrary extends ChangeNotifier {
         await Future.wait([
           for (final id in loose.skip(i).take(8))
             () async {
-              if (out.containsKey(id)) {
-                dropFiles.add(id);
-                return;
-              }
+              // Ya salió por una carpeta: se sigue recordando, por si luego
+              // se quita esa carpeta.
+              if (out.containsKey(id)) return;
               try {
                 final f = await client.get(id);
                 if (f.trashed || !f.isVideo) {

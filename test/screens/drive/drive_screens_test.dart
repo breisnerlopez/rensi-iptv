@@ -854,11 +854,17 @@ void main() {
       await tap('f:drive-carpetas:guardar');
       await tap('f:drive:carpetas');
       expect(marked('root'), isTrue);
-      expect(service.library.folders.map((f) => f.id), ['pelis', 'root']);
+      expect(service.library.folders.where((f) => !f.file).map((f) => f.id),
+          ['pelis', 'root']);
       expect(service.library.pickedFolders, isEmpty);
-      // El suelto está en «Mi unidad»: ya no hace falta su fila aparte.
-      expect(find.byKey(const ValueKey('f:drive-explorar:sueltos')), findsNothing);
-      expect(find.text('Usar las elegidas (2)'), findsOneWidget);
+      expect(service.library.videos, hasLength(3));
+      // Los sueltos se siguen recordando: quitar «Mi unidad» no los borra.
+      expect(marked('sueltos'), isTrue);
+      expect(find.text('Usar las elegidas (3)'), findsOneWidget);
+      await tap('f:drive-explorar:root');
+      await tap('f:drive-carpetas:guardar');
+      expect({for (final v in service.library.videos) v.id},
+          {'suelto', 'a1', 'p1'});
       await finish(tester);
     });
 
