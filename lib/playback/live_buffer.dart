@@ -217,6 +217,14 @@ class LiveBufferController {
   /// se queda a 0,96× persiguiendo algo que no llega.
   static const giveUpAfter = Duration(minutes: 4);
 
+  /// Tope al tiempo TOTAL más despacio en un canal: si tras tanto rato a
+  /// 0,96× (sumando todas las veces) el colchón no ha ganado [netGain] s netos
+  /// —un colchón que nunca pasa de 2 s, o un canal que pierde en cada corte lo
+  /// que gana—, se fija en lo alcanzado y ya no se vuelve a ir despacio hasta
+  /// cambiar de canal.
+  static const netWindow = Duration(minutes: 10);
+  static const netGain = 5.0;
+
   /// Parte del tope de memoria que se da por aprovechable al calcular cuántos
   /// segundos caben.
   static const fitShare = 0.85;
@@ -242,6 +250,9 @@ class LiveBufferController {
   final List<double> _recent = [];
   int _gainTicks = 0;
   double _gainFrom = 0, _gainMid = 0;
+  int _slowTicks = 0;
+  double? _slowFrom;
+  bool _spent = false;
   String _why = '';
 
   void update(LiveBufferSample s) {
@@ -299,8 +310,9 @@ class LiveBufferController {
     // Un objetivo rebajado (tope de bytes, servidor que no da más) era de
     // aquel canal: el siguiente empieza con el elegido.
     _goal = target.toDouble();
-    _gainTicks = 0;
-    _announced = _settled = false;
+    _gainTicks = _slowTicks = 0;
+    _slowFrom = null;
+    _announced = _settled = _spent = false;
     // Cada canal empieza a 1,00×: aún no se sabe por dónde sale su sonido
     // (podría ser passthrough) ni cuánto colchón trae.
     if (rate != 1) {
@@ -338,10 +350,25 @@ class LiveBufferController {
         s.forwardBytes != null && s.forwardBytes! >= maxBytes * 0.9;
     if (rate < 1) {
       _gainTicks++;
-      if (s.buffer >= _goal) return _set(1, s, 'objetivo');
+      if (s.buffer >= _goal) {
+        // Llegar es avanzar: la cuenta del tope total empieza de nuevo.
+        _slowTicks = 0;
+        _slowFrom = null;
+        return _set(1, s, 'objetivo');
+      }
       if (capped) {
         _settle(s);
         return _set(1, s, 'tope_bytes');
+      }
+      _slowFrom ??= s.buffer;
+      if (every * ++_slowTicks >= netWindow) {
+        if (s.buffer < _slowFrom! + netGain) {
+          _spent = true;
+          _settle(s);
+          return _set(1, s, 'sin_progreso');
+        }
+        _slowTicks = 0;
+        _slowFrom = s.buffer;
       }
       final half = giveUpAfter.inSeconds ~/ every.inSeconds ~/ 2;
       if (_gainTicks == half) _gainMid = s.buffer;
@@ -359,7 +386,7 @@ class LiveBufferController {
       }
       return;
     }
-    if (capped || !s.audioKnown) return;
+    if (capped || !s.audioKnown || _spent) return;
     _under = s.buffer < _goal - hysteresis ? _under + 1 : 0;
     // Tres muestras seguidas: la caché baila un segundo arriba y abajo.
     if (_under >= 3 || (s.buffer < low && s.buffer < _goal)) {

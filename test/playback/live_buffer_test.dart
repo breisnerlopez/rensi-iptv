@@ -191,6 +191,57 @@ void main() {
     expect(canal.c.rate, 1);
   });
 
+  test('colchón que nunca pasa de 2 s: a los 10 min a 0,96× se deja, y no se '
+      'vuelve a ir despacio hasta cambiar de canal', () {
+    final canal = _Canal(objetivo: 60, bufer: 1)..entrega = 0.96;
+    canal.pasa(4);
+    expect(canal.c.rate, 0.96);
+    final tardo = canal.pasa(900, hasta: () => canal.c.rate == 1);
+    expect(tardo, inInclusiveRange(590, 604));
+    expect(_con('ritmo').last, startsWith('ritmo 1.00 motivo=sin_progreso'));
+    final antes = _con('ritmo').length;
+    canal.pasa(1800);
+    expect(_con('ritmo').length, antes, reason: 'ni una vez más a 0,96×');
+    // Otro canal: se rearma.
+    canal
+      ..posicion = 9000
+      ..bufer = 14
+      ..entrega = 1
+      ..pasa(10);
+    expect(canal.c.rate, 0.96);
+    expect(canal.c.effective, 60);
+  });
+
+  test('canal que pierde en cada corte lo que gana: como mucho 10 min en total '
+      'a 0,96×', () {
+    final canal = _Canal(objetivo: 60, bufer: 14);
+    var lento = 0;
+    for (var m = 0; m < 40; m++) {
+      for (var t = 0; t < 180; t += 2) {
+        canal.pasa(2);
+        if (canal.c.rate < 1) lento += 2;
+      }
+      // Un corte de 7 s: lo ganado en tres minutos.
+      canal.bufer = canal.bufer < 7 ? 0 : canal.bufer - 7;
+    }
+    expect(lento, inInclusiveRange(590, 604));
+    expect(canal.c.rate, 1);
+    expect(_con('ritmo 1.00').last, contains('motivo=sin_progreso'));
+  });
+
+  test('tope total: ganar de 14 a 60 s, perderlo en un corte y rehacerlo no '
+      'lo dispara', () {
+    final canal = _Canal(objetivo: 60, bufer: 14);
+    canal.pasa(1500, hasta: () => canal.bufer >= 60);
+    canal.pasa(10);
+    expect(canal.c.rate, 1);
+    canal.bufer = 20;
+    canal.pasa(1500, hasta: () => canal.bufer >= 60);
+    expect(canal.bufer, closeTo(60, 0.3));
+    expect(_con('sin_progreso'), isEmpty);
+    expect(_con('ritmo').where((l) => l.contains('sin_')), isEmpty);
+  });
+
   test('cuatro minutos más despacio sin subir: el objetivo se fija en lo '
       'alcanzado y se vuelve a 1×', () {
     final canal = _Canal(objetivo: 30, bufer: 14)..entrega = 0.96;

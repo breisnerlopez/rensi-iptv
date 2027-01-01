@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 
 const gb = 1024 * 1024 * 1024;
@@ -106,6 +107,7 @@ void main() {
     punchWorks = true;
     free = 50 * gb;
     LiveShiftSession.directoryOverride = () async => dir;
+    liveShiftLimit.value = null;
   });
   tearDown(() {
     LiveShiftSession.directoryOverride = null;
@@ -138,16 +140,172 @@ void main() {
     }
   }
 
-  test('sin sitio no se abre, y lo dice', () async {
-    final s = await LiveShiftSession.open(
+  test('sin sitio: se abre en memoria (lo último), lo dice y no deja nada en disco',
+      () async {
+    final s = (await LiveShiftSession.open(
       engine: engine,
       minutes: 30,
       freeSpace: (_) async => gb + 20 * mb,
       onNotice: notices.add,
-    );
-    expect(s, isNull);
+    ))!;
+    expect(s.inMemory, isTrue);
+    expect(s.directory, isNull);
     expect(notices, [LiveShiftNotice.noSpace]);
-    expect(engine.log, isEmpty); // el motor, intacto
+    expect(liveShiftLimit.value, LiveShiftLimit.noSpace);
+    expect(engine.log, isEmpty); // el motor, intacto hasta abrir el canal
+    await s.applyOptions();
+    // Nada a disco, y la caché de siempre: solo se puede saltar dentro de
+    // lo que el motor ya guardaba de lo visto.
+    expect(engine.props['cache-on-disk'], 'no');
+    expect(engine.props['demuxer-max-bytes'], '134217728');
+    expect(engine.props['demuxer-max-back-bytes'], '33554432');
+    expect(engine.log, ['demuxer-seekable-cache=yes']);
+    expect(dir.listSync(), isEmpty);
+    await s.dispose();
+  });
+
+  test('en memoria: se retrocede lo que el motor tiene, con tope de 90 s, y '
+      'no aguanta una pausa', () async {
+    final s = LiveShiftSession.memory(
+        engine: engine, minutes: 15, clock: () => now, onNotice: notices.add);
+    await s.applyOptions();
+    engine.end = 3;
+    for (var i = 0; i < 40; i++) {
+      engine.advance(1);
+      now = now.add(const Duration(seconds: 1));
+      await s.tick();
+    }
+    var v = s.state.value!;
+    expect(v.inMemory, isTrue);
+    expect(v.canPause, isFalse);
+    expect(v.atLive, isTrue);
+    expect(v.available.inSeconds, inInclusiveRange(34, 40));
+    await s.seekBehind(const Duration(seconds: 20));
+    expect(engine.log.last, startsWith('seek '));
+    expect(s.state.value!.behind, const Duration(seconds: 20));
+    expect(s.state.value!.inMemory, isTrue);
+    // Mucho rato: el tope es 90 s aunque el motor diga tener más.
+    for (var i = 0; i < 200; i++) {
+      engine.advance(1);
+      now = now.add(const Duration(seconds: 1));
+      await s.tick();
+    }
+    v = s.state.value!;
+    expect(v.available, liveShiftMemoryWindow);
+    expect(v.window, liveShiftMemoryWindow);
+    expect(dir.listSync(), isEmpty);
+    expect(notices, isEmpty);
+    await s.dispose();
+  });
+
+  test('con colchón de 30 s, en memoria se guarda algo de lo visto y se '
+      'sigue recibiendo al ir por detrás', () async {
+    LiveBuffer.cacheOptions(seconds: 30);
+    addTearDown(() => LiveBuffer.cacheOptions(seconds: 15));
+    final s = LiveShiftSession.memory(engine: engine, minutes: 15);
+    await s.applyOptions();
+    expect(engine.props['demuxer-max-back-bytes'], '16MiB');
+    expect(engine.props['cache-secs'], '${30 + 5 + 90}');
+    expect(engine.props['cache-on-disk'], 'no');
+    await s.dispose();
+  });
+
+  test('el almacenamiento no sabe devolver trozos: en memoria desde el '
+      'principio, sin aviso y sin reabrir nunca', () async {
+    final s = (await LiveShiftSession.open(
+      engine: engine,
+      minutes: 15,
+      freeSpace: (_) async => 20 * gb,
+      canPunch: (_) async => false,
+      onNotice: notices.add,
+    ))!;
+    expect(s.inMemory, isTrue);
+    expect(notices, isEmpty);
+    expect(liveShiftLimit.value, LiveShiftLimit.noPunch);
+    expect(dir.listSync(), isEmpty);
+    await s.dispose();
+  });
+
+  test('tope adaptado: nunca más de una cuarta parte de lo libre', () async {
+    final s = (await LiveShiftSession.open(
+        engine: engine, minutes: 60, freeSpace: (_) async => 4 * gb))!;
+    expect(s.inMemory, isFalse);
+    expect(s.trimmer.budgetBytes, gb);
+    expect(liveShiftLimit.value, isNull);
+    await s.dispose();
+  });
+
+  // El peor caso del ajuste encendido para todos: llenar el almacenamiento.
+  // Un «disco» de mentira: lo libre baja con lo que haya en la carpeta.
+  int used() => dir
+      .listSync(recursive: true)
+      .whereType<File>()
+      .fold(0, (a, f) => a + f.lengthSync());
+
+  test('varios cierres a la fuerza seguidos: los restos no se acumulan ni '
+      'descuentan sitio', () async {
+    const disk = 3 * gb;
+    Future<int?> room(String _) async => disk - used();
+    for (var kill = 0; kill < 5; kill++) {
+      final s = (await LiveShiftSession.open(
+          engine: FakeEngine(), minutes: 60, freeSpace: room))!;
+      expect(s.inMemory, isFalse, reason: 'cierre $kill');
+      // Lo libre se mide con los restos ya barridos: siempre el mismo tope.
+      expect(s.trimmer.budgetBytes, disk ~/ 4);
+      expect(dir.listSync().length, 1);
+      // mpv llevaba escrito esto cuando mataron la app: nadie lo borra.
+      final f = File('${s.directory!.path}/mpv-cache-$kill.dat')
+          .openSync(mode: FileMode.write);
+      f.truncateSync(600 * mb);
+      f.closeSync();
+      LiveShiftSession.debugForgetLive(); // proceso nuevo
+    }
+    expect(used(), 600 * mb);
+    // Al arrancar, con el ajuste encendido o apagado, se barre.
+    await LiveShiftSession.startUp(minutes: 0, freeSpace: room);
+    expect(dir.listSync(), isEmpty);
+  });
+
+  test('arranque con restos que llenan el aparato: se barren ANTES de medir',
+      () async {
+    const disk = 2 * gb;
+    final old = Directory('${dir.path}/s999_0')..createSync();
+    final f = File('${old.path}/mpv-cache-viejo.dat')
+        .openSync(mode: FileMode.write);
+    f.truncateSync(1500 * mb);
+    f.closeSync();
+    liveShiftLimit.value = LiveShiftLimit.noSpace;
+    await LiveShiftSession.startUp(
+        minutes: 15, freeSpace: (_) async => disk - used());
+    expect(dir.listSync(), isEmpty);
+    expect(liveShiftLimit.value, isNull);
+    // Y si de verdad no cabe, queda dicho para Ajustes sin abrir un canal.
+    await LiveShiftSession.startUp(minutes: 15, freeSpace: (_) async => gb);
+    expect(liveShiftLimit.value, LiveShiftLimit.noSpace);
+  });
+
+  test('cambio de nivel con un canal abierto: el abierto sigue con su tope y '
+      'el nuevo cuenta lo que ya ocupa el otro', () async {
+    const disk = 6 * gb;
+    Future<int?> room(String _) async => disk - used();
+    final old = (await LiveShiftSession.open(
+        engine: FakeEngine(), minutes: 60, freeSpace: room))!;
+    expect(old.trimmer.budgetBytes, disk ~/ 4);
+    final f = File('${old.directory!.path}/mpv-cache-a.dat')
+        .openSync(mode: FileMode.write);
+    f.truncateSync(old.trimmer.budgetBytes);
+    f.closeSync();
+    // Se baja a 15 min y se abre otro reproductor sin cerrar el primero.
+    final next = (await LiveShiftSession.open(
+        engine: FakeEngine(), minutes: 15, freeSpace: room))!;
+    expect(next.trimmer.budgetBytes, (disk - disk ~/ 4) ~/ 4);
+    // Entre los dos, lejos del último GB.
+    expect(old.trimmer.budgetBytes + next.trimmer.budgetBytes,
+        lessThan(disk - gb));
+    await old.dispose();
+    expect(dir.listSync().map((e) => e.path), [next.directory!.path]);
+    await next.dispose();
+    expect(dir.listSync(), isEmpty);
   });
 
   test('abrir barre lo que dejó un cierre brusco; cerrar quita lo suyo',
@@ -156,7 +314,7 @@ void main() {
     Directory('${dir.path}/s1_9').createSync();
     final s = await LiveShiftSession.open(
         engine: engine, minutes: 15, freeSpace: (_) async => 20 * gb);
-    expect(dir.listSync().map((f) => f.path), [s!.directory.path]);
+    expect(dir.listSync().map((f) => f.path), [s!.directory!.path]);
     await s.dispose();
     expect(dir.listSync(), isEmpty);
   });
@@ -165,13 +323,13 @@ void main() {
       () async {
     final a = (await LiveShiftSession.open(
         engine: engine, minutes: 15, freeSpace: (_) async => 20 * gb))!;
-    File('${a.directory.path}/mpv-cache-a.dat').writeAsBytesSync([1, 2, 3]);
+    File('${a.directory!.path}/mpv-cache-a.dat').writeAsBytesSync([1, 2, 3]);
     final b = (await LiveShiftSession.open(
         engine: FakeEngine(), minutes: 15, freeSpace: (_) async => 20 * gb))!;
-    expect(b.directory.path, isNot(a.directory.path));
-    expect(File('${a.directory.path}/mpv-cache-a.dat').existsSync(), isTrue);
+    expect(b.directory!.path, isNot(a.directory!.path));
+    expect(File('${a.directory!.path}/mpv-cache-a.dat').existsSync(), isTrue);
     await b.dispose();
-    expect(File('${a.directory.path}/mpv-cache-a.dat').existsSync(), isTrue);
+    expect(File('${a.directory!.path}/mpv-cache-a.dat').existsSync(), isTrue);
     await a.dispose();
     expect(dir.listSync(), isEmpty);
   });
@@ -331,16 +489,26 @@ void main() {
     free = 200 * mb; // otra cosa llenó la memoria
     await live(s, 20);
     expect(s.exhausted, isTrue);
-    expect(s.state.value, isNull);
+    // Lo guardado en disco ya no se enseña: como mucho, lo de memoria.
+    expect(s.state.value?.inMemory ?? true, isTrue);
     expect(notices, [LiveShiftNotice.noSpace]);
     expect(engine.reopened, 1);
     expect(atReopen, 'no');
     // Lo del directo sin retroceso (LiveBuffer), con el tope del plano.
     expect(engine.props['demuxer-max-bytes'], '96MiB');
     expect(engine.props['demuxer-max-back-bytes'], '32MiB');
+    expect(liveShiftLimit.value, LiveShiftLimit.noSpace);
     // Sigue vigilando: el archivo que quedara se borra.
     await live(s, 5);
     expect(file.existsSync(), isFalse);
+    expect(engine.reopened, 1);
+    // Y el canal sigue con lo que el motor tiene en memoria.
+    engine.end += 3;
+    await live(s, 30);
+    final v = s.state.value!;
+    expect(v.inMemory, isTrue);
+    expect(v.available.inSeconds, inInclusiveRange(20, 40));
+    expect(engine.props['demuxer-seekable-cache'], 'yes');
     expect(engine.reopened, 1);
     await s.dispose();
   });

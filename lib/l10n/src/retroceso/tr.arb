@@ -1,8 +1,8 @@
 {
   "ret_setting": "Canlı yayında geri sarma",
-  "ret_setting_help": "Kanalın son bölümünü saklar; duraklatabilir, geri ve ileri sarabilirsiniz. Kanal değişince veya çıkınca silinir. 1 GB boş bırakır: sığmazsa daha az saklar veya kapanır.",
+  "ret_setting_help": "Kanalın son bölümünü saklar; duraklatabilir, geri ve ileri sarabilirsiniz. Kanal değişince veya çıkınca silinir. 1 GB boş bırakır: sığmazsa daha az saklar.",
   "ret_off": "Kapalı",
-  "ret_option": "{minutes} dk · en çok ~{gb} GB",
+  "ret_option": "{minutes} dk · ≤{gb} GB",
   "ret_already_live": "Zaten canlı yayındasınız",
   "ret_nothing_yet": "Henüz kaydedilen bir şey yok",
   "ret_chip_pause": "Duraklat",
@@ -10,7 +10,7 @@
   "ret_chip_resume_do": "Devam et",
   "ret_hint_keys": "◀ ▶ ile kaydedilende gezinin",
   "ret_hint_resume": "Buradan devam etmek için OK",
-  "ret_no_space": "Canlı geri sarma için yer yok: kanal onsuz oynatılıyor.",
+  "ret_no_space": "Depolama az: canlı yayında yalnızca son dakikayı geri sarabilirsin.",
   "ret_pause_limit": "Duraklatma sırasında kayıt doldu: devam edince önce kaydedileni, sonra canlı yayını izlersiniz.",
   "ret_restarted": "Yer kalmadığı için geri sarma yeniden başladı: canlı yayına dönüldü.",
   "ret_rec_saved": "Kayıt saklandı. Ayarlar › Oynatma › Kayıtlar bölümünde.",
@@ -30,5 +30,8 @@
   "ret_deleted": "Kayıt silindi",
   "ret_rec": "REC",
   "ret_group": "Canlı",
-  "ret_rec_missing": "Dosya artık yok: sürücü çıkarılmış olabilir."
+  "ret_rec_missing": "Dosya artık yok: sürücü çıkarılmış olabilir.",
+  "ret_limit_space": "Bu cihazda şu anda az yer var: yalnızca son dakikayı geri sarabilirsin. Daha fazlasını tutmak için yer aç.",
+  "ret_limit_storage": "Bu cihazın depolaması daha fazlasını tutamıyor: yalnızca son dakikayı geri sarabilirsin.",
+  "ret_hint_first": "OK listeyi (Kanallar) ve Son kanal'ı açar. GERİ canlı yayına döner."
 }

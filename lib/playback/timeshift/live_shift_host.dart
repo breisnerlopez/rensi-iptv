@@ -15,7 +15,11 @@ class LiveShiftHost {
     required this.isLive,
     required this.onReopen,
     this.onNotice,
+    this.withRemote = true,
   });
+
+  /// El reproductor de TV (con mando). Ver [liveShiftMinutes].
+  final bool withRemote;
 
   final Player player;
   final bool isLive;
@@ -30,8 +34,13 @@ class LiveShiftHost {
   LiveShiftSession? _session;
   bool _disposed = false;
 
-  /// El ajuste está encendido y cabe en este aparato.
-  bool get active => _session != null && !_session!.exhausted;
+  /// El ajuste está encendido: IZQUIERDA y DERECHA son del retroceso, quepa
+  /// mucho o poco.
+  bool get enabled => _enabled;
+  bool _enabled = false;
+
+  /// Hay un archivo con lo guardado (no solo lo que el motor tiene en memoria).
+  bool get active => _session != null && !_session!.inMemory;
 
   /// Desde dónde grabar para conservar lo ya guardado.
   double? get oldestPts => _session?.oldestPts;
@@ -44,12 +53,13 @@ class LiveShiftHost {
   Future<void> prepare() async {
     if (!isLive || _disposed || player.platform is! NativePlayer) return;
     try {
-      final minutes = await liveShiftMinutes();
+      final minutes = await liveShiftMinutes(withRemote: withRemote);
       if (minutes <= 0 || _disposed) return;
+      _enabled = true;
       final session = await LiveShiftSession.open(
         engine: MpvLiveShiftEngine(player, onReopen: onReopen),
         minutes: minutes,
-        onNotice: onNotice,
+        onNotice: _notice,
       );
       if (session == null) return;
       if (_disposed) return unawaited(session.dispose());
@@ -59,6 +69,21 @@ class LiveShiftHost {
     } catch (_) {
       // Sin retroceso el canal se ve igual.
     }
+  }
+
+  /// Viene encendido para todos: que no quepa se dice una vez por sesión de
+  /// la app, no en cada canal (el motivo queda en Ajustes).
+  static bool _toldNoSpace = false;
+
+  @visibleForTesting
+  static void debugResetNotices() => _toldNoSpace = false;
+
+  void _notice(LiveShiftNotice notice) {
+    if (notice == LiveShiftNotice.noSpace) {
+      if (_toldNoSpace) return;
+      _toldNoSpace = true;
+    }
+    onNotice?.call(notice);
   }
 
   void _forward() {

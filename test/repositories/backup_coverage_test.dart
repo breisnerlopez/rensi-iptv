@@ -480,6 +480,8 @@ const _files = {
   'lib/database/connection/file_copy_native.dart':
       'copia de la base antes de actualizar',
   'lib/services/download_service.dart': 'vídeos descargados en este aparato',
+  'lib/playback/timeshift/live_shift_session.dart':
+      'prueba de si el almacenamiento devuelve trozos de un archivo (se borra)',
   'lib/services/downloads/direct_download_engine.dart':
       'vídeos descargados en este aparato',
   'lib/services/downloads/download_storage.dart':
