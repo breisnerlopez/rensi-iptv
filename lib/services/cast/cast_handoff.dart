@@ -196,7 +196,18 @@ class HandoffReply {
   /// Solo en [HandoffCode.playing].
   final HandoffRef? ref;
   final int posMs;
-  const HandoffReply(this.code, {this.ref, this.posMs = 0});
+
+  /// Solo en [HandoffCode.playing]: [opening] mientras abre, [nowPlaying]
+  /// desde la primera imagen o sonido de verdad. Vacío si quien contesta es
+  /// anterior a este campo.
+  final String state;
+  static const opening = 'opening';
+  static const nowPlaying = 'playing';
+
+  /// Ya se ve (o no se sabe, y se da por bueno como antes).
+  bool get reallyPlaying => code == HandoffCode.playing && state != opening;
+
+  const HandoffReply(this.code, {this.ref, this.posMs = 0, this.state = ''});
 
   bool get ok => !HandoffCode.isFailure(code);
 
@@ -204,6 +215,7 @@ class HandoffReply {
         'code': code,
         if (ref != null) 'ref': ref!.toJson(),
         if (posMs > 0) 'pos': posMs,
+        if (state.isNotEmpty) 'st': state,
       };
 
   /// De la respuesta de una orden (`{ok, e?, r?}`).
@@ -225,6 +237,9 @@ class HandoffReply {
       code.isEmpty ? HandoffCode.rejected : code,
       ref: ref,
       posMs: wireInt(j['pos']).clamp(0, 1 << 40),
+      state: wireString(j['st']) == opening
+          ? opening
+          : (wireString(j['st']) == nowPlaying ? nowPlaying : ''),
     );
   }
 }

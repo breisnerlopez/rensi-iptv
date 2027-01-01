@@ -182,6 +182,35 @@ void main() {
       expect(back.posMs, 42000);
     });
 
+    test('player.now dice si ya se ve o aún abre; quien no lo dice (versión '
+        'anterior) cuenta como que ya se ve', () async {
+      for (final (state, really) in [
+        (HandoffReply.opening, false),
+        (HandoffReply.nowPlaying, true),
+        ('', true),
+        ('inventado', true),
+      ]) {
+        final json = HandoffReply(HandoffCode.playing,
+                ref: HandoffRef.fromJson(_ref()), state: state)
+            .toJson();
+        final back = HandoffReply.fromJson(json);
+        expect(back.reallyPlaying, really, reason: state);
+        if (state == 'inventado') expect(back.state, '');
+      }
+      expect(const HandoffReply(HandoffCode.nothing).reallyPlaying, isFalse);
+    });
+
+    test('un área se apunta entera y se puede volver a apuntar', () {
+      final area = CommandArea(const ['zona.hola'], () => [
+            AppCommand(
+                name: 'zona.hola',
+                roles: CommandRoles.devices,
+                run: (_, __) => const CommandResult.ok())
+          ]);
+      commands..install(area)..install(area);
+      expect(commands.namesFor(CommandRole.device), contains('zona.hola'));
+    });
+
     test('player.release dice a quién pasa', () async {
       final r = await commands.dispatch(
           _as(CommandRole.device, name: 'Dormitorio'), HandoffCommands.release);

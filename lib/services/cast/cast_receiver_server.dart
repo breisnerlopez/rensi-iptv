@@ -379,6 +379,11 @@ class CastReceiverServer {
   /// Órdenes de aparatos emparejados. Sin nadie escuchando se contesta `off`.
   Stream<CastCallEvent> get onCall => _callController.stream;
 
+  final _goneController = StreamController<WebSocket>.broadcast();
+
+  /// Un socket emparejado se cerró (para soltar lo que colgaba de él).
+  Stream<WebSocket> get onPeerGone => _goneController.stream;
+
   /// Órdenes que un aparato puede pedir por segundo (ráfaga) y por minuto.
   final int maxCallsPerSecond;
   final int maxCallsPerMinute;
@@ -581,6 +586,7 @@ class CastReceiverServer {
     _pendingController.close();
     _configController.close();
     _callController.close();
+    _goneController.close();
   }
 
   Future<void> _handleHttpRequest(HttpRequest req) async {
@@ -1058,6 +1064,9 @@ class CastReceiverServer {
   /// el cierre diferido del socket cedido (`superseded`) no debe borrar al nuevo
   /// dueño.
   void _releaseSocket(WebSocket ws) {
+    if (_peers.containsKey(ws) && !_goneController.isClosed) {
+      _goneController.add(ws);
+    }
     _peers.remove(ws);
     _sealers.remove(ws);
     _setPending(ws, false);
