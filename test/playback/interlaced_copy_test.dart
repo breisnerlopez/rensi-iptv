@@ -21,7 +21,7 @@ void main() {
     test('encendido de fábrica; recordado solo si además está en la lista',
         () async {
       SharedPreferences.setMockInitialValues({
-        'interlaced_channels': ['a']
+        'interlaced_channels': [InterlacedChannels.keyOf('a')]
       });
       Future<bool> remembered(String id,
               {String decoder = 'auto', bool isLive = true}) =>
@@ -123,15 +123,30 @@ void main() {
       expect(m.entries.first, 'c3');
     });
 
+    test('se guarda un resumen del id, nunca el id (puede ser una dirección)',
+        () {
+      const id = 'http://panel.invalid/usuario/clave/123.ts';
+      final m = InterlacedChannels()..remember(id);
+      expect(m.has(id), isTrue);
+      expect(m.entries.single, matches(RegExp(r'^[0-9a-f]{16}$')));
+      expect(InterlacedChannels.keyOf(id), m.entries.single);
+      expect(InterlacedChannels.keyOf('${id}x'), isNot(m.entries.single));
+      expect(InterlacedChannels.keyOf(''), '');
+      // Mil ids parecidos, mil resúmenes distintos.
+      expect({for (var i = 0; i < 1000; i++) InterlacedChannels.keyOf('c$i')},
+          hasLength(1000));
+    });
+
     test('apunta en las preferencias solo lo que cambia', () async {
       SharedPreferences.setMockInitialValues({});
       await InterlacedChannels.note('a', interlaced: false);
       expect(await interlacedChannels.readOrNull(), isNull);
       await InterlacedChannels.note('a', interlaced: true);
       await InterlacedChannels.note('b', interlaced: true);
-      expect(await interlacedChannels.read(), ['a', 'b']);
+      String k(String id) => InterlacedChannels.keyOf(id);
+      expect(await interlacedChannels.read(), [k('a'), k('b')]);
       await InterlacedChannels.note('a', interlaced: false);
-      expect(await interlacedChannels.read(), ['b']);
+      expect(await interlacedChannels.read(), [k('b')]);
       expect((await InterlacedChannels.load()).has('b'), isTrue);
     });
   });

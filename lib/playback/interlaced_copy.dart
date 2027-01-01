@@ -68,7 +68,9 @@ InterlacedMove interlacedMove({
 }
 
 /// Canales que se vieron entrelazados, para abrirlos ya por copia la próxima
-/// vez. Por id de canal, del más antiguo al más reciente, con tope.
+/// vez. Por id de canal, del más antiguo al más reciente, con tope. Se guarda
+/// un resumen del id ([keyOf]), no el id: en una lista M3U es la dirección del
+/// canal, con sus credenciales.
 class InterlacedChannels {
   InterlacedChannels([List<String>? stored])
       : _ids = [...?stored?.where((e) => e.isNotEmpty)] {
@@ -81,20 +83,33 @@ class InterlacedChannels {
 
   List<String> get entries => List.unmodifiable(_ids);
 
-  bool has(String channel) => _ids.contains(channel);
+  /// Resumen estable de un id de canal: dos FNV-1a de 32 bits, en hexadecimal.
+  static String keyOf(String channel) {
+    if (channel.isEmpty) return '';
+    var a = 0x811c9dc5, b = 0x01000193;
+    for (final unit in channel.codeUnits) {
+      a = ((a ^ unit) * 0x01000193) & 0xffffffff;
+      b = ((b ^ (unit + 0x9e)) * 0x01000193) & 0xffffffff;
+    }
+    String hex(int v) => v.toRadixString(16).padLeft(8, '0');
+    return '${hex(a)}${hex(b)}';
+  }
+
+  bool has(String channel) => _ids.contains(keyOf(channel));
 
   /// True si cambia algo que guardar.
   bool remember(String channel) {
-    if (channel.isEmpty) return false;
-    if (_ids.isNotEmpty && _ids.last == channel) return false;
+    final key = keyOf(channel);
+    if (key.isEmpty) return false;
+    if (_ids.isNotEmpty && _ids.last == key) return false;
     _ids
-      ..remove(channel)
-      ..add(channel);
+      ..remove(key)
+      ..add(key);
     _trim();
     return true;
   }
 
-  bool forget(String channel) => _ids.remove(channel);
+  bool forget(String channel) => _ids.remove(keyOf(channel));
 
   void _trim() {
     if (_ids.length > limit) _ids.removeRange(0, _ids.length - limit);

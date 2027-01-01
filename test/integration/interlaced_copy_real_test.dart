@@ -1,7 +1,6 @@
 // El detector de entrelazado con el relevo y el libmpv de verdad: lo que el
 // relevo dice al pasar los bytes coincide con lo que el decodificador ve
 // después, y lo dice antes de que haya imagen.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

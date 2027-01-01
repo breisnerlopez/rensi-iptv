@@ -13,6 +13,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
+import 'package:rensi_iptv/playback/interlaced_copy.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
@@ -1610,6 +1611,7 @@ void main() {
   group('TV MediaTek: canales entrelazados por copia', () {
     const mtk = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
     const si = {'alto': 1088, 'mbaff': 0, 'primero': 1};
+    String clave(ContentItem item) => InterlacedChannels.keyOf(item.id);
     setUp(LiveEvents.instance.clear);
 
     /// Lo que el relevo diría al leer el vídeo del canal [item].
@@ -1645,7 +1647,7 @@ void main() {
       expect(engine.commands.last, isNot('set deinterlace yes'));
       expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
       expect(find.byType(PlaneVideoView), findsOneWidget);
-      expect(await recordados(), [canal.id]);
+      expect(await recordados(), [clave(canal)]);
       expect(registro(), ['entrelazado modo=copia motivo=detectado']);
       // Otra conexión del relevo, o el flujo que alterna: ya no se toca.
       await campos(t, canal, true);
@@ -1663,7 +1665,7 @@ void main() {
           facts: mtk,
           item: canal,
           extra: {
-            'interlaced_channels': [canal.id]
+            'interlaced_channels': [clave(canal)]
           });
       expect(abiertos(), 1);
       expect(salida(), containsPair('salida', 'gpu'));
@@ -1677,7 +1679,7 @@ void main() {
           facts: mtk,
           item: canal,
           extra: {
-            'interlaced_channels': [canal.id]
+            'interlaced_channels': [clave(canal)]
           });
       LiveEvents.instance.clear();
       await campos(t, canal, false);
@@ -1696,7 +1698,7 @@ void main() {
           facts: mtk,
           item: canal,
           extra: {
-            'interlaced_channels': [canal.id]
+            'interlaced_channels': [clave(canal)]
           });
       expect(salida(), containsPair('salida', 'gpu'));
       LiveRelay.onEvent!('directo', const {'motivo': 'application/x-mpegurl'});
@@ -1716,14 +1718,15 @@ void main() {
         final canal = canales().first;
         await open(t, surface: '', facts: mtk, item: canal, extra: {
           ...extra,
-          'interlaced_channels': ['otro', canal.id],
+          'interlaced_channels': ['otro', clave(canal)],
         });
         final antes = Map.of(salida());
         expect(antes['salida'], extra.containsValue('software') ? 'gpu' : null);
         await campos(t, canal, true);
         expect(abiertos(), 1);
         expect(salida(), antes);
-        expect(await recordados(), ['otro', canal.id], reason: 'ni se toca');
+        expect(await recordados(), ['otro', clave(canal)],
+            reason: 'ni se toca');
         expect(registro(), isEmpty);
         await close(t);
       });
@@ -1761,7 +1764,7 @@ void main() {
           item: q.first,
           queue: q,
           extra: {
-            'interlaced_channels': [q[1].id]
+            'interlaced_channels': [clave(q[1])]
           });
       expect(salida(), isNot(contains('salida')));
       engine.ordenes.clear();
@@ -1793,7 +1796,7 @@ void main() {
     testPlane('una película no entra en esto', (t) async {
       final peli = pelicula();
       await open(t, surface: '', facts: mtk, item: peli, extra: {
-        'interlaced_channels': [peli.id]
+        'interlaced_channels': [clave(peli)]
       });
       expect(salida(), isNot(contains('salida')));
       await close(t);
