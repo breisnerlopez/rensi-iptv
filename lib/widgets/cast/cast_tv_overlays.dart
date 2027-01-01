@@ -348,8 +348,21 @@ class CastStillThereDialog {
   }
 }
 
-void showCastTvMessage(NavigatorState nav, {required bool ok}) {
+/// En la TV: cómo acabó «Enviar mi configuración a la TV».
+///
+/// [videoAdjusted]: el decodificador o la salida de vídeo elegidos en el otro
+/// aparato no valen en este y se han dejado en «Automático» (`DeviceFit`).
+void showCastTvMessage(
+  NavigatorState nav, {
+  required bool ok,
+  bool videoAdjusted = false,
+}) {
   final loc = nav.context.loc;
   ScaffoldMessenger.maybeOf(nav.context)?.showSnackBar(SnackBar(
-      content: Text(ok ? loc.cst_config_done : loc.cst_config_failed)));
+      // Con el aviso hay más que leer.
+      duration: Duration(seconds: ok && videoAdjusted ? 12 : 4),
+      content: Text([
+        ok ? loc.cst_config_done : loc.cst_config_failed,
+        if (ok && videoAdjusted) loc.bak_fit_note,
+      ].join('\n'))));
 }

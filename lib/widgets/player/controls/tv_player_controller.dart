@@ -347,7 +347,8 @@ class TvPlayerController extends ChangeNotifier {
         key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowRight;
     final binding = (_resolver ?? keyResolver)(
-        _snap.isLive ? PlayerKeyContext.live : PlayerKeyContext.vod, key);
+            _snap.isLive ? PlayerKeyContext.live : PlayerKeyContext.vod, key) ??
+        _liveSeekKey(key);
     final known = isArrow || isOkKey(key) || digit != null || binding != null ||
         key == LogicalKeyboardKey.backspace;
     // Volumen, silencio y lo que no conocemos siguen su camino.
@@ -1015,6 +1016,30 @@ class TvPlayerController extends ChangeNotifier {
     }
     // Sin nada en pantalla y en directo, el segundero no repinta.
     if (changed || _layer != TvPlayerLayer.none || live == false) _notify();
+  }
+
+  /// Rebobinar y avanzar del mando (o el botón al que el usuario le puso
+  /// «Retroceder» o «Avanzar») con el retroceso encendido y el vídeo limpio o
+  /// el banner, que es donde [_shiftKey] las atiende. Sin retroceso, o con un
+  /// panel abierto, en directo siguen sin ser de esta capa.
+  PlayerKeyBinding? _liveSeekKey(LogicalKeyboardKey key) {
+    if (shift == null && !shiftEnabled) return null;
+    if (_layer != TvPlayerLayer.none && _layer != TvPlayerLayer.banner) {
+      return null;
+    }
+    if (key == LogicalKeyboardKey.mediaRewind) {
+      return const PlayerKeyBinding(PlayerAction.seekBackLarge);
+    }
+    if (key == LogicalKeyboardKey.mediaFastForward) {
+      return const PlayerKeyBinding(PlayerAction.seekForwardLarge);
+    }
+    if (key == LogicalKeyboardKey.mediaStepBackward) {
+      return const PlayerKeyBinding(PlayerAction.seekBack);
+    }
+    if (key == LogicalKeyboardKey.mediaStepForward) {
+      return const PlayerKeyBinding(PlayerAction.seekForward);
+    }
+    return null;
   }
 
   /// IZQUIERDA y DERECHA (y las teclas de rebobinar y avanzar), con el vídeo

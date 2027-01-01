@@ -9,13 +9,9 @@ const castingPrefs = PrefsFragment(
     PrefKey<bool>('cast_volume_keys', defaultValue: true),
     PrefKey<bool>('cast_auto_next', defaultValue: true),
     // Esta TV recibe lo que envían los teléfonos.
-    PrefKey<bool>(
-      'cast_receive',
-      defaultValue: true,
-      scope: PrefScope.backupPerModel,
-    ),
-    // Lo elige el usuario, así que viaja; pero solo vuelve al mismo modelo:
-    // dos aparatos con el mismo nombre no se distinguirían en la red.
+    PrefKey<bool>('cast_receive', defaultValue: true),
+    // Es el nombre de ESTE aparato: solo vuelve al mismo modelo. Dos aparatos
+    // con el mismo nombre no se distinguirían en la red.
     PrefKey<String>(
       'cast_tv_name',
       defaultValue: '',
