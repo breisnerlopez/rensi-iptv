@@ -65,6 +65,9 @@ class DirectoDePrueba {
   ContentItem contenido(String base) => liveItem('$base/c.ts', 'Canal');
   int? get empiezaEn => null;
 
+  /// El tema de la app, si lo que se abre pinta algo que lo necesita.
+  ThemeData? get tema => null;
+
   /// La lista en la que va el canal.
   List<ContentItem> cola(ContentItem item, String base) => [item];
 
@@ -105,6 +108,7 @@ class DirectoDePrueba {
     final base = 'http://127.0.0.1:${_server.port}';
     final item = contenido(base);
     await tester.pumpWidget(MaterialApp(
+      theme: tema,
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
