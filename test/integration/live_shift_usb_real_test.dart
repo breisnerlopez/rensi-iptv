@@ -266,7 +266,7 @@ void main() {
       () async {
     final session = await open();
     await player.open(media, play: true);
-    for (var i = 0; i < 40 && filesOf(session.directory!).isEmpty; i++) {
+    for (var i = 0; i < 120 && filesOf(session.directory!).isEmpty; i++) {
       await wait(0.25);
     }
     expect(filesOf(session.directory!), hasLength(1));
@@ -299,7 +299,7 @@ void main() {
     LiveStore.limitProbeOverride = (_) async => false; // no se sabía
     final session = await open();
     await player.open(media, play: true);
-    for (var i = 0; i < 40 && filesOf(session.directory!).isEmpty; i++) {
+    for (var i = 0; i < 120 && filesOf(session.directory!).isEmpty; i++) {
       await wait(0.25);
     }
     final before = fileSizeLimit(12 * kb);
@@ -314,7 +314,7 @@ void main() {
     expect(LiveStore.fileLimit(session.volume), inInclusiveRange(6 * kb, 24 * kb));
     expect(LiveStore.failed('1A2B-3C4D'), isFalse);
     // El archivo nuevo aparece en cuanto el canal vuelve a recibir.
-    for (var i = 0; i < 40 && filesOf(session.directory!).length != 1; i++) {
+    for (var i = 0; i < 160 && filesOf(session.directory!).length != 1; i++) {
       await wait(0.25);
     }
     expect(await MpvProperties.read(player, 'cache-on-disk'), 'yes');

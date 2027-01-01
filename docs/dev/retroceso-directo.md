@@ -23,7 +23,15 @@ Como ahora lo tiene todo el mundo sin haberlo pedido:
   disco, no reabre el canal y no gasta más memoria que antes con el colchón de 15 s (con 30 o 60 s, que no
   guardaban nada de lo visto, 16 MiB). En ese modo la pausa es la de siempre (al seguir, vuelve al directo):
   `LiveShift.canPause` es falso y la ficha «Pausa» no sale.
-- **Sin aviso en cada canal.** Que no cabe se dice una vez por sesión de la app (`LiveShiftHost._toldNoSpace`) y el
+- **El aviso se ve.** Lo que se sabe antes de abrir el canal (no cabe, el USB es lento) se guarda hasta que el
+  canal tiene imagen (`LiveShiftHost._ready`; a los 10 s si no llega a tenerla) y en la TV sale por el aviso del
+  propio reproductor (`TvToastKind.notice`: hasta tres líneas, 8 s). Antes se daba al preparar el canal, con el
+  canal aún cargando, y por un `SnackBar` de 4 s de la página de debajo: en la TV de 65 no se vio y el retroceso
+  quedaba en un minuto sin explicación. (Causa probable, no confirmada en la TV: en el banco de pruebas ese
+  `SnackBar` sí se ve.)
+  Tests: `test/integration/player_live_shift_notice_e2e_test.dart` y `live_shift_notice_real_test.dart`.
+- **Sin aviso en cada canal.** Que no cabe se dice una vez; si vuelve a caber en disco y se acaba otra vez, se dice
+  otra vez. La guarda es `LiveShiftHost._toldNoSpace` y el
   motivo queda en el texto del ajuste (`liveShiftLimit`: poco espacio, o el almacenamiento no devuelve trozos), que
   se calcula también al arrancar (`LiveShiftSession.startUp`).
 - **`fallocate(PUNCH_HOLE)` se prueba al abrir** con un archivo de 64 KB: si el almacenamiento no sabe, se guarda
