@@ -434,6 +434,7 @@ class _Channel {
     // Callado no escribe: solo así se entera de que el reproductor se fue.
     down.listen((_) {}, onDone: _leave, onError: (_) => _leave());
     _note('activo', const {});
+    _beat();
     await _send(_splicer.add(start));
     if (!ended) await _pump(input);
     // Conexiones seguidas de las que no salió nada que entregar (una página,
@@ -441,7 +442,6 @@ class _Channel {
     var empty = 0;
     while (!_gone) {
       _splicer.cut();
-      _beat();
       final next = await _again(empty);
       if (next == null) break;
       final before = _sent;
@@ -492,30 +492,45 @@ class _Channel {
   /// A partir de cuánto sin entregar nada se avisa a la app (`espera`).
   static const waitNotice = Duration(seconds: 8);
 
+  /// Lo más que se aguanta una conexión abierta por la que no llega nada
+  /// antes de cambiarla por otra.
+  static const _stall = Duration(seconds: 10);
+
   Timer? _beating;
 
-  /// Mientras se repone la conexión y se descarta lo ya entregado, al
-  /// reproductor no le llega nada; a los 5 s de silencio daría la conexión por
-  /// muerta y, al acabarse lo descargado, el canal por terminado. Un paquete de
-  /// relleno cada poco le dice que esto sigue vivo. Con tope: si no se da con el
-  /// punto, se acaba el flujo y manda el reintento de siempre.
+  /// Mientras la sesión viva no tenga nada que entregar (se repone la
+  /// conexión, se descarta lo ya entregado, o el proveedor calla un rato tras
+  /// su ráfaga), al reproductor no le llega nada; a los 5 s de silencio daría
+  /// la conexión por muerta y, al acabarse lo descargado, el canal por
+  /// terminado. Un paquete de relleno cada poco le dice que esto sigue vivo.
+  /// Con tope: si en [_seekPatience] no hay nada que darle, se acaba el flujo y
+  /// manda el reintento de siempre.
   void _beat() {
     if (_beating != null) return;
-    final since = Stopwatch()..start();
+    final quiet = Stopwatch()..start();
+    var last = _sent;
     var waitingTold = false;
     _beating = Timer.periodic(const Duration(milliseconds: 400), (timer) {
-      if (_gone || !_splicer.seeking) {
+      if (_gone) {
         timer.cancel();
         _beating = null;
         return;
       }
-      // Mucho rato sin nada que entregar: que la app lo sepa y avise.
-      if (!waitingTold && since.elapsed > waitNotice) {
-        waitingTold = true;
-        _note('espera', {'ms': since.elapsedMilliseconds});
+      if (_sent != last) {
+        // Ha salido algo de verdad: no hace falta.
+        last = _sent;
+        quiet.reset();
+        waitingTold = false;
+        return;
       }
-      if (since.elapsed > _seekPatience) {
-        _note('fin', const {'motivo': 'sin_empalme'});
+      // Mucho rato sin nada que entregar: que la app lo sepa y avise.
+      if (!waitingTold && quiet.elapsed > waitNotice) {
+        waitingTold = true;
+        _note('espera', {'ms': quiet.elapsedMilliseconds});
+      }
+      if (quiet.elapsed > _seekPatience) {
+        _note('fin',
+            {'motivo': _splicer.seeking ? 'sin_empalme' : 'sin_datos'});
         return _leave();
       }
       final down = _down;
@@ -532,7 +547,8 @@ class _Channel {
 
   Future<void> _pump(StreamIterator<List<int>> input) async {
     try {
-      while (!_gone && await input.moveNext()) {
+      // Abierta y muda demasiado rato: fuera, y a por otra.
+      while (!_gone && await input.moveNext().timeout(_stall)) {
         final chunk = input.current;
         await _send(_splicer
             .add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk)));

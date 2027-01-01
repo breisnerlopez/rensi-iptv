@@ -31,7 +31,7 @@ class SeCorta extends DirectoDePrueba {
   final _clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
   final _reloj = Stopwatch();
   int _enviado = 0;
-  int aLaVez = 0, maxALaVez = 0;
+  int aLaVez = 0, maxALaVez = 0, silencios = 0;
   bool _fin = false;
 
   Future<void> para() async {
@@ -222,7 +222,12 @@ void pruebaHls(String nombre,
 /// [rafaga] s de contenido ya emitido (el reproductor va eso por detrás del
 /// directo) y sigue a tiempo real; y cierra cada [corte] s.
 class Proveedor extends DirectoDePrueba {
-  Proveedor(super.tester, {this.corte = 8, this.rafaga = 10, this.ritmo});
+  Proveedor(super.tester,
+      {this.corte = 8, this.rafaga = 10, this.ritmo, this.calla = 0});
+
+  /// Al reconectar, tras mandar la ráfaga se queda [calla] s sin mandar nada
+  /// (con la conexión abierta) antes de seguir.
+  final int calla;
 
   /// La ráfaga no llega de golpe sino a [ritmo] veces el tiempo real (una red
   /// lenta): mientras llega lo ya visto, al reproductor no le entra nada.
@@ -231,7 +236,7 @@ class Proveedor extends DirectoDePrueba {
   final int corte, rafaga;
   final _clip = File('test/fixtures/directo_dos_pistas.ts').readAsBytesSync();
   final _reloj = Stopwatch();
-  int aLaVez = 0, maxALaVez = 0;
+  int aLaVez = 0, maxALaVez = 0, silencios = 0;
   bool _fin = false;
 
   Future<void> para() async {
@@ -258,6 +263,7 @@ class Proveedor extends DirectoDePrueba {
     final s = await r.response.detachSocket();
     var fuera = false;
     s.listen((_) {}, onDone: () => fuera = true, onError: (_) => fuera = true);
+    var callado = false;
     final abierta = Stopwatch()..start();
     // Empieza en lo que se emitía hace [rafaga] s.
     var enviado = byte(_reloj.elapsedMilliseconds);
@@ -272,6 +278,12 @@ class Proveedor extends DirectoDePrueba {
           s.add(Uint8List.sublistView(_clip, enviado, hasta));
           enviado = hasta;
           await s.flush();
+        }
+        if (calla > 0 && !callado && peticiones > 1) {
+          callado = true;
+          silencios++;
+          await Zone.root
+              .run(() => Future<void>.delayed(Duration(seconds: calla)));
         }
         await Zone.root.run(
             () => Future<void>.delayed(const Duration(milliseconds: 100)));
