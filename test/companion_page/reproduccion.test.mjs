@@ -345,3 +345,75 @@ test('una dirección de lista avisa de que viaja sin cifrar', async () => {
   assert.equal(p.$('escribir-aviso').visible, true);
   assert.equal(p.$('texto').getAttribute('inputmode'), 'url');
 });
+
+test('Pasar a la otra TV: elegir destino, «Pasando a…» y «Ya está en…»', async () => {
+  const tv = crearTv({ video: pelicula(), otras: [{ id: 'a1b2c3d4e5f60718', name: 'Dormitorio' }, { id: 'ffffffffffffffff', name: 'Cocina' }] });
+  const p = await conectada(tv);
+  await p.pulsar('Abrir los controles de «Alien»');
+  await p.pulsar('Pasar a la otra TV');
+  await p.avanzar(50);
+  assert.match(p.texto(), /¿A qué TV lo pasas\?/);
+  assert.deepEqual(nombres(p).filter((n) => n.startsWith('Pasar a')), ['Pasar a Dormitorio', 'Pasar a Cocina']);
+  // La otra TV tarda en abrirlo; esta sigue contestando a lo demás.
+  const ejecutar = tv.ejecutar;
+  tv.ejecutar = (o, a, papel, s) => (o !== 'handoff.send' ? ejecutar(o, a, papel, s)
+    : new Promise((hecho) => p.reloj.poner(() => hecho(ejecutar(o, a, papel, s)), 15000)));
+  await p.pulsar('Pasar a Dormitorio');
+  await p.avanzar(12000);
+  assert.match(p.texto(), /Pasando a Dormitorio…/);
+  assert.equal(p.fase(), 'lista', 'esperar a la otra TV no es una caída');
+  await p.avanzar(4000);
+  assert.deepEqual(tv.pasados, ['a1b2c3d4e5f60718']);
+  assert.match(p.texto(), /Ya está en Dormitorio/);
+  await p.avanzar(3000);
+  assert.equal(p.$('ahora').hidden, true, 'aquí ya no se ve');
+});
+
+test('Pasar a la otra TV: sin otra TV, errores con el nombre del destino, y apagado', async () => {
+  const tv = crearTv({ video: pelicula() });
+  const p = await conectada(tv);
+  await p.pulsar('Abrir los controles de «Alien»');
+  await p.pulsar('Pasar a la otra TV');
+  await p.avanzar(50);
+  assert.match(p.texto(), /No hay otra TV encendida con Rensi en la misma wifi\./);
+  await p.pulsar('Cerrar');
+
+  tv.otras = [{ id: 'a1b2c3d4e5f60718', name: 'Dormitorio' }];
+  const frases = {
+    no_source: /Dormitorio no tiene esta lista\./, parental: /Dormitorio pide el PIN: escríbelo allí\./,
+    unreachable: /Dormitorio no responde\./, failed: /Dormitorio no pudo abrirlo\./,
+    cannot_move: /Con esta lista no se puede pasar a otra TV/, busy: /Espera un momento/,
+  };
+  for (const [codigo, frase] of Object.entries(frases)) {
+    tv.alPasar = codigo;
+    await p.pulsar('Pasar a la otra TV');
+    await p.avanzar(50);
+    await p.pulsar('Pasar a Dormitorio');
+    await p.avanzar(50);
+    assert.match(p.texto(), frase, codigo);
+    assert.ok(tv.video, 'aquí se sigue viendo');
+    assert.ok(nombres(p).includes('Pasar a Dormitorio'), 'se puede reintentar');
+    await p.pulsar('Cerrar');
+  }
+
+  tv.relevo = false;
+  await p.pulsar('Pasar a la otra TV');
+  await p.avanzar(50);
+  assert.match(p.texto(), /En la TV está apagado «Enviar y traer entre aparatos»/);
+  await p.pulsar('Cerrar');
+  assert.ok(!nombres(p).includes('Pasar a la otra TV'), 'apagado: el botón se esconde');
+});
+
+test('Pasar a la otra TV: sin las órdenes (TV anterior) o de visita no hay botón', async () => {
+  const vieja = crearTv({ video: pelicula() });
+  delete vieja.ordenes['handoff.send'];
+  delete vieja.ordenes['handoff.targets'];
+  const p = await conectada(vieja);
+  await p.pulsar('Abrir los controles de «Alien»');
+  assert.ok(!nombres(p).includes('Pasar a la otra TV'));
+
+  const tv = crearTv({ video: pelicula(), otras: [{ id: 'a1b2c3d4e5f60718', name: 'Dormitorio' }] });
+  const q = await conectada(tv, 'guest');
+  await q.pulsar('Abrir los controles de «Alien»');
+  assert.ok(!nombres(q).includes('Pasar a la otra TV'));
+});

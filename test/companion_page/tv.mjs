@@ -20,6 +20,7 @@ export const PAPELES = {
   'player.stop': MIEMBROS, 'player.tracks': MIEMBROS, 'player.audio': MIEMBROS,
   'player.subtitle': MIEMBROS, 'player.speed': MIEMBROS,
   'events.subscribe': MIEMBROS, 'events.unsubscribe': MIEMBROS,
+  'handoff.targets': MIEMBROS, 'handoff.send': MIEMBROS,
 };
 
 const FUENTE = 'a'.repeat(32);
@@ -62,6 +63,10 @@ export function crearTv(opciones = {}) {
     teclas: [],
     abiertos: [],
     fichas: [],
+    otras: [],              // las otras TV que esta ve: [{id, name}]
+    relevo: true,           // interruptor «enviar y traer entre aparatos»
+    alPasar: null,          // código de error al pasar, o null = va
+    pasados: [],
     lenta: 0,               // ms que tarda en contestar una orden
     reloj: null,
     ...opciones,
@@ -190,6 +195,17 @@ export function crearTv(opciones = {}) {
       if (tv.bloqueada) return mal('locked');
     }
     switch (orden) {
+      case 'handoff.targets':
+        if (!tv.relevo) return mal('off');
+        return tv.otras.length ? bien({ items: tv.otras }) : mal('none');
+      case 'handoff.send':
+        if (!tv.relevo) return mal('off');
+        if (!tv.video) return mal('nothing');
+        if (!tv.otras.some((o) => o.id === a.id)) return mal('bad');
+        if (tv.alPasar) return mal(tv.alPasar);
+        tv.pasados.push(a.id);
+        tv.video = null;
+        return bien({ code: 'moved' });
       case 'events.subscribe': tv.suscritos.add(socket); return bien({ topics: a.topics });
       case 'events.unsubscribe': tv.suscritos.delete(socket); return bien();
       case 'text.state': return bien(estadoDelCampo());

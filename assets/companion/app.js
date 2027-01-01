@@ -18,6 +18,7 @@
   var LATIDO = 2500;          // lo mismo cuando la TV ya avisa de los cambios
   var RAPIDA = 2000;          // una orden normal
   var LENTA = 8000;           // abrir un título, buscar
+  var PASAR = 30000;          // pasar a la otra TV (ella tarda hasta unos 20 s)
   var PREGUNTA = 65000;       // espera al OK en la TV (ella corta a los 60 s)
   var PAUSA_AL_ESCRIBIR = 250;
   var RETENER = 1200;         // tras pulsar, lo que diga la TV puede ser de antes
@@ -51,6 +52,8 @@
   var retenidoHasta = 0;
   var arrastrando = false;
   var huellaDeAviso = '';
+  var pasando = false;        // hay un «pasar a la otra TV» en marcha
+  var pasarApagado = false;   // la TV dijo que «enviar entre aparatos» está apagado
 
   var busqueda = { turno: 0, q: '', reloj: null, grupos: [] };
   var biblioteca = { seguir: null, despues: null, fallo: null, cargada: false };
@@ -974,7 +977,8 @@
         var abierta = abierto($('video'));
         // La hoja de un vídeo que ya no está se cierra, y se dice por qué
         // (en la página: la hoja cerrada ya no se lee).
-        if (abierta) { cerrarHojas(); decir(t('err_nothing')); }
+        // (Mientras se pasa a otra TV es lo esperado: lo dirá su respuesta.)
+        if (abierta && !pasando) { cerrarHojas(); decir(t('err_nothing')); }
         pintarVideo();
       }
       return;
@@ -1040,6 +1044,10 @@
     ver($('v-audio'), miembro && enlace.puede('player.tracks'));
     ver($('v-subs'), miembro && enlace.puede('player.tracks'));
     ver($('v-velocidad'), miembro && !video.live && enlace.puede('player.speed'));
+    // Solo si la TV dijo que sabe hacerlo: sin las dos órdenes no hay botón.
+    var ordenes = enlace.estado.ordenes || [];
+    ver($('v-pasar'), miembro && !pasarApagado && ordenes.indexOf('handoff.targets') >= 0 &&
+      ordenes.indexOf('handoff.send') >= 0);
     ver($('v-detener'), miembro && (enlace.puede('player.stop') || enlace.puede('player.release')));
     var guardable = miembro && !!video.ref && video.saved != null && enlace.puede('library.save');
     ver($('v-guardar'), guardable);
@@ -1214,6 +1222,60 @@
     }, false);
   }
 
+  /** «Pasar a la otra TV»: lo hace la TV (ella ve a las otras); aquí se elige. */
+  function abrirPasar() {
+    abrirHoja(t('move_title'), function (cuerpo) {
+      var estado = crear('p', { clase: 'tenue', role: 'status', texto: t('tracks_loading') });
+      cuerpo.appendChild(estado);
+      pedir('handoff.targets', {}, LENTA, true).then(function (r) {
+        if (!estado.parentNode) return;
+        estado.textContent = '';
+        if (r.e === 'off') {
+          pasarApagado = true;
+          pintarVideo();
+          estado.textContent = t('move_off');
+          return;
+        }
+        var destinos = r.ok ? limpios(r.r.items).filter(function (d) {
+          return typeof d.id === 'string' && d.id && typeof d.name === 'string' && d.name;
+        }) : [];
+        if (r.e === 'none' || (r.ok && destinos.length === 0)) { estado.textContent = t('move_none'); return; }
+        if (!r.ok) return fallo(r);
+        destinos.forEach(function (d) {
+          var nombre = d.name.slice(0, 40);
+          cuerpo.appendChild(crear('button', {
+            type: 'button', clase: 'boton primario', texto: t('move_to', { device: nombre }),
+            pulsar: function () {
+              ocupar(cuerpo, true);
+              estado.textContent = t('moving', { device: nombre });
+              pasando = true;
+              pedir('handoff.send', { id: d.id }, PASAR, true).then(function (s) {
+                pasando = false;
+                ocupar(cuerpo, false);
+                estado.textContent = '';
+                if (s.ok) {
+                  cerrarHojas();
+                  video = null;
+                  pintarVideo();
+                  decir(t('moved', { device: nombre }));
+                  retenidoHasta = 0;
+                  return sondear();
+                }
+                if (!estado.parentNode) return;
+                var propias = {
+                  no_source: 'move_no_source', parental: 'move_parental', unreachable: 'move_unreachable',
+                  timeout: 'move_unreachable', failed: 'move_failed', cannot_move: 'move_cannot', off: 'move_off',
+                };
+                decir(propias[s.e] ? t(propias[s.e], { device: nombre }) : fraseDe(s.e), true);
+                if (s.e === 'off') { pasarApagado = true; pintarVideo(); }
+              });
+            },
+          }));
+        });
+      });
+    }, false);
+  }
+
   function guardarVideo() {
     if (!video || !video.ref) return;
     var poner = !video.saved;
@@ -1366,6 +1428,7 @@
     motivo = e.motivo;
     if (fase === FASE.lista && antes !== FASE.lista) {
       estuvoLista = true;
+      pasarApagado = false;
       tapa = null;
       pintarFase();
       alConectar();
@@ -1475,6 +1538,7 @@
     $('v-velocidad').addEventListener('click', abrirVelocidad);
     $('v-detener').addEventListener('click', confirmarDetener);
     $('v-guardar').addEventListener('click', guardarVideo);
+    $('v-pasar').addEventListener('click', abrirPasar);
     $('video-cerrar').addEventListener('click', function () { cerrarDialogo($('video')); });
     $('barra').addEventListener('input', function () { arrastrando = true; pintarTiempo(true); });
     $('barra').addEventListener('focus', function () { pintarTiempo(true); });
