@@ -478,6 +478,8 @@ const _files = {
       'escribir cada vez',
   'lib/playback/live_relay/live_relay.dart':
       'la grabación de un canal: un vídeo de este aparato, no un ajuste',
+  'lib/playback/live_relay/ts_ring.dart':
+      'lo ya visto de un canal: caché que se borra sola, no un ajuste',
   'lib/services/backup_service.dart': 'instantáneas antes de restaurar',
   'lib/services/backup/backup_local_store.dart': 'las propias copias',
   'lib/services/backup/upgrade_guard.dart': 'estado anterior a actualizar',
