@@ -1,5 +1,6 @@
 // «Enviar a…» y «Traer aquí» sobre el cliente del servicio de control: las
 // tres órdenes del relevo, con sus tipos.
+import '../commands/app_commands.dart';
 import '../commands/areas/handoff_commands.dart';
 import '../local_hub/hub_client.dart';
 import 'cast_handoff.dart';
@@ -54,7 +55,13 @@ extension HandoffCalls on HubClient {
       if (!DateTime.now().isBefore(limit)) break;
       await Future<void>.delayed(every);
     }
-    await release();
+    // Que lo suelte de verdad: si el otro frena por ir muy seguidas (`rate`),
+    // se insiste un poco; dejarlo reproduciendo son dos conexiones a la vez.
+    for (var i = 0; i < 4; i++) {
+      final released = await release();
+      if (released.code != CommandError.rate) break;
+      await Future<void>.delayed(Duration(milliseconds: 400 * (i + 1)));
+    }
     return const HandoffReply(HandoffCode.timeout);
   }
 

@@ -9,6 +9,7 @@ import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/handoff_commands.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
 import 'package:rensi_iptv/services/local_hub/hub_events.dart';
 
 class _Host implements HandoffHost {
@@ -46,6 +47,7 @@ CommandContext _as(CommandRole role, {String name = 'Salón'}) =>
     CommandContext(role: role, deviceName: name);
 
 void main() {
+  promptTests();
   late AppCommands commands;
   late _Host host;
   var on = true;
@@ -515,6 +517,42 @@ void main() {
       if (r.error == CommandError.rate) rate++;
     }
     expect(rate, 12 - (HandoffCommands.maxOpensPerMinute - 1));
+  });
+}
+
+void promptTests() {
+  group('preguntas que solo se contestan delante de la TV', () {
+    setUp(TvOnlyPrompts.reset);
+    tearDown(TvOnlyPrompts.reset);
+
+    test('mientras hay una, las órdenes que manejan la pantalla contestan '
+        '«busy»; las demás siguen', () async {
+      var keys = 0;
+      final c = AppCommands()
+        ..register(AppCommand(
+            name: 'nav.key',
+            roles: CommandRoles.members,
+            yieldsToPrompts: true,
+            run: (_, __) {
+              keys++;
+              return const CommandResult.ok();
+            }))
+        ..register(AppCommand(
+            name: 'player.now',
+            roles: CommandRoles.members,
+            run: (_, __) => const CommandResult.ok()));
+      final who = CommandContext(role: CommandRole.device);
+      expect((await c.dispatch(who, 'nav.key')).ok, isTrue);
+      final prompt = TvOnlyPrompts.enter('codigo');
+      expect((await c.dispatch(who, 'nav.key')).error, CommandError.busy);
+      expect((await c.dispatch(who, 'player.now')).ok, isTrue);
+      expect(keys, 1);
+      TvOnlyPrompts.leave(prompt);
+      expect((await c.dispatch(who, 'nav.key')).ok, isTrue);
+      // Una comprobación que revienta cuenta como «hay pregunta».
+      TvOnlyPrompts.checks.add(() => throw StateError('x'));
+      expect((await c.dispatch(who, 'nav.key')).error, CommandError.busy);
+    });
   });
 }
 
