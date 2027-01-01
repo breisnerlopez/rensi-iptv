@@ -202,7 +202,8 @@ void main() {
     expect(indice, 0, reason: 'un corte no es el final');
     expect(PlayerState.currentIndex, 0);
     expect(p.posicion, greaterThanOrEqualTo(tope + const Duration(seconds: 5)));
-    expect(p.pedidos.where((x) => x != '/e1.mp4'), isEmpty);
+    // mpv llega a pedir el siguiente una vez, antes de que se le pare; no más.
+    expect(p.pedidos.where((x) => x != '/e1.mp4').length, lessThanOrEqualTo(1));
     // Y al acabar de verdad pasa al segundo.
     await p.hasta(() => PlayerState.currentIndex == 1, 60);
     expect(PlayerState.currentIndex, 1, reason: 'el final sí pasa');

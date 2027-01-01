@@ -73,7 +73,7 @@ class PeliculaDePrueba extends DirectoDePrueba {
     pedidos.add(r.uri.path);
     if (++abiertas > simultaneas) simultaneas = abiertas;
     final n = peticiones;
-    registro.add('${_reloj.elapsedMilliseconds} ms: llega $n '
+    registro.add('${_reloj.elapsedMilliseconds} ms: llega $n ${r.uri.path} '
         '(${r.headers.value('range')}), abiertas $abiertas, caída $caida');
     final socket = await r.response.detachSocket(writeHeaders: false);
     var fuera = false;

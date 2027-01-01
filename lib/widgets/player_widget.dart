@@ -5781,17 +5781,17 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // AUTO-RECONEXIÓN de red (ffmpeg): si el stream HTTP se corta un instante
         // (señal débil), reconecta solo en vez de quedarse entrecortado o parar
         // (evita además el reopen que reinicia). Clave para conexiones malas.
-        // En cine y series FFmpeg solo reengancha una vez y en el acto (el
-        // servidor que cierra una conexión ociosa); si no conecta, no insiste:
-        // las reaperturas las lleva la app, con sus esperas ([VodRecovery]), y
-        // las dos cosas a la vez eran el doble de peticiones al proveedor.
         set(
             'demuxer-lavf-o',
-            isLive
-                ? 'reconnect=1,reconnect_streamed=1,'
-                    'reconnect_on_network_error=1,reconnect_delay_max=5$_qaLavf'
-                : 'reconnect=1,reconnect_streamed=1,'
-                    'reconnect_on_network_error=0,reconnect_delay_max=2$_qaLavf');
+            'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,'
+                'reconnect_delay_max=5$_qaLavf');
+        // Quien reengancha de verdad es la conexión (mpv le pone de fábrica
+        // hasta cuatro intentos, a 0, 1, 3 y 7 s). En cine y series, uno solo y
+        // en el acto (el servidor que cierra una conexión ociosa): si no
+        // conecta, las reaperturas las lleva la app con sus esperas
+        // ([VodRecovery]), y las dos cosas a la vez eran el doble de peticiones
+        // al proveedor. El directo va por el relevo local.
+        if (!isLive) set('stream-lavf-o', 'reconnect_delay_max=0');
         // DESENTRELAZADO: mucho contenido IPTV es ENTRELAZADO (1080i/576i) y sin
         // desentrelazar se ve con microcortes/"peine" — justo el síntoma de
         // "algunos formatos cortan". mpv solo desentrelaza los frames MARCADOS
