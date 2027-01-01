@@ -2,13 +2,17 @@ import 'dart:async';
 
 /// Lo que alguien mandó desde su teléfono para meter a esta TV en un grupo.
 class GroupJoinRequest {
-  const GroupJoinRequest({required this.code, this.nick = ''});
+  const GroupJoinRequest({required this.code, this.nick = '', this.share});
 
   /// Tal como se escribió o se pegó: puede ser un enlace entero.
   final String code;
 
   /// Vacío = el que ya propone la TV.
   final String nick;
+
+  /// «Compartir lo que veo», si la página lo preguntó; null = lo que diga la
+  /// TV.
+  final bool? share;
 }
 
 /// Qué contestar al teléfono.
@@ -34,6 +38,8 @@ class GroupJoinPageTexts {
     required this.codeLabel,
     required this.nickLabel,
     required this.nick,
+    required this.shareLabel,
+    required this.share,
     required this.privacy,
     required this.send,
     required this.working,
@@ -46,6 +52,10 @@ class GroupJoinPageTexts {
 
   /// El nombre que propone la TV; la página lo enseña ya escrito.
   final String nick;
+
+  /// «Compartir lo que veo»: la casilla de la página y cómo nace.
+  final String shareLabel;
+  final bool share;
 
   /// «Qué ven los demás de ti», para leerlo antes de mandar.
   final String privacy;
@@ -104,13 +114,16 @@ abstract class GroupJoinPageSession {
 ///     final session = await LocalHub.current?.publishOnce(
 ///       page: OneTimePage(
 ///         html: groupJoinPageHtml(texts), // formulario: `code` y `nick`
-///         fields: const {'code': 400, 'nick': 40},
+///         fields: const {'code': 400, 'nick': 40, 'share': 2},
 ///       ),
 ///       life: life,
 ///       maxTries: 5,
 ///       onSubmit: (fields) async {
 ///         final reply = await onRequest(GroupJoinRequest(
-///             code: fields['code'] ?? '', nick: fields['nick'] ?? ''));
+///             code: fields['code'] ?? '',
+///             nick: fields['nick'] ?? '',
+///             // Casilla HTML: llega «1» marcada y no llega desmarcada.
+///             share: fields['share'] == '1'));
 ///         return switch (reply) {
 ///           // Un uso: al unirse, o si el fallo no se arregla desde el
 ///           // teléfono, la página se retira (la TV publica otra si procede).
@@ -143,8 +156,9 @@ abstract class GroupJoinPageSession {
 ///
 /// `code` admite 400 caracteres porque se puede pegar el mensaje entero de la
 /// invitación. La puerta no deja ejecutar scripts (`default-src 'none'`): la
-/// página es un formulario HTML corriente (`method="post"`, campos `code` y
-/// `nick`, este con `value` = `texts.nick` y `maxlength="20"`), con
+/// página es un formulario HTML corriente (`method="post"`, campos `code`,
+/// `nick` —con `value` = `texts.nick` y `maxlength="20"`— y la casilla
+/// `share` con `value="1"`, marcada si `texts.share`), con
 /// `texts.privacy` a la vista y `texts.replies[respuesta]` en la página de
 /// después. Un segundo envío mientras la TV comprueba el primero lo corta la
 /// propia puerta (403), así que `onRequest` nunca se solapa.

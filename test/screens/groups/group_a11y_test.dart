@@ -150,12 +150,8 @@ void main() {
       await p.service.join(code: code, nick: 'Maximiliano Westerberg');
     }
     await beto.service.setShare(false);
-    await beto.device.use();
-    world.clock.advance(const Duration(seconds: 2));
-    await beto.service.sync();
+    await world.syncAll([beto, caro, ana]);
     await ana.device.use();
-    world.clock.advance(const Duration(seconds: 2));
-    await ana.service.sync(full: true);
   }
 
   for (final (name, surface) in [

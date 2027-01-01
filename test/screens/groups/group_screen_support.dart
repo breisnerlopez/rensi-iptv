@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
@@ -29,7 +31,7 @@ const ok = LogicalKeyboardKey.select;
 
 /// El servicio de verdad en memoria, al que se le puede ordenar que falle:
 /// sin red, límite del día agotado, servicio caído.
-class FlakyBackend implements GroupBackend {
+class FlakyBackend extends GroupBackend {
   FlakyBackend(this.inner);
   final GroupBackend inner;
 
@@ -46,13 +48,22 @@ class FlakyBackend implements GroupBackend {
     return f();
   }
 
+  // El gasto lo cuenta el servicio de dentro, que es quien lo conoce.
+  @override
+  set onCost(GroupCost? value) {
+    super.onCost = value;
+    inner.onCost = value;
+  }
+
+  @override
+  Duration get minWriteGap => inner.minWriteGap;
   @override
   Future<String> signIn() async => _go(inner.signIn);
   @override
   Future<DateTime> now() async => _go(inner.now);
   @override
-  Future<void> createGroup(String g, Uint8List meta, Uint8List blob) async =>
-      _go(() => inner.createGroup(g, meta, blob));
+  Future<void> createGroup(String g, Uint8List meta, Uint8List head) async =>
+      _go(() => inner.createGroup(g, meta, head));
   @override
   Future<GroupInfo> group(String g) async => _go(() => inner.group(g));
   @override
@@ -64,14 +75,14 @@ class FlakyBackend implements GroupBackend {
   Future<GroupInvite?> findInvite(String id) async =>
       _go(() => inner.findInvite(id));
   @override
-  Future<void> join(String g, String invite, Uint8List blob) async =>
-      _go(() => inner.join(g, invite, blob));
+  Future<void> join(String g, String invite, Uint8List head) async =>
+      _go(() => inner.join(g, invite, head));
   @override
-  Future<List<GroupMemberDoc>> members(String g, {int since = 0}) async =>
-      _go(() => inner.members(g, since: since));
+  Future<List<GroupDoc>> read(String g, {int since = 0}) async =>
+      _go(() => inner.read(g, since: since));
   @override
-  Future<void> put(String g, Uint8List blob) async =>
-      _go(() => inner.put(g, blob));
+  Future<void> put(String g, GroupPart part, Uint8List blob) async =>
+      _go(() => inner.put(g, part, blob));
   @override
   Future<void> remove(String g, String member, {bool ban = false}) async =>
       _go(() => inner.remove(g, member, ban: ban));
@@ -91,6 +102,7 @@ class Person {
 
   /// Otro servicio sobre los mismos datos: cerrar y abrir la app.
   GroupService reopen() => service = GroupService(
+        random: Random(device.name.hashCode),
         backend: net,
         progress: device.service.progress,
         deviceName: () async => 'TV de ${device.name}',
@@ -131,12 +143,20 @@ class GroupWorld {
       await p.device.use();
       await p.service.join(code: code, nick: p.device.name);
     }
-    for (final p in [owner, ...others]) {
-      await p.device.use();
-      clock.advance(const Duration(seconds: 1));
-      await p.service.sync(full: true);
-    }
+    await syncAll([owner, ...others]);
     return code;
+  }
+
+  /// Todos se ponen al día, dejando pasar lo que el servicio exige entre dos
+  /// escrituras del mismo documento.
+  Future<void> syncAll(List<Person> people) async {
+    for (var round = 0; round < 2; round++) {
+      for (final p in people) {
+        await p.device.use();
+        clock.advance(const Duration(minutes: 2));
+        await p.service.sync(full: true);
+      }
+    }
   }
 
   Future<void> close() async {
@@ -172,8 +192,10 @@ class FakeJoinPage implements GroupJoinPage {
   /// Lo que hace el teléfono al pulsar «Unirme» en la página.
   /// Como el servicio de control, retira la página tras un `joined` o un
   /// `failed`.
-  Future<GroupJoinReply> send(String code, {String nick = ''}) async {
-    final reply = await _send!(GroupJoinRequest(code: code, nick: nick));
+  Future<GroupJoinReply> send(String code,
+      {String nick = '', bool? share}) async {
+    final reply =
+        await _send!(GroupJoinRequest(code: code, nick: nick, share: share));
     if (reply == GroupJoinReply.joined || reply == GroupJoinReply.failed) {
       await last?.close();
     }
@@ -209,6 +231,7 @@ void groupScreenSetUp() {
     GroupJoinScreen.forgetDraft();
     GroupJoinPage.current = null;
     GroupInviteLinks.current = const GroupInviteLinks('');
+    GroupService.debugInstance = null;
   });
   tearDown(() {
     DeviceModel.override = null;

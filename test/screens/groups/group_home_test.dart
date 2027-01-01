@@ -209,7 +209,7 @@ void main() {
         expect(beto.service.hasGroup, isFalse);
         expect(find.text('Has salido de «Casa»'), findsOneWidget);
         expect(focused(), 'f:grupo:crear');
-        expect(world.server.members.values.single.length, 1);
+        expect(world.server.membersOf(world.server.groups.keys.single).length, 1);
         await finish(tester);
       });
 
@@ -260,8 +260,16 @@ void main() {
         world.clock.advance(const Duration(hours: 2, minutes: 5));
         ana.net.fail = GroupError.offline;
         await show(tester, home(ana), surface);
-        expect(find.text('Sin conexión · datos de hace 2 h'), findsOneWidget);
+        expect(find.textContaining('Sin conexión · datos de hace 2 h'),
+            findsOneWidget);
         expect(find.text('TV de Beto'), findsOneWidget);
+        // Lo que se cambie ahora no se pierde, y se dice.
+        expect(find.textContaining('Tus cambios se enviarán'), findsNothing);
+        await tapKey(tester, 'f:grupo:pausar');
+        expect(
+            find.textContaining('Tus cambios se enviarán cuando vuelva la '
+                'conexión con el grupo.'),
+            findsOneWidget);
         expect(focused(), 'f:grupo:invitar');
         await finish(tester);
       });
@@ -276,6 +284,7 @@ void main() {
             'pondrá al día hacia las'), findsOneWidget);
         expect(find.textContaining('no se pierde nada'), findsOneWidget);
         expect(find.text('Reintentar'), findsNothing);
+        expect(ana.service.quotaUntil, isNotNull);
         final calls = ana.net.calls;
         // Volver a abrir la pantalla no gasta nada.
         await show(tester, const SizedBox(), surface);
@@ -336,10 +345,8 @@ void main() {
         expect(ana.service.membership!.nick, 'Ana María de los Áng');
         expect(find.text('Nombre cambiado'), findsOneWidget);
         expect(find.text('Ana María de los Áng'), findsWidgets);
-        // Y llega a los demás.
-        await beto.device.use();
-        world.clock.advance(const Duration(seconds: 5));
-        await beto.service.sync(full: true);
+        // Y llega a los demás cuando toca subirlo: la pantalla no gasta nada.
+        await world.syncAll([ana, beto]);
         expect(beto.service.members.map((m) => m.name),
             contains('Ana María de los Áng'));
         await finish(tester);
@@ -357,8 +364,8 @@ void main() {
         expect(find.textContaining('Has pausado lo que compartes'),
             findsOneWidget);
         await finish(tester);
+        await world.syncAll([beto, ana]);
         await ana.device.use();
-        world.clock.advance(const Duration(seconds: 5));
         await show(tester, home(ana), surface);
         expect(find.textContaining('No comparte lo que ve'), findsOneWidget);
         await finish(tester);
@@ -453,11 +460,7 @@ void main() {
   });
 
   group('tarjeta de Ajustes', () {
-    testWidgets('sin servicio, o compilada sin él, no ocupa nada',
-        (tester) async {
-      GroupSettingsCard.resolve = null;
-      await show(tester, const GroupSettingsCard(), tvSurface);
-      expect(find.byKey(const ValueKey('f:ajustes:grupo')), findsNothing);
+    testWidgets('compilada sin el servicio no ocupa nada', (tester) async {
       final off = GroupService(
         backend: null,
         progress: ana.service.progress,
@@ -465,15 +468,16 @@ void main() {
         store: ana.device.store,
         secrets: ana.device.secrets,
       );
-      await show(tester, GroupSettingsCard(service: off), tvSurface);
+      GroupService.debugInstance = off;
+      await show(tester, const GroupSettingsCard(), tvSurface);
       expect(find.byKey(const ValueKey('f:ajustes:grupo')), findsNothing);
+      expect(find.text('Mi grupo'), findsNothing);
       await finish(tester);
     });
 
     testWidgets('sin grupo invita a crear o unirse; con grupo, su nombre y '
         'cuántos son', (tester) async {
-      GroupSettingsCard.resolve = () async => ana.service;
-      addTearDown(() => GroupSettingsCard.resolve = null);
+      GroupService.debugInstance = ana.service;
       await show(
           tester, GroupSettingsCard(guard: (_) async => true), tvSurface);
       expect(find.text('Crea un grupo o únete con un código'), findsOneWidget);

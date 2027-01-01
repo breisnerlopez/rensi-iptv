@@ -29,8 +29,12 @@ String groupErrorText(
   GroupError e, {
   GroupTask task = GroupTask.sync,
   DateTime? now,
+  DateTime? until,
 }) {
   final l = context.loc;
+  // Cuándo vuelve: lo sabe el servicio; si no, la medianoche del Pacífico.
+  String hour() => groupTime(
+      context, until ?? groupQuotaRenewal(now ?? DateTime.now()));
   return switch (e) {
     GroupError.notConfigured => l.grupos_err_not_configured,
     GroupError.offline => l.grupos_err_offline,
@@ -38,10 +42,8 @@ String groupErrorText(
     GroupError.tooLarge => l.grupos_err_too_large,
     GroupError.quota => switch (task) {
         GroupTask.signUp || GroupTask.join => l.grupos_err_quota_signup,
-        GroupTask.manage =>
-          l.grupos_err_quota_manage(groupQuotaHour(context, now: now)),
-        GroupTask.sync =>
-          l.grupos_err_quota(groupQuotaHour(context, now: now)),
+        GroupTask.manage => l.grupos_err_quota_manage(hour()),
+        GroupTask.sync => l.grupos_err_quota(hour()),
       },
     GroupError.gone => l.grupos_err_gone,
     GroupError.expelled => task == GroupTask.join
@@ -51,13 +53,15 @@ String groupErrorText(
     GroupError.codeExpired => l.grupos_err_code_expired,
     GroupError.full => l.grupos_err_full(GroupService.maxMembers),
     GroupError.notOwner => l.grupos_err_not_owner,
+    GroupError.alreadyOwner => l.grupos_err_already_owner,
+    GroupError.banned => l.grupos_err_banned,
   };
 }
 
 /// Cuándo vuelve el servicio tras agotarse el límite del día: la medianoche
 /// del Pacífico, en la hora de este aparato.
 ///
-/// Es un cálculo de la pantalla mientras el servicio no exponga `quotaUntil`.
+/// Solo para cuando el servicio aún no lo sabe (`GroupService.quotaUntil`).
 DateTime groupQuotaRenewal(DateTime now) {
   final utc = now.toUtc();
   // Horario de verano de EE. UU.: del segundo domingo de marzo al primero de
@@ -80,10 +84,6 @@ DateTime groupQuotaRenewal(DateTime now) {
       DateTime.utc(pacific.year, pacific.month, pacific.day + 1).add(offset);
   return midnight.toLocal();
 }
-
-/// «3:00», en el formato de hora del aparato.
-String groupQuotaHour(BuildContext context, {DateTime? now}) =>
-    groupTime(context, groupQuotaRenewal(now ?? DateTime.now()));
 
 String groupTime(BuildContext context, DateTime date) =>
     MaterialLocalizations.of(context).formatTimeOfDay(
@@ -433,6 +433,26 @@ class GroupInitial extends StatelessWidget {
                 ),
               ),
       ),
+    );
+  }
+}
+
+/// La casilla «Compartir lo que veo» de crear y unirse. Apagada, la actividad
+/// no sale de este aparato ni la primera vez.
+class GroupShareToggle extends StatelessWidget {
+  const GroupShareToggle({super.key, required this.on, required this.onChanged});
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.loc;
+    return RensiListRow.toggle(
+      title: l.grupos_share_toggle,
+      subtitle: on ? l.grupos_share_toggle_on : l.grupos_share_toggle_off,
+      subtitleLines: 3,
+      on: on,
+      onChanged: onChanged,
     );
   }
 }

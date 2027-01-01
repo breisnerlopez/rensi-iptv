@@ -26,6 +26,7 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
   final _name = TextEditingController();
   final _nick = TextEditingController();
   bool _busy = false, _named = false, _nickReady = false;
+  bool _share = true;
   GroupError? _error;
 
   @override
@@ -75,7 +76,7 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
     });
     GroupError? error;
     try {
-      await widget.service.create(name: name, nick: nick);
+      await widget.service.create(name: name, nick: nick, share: _share);
     } on GroupException catch (e) {
       error = e.error;
     } on StateError {
@@ -160,6 +161,12 @@ class _GroupCreateScreenState extends State<GroupCreateScreen> {
                   label: l.grupos_nick_label,
                   maxLength: GroupService.maxNick,
                   onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: RensiSpace.s2),
+                GroupShareToggle(
+                  key: const ValueKey('f:grupo-crear:compartir'),
+                  on: _share,
+                  onChanged: (v) => setState(() => _share = v),
                 ),
                 const SizedBox(height: RensiSpace.s4),
                 if (!tv) ...[actions, const SizedBox(height: RensiSpace.s5)],

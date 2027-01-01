@@ -85,6 +85,7 @@
   "grupos_deleted_done": "Group deleted",
   "grupos_deleting": "Deleting the group…",
   "grupos_done": "Done",
+  "grupos_err_already_owner": "A group that is still open was already created from this device, and there can only be one. It has to be deleted before creating another.",
   "grupos_err_bad_code": "Wrong code. Check it and try again.",
   "grupos_err_banned": "You cannot rejoin this group from this device. Talk to the person who created it.",
   "grupos_err_code_expired": "This code has expired. Ask for a new one.",
@@ -287,7 +288,7 @@
   "grupos_pause_share_off_help": "The others currently see the films and series you watch and how far you have got",
   "grupos_pause_share_on_help": "Paused: the others do not see what you watch. You still get theirs and the group list",
   "grupos_privacy_never": "They never see your provider, your playlists or your passwords, live channels, your favourites, or anything in hidden, locked or adult categories.",
-  "grupos_privacy_pause": "Sharing starts as soon as you join. You can stop at any time in “My group”, with “Pause what I share”.",
+  "grupos_privacy_pause": "It is up to you: you can join without sharing what you watch, and change it at any time in “My group”, with “Pause what I share”.",
   "grupos_privacy_seen": "They see your name in the group, your device model, the films and series you watch with your progress, and what you recommend.",
   "grupos_privacy_title": "What the others see about you",
   "grupos_retry": "Try again",
@@ -325,6 +326,9 @@
       }
     }
   },
+  "grupos_share_toggle": "Share what I watch",
+  "grupos_share_toggle_off": "The others will not see what you watch. You will still get theirs and the group list",
+  "grupos_share_toggle_on": "The others will see the films and series you watch and how far you have got",
   "grupos_status_offline": "Offline",
   "grupos_status_offline_age": "Offline · data from {age}",
   "@grupos_status_offline_age": {
@@ -334,6 +338,7 @@
       }
     }
   },
+  "grupos_status_pending": "Your changes will be sent when the connection to the group is back.",
   "grupos_status_stale": "{reason} Data from {age}.",
   "@grupos_status_stale": {
     "placeholders": {

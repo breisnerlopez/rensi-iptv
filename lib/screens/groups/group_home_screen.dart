@@ -10,6 +10,7 @@ import 'package:rensi_iptv/screens/groups/group_invite_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_join_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/groups/group_scheduler.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
 
@@ -104,11 +105,14 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
+    // Con esta pantalla abierta el grupo se consulta más a menudo.
+    GroupScheduler.app?.attentive = true;
     unawaited(_start());
   }
 
   @override
   void dispose() {
+    GroupScheduler.app?.attentive = false;
     _clock?.cancel();
     _s.removeListener(_onService);
     super.dispose();
@@ -134,13 +138,11 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
   }
 
   /// Una puesta al día al entrar; no hay botón para repetirla a mano en la TV.
-  /// Con el límite del día agotado no se pide nada hasta que vuelva.
+  /// Con el límite del día agotado el servicio no pide nada hasta que vuelva,
+  /// y lo demás (subir mis cambios, consultar cada cierto tiempo) lo decide
+  /// `GroupScheduler`.
   void _syncOnce({bool full = false}) {
     if (!_s.hasGroup || !_s.isConfigured) return;
-    if (_s.error == GroupError.quota) {
-      final last = _s.lastAt;
-      if (last == null || _now.isBefore(groupQuotaRenewal(last))) return;
-    }
     unawaited(_s.sync(full: full));
   }
 
@@ -228,7 +230,9 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     });
     if (error != null) {
       groupAnnounce(
-          context, groupErrorText(context, error, task: GroupTask.manage));
+          context,
+          groupErrorText(context, error,
+              task: GroupTask.manage, until: _s.quotaUntil));
     } else if (done != null) {
       RensiToast.show(context, done, icon: RensiIcons.check);
       groupAnnounce(context, done);
@@ -243,7 +247,6 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     await _s.setNick(nick);
     if (!mounted) return;
     RensiToast.show(context, l.grupos_nick_saved, icon: RensiIcons.check);
-    _syncOnce();
   }
 
   Future<void> _setShare(bool share) async {
@@ -253,7 +256,6 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     final text = share ? l.grupos_share_resumed : l.grupos_share_paused;
     RensiToast.show(context, text, icon: RensiIcons.check);
     groupAnnounce(context, text);
-    _syncOnce();
   }
 
   Future<void> _expel(GroupMember member) async {
@@ -430,7 +432,8 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
         ),
       if (_failed != null)
         GroupNotice(
-          groupErrorText(context, _failed!, task: GroupTask.manage),
+          groupErrorText(context, _failed!,
+              task: GroupTask.manage, until: _s.quotaUntil),
           key: const ValueKey('f:grupo:fallo'),
           error: true,
         ),
@@ -462,19 +465,27 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
   /// Cómo está la conexión con el grupo, siempre en palabras.
   Widget? _status(BuildContext context) {
     final l = context.loc;
-    final error = _s.error;
+    // Con el límite agotado no se pide nada: el motivo es ese aunque el
+    // último intento ni saliera.
+    final until = _s.quotaUntil;
+    final error = until != null ? GroupError.quota : _s.error;
     final last = _s.lastAt;
     final age = last == null ? null : groupAge(l, _now.difference(last));
     if (error == null) return null;
-    final text = switch (error) {
+    final reason = switch (error) {
       GroupError.offline => age == null
           ? l.grupos_status_offline
           : l.grupos_status_offline_age(age),
-      GroupError.quota => groupErrorText(context, error, now: _now),
+      GroupError.quota =>
+        groupErrorText(context, error, now: _now, until: until),
       _ => age == null
           ? groupErrorText(context, error)
           : l.grupos_status_stale(groupErrorText(context, error), age),
     };
+    // Lo cambiado aquí no se pierde: sube cuando se pueda.
+    final text = _s.hasPending && error != GroupError.quota
+        ? '$reason ${l.grupos_status_pending}'
+        : reason;
     return GroupNotice(
       text,
       key: const ValueKey('f:grupo:estado'),
@@ -495,7 +506,8 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     final list = GroupList(children: [
       if (_failed != null)
         GroupNotice(
-          groupErrorText(context, _failed!, task: GroupTask.manage),
+          groupErrorText(context, _failed!,
+              task: GroupTask.manage, until: _s.quotaUntil),
           key: const ValueKey('f:grupo:fallo'),
           error: true,
         ),

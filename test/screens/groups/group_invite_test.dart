@@ -47,6 +47,7 @@ void main() {
         expect(ana.service.membership!.name, 'Mi grupo');
         expect(ana.service.membership!.nick, 'Hisense 55');
         expect(ana.service.membership!.isOwner, isTrue);
+        expect(ana.service.membership!.share, isTrue);
         expect(result, [true]);
         await finish(tester);
       });
@@ -65,6 +66,14 @@ void main() {
             findsOneWidget);
         expect(find.byKey(const ValueKey('f:grupo-crear:crear')), findsNothing);
         if (tv) expect(focused(), 'f:grupo-crear:cancelar');
+        await finish(tester);
+      });
+
+      testWidgets('se puede crear sin compartir lo que se ve', (tester) async {
+        await show(tester, GroupCreateScreen(service: ana.service), surface);
+        await tapKey(tester, 'f:grupo-crear:compartir');
+        await tapKey(tester, 'f:grupo-crear:crear');
+        expect(ana.service.membership!.share, isFalse);
         await finish(tester);
       });
 

@@ -75,6 +75,7 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
   Timer? _renew;
   bool _publishing = false, _started = false, _nickReady = false;
   bool _republish = false;
+  bool _share = true;
 
   bool get _complete => _code.length == GroupCode.length;
 
@@ -147,6 +148,8 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
       codeLabel: l.grupos_page_code_label,
       nickLabel: l.grupos_nick_label,
       nick: _nick.text,
+      shareLabel: l.grupos_share_toggle,
+      share: _share,
       privacy: [
         l.grupos_privacy_seen,
         l.grupos_privacy_never,
@@ -211,6 +214,8 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
     }
     final nick = clipGroupText(request.nick, GroupService.maxNick);
     if (nick.isNotEmpty) _nick.text = nick;
+    final share = request.share;
+    if (share != null) _share = share;
     _setCode(code);
     final error = await _join();
     return switch (error) {
@@ -342,7 +347,7 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
     });
     GroupError? error;
     try {
-      await widget.service.join(code: _code, nick: nick);
+      await widget.service.join(code: _code, nick: nick, share: _share);
     } on GroupException catch (e) {
       error = e.error;
     } on StateError {
@@ -558,10 +563,18 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
       _joinActions(context),
       const SizedBox(height: RensiSpace.s4),
       _nickField(),
+      const SizedBox(height: RensiSpace.s2),
+      _shareToggle(),
       const SizedBox(height: RensiSpace.s3),
       const GroupPrivacyText(),
     ]);
   }
+
+  Widget _shareToggle() => GroupShareToggle(
+        key: const ValueKey('f:grupo-unirse:compartir'),
+        on: _share,
+        onChanged: (v) => setState(() => _share = v),
+      );
 
   /// Teléfono y tableta: todo en una página.
   Widget _phone(BuildContext context) {
@@ -610,6 +623,8 @@ class _GroupJoinScreenState extends State<GroupJoinScreen> {
       ),
       const SizedBox(height: RensiSpace.s4),
       _nickField(),
+      const SizedBox(height: RensiSpace.s2),
+      _shareToggle(),
       const SizedBox(height: RensiSpace.s3),
       if (notice != null) notice,
       _joinActions(context),

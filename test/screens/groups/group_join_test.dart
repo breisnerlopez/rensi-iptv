@@ -277,6 +277,7 @@ void main() {
       expect(reply, GroupJoinReply.joined);
       expect(beto.service.hasGroup, isTrue);
       expect(beto.service.membership!.nick, 'Salón');
+      expect(beto.service.membership!.share, isTrue);
       expect(result, [true]);
       await finish(tester);
       expect(page.closed, 1);
@@ -298,6 +299,36 @@ void main() {
       await sent;
       expect(reply, GroupJoinReply.codeExpired);
       expect(beto.service.hasGroup, isFalse);
+      await finish(tester);
+    });
+
+    testWidgets('la página local también decide «Compartir lo que veo»',
+        (tester) async {
+      final page = FakeJoinPage();
+      await show(tester, GroupJoinScreen(service: beto.service, page: page),
+          tvSurface);
+      expect(page.texts!.shareLabel, 'Compartir lo que veo');
+      expect(page.texts!.share, isTrue);
+      final sent = page.send(code, share: false);
+      await settle(tester);
+      expect(await sent, GroupJoinReply.joined);
+      expect(beto.service.membership!.share, isFalse);
+      await finish(tester);
+    });
+
+    testWidgets('un fallo que no se arregla desde el teléfono retira la '
+        'página y la TV publica otra', (tester) async {
+      final page = FakeJoinPage();
+      await show(tester, GroupJoinScreen(service: beto.service, page: page),
+          tvSurface);
+      beto.net.fail = GroupError.offline;
+      final sent = page.send(code);
+      await settle(tester);
+      expect(await sent, GroupJoinReply.failed);
+      await settle(tester);
+      expect(find.textContaining('Sin conexión.'), findsOneWidget);
+      expect(page.closed, 1);
+      expect(page.published, 2);
       await finish(tester);
     });
 
@@ -403,6 +434,31 @@ void main() {
       await tapKey(tester, 'f:grupo-unirse:unirme');
       expect(find.text('Este código ha caducado. Pide uno nuevo.'),
           findsOneWidget);
+      await finish(tester);
+    });
+
+    testWidgets('sin «Compartir lo que veo» se entra sin compartir, desde el '
+        'primer momento', (tester) async {
+      await show(
+          tester,
+          GroupJoinScreen(service: beto.service, initialCode: code),
+          phoneSurface);
+      expect(find.text('Compartir lo que veo'), findsOneWidget);
+      expect(find.textContaining('Los demás verán las películas'),
+          findsOneWidget);
+      await tapKey(tester, 'f:grupo-unirse:compartir');
+      expect(find.textContaining('Los demás no verán lo que ves'),
+          findsOneWidget);
+      await tapKey(tester, 'f:grupo-unirse:unirme');
+      expect(beto.service.membership!.share, isFalse);
+      expect(
+          world.server.docs.values.single.keys,
+          isNot(contains(
+              '${beto.service.membership!.memberId}|${GroupPart.progress.name}')));
+      await ana.device.use();
+      world.clock.advance(const Duration(minutes: 2));
+      await ana.service.sync(full: true);
+      expect(ana.service.members.firstWhere((m) => !m.isMe).share, isFalse);
       await finish(tester);
     });
 

@@ -12,15 +12,11 @@ import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 class GroupSettingsCard extends StatefulWidget {
   const GroupSettingsCard({super.key, this.service, this.guard});
 
-  /// Sustituible en los tests; por defecto, el que da [resolve].
+  /// Sustituible en los tests; por defecto, el de la app.
   final GroupService? service;
 
   /// Pide permiso antes de entrar; por defecto, el PIN parental si lo hay.
   final Future<bool> Function(BuildContext context)? guard;
-
-  /// De dónde sale el servicio de la app. Lo conecta quien la arranca; sin
-  /// él, la tarjeta no existe.
-  static Future<GroupService?> Function()? resolve;
 
   @override
   State<GroupSettingsCard> createState() => _GroupSettingsCardState();
@@ -44,14 +40,15 @@ class _GroupSettingsCardState extends State<GroupSettingsCard> {
   Future<void> _load() async {
     GroupService? s;
     try {
-      s = widget.service ?? await GroupSettingsCard.resolve?.call();
-      await s?.load();
+      s = widget.service ?? await GroupService.instance();
+      await s.load();
     } catch (_) {
       // Sin servicio no hay tarjeta.
       return;
     }
-    if (!mounted || s == null) return;
-    setState(() => _service = s!..addListener(_refresh));
+    if (!mounted) return;
+    final ready = s;
+    setState(() => _service = ready..addListener(_refresh));
   }
 
   void _refresh() {
