@@ -60,7 +60,10 @@ montado.
 | Velocidad | `playback_speed` | sí | sí | `playback_speed` | `1.0` |
 | Tamaño de la imagen | `video_fit` | sí | sí | `video_fit` | `contain` |
 | Seguir en segundo plano | `background_play` | no | sí | `background_play` | `true` |
+| Retroceso en directo | `live_shift_min` | sí | sí | `live_shift_min` | `0` |
 | Imagen dentro de imagen al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
+| Grabaciones | `recordings` | sí | sí | — | — |
+| Carpeta de grabaciones | `rec_location` | sí | sí | `rec_location` | — |
 | Controles en pantalla | `player_menu_duration` | sí | sí | `player_menu_duration` | `normal` |
 | Reproducir el siguiente episodio | `autoplay_next` | sí | sí | `autoplay_next` | `true` |
 | Ofrecer el siguiente | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |
