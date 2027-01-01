@@ -31,6 +31,9 @@ enum GroupError {
 
   /// Quien creó el grupo quitó a esta identidad: no puede volver a entrar.
   banned,
+
+  /// Esta persona ya tiene en el grupo todos los aparatos que caben.
+  tooManyDevices,
 }
 
 class GroupException implements Exception {
@@ -52,17 +55,67 @@ class GroupInvite {
     required this.groupId,
     required this.wrappedKey,
     required this.expires,
+    this.person = '',
   });
 
   final String id;
   final String groupId;
   final Uint8List wrappedKey;
   final DateTime expires;
+
+  /// Vacío en la invitación general, con la que entra gente nueva y que solo
+  /// crea quien creó el grupo. Con una persona, es una invitación de aparato:
+  /// la crea cualquier miembro para otro aparato suyo, dura minutos, sirve
+  /// una vez y solo para entrar como esa persona.
+  final String person;
+
+  bool get isForDevice => person.isNotEmpty;
+}
+
+/// Mi sitio en el grupo: la persona que soy en él. Varios aparatos con la
+/// misma [person] son un solo miembro.
+class GroupSeat {
+  const GroupSeat({
+    required this.person,
+    required this.lock,
+    this.index = 0,
+    this.proof = '',
+  });
+
+  /// Etiqueta opaca de la persona. No dice quién es.
+  final String person;
+
+  /// El candado que queda puesto en el sitio: solo lo abre quien tiene la
+  /// semilla de la persona (viaja en su copia de seguridad).
+  final String lock;
+
+  /// Cuántas veces se ha abierto el candado.
+  final int index;
+
+  /// Lo que abre el candado anterior, para volver a mi sitio sin otro
+  /// aparato mío que me invite. Vacío si no hace falta.
+  final String proof;
+}
+
+/// Lo que el servicio sabe de una persona del grupo.
+class GroupSeatInfo {
+  const GroupSeatInfo({required this.devices, required this.index});
+  final int devices;
+  final int index;
 }
 
 class GroupInfo {
-  const GroupInfo({required this.ownerId, required this.meta, this.gen = 0});
+  const GroupInfo({
+    required this.ownerId,
+    required this.meta,
+    this.gen = 0,
+    this.persons = 0,
+    this.devices = 0,
+  });
   final String ownerId;
+
+  /// Cuántas personas y cuántos aparatos hay.
+  final int persons, devices;
 
   /// Nombre del grupo, cifrado.
   final Uint8List meta;
@@ -72,29 +125,41 @@ class GroupInfo {
   final int gen;
 }
 
-/// Lo de cada miembro va en tres documentos, para que un cambio pequeño no
-/// obligue a los demás a bajarlo todo:
+/// Lo de cada aparato va en documentos separados, para que un cambio pequeño
+/// no obligue a los demás a bajarlo todo:
 /// - [head]: quién es (apodo, aparato, si comparte). Existe mientras es
 ///   miembro.
 /// - [progress]: por dónde va en lo que ve.
 /// - [list]: la lista del grupo como la conoce, y sus marcas.
-enum GroupPart { head, progress, list }
+/// - [keys]: la clave nueva del grupo, repartida a cada aparato que queda
+///   cuando se quita a alguien. Solo vale la de quien creó el grupo.
+enum GroupPart { head, progress, list, keys }
 
 /// Un documento de un miembro, tal como lo guarda el servicio: cifrado.
 class GroupDoc {
-  const GroupDoc({
+  GroupDoc({
     required this.memberId,
     required this.part,
     required this.blob,
     required this.at,
-  });
+    this.person = '',
+    int? written,
+  }) : written = written ?? at;
 
+  /// El aparato que lo escribió.
   final String memberId;
+
+  /// En una cabecera, de qué persona es ese aparato.
+  final String person;
   final GroupPart part;
   final Uint8List blob;
 
-  /// Cuándo se escribió, en la hora del servicio (ms).
+  /// Cuándo se escribió, como lo cuenta el servicio: solo sirve para pedir
+  /// «lo escrito después de» ([GroupBackend.read]).
   final int at;
+
+  /// Cuándo se escribió, en la hora del servicio (ms).
+  final int written;
 }
 
 /// Avisa de lo que ha costado una petición, en las unidades que cobra el
@@ -122,8 +187,15 @@ abstract class GroupBackend {
   /// Hora del servicio. No cuesta lecturas.
   Future<DateTime> now();
 
-  /// Crea el grupo y mi [head] en él. Quien lo crea es su dueño.
-  Future<void> createGroup(String groupId, Uint8List meta, Uint8List head);
+  static const maxPersons = 8, maxDevices = 16, maxDevicesPerPerson = 4;
+
+  /// Lo más que vive una invitación de aparato.
+  static const deviceInviteLife = Duration(minutes: 10);
+
+  /// Crea el grupo y mi [head] en él. Quien lo crea es su dueño y su primera
+  /// persona.
+  Future<void> createGroup(
+      String groupId, Uint8List meta, Uint8List head, GroupSeat seat);
 
   Future<GroupInfo> group(String groupId);
 
@@ -133,8 +205,14 @@ abstract class GroupBackend {
   /// Null si no existe. La caducada se devuelve: quien llama lo explica.
   Future<GroupInvite?> findInvite(String inviteId);
 
-  /// Entra con una invitación viva.
-  Future<void> join(String groupId, String inviteId, Uint8List head);
+  /// Lo que hay de una persona en el grupo; null si no está. Lo puede
+  /// preguntar quien conoce su etiqueta, aunque aún no sea miembro.
+  Future<GroupSeatInfo?> seat(String groupId, String person);
+
+  /// Entra con una invitación viva. Con la general, como persona nueva o
+  /// —si [seat] trae prueba— de vuelta a su sitio. Con la de aparato, como la
+  /// persona que la creó, y la invitación se gasta.
+  Future<void> join(GroupInvite invite, Uint8List head, GroupSeat seat);
 
   /// Los documentos escritos después de [since]; todos si es 0.
   Future<List<GroupDoc>> read(String groupId, {int since = 0});
@@ -142,9 +220,22 @@ abstract class GroupBackend {
   /// Sustituye uno de mis documentos.
   Future<void> put(String groupId, GroupPart part, Uint8List blob);
 
-  /// Salir (mi id) o quitar a otro (solo el dueño). Con [ban] no puede volver
+  /// Sale un aparato: yo, otro aparato de mi misma persona, o cualquiera si
+  /// soy quien creó el grupo. Con [ban] (solo quien lo creó) no puede volver
   /// a entrar con esa identidad.
   Future<void> remove(String groupId, String memberId, {bool ban = false});
+
+  /// Paso el grupo a otro aparato miembro. Solo quien lo tiene.
+  Future<void> transfer(String groupId, String memberId);
+
+  /// Me quedo con un grupo sin dueño: su cabecera ya no está o lleva más de
+  /// [orphanAfter] sin dar señal. Si no es el caso, [GroupError.notOwner].
+  Future<void> claim(String groupId);
+
+  /// Tras cuánto sin dar señal quien creó el grupo, otro miembro puede
+  /// recogerlo. Quien lo tiene reescribe su cabecera cada [ownerBeat].
+  static const orphanAfter = Duration(days: 45);
+  static const ownerBeat = Duration(days: 7);
 
   /// Borra el grupo entero. Solo el dueño.
   Future<void> deleteGroup(String groupId);

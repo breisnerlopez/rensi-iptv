@@ -10,6 +10,8 @@
 // 127.0.0.1.
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 class FakeResponse {
   FakeResponse(this.status, this.body, this.date);
   final int status;
@@ -76,7 +78,6 @@ class FakeFirestore {
   /// Todo lo pedido, para comprobar qué sale del aparato.
   final log = <String>[];
 
-  static const maxMembers = 8;
   static const _writeGap = 60 * 1000000;
 
   final _tokens = <String, String>{};
@@ -362,7 +363,9 @@ class FakeFirestore {
       d.keys.every((k) => k.startsWith('__') || keys.contains(k));
 
   bool _validHead(_Fields d, int now) =>
-      _only(d, {'blob', 'at', 'inv', 'v'}) &&
+      _only(d, {'blob', 'at', 'inv', 'v', 'p'}) &&
+      (_str(d['p'])?.length ?? 0) >= 16 &&
+      _str(d['p'])!.length <= 64 &&
       (_bytesLength(d['blob']) ?? 1 << 30) <= 4096 &&
       _micros(d['at']) == now &&
       _str(d['inv']) != null &&
@@ -382,94 +385,220 @@ class FakeFirestore {
       _Rules r, String op, String path, _Fields? before, _Fields? after) {
     final me = r.uid;
     if (me == null) return false;
-    final p = path.split('/');
-    bool isMember(String g) => r.exists('groups/$g/members/$me');
+    final seg = path.split('/');
+    String head(String g, String u) => 'groups/$g/members/$u';
+    String person(String g, String p) => 'groups/$g/persons/$p';
+    bool isMember(String g) => r.exists(head(g, me));
     String? ownerOf(String g) => _str(r.get('groups/$g')?['owner']);
-    bool countMoves(String g, int step) {
+    String? myPerson(String g) => _str(r.get(head(g, me))?['p']);
+    bool entering(String g) =>
+        !r.exists(head(g, me)) && r.existsAfter(head(g, me));
+    bool countMoves(String g, int devices, int persons) {
       final a = r.getAfter('groups/$g'), b = r.get('groups/$g');
       if (a == null || b == null) return false;
-      return _int(a['n']) == _int(b['n'])! + step &&
+      return _int(a['n']) == _int(b['n'])! + devices &&
+          _int(a['pn']) == _int(b['pn'])! + persons &&
           _int(a['gen']) == _int(b['gen'])! + 1;
     }
 
-    if (p.length == 2 && p[0] == 'owners') {
-      final u = p[1];
-      return switch (op) {
-        'get' => u == me,
-        'create' => u == me &&
-            _only(after!, {'g'}) &&
-            _str(after['g']) != null &&
-            _str(r.getAfter('groups/${_str(after['g'])}')?['owner']) == me,
-        'delete' => u == me &&
-            before != null &&
-            !r.existsAfter('groups/${_str(before['g'])}'),
-        _ => false,
-      };
+    bool leavingNow(String g) {
+      final a = r.getAfter('groups/$g'), b = r.get('groups/$g');
+      if (a == null || b == null) return false;
+      final out = _str(a['out']);
+      return _int(a['gen']) == _int(b['gen'])! + 1 &&
+          out != null &&
+          r.exists(head(g, out)) &&
+          !r.existsAfter(head(g, out));
     }
 
-    if (p.length == 2 && p[0] == 'invites') {
+    String? leavingPerson(String g) => _str(
+        r.get(head(g, _str(r.getAfter('groups/$g')?['out']) ?? ''))?['p']);
+
+    bool personShrinks(String g, String p) {
+      final b = r.get(person(g, p));
+      if (b == null) return false;
+      final n = _int(b['n'])!;
+      if (n > 1) {
+        return _int(r.getAfter(person(g, p))?['n']) == n - 1 &&
+            countMoves(g, -1, 0);
+      }
+      return !r.existsAfter(person(g, p)) && countMoves(g, -1, -1);
+    }
+
+    bool validPerson(_Fields d) =>
+        _only(d, {'n', 'h', 'i', 'proof'}) &&
+        _int(d['n']) != null &&
+        _str(d['h'])?.length == 64 &&
+        _int(d['i']) != null;
+
+    Set<String> changed(_Fields a, _Fields b) => {
+          for (final k in {...a.keys, ...b.keys})
+            if (!k.startsWith('__') && jsonEncode(a[k]) != jsonEncode(b[k])) k,
+        };
+
+    if (seg.length == 2 && seg[0] == 'owners') {
+      final u = seg[1];
+      switch (op) {
+        case 'get':
+          return u == me;
+        case 'create':
+          final g = _str(after!['g']);
+          return _only(after, {'g'}) &&
+              g != null &&
+              _str(r.getAfter('groups/$g')?['owner']) == u &&
+              (u == me || ownerOf(g) == me);
+        case 'delete':
+          if (before == null) return false;
+          final g = _str(before['g']);
+          final next = r.getAfter('groups/$g');
+          return (u == me && (next == null || _str(next['owner']) != me)) ||
+              (u != me && next != null && _str(next['owner']) == me);
+      }
+      return false;
+    }
+
+    if (seg.length == 2 && seg[0] == 'invites') {
       switch (op) {
         case 'get':
           return true;
         case 'create':
           final d = after!;
           final exp = _micros(d['exp']);
-          return _only(d, {'g', 'k', 'exp', 'by'}) &&
+          final g = _str(d['g']);
+          if (!(_only(d, {'g', 'k', 'exp', 'by', 'p'}) &&
               _str(d['by']) == me &&
-              _str(d['g']) != null &&
-              ownerOf(_str(d['g'])!) == me &&
-              (_bytesLength(d['k']) ?? 1 << 30) <= 128 &&
-              exp > r.now &&
-              exp <= r.now + 7 * 24 * 3600 * 1000000;
+              g != null &&
+              (_bytesLength(d['k']) ?? 1 << 30) <= 160 &&
+              exp > r.now)) {
+            return false;
+          }
+          return d.containsKey('p')
+              ? _str(d['p']) != null &&
+                  _str(d['p']) == myPerson(g) &&
+                  exp <= r.now + 10 * 60 * 1000000
+              : ownerOf(g) == me && exp <= r.now + 7 * 24 * 3600 * 1000000;
         case 'delete':
-          return before != null && _str(before['by']) == me;
+          if (before == null) return false;
+          if (_str(before['by']) == me) return true;
+          final g = _str(before['g'])!;
+          return before.containsKey('p') &&
+              entering(g) &&
+              _str(r.getAfter(head(g, me))?['inv']) == seg[1];
       }
       return false;
     }
 
-    if (p.length == 2 && p[0] == 'groups') {
-      final g = p[1];
+    if (seg.length == 2 && seg[0] == 'groups') {
+      final g = seg[1];
       switch (op) {
         case 'get':
           return true;
         case 'create':
           final d = after!;
-          return _only(d, {'owner', 'meta', 'n', 'gen', 'created'}) &&
+          return _only(d, {'owner', 'meta', 'n', 'pn', 'gen', 'created'}) &&
               _str(d['owner']) == me &&
               _int(d['n']) == 1 &&
+              _int(d['pn']) == 1 &&
               _int(d['gen']) == 1 &&
               (_bytesLength(d['meta']) ?? 1 << 30) <= 2048 &&
               _micros(d['created']) == r.now &&
               _str(r.getAfter('owners/$me')?['g']) == g &&
-              r.existsAfter('groups/$g/members/$me');
+              r.existsAfter(head(g, me));
         case 'update':
           final a = after!, b = before!;
-          final changed = {
-            for (final k in {...a.keys, ...b.keys})
-              if (!k.startsWith('__') && jsonEncode(a[k]) != jsonEncode(b[k]))
-                k,
-          };
-          if (!changed.every({'n', 'gen'}.contains)) return false;
-          final n = _int(a['n']), old = _int(b['n']);
-          if (n == null || old == null) return false;
           if (_int(a['gen']) != (_int(b['gen']) ?? 0) + 1) return false;
-          final head = 'groups/$g/members/$me';
-          return (n == old + 1 &&
-                  n <= maxMembers &&
-                  !r.exists(head) &&
-                  r.existsAfter(head)) ||
-              (n == old - 1 && r.exists(head) && !r.existsAfter(head)) ||
-              (_str(b['owner']) == me && n == old - 1 && n >= 1);
+          final keys = changed(a, b);
+          if (keys.every({'n', 'pn', 'gen', 'out'}.contains)) {
+            final n = _int(a['n']), pn = _int(a['pn']);
+            final n0 = _int(b['n']), pn0 = _int(b['pn']);
+            if (n == null || pn == null || n0 == null || pn0 == null) {
+              return false;
+            }
+            if (n > 16 || pn > 8 || pn < 1 || n < pn) return false;
+            if (n == n0 + 1 && pn >= pn0 && pn <= pn0 + 1 && entering(g)) {
+              return true;
+            }
+            final out = _str(a['out']);
+            return n == n0 - 1 &&
+                pn <= pn0 &&
+                pn >= pn0 - 1 &&
+                out != null &&
+                r.exists(head(g, out)) &&
+                !r.existsAfter(head(g, out));
+          }
+          if (keys.every({'owner', 'gen'}.contains)) {
+            final next = _str(a['owner']), old = _str(b['owner']);
+            if (next == null ||
+                !r.exists(head(g, next)) ||
+                _str(r.getAfter('owners/$next')?['g']) != g) {
+              return false;
+            }
+            if (old == me && next != me && !r.existsAfter('owners/$me')) {
+              return true;
+            }
+            if (next != me) return false;
+            final theirs = r.get(head(g, old ?? ''));
+            return theirs == null ||
+                _micros(theirs['at']) < r.now - 45 * 24 * 3600 * 1000000;
+          }
+          return false;
         case 'delete':
           return before != null && _str(before['owner']) == me;
       }
       return false;
     }
 
-    if (p.length == 4 && p[0] == 'groups' && p[2] == 'members') {
-      final g = p[1], d = p[3];
-      final isPart = RegExp(r'^.*[.][pl]$').hasMatch(d);
-      final isMyPart = d == '$me.p' || d == '$me.l';
+    if (seg.length == 4 && seg[0] == 'groups' && seg[2] == 'persons') {
+      final g = seg[1], p = seg[3];
+      switch (op) {
+        case 'get':
+          return true;
+        case 'create':
+          return validPerson(after!) &&
+              _int(after['n']) == 1 &&
+              !after.containsKey('proof') &&
+              entering(g) &&
+              _str(r.getAfter(head(g, me))?['p']) == p;
+        case 'update':
+          final a = after!, b = before!;
+          if (!validPerson(a)) return false;
+          final n = _int(a['n'])!, n0 = _int(b['n'])!;
+          final keys = changed(a, b);
+          final onlyN = keys.every({'n'}.contains);
+          bool mine() =>
+              entering(g) && _str(r.getAfter(head(g, me))?['p']) == p;
+          if (onlyN && n == n0 + 1 && n <= 4 && mine()) {
+            final inv = _str(r.getAfter(head(g, me))?['inv']);
+            if (_str(r.get('invites/$inv')?['p']) == p) return true;
+          }
+          if (n == n0 + 1 &&
+              n <= 4 &&
+              _int(a['i']) == _int(b['i'])! + 1 &&
+              _str(a['proof']) != null &&
+              sha256.convert(utf8.encode(_str(a['proof'])!)).toString() ==
+                  _str(b['h']) &&
+              mine()) {
+            return true;
+          }
+          return onlyN &&
+              n == n0 - 1 &&
+              n >= 1 &&
+              leavingNow(g) &&
+              leavingPerson(g) == p;
+        case 'delete':
+          if (before == null) return false;
+          return (_int(before['n'])! <= 1 &&
+                  leavingNow(g) &&
+                  leavingPerson(g) == p) ||
+              !r.exists('groups/$g');
+      }
+      return false;
+    }
+
+    if (seg.length == 4 && seg[0] == 'groups' && seg[2] == 'members') {
+      final g = seg[1], d = seg[3];
+      final isPart = RegExp(r'^.*[.][plk]$').hasMatch(d);
+      final isMyPart = d == '$me.p' || d == '$me.l' || d == '$me.k';
       switch (op) {
         case 'get':
         case 'list':
@@ -477,22 +606,40 @@ class FakeFirestore {
         case 'create':
           if (d == me) {
             if (!_validHead(after!, r.now)) return false;
+            final p = _str(after['p'])!;
             if (!r.exists('groups/$g') &&
-                _str(r.getAfter('groups/$g')?['owner']) == me) {
+                _str(r.getAfter('groups/$g')?['owner']) == me &&
+                _int(r.getAfter(person(g, p))?['n']) == 1) {
               return true;
             }
             final invite = r.get('invites/${_str(after['inv'])}');
-            return invite != null &&
-                _str(invite['g']) == g &&
-                _micros(invite['exp']) > r.now &&
-                !r.exists('groups/$g/banned/$me') &&
-                countMoves(g, 1);
+            if (invite == null ||
+                _str(invite['g']) != g ||
+                _micros(invite['exp']) <= r.now ||
+                !r.exists(head(g, _str(invite['by']) ?? '')) ||
+                r.exists('groups/$g/banned/$me')) {
+              return false;
+            }
+            final seat = r.get(person(g, p)), next = r.getAfter(person(g, p));
+            if (invite.containsKey('p')) {
+              return _str(invite['p']) == p &&
+                  !r.existsAfter('invites/${_str(after['inv'])}') &&
+                  seat != null &&
+                  _int(next?['n']) == _int(seat['n'])! + 1 &&
+                  countMoves(g, 1, 0);
+            }
+            if (seat == null) {
+              return _int(next?['n']) == 1 && countMoves(g, 1, 1);
+            }
+            return _int(next?['i']) == _int(seat['i'])! + 1 &&
+                countMoves(g, 1, 0);
           }
           return isMyPart && isMember(g) && _validPart(after!, r.now);
         case 'update':
           if (d == me) {
             return _validHead(after!, r.now) &&
                 _str(after['inv']) == _str(before!['inv']) &&
+                _str(after['p']) == _str(before['p']) &&
                 _notTooSoon(before, r.now);
           }
           return isMyPart &&
@@ -501,20 +648,25 @@ class FakeFirestore {
               _notTooSoon(before!, r.now);
         case 'delete':
           if (isMyPart) return true;
-          if (!r.exists('groups/$g') &&
-              (d == me || r.exists('groups/$g/members/$me'))) {
+          if (!r.exists('groups/$g') && (d == me || r.exists(head(g, me)))) {
             return true;
           }
-          if (d != me && isPart && ownerOf(g) == me) return true;
-          return !isPart &&
-              (d == me || ownerOf(g) == me) &&
-              countMoves(g, -1);
+          if (isPart) {
+            if (d == me) return false;
+            if (ownerOf(g) == me) return true;
+            return isMember(g) && !r.existsAfter(head(g, d.split('.').first));
+          }
+          if (before == null) return false;
+          final p = _str(before['p']);
+          return (d == me || ownerOf(g) == me || myPerson(g) == p) &&
+              p != null &&
+              personShrinks(g, p);
       }
       return false;
     }
 
-    if (p.length == 4 && p[0] == 'groups' && p[2] == 'banned') {
-      if (ownerOf(p[1]) != me) return false;
+    if (seg.length == 4 && seg[0] == 'groups' && seg[2] == 'banned') {
+      if (ownerOf(seg[1]) != me) return false;
       return switch (op) {
         'get' || 'list' || 'delete' => true,
         'create' => _only(after!, {'at'}) && _micros(after['at']) == r.now,
@@ -530,7 +682,7 @@ class FakeFirestore {
   Set<String> membersOf(String groupId) => {
         for (final path in docs.keys)
           if (path.startsWith('groups/$groupId/members/') &&
-              !RegExp(r'[.][pl]$').hasMatch(path))
+              !RegExp(r'[.][plk]$').hasMatch(path))
             path.split('/').last,
       };
 

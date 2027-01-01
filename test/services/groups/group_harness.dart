@@ -4,6 +4,7 @@ import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/groups/group_person.dart';
 import 'package:rensi_iptv/services/groups/group_progress.dart';
 import 'package:rensi_iptv/services/groups/group_quota.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
@@ -39,6 +40,14 @@ class MemoryGroupSecrets extends GroupSecrets {
   Future<void> delete() async => value = null;
 }
 
+class MemoryGroupPersons extends GroupPersonStore {
+  String? value;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String v) async => value = v;
+}
+
 /// Reloj que comparten el servicio y los aparatos.
 class GroupClock {
   DateTime now = DateTime.utc(2027, 1, 10, 20);
@@ -48,12 +57,20 @@ class GroupClock {
 /// Una persona con su aparato, su proveedor y su catálogo. La app usa la base
 /// de datos como global, así que solo hay uno «encendido» cada vez: [use].
 class GroupDevice {
-  GroupDevice(this.name, this.server, this.clock, {this.skew = Duration.zero})
+  GroupDevice(this.name, this.server, this.clock,
+      {this.skew = Duration.zero, String? deviceName})
       : db = createTestDatabase(),
+        deviceName = deviceName ?? 'TV de $name',
         playlist = 'lista-de-$name' {
     backend = MemoryGroupBackend(server);
     create();
   }
+
+  /// Cómo se llama el aparato.
+  final String deviceName;
+
+  /// Quién soy en los grupos: lo que viaja en la copia de seguridad.
+  final persons = MemoryGroupPersons();
 
   final String name;
   final MemoryGroupServer server;
@@ -76,15 +93,16 @@ class GroupDevice {
   GroupService create({GroupBudget budget = const GroupBudget()}) =>
       service = GroupService(
         budget: budget,
-        random: Random(name.hashCode),
+        random: Random(Object.hash(name, deviceName)),
         backend: backend,
         progress: GroupProgress(
           db,
           TraktLibrary(db, TraktStore(MemoryTraktStorage())),
           preferred: () => playlist,
         ),
-        deviceName: () async => 'TV de $name',
-        crypto: fastCrypto(name.hashCode),
+        deviceName: () async => deviceName,
+        crypto: fastCrypto(Object.hash(name, deviceName)),
+        persons: persons,
         store: store,
         secrets: secrets,
         clock: () => now,
@@ -164,6 +182,7 @@ class GroupDevice {
       part: part,
       blob: await fastCrypto().seal(doc, m.key, _context(part)),
       at: server.stamp(),
+      person: part == GroupPart.head ? m.person : '',
     );
   }
 
@@ -180,8 +199,11 @@ class GroupDevice {
         ?.watchDuration;
   }
 
-  /// El id con el que este aparato conoce a [other].
-  String idOf(GroupDevice other) => other.service.membership!.memberId;
+  /// El id con el que este aparato conoce a [other]: el de la persona.
+  String idOf(GroupDevice other) => other.service.membership!.person;
+
+  /// El id de ese aparato en el servicio.
+  String deviceOf(GroupDevice other) => other.service.membership!.memberId;
 
   Future<void> close() {
     if (_on == this) _on = null;

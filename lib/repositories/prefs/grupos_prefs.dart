@@ -20,7 +20,12 @@ const groupIdentity = SecretPref(
       'suplantaría',
 );
 
+/// Quién soy en los grupos, con independencia del aparato. Con ella, al
+/// restaurar la copia y volver a entrar con un código, recupero mi sitio en
+/// vez de aparecer como alguien nuevo. No lleva la clave de ningún grupo.
+const groupPerson = SecretPref('groups.person', isAccount: true);
+
 final gruposPrefs = PrefsFragment(
   'grupos',
-  secrets: const [groupMembership, groupIdentity],
+  secrets: const [groupMembership, groupIdentity, groupPerson],
 );
