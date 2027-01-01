@@ -502,6 +502,74 @@ void main() {
         red('::ffff:10.0.0.2')], everyElement(3));
       expect([red('172.32.0.1'), red('100.128.0.1'), red('192.169.0.1')],
           everyElement(0));
+      // Una IPv4 de dentro metida en una IPv6: NAT64, 6to4 y la compatible.
+      expect([red('64:ff9b::7f00:1'), red('2002:7f00:1::1'), red('::127.0.0.1')],
+          everyElement(1));
+      expect([red('64:ff9b::a9fe:a9fe'), red('2002:a9fe:a9fe::1')],
+          everyElement(2));
+      expect([red('64:ff9b::a00:2'), red('2002:c0a8:101::1'), red('::10.0.0.2'),
+        red('2002:a00:2::')], everyElement(3));
+      // Con una IPv4 de fuera dentro, de fuera.
+      expect([red('64:ff9b::c000:207'), red('2002:c000:207::1'),
+        red('::192.0.2.7')], everyElement(0));
+    });
+
+    test('con varias direcciones: IPv4 primero, y una que no contesta no se '
+        'come el plazo (1,5 s y a la siguiente)', () async {
+      final servidor = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(servidor.close);
+      servidor.listen((s) => s.destroy());
+      final marcadas = <String>[];
+      final net = HlsNet(
+        resolve: (_) async => [
+          InternetAddress('2001:db8::1'),
+          InternetAddress('192.0.2.7'), // no contesta
+          InternetAddress('192.0.2.8'),
+        ],
+        dial: (address, port) {
+          marcadas.add(address.address);
+          if (address.address == '192.0.2.7') {
+            return Completer<Socket>().future; // se queda colgada
+          }
+          return Socket.connect(InternetAddress.loopbackIPv4, servidor.port);
+        },
+      );
+      final reloj = Stopwatch()..start();
+      final tarea = await net.connect(
+          Uri.parse('http://canal.example/lista.m3u8'), null, null);
+      (await tarea.socket).destroy();
+      expect(marcadas, ['192.0.2.7', '192.0.2.8'],
+          reason: 'IPv4 primero; la IPv6 ni hace falta');
+      expect(reloj.elapsedMilliseconds, inInclusiveRange(1400, 2500));
+    });
+
+    test('si falla el TLS no queda abierto el enchufe en claro', () async {
+      final servidor = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(servidor.close);
+      final cerrados = Completer<void>();
+      servidor.listen((s) {
+        // No habla TLS: contesta basura.
+        s.add('no soy TLS\r\n'.codeUnits);
+        s.listen((_) {}, onDone: () {
+          if (!cerrados.isCompleted) cerrados.complete();
+          s.destroy();
+        }, onError: (_) {});
+      });
+      final net = HlsNet(
+        resolve: (_) async => [InternetAddress.loopbackIPv4],
+        dial: (_, __) =>
+            Socket.connect(InternetAddress.loopbackIPv4, servidor.port),
+      );
+      Object? fallo;
+      try {
+        await (await net.connect(
+                Uri.parse('https://canal.example/lista.m3u8'), null, null))
+            .socket;
+      } catch (e) {
+        fallo = e;
+      }
+      expect(fallo, isNotNull);
+      await cerrados.future.timeout(const Duration(seconds: 5));
     });
 
     test('una lista de fuera no lleva a este aparato ni a una red privada',

@@ -21,13 +21,16 @@ class HlsNet {
   HlsNet({
     Future<List<InternetAddress>> Function(String host)? resolve,
     Future<Socket> Function(InternetAddress address, int port)? dial,
-  })  : _resolve = resolve ?? lookup,
-        _dial = dial ?? _open;
+  }) : _resolve = resolve ?? lookup,
+       _dial = dial ?? _open;
 
   final Future<List<InternetAddress>> Function(String host) _resolve;
   final Future<Socket> Function(InternetAddress address, int port) _dial;
 
   static const _patience = Duration(seconds: 5);
+
+  /// Lo que se espera a cada dirección de un servidor que tiene varias.
+  static const perAddress = Duration(milliseconds: 1500);
 
   /// La clase de red del origen (`null`: aún no se ha conectado).
   int? origin;
@@ -66,11 +69,29 @@ class HlsNet {
     }
     if (b.length == 16) {
       final zeros = b.take(10).every((x) => x == 0);
-      // Una IPv4 metida en una IPv6.
-      if (zeros && b[10] == 0xff && b[11] == 0xff) {
-        return netOf(InternetAddress.fromRawAddress(
-            Uint8List.fromList(b.sublist(12))));
+      int inner(int at) => netOf(
+        InternetAddress.fromRawAddress(
+          Uint8List.fromList(b.sublist(at, at + 4)),
+        ),
+      );
+      // Una IPv4 metida en una IPv6: `::ffff:a.b.c.d`, la compatible
+      // `::a.b.c.d`, NAT64 (`64:ff9b::/96`) y 6to4 (`2002:AABB:CCDD::/16`).
+      // Es de dentro si lo es la IPv4 que lleva.
+      if (zeros && b[10] == 0xff && b[11] == 0xff) return inner(12);
+      if (zeros &&
+          b[10] == 0 &&
+          b[11] == 0 &&
+          (b[12] != 0 || b[13] != 0 || b[14] != 0 || b[15] > 1)) {
+        return inner(12);
       }
+      if (b[0] == 0 &&
+          b[1] == 0x64 &&
+          b[2] == 0xff &&
+          b[3] == 0x9b &&
+          b.skip(4).take(8).every((x) => x == 0)) {
+        return inner(12);
+      }
+      if (b[0] == 0x20 && b[1] == 0x02) return inner(2);
       if (zeros && b.skip(10).take(5).every((x) => x == 0) && b[15] <= 1) {
         return 1;
       }
@@ -88,7 +109,10 @@ class HlsNet {
 
   /// La fábrica de conexiones del cliente HTTP del canal.
   Future<ConnectionTask<Socket>> connect(
-      Uri uri, String? proxyHost, int? proxyPort) async {
+    Uri uri,
+    String? proxyHost,
+    int? proxyPort,
+  ) async {
     if (!(uri.isScheme('http') || uri.isScheme('https'))) {
       throw const SocketException('esquema no permitido');
     }
@@ -98,17 +122,44 @@ class HlsNet {
       if (all.isNotEmpty) blocked = true;
       throw const SocketException('destino no permitido');
     }
+    // IPv4 primero (en muchas casas el IPv6 está a medias), y poco rato por
+    // dirección: una que no contesta no se come el plazo de las demás.
+    final order = [
+      ...allowed.where((a) => a.type == InternetAddressType.IPv4),
+      ...allowed.where((a) => a.type != InternetAddressType.IPv4),
+    ];
     Future<Socket> dial() async {
       Object? last;
-      for (final address in allowed) {
+      final whole = Stopwatch()..start();
+      for (final address in order) {
+        final left = _patience - whole.elapsed;
+        if (left <= Duration.zero) break;
+        // La última (o la única) tiene todo lo que quede.
+        final wait = identical(address, order.last) || left < perAddress
+            ? left
+            : perAddress;
+        Socket? socket;
         try {
-          final socket = await _dial(address, uri.port);
+          final pending = _dial(address, uri.port);
+          socket = await pending.timeout(
+            wait,
+            onTimeout: () {
+              // Si acaba conectando tarde, se cierra.
+              unawaited(pending.then((s) => s.destroy(), onError: (_) {}));
+              throw const SocketException('sin respuesta');
+            },
+          );
           // El origen es adonde se ha conectado de verdad la primera vez.
           origin ??= netOf(address);
           if (!uri.isScheme('https')) return socket;
-          return await SecureSocket.secure(socket,
-              host: uri.host, onBadCertificate: (_) => true);
+          return await SecureSocket.secure(
+            socket,
+            host: uri.host,
+            onBadCertificate: (_) => true,
+          );
         } catch (e) {
+          // Sin TLS no se deja abierto el enchufe en claro.
+          socket?.destroy();
           last = e;
         }
       }
@@ -182,7 +233,9 @@ class HlsSource {
   static final mend = Uint8List(0);
 
   static bool isMark(List<int> data) =>
-      identical(data, jumpTag) || identical(data, jumpGap) || identical(data, mend);
+      identical(data, jumpTag) ||
+      identical(data, jumpGap) ||
+      identical(data, mend);
 
   /// La lista de medios que se sigue (la elegida, si había varias calidades).
   Uri? _variant;
@@ -276,9 +329,10 @@ class HlsSource {
     final to = host.toLowerCase();
     return [
       for (final c in _jar)
-        if (c.$1 == to || (c.$2 && to.endsWith('.${c.$1}'))) '${c.$3}=${c.$4}'
+        if (c.$1 == to || (c.$2 && to.endsWith('.${c.$1}'))) '${c.$3}=${c.$4}',
     ].join('; ');
   }
+
   int _run = 0;
   int _failedSeq = -1;
   bool _partial = false, _gap = false, _delivered = false;
@@ -454,8 +508,9 @@ class HlsSource {
     if (body.length > HlsPlaylist.maxBytes) {
       return HlsUnsupported(unsupported = 'ilegible');
     }
-    final list =
-        HlsPlaylist.parse(utf8.decode(body.takeBytes(), allowMalformed: true));
+    final list = HlsPlaylist.parse(
+      utf8.decode(body.takeBytes(), allowMalformed: true),
+    );
     if (list.unsupported != null || list.isMaster) {
       return HlsUnsupported(unsupported = list.unsupported ?? 'ilegible');
     }
@@ -487,12 +542,16 @@ class HlsSource {
     final from = _next!;
     return [
       for (final s in all)
-        if (s.seq >= from) s
+        if (s.seq >= from) s,
     ];
   }
 
-  Stream<List<int>> _session(int run, HlsPlaylist first, Uri firstBase,
-      {(StreamIterator<List<int>>, Uint8List)? opened}) {
+  Stream<List<int>> _session(
+    int run,
+    HlsPlaylist first,
+    Uri firstBase, {
+    (StreamIterator<List<int>>, Uint8List)? opened,
+  }) {
     late final StreamController<List<int>> out;
     Completer<void>? resumed;
     bool live() => run == _run && !out.isClosed;
@@ -518,8 +577,10 @@ class HlsSource {
         final got = await _get(target, run);
         if (unsupported != null) return false;
         if (got is! _Got) {
-          note('hls_fallo',
-              {'que': 'trozo', 'estado': got is int ? got : 'fallo'});
+          note('hls_fallo', {
+            'que': 'trozo',
+            'estado': got is int ? got : 'fallo',
+          });
           // Un trozo que el proveedor niega dos veces no va a llegar: fuera.
           if (got is int && live()) {
             if (_failedSeq == s.seq) {

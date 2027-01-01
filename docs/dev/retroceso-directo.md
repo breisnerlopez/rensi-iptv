@@ -403,10 +403,13 @@ del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con 
   dirección. La primera conexión fija la clase de red del origen con la dirección a la que de verdad se
   conectó, una vez y sin volver a preguntar al DNS (un DNS que contesta primero una dirección de fuera y luego
   una de casa no cambia nada). Después, a este aparato (127/8, `::1`), enlace local (169.254/16, `fe80::/10`)
-  o red privada (10/8, 172.16/12, 192.168/16, 100.64/10, `fc00::/7`, y las IPv4 metidas en IPv6) solo se
+  o red privada (10/8, 172.16/12, 192.168/16, 100.64/10, `fc00::/7`, y las IPv4 de dentro metidas en una
+  IPv6: `::ffff:`, la compatible `::a.b.c.d`, NAT64 `64:ff9b::/96` y 6to4 `2002::/16`) solo se
   conecta si el origen es de esa misma clase (hay quien tiene el servidor en casa). Si la lista de la calidad,
   un trozo o una redirección llevan adonde no se puede, NO se manda al reproductor a abrirlo (pediría esas
   mismas direcciones): el canal falla con 502 y `fin` (`motivo: destino`), y en marcha se acaba con ese `fin`.
+  Con varias direcciones para un nombre se prueba IPv4 primero y 1,5 s por dirección (la última, lo que quede
+  de los 5 s): un IPv6 a medias no tumba la apertura. Si falla el TLS, el enchufe en claro se cierra.
 - **Lo que NO cubre** cae al 302 de hoy (lo abre el reproductor) con `directo` y su motivo, y esa dirección ya
   no vuelve a pasar por el relevo en esta ejecución:
 
