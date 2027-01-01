@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+import 'package:rensi_iptv/playback/live_start.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
@@ -2021,6 +2022,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _playbackSpeedSubscription = EventBus()
         .on<double>('playback_speed_changed')
         .listen((rate) async {
+          // En directo no hay velocidad que elegir.
+          if (contentItem.contentType == ContentType.liveStream) return;
           await _player.setRate(rate);
           await UserPreferences.setPlaybackSpeed(rate);
         });
@@ -2125,6 +2128,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _liveWatchdogTimer?.cancel();
     _audioRescue.cancel();
     _liveBuffer?.dispose();
+    _liveStart?.dispose();
     // Solo lo suyo: si otro reproductor ya abrió su canal, ese sigue.
     LiveRelay.closeOwner(_relayOwner);
     _stallTimer?.cancel();
@@ -3137,6 +3141,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // anterior, y este puede no pasar por él.
     _relayWaiting = false;
     LiveRelay.closeAll();
+    // «Empezar cuando haya N s»: se pide antes de cada apertura.
+    await _liveStart?.arm();
   }
 
   late final int _relayOwner = LiveRelay.newOwner();
@@ -4501,9 +4507,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
         await _player.setSubtitleTrack(kept ?? initial);
       }
 
-      // Apply the remembered playback speed.
-      final rate = await UserPreferences.getPlaybackSpeed();
-      if (rate > 0) await _player.setRate(rate);
+      // La velocidad recordada es de cine y series. Un canal en directo va
+      // SIEMPRE a 1,00× (ni tiene menú de velocidad).
+      if (contentItem.contentType != ContentType.liveStream) {
+        final rate = await UserPreferences.getPlaybackSpeed();
+        if (rate > 0) await _player.setRate(rate);
+      } else if (_player.state.rate != 1) {
+        await _player.setRate(1);
+      }
     }));
 
     _player.stream.track.listen((event) => _unlessDisposed(() async {
@@ -5371,6 +5382,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// El colchón del directo: el aviso de conexión ([LiveBuffer]).
   LiveBufferDriver? _liveBuffer;
 
+  /// «Empezar cuando haya N s» y la parada para rellenar ([LiveStart]).
+  LiveStartGate? _liveStart;
+
   void _startLiveBuffer(int seconds) {
     _liveBuffer?.dispose();
     if (_playerDisposed || !mounted) return;
@@ -5440,6 +5454,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
               LiveBuffer.nearest(await liveBufferSeconds.read());
           LiveBuffer.cacheOptions(seconds: seconds).forEach(set);
           if (LiveBuffer.paced(seconds)) _startLiveBuffer(seconds);
+          _liveStart?.dispose();
+          _liveStart = LiveStartGate(
+            _player,
+            seconds: 0,
+            paced: LiveBuffer.paced(seconds),
+            limit: seconds,
+          );
         } else {
           set('cache', 'yes');
           // Root cause of the stutter on TV boxes: media_kit defaults to
