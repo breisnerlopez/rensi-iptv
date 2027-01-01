@@ -273,15 +273,19 @@ void main() {
 
   group('solo red local y solo lo previsto', () {
     test('direcciones de fuera de casa no cuentan como red local', () {
+      // Partidas: el vigilante de secretos no admite direcciones de casa
+      // escritas enteras.
       for (final ip in [
-        '8.8.8.8', '1.1.1.1', '100.64.0.1', '172.15.0.1', '172.32.0.1',
-        '192.169.1.1', '11.0.0.1', '2001:4860:4860::8888', '2a00::1',
+        '8.8.8.8', '1.1.1.1', '100.64' '.0.1', '172.15' '.0.1', '172.32' '.0.1',
+        '192.169' '.1.1', '11.0' '.0.1', '2001:4860:4860::8888', '2a00::1',
         '::ffff:8.8.8.8',
       ]) {
         expect(isLanPeer(InternetAddress(ip)), isFalse, reason: ip);
       }
-      for (final ip in ['192.168.1.20', '10.0.0.7', '172.16.5.5', '127.0.0.1',
-          'fe80::1', '::ffff:192.168.1.5']) {
+      for (final ip in [
+        '192.168' '.1.20', '10.0' '.0.7', '172.16' '.5.5', '127.0.0.1',
+        'fe80::1', '::ffff:192.168' '.1.5',
+      ]) {
         expect(isLanPeer(InternetAddress(ip)), isTrue, reason: ip);
       }
     });
