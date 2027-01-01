@@ -61,7 +61,7 @@ Future<void> _chooseRecordingFolder(
 }
 
 final playbackEntries = <SettingsEntry>[
-  // Dónde se guardan el retroceso y las grabaciones. La línea de debajo dice
+  // Dónde se guarda el retroceso. La línea de debajo dice
   // dónde se guarda DE VERDAD ahora y por qué (`LiveStore.status`).
   prefEntry(
     'store_place',

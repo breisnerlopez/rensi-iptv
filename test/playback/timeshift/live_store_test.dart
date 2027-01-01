@@ -8,6 +8,7 @@ import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/playback/timeshift/live_store.dart';
+import 'package:rensi_iptv/qa/qa_commands.dart';
 
 import 'live_shift_session_test.dart' show FakeEngine, gb, mb;
 
@@ -665,6 +666,27 @@ void main() {
       ]);
       expect(Directory('${c.filesPath}/recordings').existsSync(), isFalse,
           reason: 'listar no crea nada');
+    });
+
+    test('las palabras de `qa_store` se unen con «+»: la orden `qa_pref` '
+        'parte por comas', () {
+      final sent = parseQaIntent(extras: {
+        'qa_pref': 'qa_store=s:presente+fat32,qa_store_cap_mb=60',
+      }).cast<QaPref>().toList();
+      expect(sent.map((p) => (p.key, p.value)),
+          [('qa_store', 'presente+fat32'), ('qa_store_cap_mb', 60)]);
+      expect(LiveStore.qaWords(sent.first.value as String),
+          {'presente', 'fat32'});
+      // Con coma no llega: la segunda palabra se toma por otra preferencia.
+      expect(parseQaIntent(extras: {'qa_pref': 'qa_store=s:presente,fat32'}),
+          contains(isA<QaInvalid>()));
+      // Dejarlo limpio.
+      final clean = parseQaIntent(extras: {
+        'qa_pref': 'qa_store=s:,qa_free_mb=-1,qa_store_cap_mb=0',
+      }).cast<QaPref>().toList();
+      expect(clean.map((p) => p.value), ['', -1, 0]);
+      expect(LiveStore.qaWords(''), isEmpty);
+      expect(LiveStore.qaWords('lento, ausente'), {'lento', 'ausente'});
     });
 
     test('en los registros, el volumen va abreviado', () {

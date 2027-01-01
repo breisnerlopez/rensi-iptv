@@ -34,7 +34,7 @@
   "ret_limit_space": "Ahora mismo queda poco espacio en este aparato: solo se puede retroceder el último minuto. Libera espacio para guardar más.",
   "ret_limit_storage": "El almacenamiento de este aparato no permite guardar más: solo se puede retroceder el último minuto.",
   "ret_hint_first": "OK abre la lista de canales y el último canal. ATRÁS vuelve al directo.",
-  "alm_title": "Dónde guardar el retroceso y las grabaciones",
+  "alm_title": "Dónde guardar el retroceso",
   "alm_auto": "Automático",
   "alm_internal": "Memoria interna",
   "alm_usb": "Almacenamiento USB",

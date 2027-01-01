@@ -27,9 +27,9 @@ const qaFreeMb = PrefKey<int>(
   reason: 'solo la app de pruebas: espacio libre fingido',
 );
 
-/// Almacén FINGIDO para probar «Dónde guardar el retroceso y las grabaciones»
-/// sin un USB (`qa_pref 'qa_store=s:presente,fat32'`). Palabras, separadas
-/// por comas: `presente` (hay un «USB» de mentira, una carpeta de la app),
+/// Almacén FINGIDO para probar «Dónde guardar el retroceso»
+/// sin un USB (`qa_pref 'qa_store=s:presente+fat32'`). Palabras, separadas
+/// por `+` (`qa_pref` parte por comas): `presente` (hay un «USB» de mentira, una carpeta de la app),
 /// `ausente` (no hay ninguno, ni los de verdad), `lento` (la sonda de
 /// velocidad lo da por lento), `sin_huecos` (no devuelve trozos, como
 /// exFAT), `fat32` (sin trozos y 4 GB por archivo), `adoptado` (la app vive

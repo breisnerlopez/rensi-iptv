@@ -148,7 +148,7 @@ interfaz nunca deja saltar a lo liberado.
 
 ## Almacén: dónde se guarda (USB o memoria de la app)
 
-Ajuste «Dónde guardar el retroceso y las grabaciones» (`store_place`; es de cada aparato y NO viaja en la copia: «USB»
+Ajuste «Dónde guardar el retroceso» (`store_place`; es de cada aparato y NO viaja en la copia: «USB»
 restaurado en una TV sin USB dejaría el retroceso en un minuto; QUÉ unidad es tampoco se guarda nunca). Código: `lib/playback/timeshift/live_store.dart` (`LiveStore`).
 
 | Valor | Qué hace |
@@ -287,7 +287,7 @@ FAT32 el archivo deja de crecer a 4 GB); atender `LiveStore.watchEject` mientras
 
 ### Pruebas sin USB (solo app de pruebas)
 
-`qa_pref 'qa_store=s:presente,fat32'`: `presente` (un «USB» de mentira, carpeta `qa_usb` de la caché de la app),
+`qa_pref 'qa_store=s:presente+fat32'`: `presente` (un «USB» de mentira, carpeta `qa_usb` de la caché de la app),
 `ausente` (ninguno, ni los de verdad), `lento`, `sin_huecos`, `fat32` (sin huecos y 4 GB por archivo), `adoptado`.
 Cambiar a `ausente` con un canal abierto hace de «se sacó». `qa_pref qa_store_cap_mb=60` pone el tope del archivo
 en 60 MB para ver el reinicio en un par de minutos; `qa_free_mb` (arriba) finge el USB casi lleno.

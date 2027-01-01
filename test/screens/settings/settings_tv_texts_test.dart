@@ -62,7 +62,7 @@ void main() {
     await seedSource(tester);
     await pumpTv(tester, const SettingsScreen());
     await enterSection(tester, 'Reproducción');
-    await downTo(tester, 'Dónde guardar el retroceso y las grabaciones');
+    await downTo(tester, 'Dónde guardar el retroceso');
     expectFocused();
 
     RenderParagraph help() => tester.renderObject<RenderParagraph>(
@@ -77,7 +77,7 @@ void main() {
     final handle = tester.ensureSemantics();
     expect(
         find.bySemanticsLabel(
-            RegExp('Dónde guardar el retroceso y las grabaciones')),
+            RegExp('Dónde guardar el retroceso')),
         findsWidgets);
     handle.dispose();
 

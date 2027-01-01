@@ -34,7 +34,7 @@
   "ret_limit_space": "Il reste peu d'espace sur cet appareil : vous ne pouvez reculer que sur la dernière minute. Libérez de l'espace pour garder plus.",
   "ret_limit_storage": "Le stockage de cet appareil ne permet pas de garder plus : vous ne pouvez reculer que sur la dernière minute.",
   "ret_hint_first": "OK ouvre la liste (Chaînes) et Dernière chaîne. RETOUR revient au direct.",
-  "alm_title": "Où enregistrer le retour en arrière et les enregistrements",
+  "alm_title": "Où enregistrer le retour en arrière",
   "alm_auto": "Automatique",
   "alm_internal": "Mémoire interne",
   "alm_usb": "Stockage USB",

@@ -66,7 +66,8 @@ const recordingsLocation = PrefKey<String>(
   scope: PrefScope.backupPerModel,
 );
 
-/// Dónde se guardan el retroceso y las grabaciones: `auto` (el USB si hay uno
+/// Dónde se guarda el retroceso (las grabaciones, todavía no: siguen en su
+/// carpeta): `auto` (el USB si hay uno
 /// con sitio; si no, la memoria de la app), `internal` o `usb` ([StorePref]).
 ///
 /// Es de cada aparato y NO viaja en la copia: «Almacenamiento USB» restaurado

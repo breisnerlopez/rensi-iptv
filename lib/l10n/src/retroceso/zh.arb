@@ -34,7 +34,7 @@
   "ret_limit_space": "此设备目前存储空间不足：只能回看最后一分钟。释放空间后可保存更多。",
   "ret_limit_storage": "此设备的存储无法保存更多：只能回看最后一分钟。",
   "ret_hint_first": "按 OK 可打开列表（频道）和上一个频道。按返回键回到直播。",
-  "alm_title": "回看和录制的保存位置",
+  "alm_title": "回看的保存位置",
   "alm_auto": "自动",
   "alm_internal": "内部存储",
   "alm_usb": "USB 存储",

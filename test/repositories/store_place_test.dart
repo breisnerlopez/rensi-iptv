@@ -1,4 +1,4 @@
-// El ajuste «Dónde guardar el retroceso y las grabaciones»: lo que se guarda,
+// El ajuste «Dónde guardar el retroceso»: lo que se guarda,
 // lo que viaja y lo que dice su línea en Ajustes.
 import 'dart:ui';
 

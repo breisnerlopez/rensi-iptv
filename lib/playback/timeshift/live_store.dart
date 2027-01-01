@@ -1,5 +1,5 @@
 // El «almacén»: en qué volumen de este aparato se guardan el retroceso en
-// directo y las grabaciones (ajuste «Dónde guardar…»).
+// directo (ajuste «Dónde guardar…»).
 //
 // Tres sitios posibles: la memoria de la app («interna», que con la app movida
 // a un USB adoptado YA es ese USB), la carpeta propia de la app en una unidad
@@ -289,14 +289,18 @@ class LiveStore {
 
   // --- Qué hay montado ------------------------------------------------------
 
+  /// Las palabras de `qa_store`, separadas por `+` (la orden `qa_pref` parte
+  /// por comas: una coma aquí dentro no llegaría) o por espacios o comas.
+  @visibleForTesting
+  static Set<String> qaWords(String raw) => raw
+      .split(RegExp(r'[+,\s]+'))
+      .where((t) => t.isNotEmpty)
+      .toSet();
+
   static Future<Set<String>> _qa() async {
     if (!kRensiQa) return const {};
     try {
-      return (await qaStore.read())
-          .split(',')
-          .map((t) => t.trim())
-          .where((t) => t.isNotEmpty)
-          .toSet();
+      return qaWords(await qaStore.read());
     } catch (_) {
       return const {};
     }
