@@ -33,15 +33,25 @@ void main() {
       // dé por cortada (5 s de fábrica), vuelve, y calla otra vez.
       p.enmudece(6);
       final uno = await d.mira(10, listo: () => p.conexiones > antes);
-      expect(p.conexiones, antes + 1, reason: 'reconecta solo');
+      // (El umbral aprende: tras un corte que no hacía falta sube, y en las
+      // vueltas siguientes 6 s de silencio ya no son motivo para cortar.)
+      if (vueltas == 1) {
+        expect(p.conexiones, antes + 1, reason: 'reconecta solo');
+      }
       d.cumple(uno, porMinuto: 12);
       d.cumple(await d.mira(3), porMinuto: 12);
       p.enmudece(6);
       d.cumple(await d.mira(9), porMinuto: 12);
       r['conexiones_en_dos_parones'] = p.conexiones - antes;
-      expect(p.conexiones - antes, inInclusiveRange(1, 2),
+      expect(p.conexiones - antes, inInclusiveRange(vueltas == 1 ? 1 : 0, 2),
           reason: 'una conexión por parón, como mucho');
 
+      if (p.conexiones == antes) {
+        // Ni cortó ni empalmó: no hay nada que volver a anclar.
+        final c = await d.cadencia(10);
+        expect(c.irregular, lessThanOrEqualTo(0.03), reason: '$c');
+        continue;
+      }
       // El empalme llega a la pantalla: se vuelve a anclar.
       final ancla = await d.mira(45,
           listo: () =>
