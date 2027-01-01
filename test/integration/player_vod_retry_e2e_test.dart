@@ -27,7 +27,7 @@ class _Pelicula extends DirectoDePrueba {
   /// Mientras es cierto, lo que se está sirviendo se corta.
   bool corta = false;
 
-  /// A la app, que pregunta el código sin pedir un trozo, no se le contesta.
+  /// A la app, que pregunta el código, no se le contesta.
   bool callaALaApp = false;
   int preguntas = 0;
 
@@ -46,7 +46,9 @@ class _Pelicula extends DirectoDePrueba {
       fuera = true;
     }));
     try {
-      final app = r.headers.value('range') == null;
+      // La pregunta de la app pide solo el principio (para leer qué le
+      // contestan); mpv pide desde un punto hasta el final.
+      final app = r.headers.value('range') == 'bytes=0-2047';
       if (app) preguntas++;
       final paso = app && callaALaApp
           ? 'calla'

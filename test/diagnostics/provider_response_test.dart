@@ -378,7 +378,7 @@ void revisor() {
     test('un token en la ruta del destino de una redirección', () {
       final m = ProviderMask([
         'http://$_host/$_user/$_pass/4412',
-        'http://cdn.otro.net/live/play/TOK9f3aBc12/4412',
+        'http://cdn.otro.example/live/play/TOK9f3aBc12/4412',
       ]);
       final out = m.apply('Not found: /live/play/TOK9f3aBc12/4412 '
           '(TOK9f3aBc12, tok9f3abc12)');
@@ -397,10 +397,10 @@ void revisor() {
             hops: 2,
             otherServer: true,
             urls: const [
-              'http://nodo3.cdn-x.org:2095/go?st=Zx81kQpLm&e=1700000000',
-              'http://nodo4.cdn-x.org:2095/hls/Zx81kQpLm/idx',
+              'http://nodo3.cdn-x.example:2095/go?st=Zx81kQpLm&e=1700000000',
+              'http://nodo4.cdn-x.example:2095/hls/Zx81kQpLm/idx',
             ],
-            body: utf8.encode('No such stream Zx81kQpLm at nodo4.cdn-x.org '
+            body: utf8.encode('No such stream Zx81kQpLm at nodo4.cdn-x.example '
                 '(st=Zx81kQpLm e=1700000000) /hls/Zx81kQpLm/idx'),
           ),
           url: 'http://$_host/$_user/$_pass/5',
@@ -442,13 +442,13 @@ void revisor() {
           const RawResponse(status: 502, headers: {
             'via': '1.1 nodo7 (squid)',
             'x-backend': 'nodo7:8080',
-            'x-error': 'upstream nodo7:8080 (10.1.2.3) failed for $_user',
+            'x-error': 'upstream nodo7:8080 (198.51.100.3) failed for $_user',
             'server': 'nginx/1.18.0 (nodo7.interno.lan)',
           }),
           url: 'http://$_host/$_user/$_pass/5',
           live: false)!;
       expect(r.headers.keys, unorderedEquals(['x-error', 'server']));
-      sin('${r.headers} ${r.line}', ['nodo7', '8080', '10.1.2.3', _user,
+      sin('${r.headers} ${r.line}', ['nodo7', '8080', '198.51.100.3', _user,
           'interno', 'squid', 'via']);
       expect(r.headers['server'], startsWith('nginx/1.18.0'));
     });
