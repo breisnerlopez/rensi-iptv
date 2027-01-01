@@ -255,6 +255,67 @@ void main() {
     expect(_series(out.toBytes(), _video),
         _series(canal.tramo(0, 560), _video));
   });
+
+  masPruebas();
+}
+
+/// Ocho paquetes de relleno idénticos del vídeo (mismo contador): un patrón
+/// que se repite tal cual en la emisión.
+Uint8List _relleno() {
+  final out = BytesBuilder();
+  for (var k = 0; k < 8; k++) {
+    final p = Uint8List(188)..fillRange(0, 188, 0xff);
+    p.setAll(0, [0x47, _video >> 8, _video & 0xff, 0x10 | k]);
+    out.add(p);
+  }
+  return out.toBytes();
+}
+
+void masPruebas() {
+  test('unos paquetes iguales a los últimos entregados, pero mucho antes en la '
+      'ráfaga, no son el punto: se empalma donde toca', () {
+    final pasa = <(String, Map<String, Object>)>[];
+    final t = TsSplicer(onEvent: (e, d) => pasa.add((e, d)));
+    final canal = _Canal();
+    final r = _relleno();
+    // …relleno en el fotograma 100, y el corte cae justo tras otro en el 400.
+    final out = BytesBuilder()
+      ..add(t.add(canal.tramo(0, 100)))
+      ..add(t.add(r))
+      ..add(t.add(canal.tramo(100, 400)))
+      ..add(t.add(r));
+    t.cut();
+    out
+      ..add(t.add(canal.tramo(50, 100)))
+      ..add(t.add(r))
+      ..add(t.add(canal.tramo(100, 400)))
+      ..add(t.add(r))
+      ..add(t.add(canal.tramo(400, 450)));
+    final video = [
+      for (final s in _series(out.toBytes(), _video))
+        if (s != 0xffffffff) s
+    ];
+    expect(video, _series(canal.tramo(0, 450), _video));
+    expect(pasa.singleWhere((p) => p.$1 == 'empalme').$2['modo'], 'exacto');
+  });
+
+  test('una ráfaga de lo ya entregado que llega DESPACIO (a ritmo de emisión) '
+      'no se toma por reloj reiniciado: se descarta y empalma, sin repetir', () {
+    var ahora = 0;
+    final pasa = <(String, Map<String, Object>)>[];
+    final t =
+        TsSplicer(onEvent: (e, d) => pasa.add((e, d)), clock: () => ahora);
+    final canal = _Canal();
+    final out = BytesBuilder()..add(t.add(canal.tramo(0, 500)));
+    t.cut();
+    for (var f = 200; f < 560; f++) {
+      ahora = (f - 200) * 40; // 1× : 12 s de ráfaga en 12 s
+      out.add(t.add(canal.tramo(f, f + 1)));
+    }
+    expect(pasa.map((p) => p.$1), ['corte', 'empalme']);
+    expect(
+        _series(out.toBytes(), _video), _series(canal.tramo(0, 560), _video));
+  });
 }
 
 /// Los mismos paquetes con otros datos dentro: contenido que no se ha visto.

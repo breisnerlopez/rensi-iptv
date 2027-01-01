@@ -27,7 +27,7 @@ class TsSplicer {
   static const packet = 188;
   static const _sync = 0x47;
   static const _nullPid = 0x1fff;
-  static const _tail = 4;
+  static const _tail = 8;
 
   /// Un reloj a más de esto, hacia delante o hacia atrás, es otro programa.
   static const _comparable = 60 * 90000;
@@ -41,7 +41,12 @@ class TsSplicer {
   final _open = <int>{};
   int? _pcrPid, _lastPcr, _firstDiff;
   int _seekPackets = 0;
-  int? _rateWall, _ratePcr;
+  int? _rateWall, _ratePcr, _seekPcr;
+
+  /// Huellas de los últimos paquetes con reloj entregados (unos 2 min).
+  final _delivered = <int>{};
+  final _deliveredOrder = <int>[];
+  static const _history = 4096;
 
   /// Cada cuánto se mira a qué ritmo llega lo que se descarta.
   static const _rateWindow = 2000;
@@ -101,7 +106,7 @@ class TsSplicer {
     _seen.clear();
     _seekPackets = 0;
     _firstDiff = null;
-    _rateWall = _ratePcr = null;
+    _rateWall = _ratePcr = _seekPcr = null;
     onEvent?.call('corte', const {});
   }
 
@@ -167,11 +172,20 @@ class TsSplicer {
       if (d[at + 1] & 0x40 == 0) return false;
       _open.add(pid);
     }
+    final print = _print(d, at);
     if (pcr != null) {
       _pcrPid ??= pid;
-      if (pid == _pcrPid) _lastPcr = pcr;
+      if (pid == _pcrPid) {
+        _lastPcr = pcr;
+        // Para reconocer luego una ráfaga de lo ya entregado.
+        _delivered.add(print);
+        _deliveredOrder.add(print);
+        if (_deliveredOrder.length > _history) {
+          _delivered.remove(_deliveredOrder.removeAt(0));
+        }
+      }
     }
-    _remember(_sent, _print(d, at));
+    _remember(_sent, print);
     final psi = pid == 0 || _pmts.contains(pid);
     final payload = control & 0x10 != 0;
     if (_rewrite) {
@@ -196,7 +210,7 @@ class TsSplicer {
     _seekPackets++;
     if (pid != _nullPid && _sent.length == _tail) {
       _remember(_seen, _print(d, at));
-      if (_seen.length == _tail && _same()) {
+      if (_seen.length == _tail && _same() && _nearClock()) {
         // Este es el último que ya se entregó: se sigue con el siguiente.
         _done('exacto', gated: false);
         return false;
@@ -209,14 +223,21 @@ class TsSplicer {
     }
     if (_seekPackets > _seekLimit) return _pass('sin_punto');
     if (pcr == null || (_pcrPid != null && pid != _pcrPid)) return false;
+    _seekPcr = pcr;
     var diff = (pcr - last) % _wrap;
     if (diff > _wrap ~/ 2) diff -= _wrap;
     _firstDiff ??= diff;
     if (diff.abs() > _comparable) return _pass('otro_reloj');
     if (diff <= 0) {
-      // Una ráfaga de lo ya visto llega DEPRISA y alcanza al último entregado.
-      // Si lo que llega va a ritmo de emisión y sigue por detrás, no es una
-      // ráfaga: el proveedor ha reiniciado su reloj y esto es contenido NUEVO.
+      // Lo que llega, ¿ya se entregó? Entonces es la ráfaga, llegue al ritmo
+      // que llegue (una red lenta): se descarta hasta alcanzar al último.
+      if (_delivered.contains(_print(d, at))) {
+        _rateWall = _ratePcr = null;
+        return false;
+      }
+      // No se reconoce (otro remultiplexado, o contenido nuevo). Una ráfaga
+      // llega DEPRISA y alcanza al último entregado; si va a ritmo de emisión
+      // y sigue por detrás, el proveedor ha reiniciado su reloj y es NUEVO.
       final now = _clock();
       final w0 = _rateWall, p0 = _ratePcr;
       if (w0 == null || p0 == null) {
@@ -258,6 +279,17 @@ class TsSplicer {
     _lastPcr = null;
     onEvent?.call('discontinuidad', {'motivo': why});
     return true;
+  }
+
+  /// El reloj de lo que llega está donde se dejó (±1 s): unos paquetes iguales
+  /// mucho antes (relleno que se repite) no son el punto.
+  bool _nearClock() {
+    final last = _lastPcr, now = _seekPcr;
+    if (last == null) return true;
+    if (now == null) return false;
+    var diff = (now - last) % _wrap;
+    if (diff > _wrap ~/ 2) diff -= _wrap;
+    return diff.abs() <= 90000;
   }
 
   void _remember(List<int> ring, int print) {
