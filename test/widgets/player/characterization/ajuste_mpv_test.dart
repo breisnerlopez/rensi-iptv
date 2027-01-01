@@ -73,6 +73,7 @@ void main() {
   const comunes = {
     'cache': 'yes',
     'cache-on-disk': 'no',
+    'cache-pause': 'no',
     'demuxer-lavf-o':
         'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5',
     'deinterlace': 'yes',
@@ -85,22 +86,16 @@ void main() {
       'demuxer-max-bytes': '${64 * mib}',
       'demuxer-max-back-bytes': '${16 * mib}',
       'demuxer-readahead-secs': '10.000000',
-      'cache-pause': 'no',
     };
     expect(await ajuste(t, pelicula, esperado), esperado);
   });
 
-  // Lo decide `LiveBuffer.cacheOptions` con el objetivo de Ajustes (15 s).
-  testWidgets('directo: 36 MiB por delante, nada por detrás y 20 s', (t) async {
+  testWidgets('directo: 128 + 32 MiB y 15 s', (t) async {
     final esperado = {
       ...comunes,
-      'demuxer-max-bytes': '${36 * mib}',
-      'demuxer-max-back-bytes': '0',
-      'demuxer-donate-buffer': 'no',
-      'demuxer-readahead-secs': '20.000000',
-      'cache-pause': 'yes',
-      'cache-pause-wait': '1.500000',
-      'cache-pause-initial': 'no',
+      'demuxer-max-bytes': '${128 * mib}',
+      'demuxer-max-back-bytes': '${32 * mib}',
+      'demuxer-readahead-secs': '15.000000',
     };
     expect(await ajuste(t, () => canales().first, esperado), esperado);
   });

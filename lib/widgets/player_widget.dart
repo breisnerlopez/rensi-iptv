@@ -5063,7 +5063,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
           final seconds =
               LiveBuffer.nearest(await liveBufferSeconds.read());
           LiveBuffer.cacheOptions(seconds: seconds).forEach(set);
-          _startLiveBuffer(seconds);
+          if (LiveBuffer.paced(seconds)) _startLiveBuffer(seconds);
         } else {
           set('cache', 'yes');
           // Root cause of the stutter on TV boxes: media_kit defaults to

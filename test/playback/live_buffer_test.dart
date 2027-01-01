@@ -8,10 +8,8 @@ class _Canal {
     required int objetivo,
     required this.bufer,
     int? tope,
-    bool ritmo = true,
   }) : c = LiveBufferController(
           target: objetivo,
-          paced: ritmo,
           maxBytes: tope ?? 96 * 1024 * 1024,
           log: (e, d) => lineas.add(
               [e, for (final x in d.entries) '${x.key}=${x.value}'].join(' ')),
@@ -235,18 +233,24 @@ void main() {
     expect(canal.c.covers, isTrue);
   });
 
-  test('de fábrica (15 s) no se toca el ritmo, pero el aviso sigue', () {
+  test('de fábrica (15 s): exactamente la caché de antes, sin controlador', () {
     expect(LiveBuffer.defaultSeconds, 15);
     expect(LiveBuffer.paced(15), isFalse);
     expect(LiveBuffer.paced(30), isTrue);
     expect([for (final n in [0, 16, 22, 23, 44, 46, 90]) LiveBuffer.nearest(n)],
         [15, 15, 15, 30, 30, 60, 60]);
-    final canal = _Canal(objetivo: 15, bufer: 10, ritmo: false)..pasa(60);
-    canal.entrega = 0;
-    canal.pasa(20);
-    expect(_con('ritmo'), isEmpty, reason: 'ni con el colchón a cero');
-    expect(canal.maximo, 1);
-    expect(_con('aviso_conexion').single, contains('estado=si'));
+    // Ni una opción más ni una menos que las de antes del ajuste.
+    expect(LiveBuffer.cacheOptions(seconds: 15), {
+      'cache': 'yes',
+      'cache-on-disk': 'no',
+      'demuxer-max-bytes': '128MiB',
+      'demuxer-max-back-bytes': '32MiB',
+      'demuxer-readahead-secs': '15',
+      'cache-pause': 'no',
+    });
+    const mib = 1024 * 1024;
+    expect(LiveBuffer.forwardBytes(15, plane: true), 96 * mib);
+    expect(LiveBuffer.forwardBytes(15, plane: false), 128 * mib);
   });
 
   test('un objetivo rebajado no se hereda: el canal siguiente vuelve al elegido',
@@ -302,7 +306,7 @@ void main() {
     expect(LiveBuffer.cacheOptions(seconds: 30, rewind: true)
         ['demuxer-max-back-bytes'], '32MiB');
     const mib = 1024 * 1024;
-    expect(LiveBuffer.forwardBytes(15, plane: true), 36 * mib);
+    expect(LiveBuffer.forwardBytes(30, plane: true), 72 * mib);
     // 60 s a 20 Mbps serían 144 MiB: se limita por bytes.
     expect(LiveBuffer.forwardBytes(60, plane: true), 96 * mib);
     expect(LiveBuffer.forwardBytes(60, plane: false), 128 * mib);

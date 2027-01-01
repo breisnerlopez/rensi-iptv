@@ -27,8 +27,8 @@ abstract final class LiveBuffer {
   static int nearest(int seconds) => choices.reduce(
       (a, b) => (b - seconds).abs() < (a - seconds).abs() ? b : a);
 
-  /// Con el valor de fábrica no se gana retraso: nadie ve el canal más despacio
-  /// sin haberlo elegido.
+  /// Con el valor de fábrica no hay nada de esto (ni caché distinta, ni ritmo,
+  /// ni aviso nuevo): el directo va exactamente como antes.
   static bool paced(int seconds) => seconds > defaultSeconds;
 
   /// Lo que se reserva por segundo: un canal 4K a 20 Mbps.
@@ -39,6 +39,7 @@ abstract final class LiveBuffer {
   /// 128. Con 96 MiB, 60 s caben hasta ~13 Mbps; un 4K a 20 Mbps se queda en
   /// unos 40 s, y [LiveBufferController] lo da por alcanzado ahí.
   static int forwardBytes(int seconds, {required bool plane}) {
+    if (!paced(seconds)) return (plane ? 96 : 128) * _mib;
     final want = (seconds * _bytesPerSecond / _mib).ceil();
     return want.clamp(32, plane ? 96 : 128) * _mib;
   }
@@ -56,6 +57,18 @@ abstract final class LiveBuffer {
     bool rewind = false,
   }) {
     current = seconds;
+    // De fábrica, EXACTAMENTE la caché de siempre: lo de abajo cambia el
+    // directo y solo lo lleva quien elige 30 o 60 s.
+    if (!paced(seconds)) {
+      return const {
+        'cache': 'yes',
+        'cache-on-disk': 'no',
+        'demuxer-max-bytes': '128MiB',
+        'demuxer-max-back-bytes': '32MiB',
+        'demuxer-readahead-secs': '15',
+        'cache-pause': 'no',
+      };
+    }
     return {
       'cache': 'yes',
       // En la memoria interna de una TV, la caché en disco da tirones.
@@ -129,15 +142,11 @@ class LiveBufferController {
   LiveBufferController({
     required this.target,
     required this.maxBytes,
-    this.paced = true,
     void Function(String event, Map<String, Object?> data)? log,
   })  : _log = log ?? LiveEvents.instance.note,
         _goal = target.toDouble();
 
   final int target;
-
-  /// Gana retraso yendo más despacio. Sin esto solo mira y avisa.
-  final bool paced;
 
   /// El tope de la caché por delante; con el plano de vídeo baja.
   int maxBytes;
@@ -258,7 +267,7 @@ class LiveBufferController {
       }
       return;
     }
-    if (capped || !paced || !s.audioKnown) return;
+    if (capped || !s.audioKnown) return;
     _under = s.buffer < _goal - hysteresis ? _under + 1 : 0;
     // Tres muestras seguidas: la caché baila un segundo arriba y abajo.
     if (_under >= 3 || (s.buffer < low && s.buffer < _goal)) {
@@ -321,7 +330,6 @@ class LiveBufferDriver {
   }) : controller = LiveBufferController(
           target: seconds,
           maxBytes: LiveBuffer.forwardBytes(seconds, plane: false),
-          paced: LiveBuffer.paced(seconds),
         ) {
     _timer = Timer.periodic(LiveBufferController.every, (_) => tick());
   }
