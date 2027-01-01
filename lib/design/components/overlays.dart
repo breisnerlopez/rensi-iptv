@@ -71,7 +71,7 @@ class _FadeRoute<T> extends PopupRoute<T> {
       Semantics(
           scopesRoute: true,
           explicitChildNodes: true,
-          child: _KeepFocus(route: this, child: builder(context)));
+          child: RensiModalFocus(child: builder(context)));
 
   @override
   Widget buildTransitions(BuildContext context, Animation<double> animation,
@@ -94,15 +94,17 @@ class _FadeRoute<T> extends PopupRoute<T> {
 /// pantalla de debajo lo pide (se rehace al llegar datos y enfoca una tarjeta),
 /// se recupera en el acto: si no, el mando movería lo de debajo y los botones
 /// de aquí no se alcanzarían.
-class _KeepFocus extends StatefulWidget {
-  const _KeepFocus({required this.route, required this.child});
-  final ModalRoute<dynamic> route;
+///
+/// Lo llevan ya el diálogo, el menú y el panel de Rensi. Un diálogo que aún se
+/// abre con `showDialog` lo pone como raíz de su `builder`.
+class RensiModalFocus extends StatefulWidget {
+  const RensiModalFocus({super.key, required this.child});
   final Widget child;
   @override
-  State<_KeepFocus> createState() => _KeepFocusState();
+  State<RensiModalFocus> createState() => _RensiModalFocusState();
 }
 
-class _KeepFocusState extends State<_KeepFocus> {
+class _RensiModalFocusState extends State<RensiModalFocus> {
   bool _queued = false;
 
   @override
@@ -119,18 +121,21 @@ class _KeepFocusState extends State<_KeepFocus> {
 
   /// El ámbito de foco de la ruta.
   FocusScopeNode? _scope;
+  ModalRoute<dynamic>? _route;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _scope = FocusScope.of(context);
+    _route = ModalRoute.of(context);
   }
 
   bool get _stolen {
-    final route = widget.route;
+    final route = _route;
     final scope = _scope;
     return mounted &&
         scope != null &&
+        route != null &&
         route.isCurrent &&
         route.isActive &&
         scope.context != null &&

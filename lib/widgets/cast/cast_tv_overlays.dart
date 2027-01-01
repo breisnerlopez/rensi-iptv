@@ -278,30 +278,24 @@ class _Toast extends StatelessWidget {
 
 /// Pregunta en la TV si acepta la configuración de [phone]. ATRÁS = no.
 Future<bool> askReceiveConfig(NavigatorState nav, String phone) async {
-  final ok = await showDialog<bool>(
-    context: nav.context,
-    barrierDismissible: false,
-    builder: (context) {
-      final loc = context.loc;
-      return AlertDialog(
-        scrollable: true,
-        title: Text(loc.cst_config_title),
-        content: Text(loc.cst_config_body(
-            phone.isEmpty ? loc.cst_unknown_phone : phone)),
-        actions: [
-          // Sobrescribe la TV entera: aceptar exige moverse hasta el botón.
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(loc.cst_config_reject),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(loc.cst_config_accept),
-          ),
-        ],
-      );
-    },
+  final loc = nav.context.loc;
+  // Puede llegar con el Inicio delante, que se rehace: con el diálogo de la
+  // casa el foco no se le escapa.
+  final ok = await showRensiDialog<bool>(
+    nav.context,
+    title: loc.cst_config_title,
+    message:
+        loc.cst_config_body(phone.isEmpty ? loc.cst_unknown_phone : phone),
+    dismissible: false,
+    actions: [
+      // Sobrescribe la TV entera: aceptar exige moverse hasta el botón.
+      RensiDialogAction(
+          label: loc.cst_config_reject, value: false, autofocus: true),
+      RensiDialogAction(
+          label: loc.cst_config_accept,
+          value: true,
+          style: RensiButtonStyle.primary),
+    ],
   );
   return ok ?? false;
 }
@@ -317,7 +311,8 @@ class CastStillThereDialog {
       barrierDismissible: false,
       builder: (context) {
         final loc = context.loc;
-        return AlertDialog(
+        return RensiModalFocus(
+            child: AlertDialog(
           title: Text(loc.cst_still_title),
           content: Text(loc.cst_still_body),
           actions: [
@@ -331,7 +326,7 @@ class CastStillThereDialog {
               child: Text(loc.cst_stop),
             ),
           ],
-        );
+        ));
       },
     );
     unawaited(nav.push(route).then((ok) {

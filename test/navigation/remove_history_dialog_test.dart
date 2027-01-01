@@ -15,6 +15,8 @@ import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/continue_watching_all_screen.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/widgets/cast/cast_tv_overlays.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 import '../helpers/android_hold.dart';
 import '../integration/seed.dart';
@@ -264,7 +266,7 @@ void main() {
   });
 
   group('lo que se abre encima conserva el foco aunque lo pidan debajo:', () {
-    for (final kind in ['diálogo', 'menú', 'panel', 'elección']) {
+    for (final kind in ['diálogo', 'menú', 'panel', 'elección', 'PIN', 'configuración']) {
       testWidgets(kind, (t) async {
         final below = FocusNode(debugLabel: 'debajo');
         addTearDown(below.dispose);
@@ -310,24 +312,38 @@ void main() {
                         title: 'Dos',
                         onPressed: () => Navigator.of(c).pop(true)),
                   ])),
+          'PIN' => showNewParentalPinDialog(root).then((v) => v != null || true),
+          'configuración' => askReceiveConfig(Navigator.of(root), 'Teléfono'),
           _ => showRensiChoice<bool>(root,
               title: 'Elige',
               options: const [(false, 'Uno'), (true, 'Dos')], current: false),
         };
         unawaited(open.then((v) => result = v));
         await t.pumpAndSettle();
-        final first = focusedKey();
+        // Los botones de Material no llevan clave: vale el propio nodo.
+        Object? where() => focusedKey() ?? FocusManager.instance.primaryFocus;
+        final first = where();
         expect(first, isNot('f:debajo'));
         expect(first, isNotNull);
+        expect(FocusManager.instance.primaryFocus, isNot(below));
 
         // La pantalla de debajo se rehace y enfoca lo suyo.
         below.requestFocus();
         await t.pump();
         await t.pump(const Duration(milliseconds: 300));
-        expect(focusedKey(), first, reason: 'el foco se fue debajo');
+        expect(where(), first, reason: 'el foco se fue debajo');
 
+        if (kind == 'PIN') {
+          // Sigue en el teclado del PIN; ATRÁS lo cierra y el foco vuelve.
+          await key(t, kRight);
+          expect(focusedKey(), isNot('f:debajo'));
+          await androidBack(t);
+          await t.pumpAndSettle();
+          expect(focusedKey(), 'f:debajo');
+          return;
+        }
         // La cruceta sigue moviéndose por lo de encima, y OK elige ahí.
-        await key(t, kind == 'diálogo' ? kRight : kDown);
+        await key(t, kind == 'diálogo' || kind == 'configuración' ? kRight : kDown);
         expect(focusedKey(), isNot(first));
         expect(focusedKey(), isNot('f:debajo'));
         await key(t, kOk);
