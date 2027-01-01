@@ -69,7 +69,7 @@
   "alm_auto": "Automatic",
   "alm_internal": "Internal storage",
   "alm_usb": "USB storage",
-  "alm_help": "Automatic uses a USB drive when one has room; otherwise internal storage. “USB storage” never writes to internal storage. Eject the drive before unplugging it.",
+  "alm_help": "Automatic uses a USB drive when one has room; otherwise internal storage. “USB storage” uses internal storage only when no drive is connected. Eject the drive before unplugging it.",
   "alm_now_usb": "Saving to: USB “{name}” ({gb} GB free)",
   "@alm_now_usb": {
     "placeholders": {

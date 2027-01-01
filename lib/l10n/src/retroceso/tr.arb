@@ -38,7 +38,7 @@
   "alm_auto": "Otomatik",
   "alm_internal": "Dahili depolama",
   "alm_usb": "USB depolama",
-  "alm_help": "Otomatik, yeri olan bir USB bellek varsa onu, yoksa dahili depolamayı kullanır. “USB depolama” dahiliye asla yazmaz. Çıkarmadan önce USB’yi güvenle kaldırın.",
+  "alm_help": "Otomatik, yeri olan bir USB bellek varsa onu, yoksa dahili depolamayı kullanır. “USB depolama” dahiliyi yalnızca takılı USB yoksa kullanır. Çıkarmadan önce USB’yi güvenle kaldırın.",
   "alm_now_usb": "Kayıt yeri: USB “{name}” ({gb} GB boş)",
   "alm_now_internal": "Kayıt yeri: dahili depolama",
   "alm_now_adopted": "Kayıt yeri: USB depolama (dahili olarak benimsenmiş)",

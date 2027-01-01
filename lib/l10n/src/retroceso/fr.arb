@@ -38,7 +38,7 @@
   "alm_auto": "Automatique",
   "alm_internal": "Mémoire interne",
   "alm_usb": "Stockage USB",
-  "alm_help": "Automatique utilise une clé USB s’il y a de la place, sinon la mémoire interne. « Stockage USB » n’écrit jamais en interne. Éjectez la clé avant de la retirer.",
+  "alm_help": "Automatique utilise une clé USB s’il y a de la place, sinon la mémoire interne. « Stockage USB » n’utilise l’interne que si aucune clé n’est branchée. Éjectez la clé avant de la retirer.",
   "alm_now_usb": "Enregistrement sur : USB « {name} » ({gb} Go libres)",
   "alm_now_internal": "Enregistrement sur : mémoire interne",
   "alm_now_adopted": "Enregistrement sur : stockage USB (adopté)",

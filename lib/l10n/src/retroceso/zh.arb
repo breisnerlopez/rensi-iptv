@@ -38,7 +38,7 @@
   "alm_auto": "自动",
   "alm_internal": "内部存储",
   "alm_usb": "USB 存储",
-  "alm_help": "“自动”在 U 盘有空间时使用 U 盘，否则使用内部存储。“USB 存储”绝不写入内部存储。拔出前请先弹出 U 盘。",
+  "alm_help": "“自动”在 U 盘有空间时使用 U 盘，否则使用内部存储。“USB 存储”仅在未连接 U 盘时使用内部存储。拔出前请先弹出 U 盘。",
   "alm_now_usb": "保存到：U 盘“{name}”（可用 {gb} GB）",
   "alm_now_internal": "保存到：内部存储",
   "alm_now_adopted": "保存到：USB 存储（已用作内部存储）",

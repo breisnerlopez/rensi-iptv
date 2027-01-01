@@ -9,6 +9,8 @@ import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/playback/timeshift/live_store.dart';
 import 'package:rensi_iptv/qa/qa_commands.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'live_shift_session_test.dart' show FakeEngine, gb, mb;
 
@@ -413,15 +415,38 @@ void main() {
       expect(again.elapsed, lessThan(const Duration(seconds: 1)));
     });
 
-    test('«Almacenamiento USB» sin USB: NADA en la interna, en memoria',
-        () async {
+    test('«Almacenamiento USB» restaurado de una copia en un aparato SIN '
+        'USB: guarda en la interna (no se queda en un minuto), Ajustes dice '
+        'por qué, y al enchufar uno vuelve al USB', () async {
+      SharedPreferences.setMockInitialValues({'store_place': 'usb'});
+      final pref = StorePref.parse(await storePlace.read());
+      expect(pref, StorePref.usb);
+      final s = (await open(pref: pref))!;
+      expect(s.inMemory, isFalse);
+      expect(s.volume, isNull);
+      expect(s.directory!.path, startsWith(internal.path));
+      expect(LiveStore.status.value!.kind, StoreKind.internal);
+      expect(LiveStore.status.value!.why, StoreWhy.noUsb);
+      expect(notices, isEmpty, reason: 'el retroceso está entero');
+      await s.dispose();
+      // Se enchufa: el canal siguiente ya va al USB.
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      free = {usbDir.path: 58 * gb};
+      final next = (await open(pref: pref))!;
+      expect(next.volume!.id, '1A2B-3C4D');
+      expect(LiveStore.status.value!.kind, StoreKind.usb);
+      expect(LiveStore.status.value!.why, isNull);
+      await next.dispose();
+    });
+
+    test('«Almacenamiento USB» con el USB conectado pero fallado: en '
+        'memoria, y se avisa', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.markFailed('1A2B-3C4D');
       final s = (await open(pref: StorePref.usb))!;
       expect(s.inMemory, isTrue);
-      expect(s.directory, isNull);
       expect(internal.listSync(), isEmpty);
-      expect(LiveStore.status.value!.kind, StoreKind.memory);
-      expect(LiveStore.status.value!.why, StoreWhy.noUsb);
-      // Se queda en un minuto: se dice en el reproductor.
+      expect(LiveStore.status.value!.why, StoreWhy.usbFailed);
       expect(notices, [LiveShiftNotice.storageLost]);
       await s.dispose();
     });

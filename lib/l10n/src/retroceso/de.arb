@@ -38,7 +38,7 @@
   "alm_auto": "Automatisch",
   "alm_internal": "Interner Speicher",
   "alm_usb": "USB-Speicher",
-  "alm_help": "Automatisch nutzt einen USB-Speicher mit genug Platz, sonst den internen Speicher. „USB-Speicher“ schreibt nie intern. Vor dem Abziehen auswerfen.",
+  "alm_help": "Automatisch nutzt einen USB-Speicher mit genug Platz, sonst den internen Speicher. „USB-Speicher“ nutzt den internen nur, wenn keiner angeschlossen ist. Vor dem Abziehen auswerfen.",
   "alm_now_usb": "Speichert auf: USB „{name}“ ({gb} GB frei)",
   "alm_now_internal": "Speichert auf: interner Speicher",
   "alm_now_adopted": "Speichert auf: USB-Speicher (als intern eingerichtet)",

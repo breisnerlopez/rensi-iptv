@@ -723,7 +723,7 @@ class LiveShiftSession {
     if (from == null) return false;
     // Ya es otro archivo; o no hay con qué comparar; o se insistió de sobra
     // (no se reabre un canal sin fin): sigue la vigilancia de siempre.
-    if (from <= 0 || cache.fileBytes < from || _rotatingTicks >= 40) {
+    if (from <= 0 || _rotatingTicks >= 40 || _newFile(cache, from)) {
       _rotatingFrom = null;
       return false;
     }
@@ -731,10 +731,33 @@ class LiveShiftSession {
     return true;
   }
 
+  /// ¿Escribe ya el motor en otro archivo? Cada apertura crea el suyo y
+  /// borra el anterior: si el de antes ya no está, es otro. Sin nombres que
+  /// mirar, por tamaño (el nuevo empieza de cero).
+  bool _newFile(CacheState cache, int from) {
+    final old = _rotatingFiles;
+    if (old.isEmpty) return cache.fileBytes < from;
+    try {
+      return !old.any((path) => File(path).existsSync());
+    } catch (_) {
+      return true;
+    }
+  }
+
+  List<String> _rotatingFiles = const [];
+
   void _rotate(DateTime now, String cause) {
     _restartedAt = now;
     _rotatingFrom = trimmer.fileLength;
     _rotatingTicks = 0;
+    try {
+      _rotatingFiles = [
+        for (final f in directory!.listSync())
+          if (f is File && !f.path.endsWith('.viva')) f.path,
+      ];
+    } catch (_) {
+      _rotatingFiles = const [];
+    }
     storeLog({
       'rotacion': cause,
       'archivoMB': trimmer.fileLength ~/ (1024 * 1024),

@@ -38,7 +38,7 @@
   "alm_auto": "Automático",
   "alm_internal": "Memoria interna",
   "alm_usb": "Almacenamiento USB",
-  "alm_help": "Automático usa el USB si hay uno con sitio; si no, la memoria interna. «Almacenamiento USB» nunca escribe en la interna. Expulsa el USB antes de sacarlo.",
+  "alm_help": "Automático usa el USB si hay uno con sitio; si no, la memoria interna. «Almacenamiento USB» solo usa la interna si no hay ningún USB conectado. Expulsa el USB antes de sacarlo.",
   "alm_now_usb": "Guardando en: USB «{name}» ({gb} GB libres)",
   "alm_now_internal": "Guardando en: memoria interna",
   "alm_now_adopted": "Guardando en: almacenamiento USB (adoptado)",

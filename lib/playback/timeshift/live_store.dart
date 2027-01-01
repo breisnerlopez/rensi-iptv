@@ -663,8 +663,11 @@ class LiveStore {
         break;
       }
     }
-    if (target == null && pref == StorePref.usb) {
-      // Pidió no gastar la memoria del aparato: sin USB, nada a disco.
+    if (target == null && pref == StorePref.usb && found.usb.isNotEmpty) {
+      // Pidió el USB y lo hay, pero no vale (lleno, lento, falló): nada a
+      // disco, y se dice. SIN ninguno conectado (una copia restaurada en un
+      // aparato sin USB, o el USB guardado en un cajón) se usa la memoria de
+      // la app, como en Automático: el retroceso no se queda en un minuto.
       target = StoreTarget(kind: StoreKind.memory, why: why);
     }
     if (target == null) {

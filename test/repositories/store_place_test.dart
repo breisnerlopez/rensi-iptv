@@ -25,12 +25,10 @@ void main() {
     expect(StorePref.parse('internal'), StorePref.internal);
   });
 
-  test('es de cada aparato: no viaja en la copia («USB» restaurado en una TV '
-      'sin USB dejaría el retroceso en un minuto)', () {
+  test('viaja en la copia, y solo vuelve al mismo modelo de aparato', () {
     final key = PrefsRegistry.find('store_place')!;
-    expect(key.scope, PrefScope.device);
-    expect(key.scope.travels, isFalse);
-    expect(key.reason, isNotEmpty);
+    expect(key.scope, PrefScope.backupPerModel);
+    expect(key.scope.travels, isTrue);
     // Lo único que se guarda es una de tres palabras.
     expect(StorePref.values.map((p) => p.name), ['auto', 'internal', 'usb']);
     // Lo de pruebas no viaja.

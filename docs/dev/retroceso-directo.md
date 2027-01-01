@@ -148,14 +148,15 @@ interfaz nunca deja saltar a lo liberado.
 
 ## Almacén: dónde se guarda (USB o memoria de la app)
 
-Ajuste «Dónde guardar el retroceso» (`store_place`; es de cada aparato y NO viaja en la copia: «USB»
-restaurado en una TV sin USB dejaría el retroceso en un minuto; QUÉ unidad es tampoco se guarda nunca). Código: `lib/playback/timeshift/live_store.dart` (`LiveStore`).
+Ajuste «Dónde guardar el retroceso» (`store_place`; viaja en la copia y solo vuelve al mismo modelo de
+aparato, `PrefScope.backupPerModel`; «USB» sin ninguna unidad conectada guarda en la memoria de la app, así que
+restaurarlo donde no hay USB no deja el retroceso en un minuto; QUÉ unidad es no se guarda nunca). Código: `lib/playback/timeshift/live_store.dart` (`LiveStore`).
 
 | Valor | Qué hace |
 |---|---|
 | Automático (de fábrica) | El USB si hay uno montado, con sitio y que escriba rápido; si no, la memoria de la app |
 | Memoria interna | Siempre la memoria de la app |
-| Almacenamiento USB | Solo el USB. Sin él (o si no vale) NADA se escribe en la interna: el retroceso queda en memoria |
+| Almacenamiento USB | El USB. Conectado pero sin valer (lleno, lento, falló): NADA se escribe en la interna, el retroceso queda en memoria y se avisa. Sin NINGUNO conectado (p. ej. la copia restaurada en un aparato sin USB): la memoria de la app, y Ajustes lo dice; al enchufar uno, el canal siguiente vuelve al USB |
 
 La línea del ajuste dice dónde se guarda de verdad y por qué (`LiveStore.status`): «Guardando en: USB «…» (52,3 GB
 libres)», «Guardando en: memoria interna. No hay ningún USB conectado.», «…El USB escribe demasiado despacio.»…
