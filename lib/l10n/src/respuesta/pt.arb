@@ -12,5 +12,7 @@
   "res_save_title": "Guardar o texto da resposta do fornecedor",
   "res_save_hint": "Quando um conteúdo não abre, guarda e mostra as primeiras linhas do que o fornecedor responde, sem utilizador, palavra-passe nem servidor.",
   "res_section": "Respostas do fornecedor",
-  "res_none": "Nenhuma resposta anómala nesta sessão"
+  "res_none": "Nenhuma resposta anómala nesta sessão",
+  "res_empty_live": "O fornecedor respondeu sem conteúdo (canal indisponível agora).",
+  "res_empty": "O fornecedor respondeu sem conteúdo (indisponível agora)."
 }

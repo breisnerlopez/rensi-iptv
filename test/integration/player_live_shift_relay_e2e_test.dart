@@ -59,11 +59,10 @@ void main() {
         .where((f) => f.lengthSync() > 0);
     expect(files, hasLength(1), reason: 'un archivo de caché, con datos');
 
-    // El colchón sigue a lo suyo: gana a 0,96× y no se cree lleno por ver
-    // el tope del índice en vez del de la memoria.
-    await d.hasta(() => lineas('ritmo 0.96').isNotEmpty, 20);
-    expect(lineas('ritmo 0.96'), isNotEmpty);
-    expect(lineas('tope_bytes'), isEmpty);
+    // El colchón sigue a lo suyo, y nadie toca el ritmo.
+    await d.hasta(() => lineas('bufer tope=').isNotEmpty, 20);
+    expect(lineas('bufer tope=').first, contains('ritmo=1.00'));
+    expect(lineas('ritmo '), isEmpty);
 
     // Atrás dentro de lo guardado, a través de los empalmes.
     final antes = await lee('time-pos');
@@ -74,7 +73,6 @@ void main() {
     expect(despues, inInclusiveRange(antes - 13, antes - 5));
     expect(lineas('reapertura n='), isEmpty);
     expect(d.error(), isFalse);
-    // El colchón no baja el ritmo con todo eso por delante.
     await d.hasta(() => false, 4);
     expect(await lee('demuxer-cache-duration'), greaterThan(8));
 

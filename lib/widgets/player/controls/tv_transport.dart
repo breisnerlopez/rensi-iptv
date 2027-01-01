@@ -387,7 +387,12 @@ class TvOptionsBar extends StatelessWidget {
           loc.rep_channels,
           '${s.queueIndex + 1} / ${s.queueLength}',
         ),
-      'last_channel' => (RensiIcons.history, loc.rep_last_channel, ''),
+      // Rótulo corto (cabe en los 10 idiomas) y, debajo, a qué canal vuelve.
+      'last_channel' => (
+          RensiIcons.history,
+          loc.ret_chip_last,
+          c.lastChannelTitle ?? '—',
+        ),
       'favorite' => (
           s.isFavorite ? RensiIcons.favoriteOn : RensiIcons.favorite,
           loc.rep_favorite,
@@ -411,10 +416,17 @@ class TvOptionsBar extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: PlayerTokens.caption.copyWith(color: tone.secondary)),
+              // El rótulo tampoco se corta: en los idiomas de palabras largas
+              // encoge un poco («Sous-titres», «Vorheriger»).
+              FittedBox(
+                key: ValueKey('f:player:opt:$id:name'),
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(name,
+                    maxLines: 1,
+                    style:
+                        PlayerTokens.caption.copyWith(color: tone.secondary)),
+              ),
               // El valor es lo importante de la ficha: encoge antes que cortarse.
               FittedBox(
                 fit: BoxFit.scaleDown,

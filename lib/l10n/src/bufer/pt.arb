@@ -1,5 +1,5 @@
 {
   "buf_live_title": "Buffer da TV em direto",
-  "buf_live_hint": "Vês os canais com até esse atraso em troca de aguentar cortes de ligação sem perder a imagem. Com 30 ou 60 s, depois de cada mudança de canal vai 4 % mais devagar até ganhar essa margem (uns 20 min com 60 s).",
+  "buf_live_hint": "Até quanto direto se guarda à frente quando pausas ou recuas. Em direto puro, a margem é a que o teu fornecedor dá ao abrir o canal.",
   "buf_live_seconds": "{n} s"
 }
