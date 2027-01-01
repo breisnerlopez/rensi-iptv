@@ -22,6 +22,10 @@ void main() {
         '${lineas('fin_de_flujo').length} recargas_ms=$recargas');
     expect(lineas('fin_de_flujo'), isNotEmpty);
     expect(lineas('reconexion_interna'), isEmpty);
+    // Que la prueba no acabe con una recarga a medias: su apertura dejaría un
+    // temporizador pendiente al cerrar.
+    await d.hasta(
+        () => lineas('recarga ms=').length >= lineas('reapertura').length, 15);
     await d.para();
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 120)));

@@ -5082,7 +5082,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       try {
         if (isLive) {
           // El directo: lo decide [LiveBuffer] (objetivo elegido en Ajustes).
-          final seconds = await liveBufferSeconds.read();
+          final seconds =
+              LiveBuffer.nearest(await liveBufferSeconds.read());
           LiveBuffer.cacheOptions(seconds: seconds).forEach(set);
           _startLiveBuffer(seconds);
         } else {

@@ -239,6 +239,8 @@ void main() {
     expect(LiveBuffer.defaultSeconds, 15);
     expect(LiveBuffer.paced(15), isFalse);
     expect(LiveBuffer.paced(30), isTrue);
+    expect([for (final n in [0, 16, 22, 23, 44, 46, 90]) LiveBuffer.nearest(n)],
+        [15, 15, 15, 30, 30, 60, 60]);
     final canal = _Canal(objetivo: 15, bufer: 10, ritmo: false)..pasa(60);
     canal.entrega = 0;
     canal.pasa(20);

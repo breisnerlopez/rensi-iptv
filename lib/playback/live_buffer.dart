@@ -23,6 +23,10 @@ abstract final class LiveBuffer {
   /// servidor colgado (hasta 22 s), que la ráfaga sola (10–19 s) no cubre.
   static const defaultSeconds = 15;
 
+  /// La opción más cercana a un valor guardado (una copia de otra versión).
+  static int nearest(int seconds) => choices.reduce(
+      (a, b) => (b - seconds).abs() < (a - seconds).abs() ? b : a);
+
   /// Con el valor de fábrica no se gana retraso: nadie ve el canal más despacio
   /// sin haberlo elegido.
   static bool paced(int seconds) => seconds > defaultSeconds;
