@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/screens/recordings_screen.dart';
 import 'package:rensi_iptv/services/downloads/download_storage.dart';
+import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
@@ -58,6 +59,8 @@ Future<void> _chooseRecordingFolder(
 final playbackEntries = <SettingsEntry>[
   ActionEntry(
     id: 'recordings',
+    // Sin un motor que sepa grabar no hay nada que enseñar.
+    visibleWhen: (_) => DvrService.instance.engineCanRecord,
     category: SettingsCategory.of(_playback),
     order: 42,
     title: (loc) => loc.ret_recordings,
@@ -68,6 +71,8 @@ final playbackEntries = <SettingsEntry>[
   ),
   ActionEntry(
     id: 'rec_location',
+    // Sin un motor que sepa grabar no hay nada que enseñar.
+    visibleWhen: (_) => DvrService.instance.engineCanRecord,
     category: SettingsCategory.of(_playback),
     order: 43,
     title: (loc) => loc.ret_rec_location,

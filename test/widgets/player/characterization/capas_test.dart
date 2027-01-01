@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart';
@@ -414,11 +415,21 @@ void main() {
   });
 
   group('grabación (DVR)', () {
+    setUp(() => DvrService.canMuxOverride = true);
+    tearDown(() => DvrService.canMuxOverride = null);
     testReproductor('en directo hay botón de grabar, sin interruptor', (b) async {
       await directoReproduciendo(b);
-      expect(find.byIcon(Icons.fiber_manual_record), findsOneWidget);
+      // En TV se graba desde las opciones del mando (OK › Más); el botón
+      // flotante es del reproductor táctil.
+      expect(find.byIcon(Icons.fiber_manual_record),
+          b.tv ? findsNothing : findsOneWidget);
     });
-  });
+    testReproductor('si el motor no sabe escribir archivos, no se ofrece',
+        (b) async {
+      DvrService.canMuxOverride = false;
+      await directoReproduciendo(b);
+      expect(find.byIcon(Icons.fiber_manual_record), findsNothing);
+    });
   });
 
   testReproductor('entrar en imagen flotante cierra las capas', (b) async {

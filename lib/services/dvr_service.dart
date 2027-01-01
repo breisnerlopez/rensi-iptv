@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
+
+import 'package:ffi/ffi.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+// ignore: implementation_imports
+import 'package:media_kit/src/player/native/core/native_library.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
@@ -63,6 +68,37 @@ class DvrService {
 
   /// Folder (under application support) where recordings are written.
   static const String recordingsSubdir = 'recordings';
+
+  /// En pruebas, lo que se quiera que conteste [engineCanRecord].
+  @visibleForTesting
+  static bool? canMuxOverride;
+  static bool? _canMux;
+
+  /// El motor sabe escribir un archivo. El libmpv de algunas compilaciones
+  /// (la de Android de media_kit, hoy) viene sin ningún muxer de FFmpeg: ahí
+  /// ni `stream-record` ni `dump-cache` pueden grabar, y no se ofrece.
+  bool get engineCanRecord => canMuxOverride ?? (_canMux ??= _probeMuxer());
+
+  static bool _probeMuxer() {
+    for (final open in <DynamicLibrary Function()>[
+      () => DynamicLibrary.open(NativeLibrary.path),
+      DynamicLibrary.process,
+    ]) {
+      try {
+        final guess = open().lookupFunction<
+            Pointer<Void> Function(Pointer<Utf8>, Pointer<Void>, Pointer<Void>),
+            Pointer<Void> Function(Pointer<Utf8>, Pointer<Void>,
+                Pointer<Void>)>('av_guess_format');
+        final name = 'mpegts'.toNativeUtf8();
+        final found = guess(name, nullptr, nullptr) != nullptr;
+        calloc.free(name);
+        return found;
+      } catch (_) {
+        // Otra biblioteca, o sin el símbolo: se prueba la siguiente.
+      }
+    }
+    return false;
+  }
 
   /// En pruebas: carpeta interna y espacio libre de mentira.
   @visibleForTesting
@@ -147,7 +183,7 @@ class DvrService {
   }) async {
     if (_activePath != null) return DvrProblem.failed;
     final platform = player.platform;
-    if (platform is! NativePlayer) return DvrProblem.failed;
+    if (platform is! NativePlayer || !engineCanRecord) return DvrProblem.failed;
     final Directory dir;
     try {
       final (where, internal) = await target();

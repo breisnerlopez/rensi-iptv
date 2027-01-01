@@ -1764,7 +1764,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
     watchHistoryService = WatchHistoryService();
 
     // Grabar: solo en directo y con el motor propio.
-    _dvrEnabled = isLiveStream && _player.platform is NativePlayer;
+    _dvrEnabled = isLiveStream &&
+        _player.platform is NativePlayer &&
+        DvrService.instance.engineCanRecord;
     DvrService.instance.onStopped = _onRecordingStopped;
 
     super.initState();
