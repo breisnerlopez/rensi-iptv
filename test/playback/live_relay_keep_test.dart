@@ -320,6 +320,8 @@ void main() {
       var r = (await LiveRelay.recording())!;
       expect((r.url, r.path, r.keepAlive, r.listening, r.retrying),
           (url, archivo, true, true, false));
+      expect(LiveRelay.isRecording(url), isTrue);
+      expect(LiveRelay.isRecording(p.canal('2')), isFalse);
 
       // El reproductor se cierra, como lo hace: corta lo suyo y suelta.
       LiveRelay.closeOwner(dueno);
@@ -370,6 +372,7 @@ void main() {
       // La para la app con el reproductor puesto: él sigue viendo.
       final total = await LiveRelay.stopRecording(url);
       expect(await LiveRelay.recording(), isNull);
+      expect(LiveRelay.isRecording(url), isFalse);
       final sigue = o2.bytes;
       await _hasta(() => o2.bytes > sigue + 188 * 500);
       expect(o2.cerrado, isFalse);

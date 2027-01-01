@@ -314,6 +314,12 @@ abstract final class LiveRelay {
   /// Lo que se graba, visto desde aquí: por si el aislado se muere.
   static (String, String)? _taping;
 
+  /// El relevo está grabando el canal [url] (lo último que se sabe aquí, sin
+  /// preguntar al aislado). Mientras sea así, el relevo tiene abierta la
+  /// conexión de ese canal: nadie más debe abrir otra con el proveedor (ni
+  /// para preguntarle por qué falla).
+  static bool isRecording(String url) => _taping?.$1 == url;
+
   /// Cierra el archivo. Devuelve los bytes escritos (0: nada que guardar). Si
   /// el canal grababa sin reproductor, se cierra también su conexión. Vale
   /// también con la grabación aún arrancando ([startRecording] sin contestar):

@@ -210,6 +210,10 @@ static Future<bool> rotateRecording(String url, String nextPath);
 /// Identificador del canal que se puede apuntar (no es la dirección).
 static String channelKey(String url);
 
+/// El relevo graba ese canal (sin preguntar al aislado): tiene su conexión
+/// abierta y nadie más debe abrir otra con el proveedor.
+static bool isRecording(String url);
+
 /// Lo que el relevo graba ahora mismo (se lo pregunta a su aislado), o null.
 static Future<LiveRecording?> recording();
 
