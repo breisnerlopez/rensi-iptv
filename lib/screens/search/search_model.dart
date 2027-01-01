@@ -288,6 +288,11 @@ class SearchModel extends ChangeNotifier {
     _notify();
   }
 
+  /// La frase ya está entera (dictada): TMDb no espera a la siguiente letra.
+  void searchNow() {
+    if (_remoteTimer?.isActive ?? false) _scheduleRemote(now: true);
+  }
+
   void append(String text) => setQuery(_query + text);
 
   void backspace() {

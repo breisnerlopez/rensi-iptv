@@ -48,6 +48,11 @@
          cuando la función está activa y el casting en curso; si el usuario no
          concede el permiso, la función es un no-op silencioso (nunca crashea). -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Dictar en Buscar sin salir de la pantalla (VoiceListener.kt). Se pide al
+         pulsar Voz, nunca antes. Escucha el servicio de voz del aparato, que
+         exige este permiso a quien lo llama; Rensi recibe solo el texto. Sin él
+         queda la pantalla de dictado de Google, que no lo necesita. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Android TV / Google TV home screen: lets the app write ITS OWN preview
          channels (rows of movies/series/live) and "Watch Next" entries to the
          TV provider. A normal-level permission; it grants no access to other
@@ -371,6 +376,9 @@
              installed, hiding the mic everywhere. See VoiceSearchService. -->
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH"/>
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
         <!-- Android 11+ package visibility: without this, canLaunchUrl()/launchUrl()
              (url_launcher) for https:// links (e.g. "Support on GitHub" in Settings)
