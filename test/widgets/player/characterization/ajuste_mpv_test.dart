@@ -9,6 +9,7 @@ import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
@@ -90,12 +91,26 @@ void main() {
     expect(await ajuste(t, pelicula, esperado), esperado);
   });
 
-  testWidgets('directo: 128 + 32 MiB y 15 s', (t) async {
+  testWidgets('directo con el retroceso apagado: 128 + 32 MiB y 15 s, en memoria',
+      (t) async {
+    await liveShiftLevel.write(0);
     final esperado = {
       ...comunes,
       'demuxer-max-bytes': '${128 * mib}',
       'demuxer-max-back-bytes': '${32 * mib}',
       'demuxer-readahead-secs': '15.000000',
+    };
+    expect(await ajuste(t, () => canales().first, esperado), esperado);
+  });
+
+  testWidgets('directo de fábrica: retroceso de 15 min, lo guardado a disco',
+      (t) async {
+    final esperado = {
+      ...comunes,
+      'cache-on-disk': 'yes',
+      'demuxer-seekable-cache': 'yes',
+      'cache-secs': '${(15 * 60 + 60).toStringAsFixed(6)}',
+      'demuxer-max-back-bytes': '${4 * mib}',
     };
     expect(await ajuste(t, () => canales().first, esperado), esperado);
   });

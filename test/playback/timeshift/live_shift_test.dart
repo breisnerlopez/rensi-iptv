@@ -14,7 +14,17 @@ void main() {
 
     test('nunca toca el último GB libre', () {
       expect(liveShiftBudget(minutes: 30, freeBytes: gb + 100 * mb), isNull);
-      expect(liveShiftBudget(minutes: 30, freeBytes: gb + 400 * mb), 400 * mb);
+      // 400 MB por encima del GB, pero nunca más de un cuarto de lo libre.
+      expect(liveShiftBudget(minutes: 30, freeBytes: gb + 400 * mb),
+          (gb + 400 * mb) ~/ 4);
+      expect(liveShiftBudget(minutes: 30, freeBytes: gb + 150 * mb), 150 * mb);
+    });
+
+    test('aparato con poco sitio: una cuarta parte de lo libre, no todo', () {
+      expect(liveShiftBudget(minutes: 60, freeBytes: 4 * gb), gb);
+      // Lo que el propio retroceso ocupa cuenta como libre.
+      expect(
+          liveShiftBudget(minutes: 60, freeBytes: 3 * gb, usedBytes: gb), gb);
     });
 
     test('con sitio de sobra, el techo es el de un canal 4K', () {

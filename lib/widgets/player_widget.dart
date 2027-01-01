@@ -1744,6 +1744,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       isLive: isLiveStream,
       onReopen: () => unawaited(_reopenWhenFree()),
       onNotice: _onShiftNotice,
+      withRemote: ResponsiveHelper.isTelevisionDevice,
     );
     _cinema = CinemaSession(
       _player,

@@ -470,6 +470,10 @@ abstract class PlayerControlsDelegate {
   /// cabe o aún no hay nada.
   ValueListenable<LiveShift?> get liveShift;
 
+  /// El ajuste del retroceso está encendido en este canal: IZQUIERDA y
+  /// DERECHA son suyas aunque aún no haya nada guardado.
+  bool get liveShiftEnabled;
+
   /// Qué hay ahora sobre el vídeo. Se lee en cada tecla y en cada cambio: no
   /// hace falta avisar.
   PlayerPhase get phase;

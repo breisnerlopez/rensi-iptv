@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/screens/remote/remote_drawing.dart';
 import 'package:rensi_iptv/screens/remote/remote_labels.dart';
 import 'package:rensi_iptv/screens/remote/remote_widgets.dart';
@@ -30,6 +31,34 @@ class _RemoteGuideScreenState extends State<RemoteGuideScreen> {
     super.dispose();
   }
 
+  /// Con el retroceso en directo encendido, IZQUIERDA y DERECHA dejan en la
+  /// TV en vivo su oficio de fábrica (lista y último canal) y se mueven por
+  /// lo guardado.
+  bool _liveShift = false;
+
+  @override
+  void initState() {
+    super.initState();
+    liveShiftMinutes().then((m) {
+      if (mounted && m > 0) setState(() => _liveShift = true);
+    }).catchError((_) {});
+  }
+
+  RensiAction _shown(RemoteContext c, KeySlot slot, RensiAction a) {
+    if (!_liveShift ||
+        c != RemoteContext.livePlayer ||
+        slot.press != KeyPress.short) {
+      return a;
+    }
+    if (slot.key == RemoteKeys.left && a == RensiAction.channelList) {
+      return RensiAction.seekBack;
+    }
+    if (slot.key == RemoteKeys.right && a == RensiAction.lastChannel) {
+      return RensiAction.seekForward;
+    }
+    return a;
+  }
+
   String _describe(BuildContext context, KeySlot slot) {
     final loc = context.loc;
     final bindings = RemoteBindingsStore.instance.bindings;
@@ -39,7 +68,7 @@ class _RemoteGuideScreenState extends State<RemoteGuideScreen> {
             when a != RensiAction.none &&
                 a != RensiAction.system &&
                 RemoteActions.isAvailable(a))
-          '${loc.remoteContext(c)}: ${loc.remoteAction(a)}',
+          '${loc.remoteContext(c)}: ${loc.remoteAction(_shown(c, slot, a))}',
     ].join('\n');
   }
 

@@ -9,6 +9,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rensi_iptv/diagnostics/system_bridge.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
+import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
 
 import 'hole_punch.dart';
@@ -53,7 +55,7 @@ class MpvLiveShiftEngine implements LiveShiftEngine {
 
 /// Avisos que la pantalla enseña una vez.
 enum LiveShiftNotice {
-  /// No cabe: el canal se ve sin retroceso.
+  /// No cabe en el almacenamiento: solo queda lo que el motor tiene en memoria.
   noSpace,
 
   /// En pausa se llenó lo guardado: ya no se recibe más hasta seguir.
@@ -65,6 +67,13 @@ enum LiveShiftNotice {
 
 /// Espacio libre en [path], o null si no se sabe.
 Future<int?> liveShiftFreeBytes(String path) async {
+  // La app de pruebas puede fingir poco sitio; en la real esto no existe.
+  if (kRensiQa) {
+    try {
+      final mb = await qaFreeMb.read();
+      if (mb >= 0) return mb * 1024 * 1024;
+    } catch (_) {}
+  }
   if (Platform.isAndroid) {
     try {
       final free = await SystemBridge.instance.freeBytes(path);
@@ -86,7 +95,7 @@ class LiveShiftSession {
   LiveShiftSession({
     required this.engine,
     required this.minutes,
-    required this.directory,
+    required Directory this.directory,
     required int budgetBytes,
     DateTime Function()? clock,
     Future<int?> Function(String path)? freeSpace,
@@ -98,6 +107,20 @@ class LiveShiftSession {
         _puncher = punch == null ? HolePuncher() : null,
         trimmer = LiveShiftTrimmer(
             window: Duration(minutes: minutes), budgetBytes: budgetBytes);
+
+  /// Sin archivo: lo poco que el motor ya guarda en memoria de lo visto.
+  LiveShiftSession.memory({
+    required this.engine,
+    required this.minutes,
+    DateTime Function()? clock,
+    this.onNotice,
+  })  : directory = null,
+        _punchOverride = null,
+        _puncher = null,
+        _now = clock ?? DateTime.now,
+        _freeSpace = liveShiftFreeBytes,
+        trimmer = LiveShiftTrimmer(
+            window: Duration(minutes: minutes), budgetBytes: 0);
 
   static const folder = 'live_shift';
 
@@ -130,30 +153,90 @@ class LiveShiftSession {
     } catch (_) {}
   }
 
-  /// Prepara el retroceso de [minutes] minutos, o null si no hay sitio (y lo
-  /// dice por [onNotice]).
+  /// Como arrancar la app de nuevo tras un cierre a la fuerza: nadie recuerda
+  /// qué carpetas eran suyas.
+  @visibleForTesting
+  static void debugForgetLive() => _live.clear();
+
+  /// ¿Sabe este almacenamiento devolver trozos de un archivo? Se prueba una
+  /// vez por carpeta con un archivo pequeño: sin eso el archivo del retroceso
+  /// solo crecería.
+  static final Map<String, bool> _canPunch = {};
+  static Future<bool> _probePunch(Directory root) async {
+    if (_canPunch[root.path] case final known?) return known;
+    final probe = File('${root.path}/.prueba');
+    final puncher = HolePuncher();
+    try {
+      probe.writeAsBytesSync(List.filled(64 * 1024, 1), flush: true);
+      return _canPunch[root.path] =
+          await puncher.punch(probe.path, 0, 32 * 1024);
+    } catch (_) {
+      // También el fallo se recuerda: no se repite la prueba en cada canal.
+      return _canPunch[root.path] = false;
+    } finally {
+      puncher.close();
+      try {
+        probe.deleteSync();
+      } catch (_) {}
+    }
+  }
+
+  /// Al arrancar la app: barre los restos y deja dicho en [liveShiftLimit] si
+  /// con [minutes] encendido cabría, para que Ajustes lo cuente sin abrir un
+  /// canal.
+  static Future<void> startUp({
+    required int minutes,
+    Future<int?> Function(String path)? freeSpace,
+  }) async {
+    await sweep();
+    if (minutes <= 0) return;
+    try {
+      final root = await _root();
+      root.createSync(recursive: true);
+      final free = await (freeSpace ?? liveShiftFreeBytes)(root.path);
+      liveShiftLimit.value =
+          liveShiftBudget(minutes: minutes, freeBytes: free) == null
+              ? LiveShiftLimit.noSpace
+              : null;
+    } catch (_) {}
+  }
+
+  /// Prepara el retroceso de [minutes] minutos. Si no hay sitio en el
+  /// almacenamiento (o no sabe devolver trozos), el canal se ve igual y solo
+  /// se puede retroceder lo que el motor tiene en memoria: se dice por
+  /// [onNotice] y queda en [liveShiftLimit]. Null con el ajuste apagado.
   static Future<LiveShiftSession?> open({
     required LiveShiftEngine engine,
     required int minutes,
     void Function(LiveShiftNotice notice)? onNotice,
     Future<int?> Function(String path)? freeSpace,
+    Future<bool> Function(Directory root)? canPunch,
   }) async {
     if (minutes <= 0) return null;
+    LiveShiftSession memory(LiveShiftLimit why) {
+      liveShiftLimit.value = why;
+      if (why == LiveShiftLimit.noSpace) {
+        onNotice?.call(LiveShiftNotice.noSpace);
+      }
+      return LiveShiftSession.memory(
+          engine: engine, minutes: minutes, onNotice: onNotice);
+    }
+
     try {
       await sweep();
       final root = await _root();
+      root.createSync(recursive: true);
+      final free = await (freeSpace ?? liveShiftFreeBytes)(root.path);
+      final budget = liveShiftBudget(minutes: minutes, freeBytes: free);
+      if (budget == null) return memory(LiveShiftLimit.noSpace);
+      if (!await (canPunch ?? _probePunch)(root)) {
+        return memory(LiveShiftLimit.noPunch);
+      }
       // Un archivo de caché por sesión: dos reproductores no se pisan.
       final dir = Directory('${root.path}/s${pid}_${_serial++}');
       dir.createSync(recursive: true);
       _live.add(dir.path);
-      final free = await (freeSpace ?? liveShiftFreeBytes)(dir.path);
-      final budget = liveShiftBudget(minutes: minutes, freeBytes: free);
-      if (budget == null) {
-        _live.remove(dir.path);
-        _deleteDir(dir);
-        onNotice?.call(LiveShiftNotice.noSpace);
-        return null;
-      }
+      liveShiftLimit.value = null;
       return LiveShiftSession(
         engine: engine,
         minutes: minutes,
@@ -175,7 +258,9 @@ class LiveShiftSession {
 
   final LiveShiftEngine engine;
   final int minutes;
-  final Directory directory;
+
+  /// Carpeta del archivo de caché; null = se guarda en memoria.
+  final Directory? directory;
   final LiveShiftTrimmer trimmer;
   final DateTime Function() _now;
   final Future<int?> Function(String path) _freeSpace;
@@ -218,8 +303,11 @@ class LiveShiftSession {
   DateTime? _restartedAt;
   DateTime? _holdUntil;
 
-  /// El retroceso se apagó por falta de sitio: el canal sigue sin él.
+  /// Se quedó sin sitio con el canal abierto: sigue, guardando en memoria.
   bool get exhausted => _exhausted;
+
+  /// No hay archivo: solo lo que el motor tiene en memoria.
+  bool get inMemory => directory == null || _exhausted;
 
   /// Marca de tiempo de lo más antiguo que se puede ver (para grabar desde ahí).
   double? get oldestPts {
@@ -233,7 +321,13 @@ class LiveShiftSession {
   /// Antes de abrir el canal (y en cada reapertura): la caché, a disco.
   Future<void> applyOptions() async {
     if (_disposed) return;
-    if (_exhausted) return _restoreOptions();
+    if (inMemory) {
+      await _restoreOptions();
+      if (directory == null) _resetTracking();
+      _timer ??= Timer.periodic(_tick, (_) => unawaited(tick()));
+      return;
+    }
+    final dir = directory!;
     try {
       if (_before.isEmpty) {
         for (final name in _optionNames) {
@@ -244,7 +338,7 @@ class LiveShiftSession {
       final options = LiveBuffer.cacheOptions(
         seconds: LiveBuffer.current,
         rewind: LiveRewindCache(
-          directory: directory.path,
+          directory: dir.path,
           keepSeconds: _readAhead,
           indexBytes: _indexCap(minutes * 60 * 24 * 1024),
         ),
@@ -258,8 +352,30 @@ class LiveShiftSession {
     _timer ??= Timer.periodic(_tick, (_) => unawaited(tick()));
   }
 
+  /// En memoria: se salta dentro de lo que el motor ya guarda de lo visto.
+  /// Con 15 s de colchón eso es lo de siempre (32 MiB); con 30 o 60 s no se
+  /// guardaba nada, y se pone la mitad.
+  Map<String, String> get _memoryExtras => {
+        'demuxer-seekable-cache': 'yes',
+        if (LiveBuffer.paced(LiveBuffer.current)) ...{
+          'demuxer-max-back-bytes': '16MiB',
+          // Que siga recibiendo mientras se ve lo de hace un rato.
+          'cache-secs':
+              '${LiveBuffer.current + LiveBuffer.readaheadMargin + liveShiftMemoryWindow.inSeconds}',
+        },
+      };
+
   Future<void> _restoreOptions() async {
     try {
+      // Nunca hubo archivo: la caché es la que ya puso el reproductor (con su
+      // tope si el vídeo va por el plano) y no se toca.
+      if (directory == null) {
+        await Future.wait([
+          for (final e in _memoryExtras.entries)
+            engine.setOption(e.key, e.value),
+        ]);
+        return;
+      }
       // Lo del directo sin retroceso, según [LiveBuffer]; lo que él no fija
       // (carpeta, `cache-secs`…), como estaba antes de tocarlo.
       final off = LiveBuffer.cacheOptions(seconds: LiveBuffer.current);
@@ -272,6 +388,7 @@ class LiveShiftSession {
         // No se sabe desde aquí si el vídeo va por el plano (TV de 32 bits):
         // el tope menor vale para los dos casos.
         'demuxer-max-bytes': '${plane ~/ (1024 * 1024)}MiB',
+        ..._memoryExtras,
       };
       await Future.wait([
         for (final e in options.entries) engine.setOption(e.key, e.value),
@@ -299,7 +416,7 @@ class LiveShiftSession {
   File? _cacheFile() {
     try {
       File? best;
-      for (final f in directory.listSync()) {
+      for (final f in directory!.listSync()) {
         if (f is! File || !f.path.endsWith('.dat')) continue;
         if (best == null ||
             f.lastModifiedSync().isAfter(best.lastModifiedSync())) {
@@ -317,7 +434,15 @@ class LiveShiftSession {
     if (_disposed || _busy) return;
     _busy = true;
     try {
-      _exhausted ? await _guardExhausted() : await _step();
+      if (directory == null) {
+        await _memoryStep();
+      } else if (_exhausted) {
+        await _guardExhausted();
+        // Hasta que el motor no suelte su archivo, lo que cuenta no vale.
+        if (_cleanOpen && !_disposed) await _memoryStep();
+      } else {
+        await _step();
+      }
     } catch (_) {
     } finally {
       _busy = false;
@@ -330,6 +455,7 @@ class LiveShiftSession {
     _exhausted = true;
     _exhaustedTicks = 0;
     state.value = null;
+    liveShiftLimit.value = LiveShiftLimit.noSpace;
     onNotice?.call(LiveShiftNotice.noSpace);
     await _restoreOptions();
     if (_disposed) return;
@@ -384,7 +510,7 @@ class LiveShiftSession {
   List<File> _files() {
     try {
       return [
-        for (final f in directory.listSync())
+        for (final f in directory!.listSync())
           if (f is File) f,
       ];
     } catch (_) {
@@ -392,14 +518,10 @@ class LiveShiftSession {
     }
   }
 
-  Future<void> _step() async {
-    final cache = CacheState.parse(await engine.option('demuxer-cache-state'));
-    final pos = double.tryParse(await engine.option('time-pos'));
-    final paused = await engine.option('pause') == 'yes';
-    if (_disposed || cache == null || pos == null) return;
-    final now = _now();
-    _ticks++;
-
+  /// Sigue el borde del directo: cuánto va la imagen por detrás y cuánto
+  /// lleva el motor por delante cuando se ve el directo.
+  ({Duration behind, double base}) _track(
+      CacheState cache, double pos, bool paused, DateTime now) {
     // El canal se reabrió (corte, recarga): archivo y tiempos nuevos.
     final last = _cacheEnd;
     if (last != null && (cache.cacheEnd < last - 10 || cache.cacheEnd > last + 120)) {
@@ -424,7 +546,44 @@ class LiveShiftSession {
       _following = true;
       behindSecs = 0;
     }
-    final behind = Duration(milliseconds: (behindSecs * 1000).round());
+    return (
+      behind: Duration(milliseconds: (behindSecs * 1000).round()),
+      base: base,
+    );
+  }
+
+  /// En memoria no hay archivo que vigilar: se puede retroceder lo que el
+  /// motor diga tener, con un tope.
+  Future<void> _memoryStep() async {
+    final cache = CacheState.parse(await engine.option('demuxer-cache-state'));
+    final pos = double.tryParse(await engine.option('time-pos'));
+    final paused = await engine.option('pause') == 'yes';
+    if (_disposed || cache == null || pos == null) return;
+    final now = _now();
+    final (:behind, :base) = _track(cache, pos, paused, now);
+    var available = Duration(
+        milliseconds:
+            ((cache.cacheEnd - cache.rangeStart - base - 2) * 1000).round());
+    if (available > liveShiftMemoryWindow) available = liveShiftMemoryWindow;
+    if (available < Duration.zero) available = Duration.zero;
+    state.value = LiveShift(
+      window: liveShiftMemoryWindow,
+      available: available,
+      behind: behind > available && !paused ? available : behind,
+      liveAt: now,
+      inMemory: true,
+    );
+  }
+
+  Future<void> _step() async {
+    final cache = CacheState.parse(await engine.option('demuxer-cache-state'));
+    final pos = double.tryParse(await engine.option('time-pos'));
+    final paused = await engine.option('pause') == 'yes';
+    if (_disposed || cache == null || pos == null) return;
+    final now = _now();
+    _ticks++;
+
+    final (:behind, :base) = _track(cache, pos, paused, now);
 
     // El margen del recorte sigue al colchón: el elegido o, si es mayor, el
     // que de verdad lleva el motor (la ráfaga del proveedor).
@@ -477,7 +636,7 @@ class LiveShiftSession {
 
   Future<void> _watchSpace(DateTime now, bool paused) async {
     if (_ticks % 15 == 0) {
-      final free = await _freeSpace(directory.path);
+      final free = await _freeSpace(directory!.path);
       if (_disposed) return;
       if (free != null && free < kLiveShiftReserveBytes) {
         final budget = trimmer.liveBytes - (kLiveShiftReserveBytes - free);
@@ -543,7 +702,11 @@ class LiveShiftSession {
     // Mientras el motor llega, no se recalcula con una posición a medias.
     _holdUntil = _now().add(const Duration(seconds: 3));
     state.value = LiveShift(
-        window: s.window, available: s.available, behind: target, liveAt: _now());
+        window: s.window,
+        available: s.available,
+        behind: target,
+        liveAt: _now(),
+        inMemory: s.inMemory);
     var pts = end - base - target.inMilliseconds / 1000;
     // Nunca antes de lo que el motor dice tener.
     final oldest = (_rangeStart ?? pts) + 1;
@@ -565,7 +728,9 @@ class LiveShiftSession {
     _puncher?.close();
     // mpv borra su archivo al cerrar el canal; la carpeta, aquí. Si aún lo
     // tuviera abierto, deja de ocupar en cuanto lo suelte.
-    _live.remove(directory.path);
-    _deleteDir(directory);
+    if (directory case final dir?) {
+      _live.remove(dir.path);
+      _deleteDir(dir);
+    }
   }
 }

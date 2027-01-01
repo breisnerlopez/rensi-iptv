@@ -1,8 +1,8 @@
 {
   "ret_setting": "直播回看",
-  "ret_setting_help": "把正在观看的频道最近的内容保存在存储中，可以暂停、后退和快进。换台或退出时会删除。始终保留 1 GB 可用空间：空间不够时会少存或自动关闭。",
+  "ret_setting_help": "把正在观看的频道最近的内容保存在存储中，可以暂停、后退和快进。换台或退出时会删除。始终保留 1 GB 可用空间：空间不够时会少存。",
   "ret_off": "关闭",
-  "ret_option": "{minutes} 分钟 · 最多约 {gb} GB",
+  "ret_option": "{minutes} 分钟 · ≤{gb} GB",
   "ret_already_live": "已经是直播",
   "ret_nothing_yet": "还没有保存内容",
   "ret_chip_pause": "暂停",
@@ -10,7 +10,7 @@
   "ret_chip_resume_do": "继续",
   "ret_hint_keys": "◀ ▶ 在已保存的内容中移动",
   "ret_hint_resume": "按 OK 从这里继续",
-  "ret_no_space": "空间不足，无法使用直播回看：频道照常播放。",
+  "ret_no_space": "存储空间不足：直播中只能回看最后一分钟。",
   "ret_pause_limit": "暂停期间已存满：继续后先播放已保存的内容，然后回到直播。",
   "ret_restarted": "因空间不足，回看已重新开始：返回直播。",
   "ret_rec_saved": "录制已保存。位于 设置 › 播放 › 录制。",
@@ -30,5 +30,8 @@
   "ret_deleted": "录制已删除",
   "ret_rec": "REC",
   "ret_group": "直播",
-  "ret_rec_missing": "文件已不存在：存储设备可能已拔出。"
+  "ret_rec_missing": "文件已不存在：存储设备可能已拔出。",
+  "ret_limit_space": "此设备目前存储空间不足：只能回看最后一分钟。释放空间后可保存更多。",
+  "ret_limit_storage": "此设备的存储无法保存更多：只能回看最后一分钟。",
+  "ret_hint_first": "按 OK 可打开列表（频道）和上一个频道。按返回键回到直播。"
 }
