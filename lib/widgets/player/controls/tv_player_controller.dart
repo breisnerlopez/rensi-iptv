@@ -347,7 +347,8 @@ class TvPlayerController extends ChangeNotifier {
         key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowRight;
     final binding = (_resolver ?? keyResolver)(
-        _snap.isLive ? PlayerKeyContext.live : PlayerKeyContext.vod, key);
+            _snap.isLive ? PlayerKeyContext.live : PlayerKeyContext.vod, key) ??
+        _liveSeekKey(key);
     final known = isArrow || isOkKey(key) || digit != null || binding != null ||
         key == LogicalKeyboardKey.backspace;
     // Volumen, silencio y lo que no conocemos siguen su camino.
@@ -1021,6 +1022,26 @@ class TvPlayerController extends ChangeNotifier {
   /// limpio o el banner: saltar en lo guardado. Con el retroceso encendido,
   /// la cruceta deja su oficio de fábrica (lista y último canal); si el
   /// usuario le puso OTRA cosa en «Mando», manda lo que eligió.
+  /// Rebobinar y avanzar del mando (o el botón al que el usuario le puso
+  /// «Retroceder» o «Avanzar») con el retroceso encendido. Sin él, en directo
+  /// siguen sin ser de esta capa.
+  PlayerKeyBinding? _liveSeekKey(LogicalKeyboardKey key) {
+    if (shift == null && !shiftEnabled) return null;
+    if (key == LogicalKeyboardKey.mediaRewind) {
+      return const PlayerKeyBinding(PlayerAction.seekBackLarge);
+    }
+    if (key == LogicalKeyboardKey.mediaFastForward) {
+      return const PlayerKeyBinding(PlayerAction.seekForwardLarge);
+    }
+    if (key == LogicalKeyboardKey.mediaStepBackward) {
+      return const PlayerKeyBinding(PlayerAction.seekBack);
+    }
+    if (key == LogicalKeyboardKey.mediaStepForward) {
+      return const PlayerKeyBinding(PlayerAction.seekForward);
+    }
+    return null;
+  }
+
   bool _shiftKey(LogicalKeyboardKey key, PlayerAction? tap, bool repeat) {
     final s = shift;
     if (s == null && !shiftEnabled) return false;
