@@ -2386,10 +2386,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Media _quickMedia(String url, Duration? at, {bool direct = false}) {
     // Un canal va por el relevo, que no deja que se acabe cuando el proveedor
     // cierra la conexión.
-    if (contentItem.contentType == ContentType.liveStream) {
-      return Media(LiveRelay.urlFor(url));
-    }
     final start = mediaStart(at);
+    if (contentItem.contentType == ContentType.liveStream) {
+      return Media(LiveRelay.urlFor(url), start: start);
+    }
     return Media(
         ResponsiveHelper.isTelevisionDevice && !direct
             ? QuickOpen.urlFor(url, resume: start != null)
@@ -5015,10 +5015,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
         LiveRelay.onEvent = (event, data) =>
             LiveEvents.instance.note('relevo $event', data);
         await LiveRelay.ready();
-        final agent = await MpvProperties.read(_player, 'user-agent')
-            .timeout(const Duration(seconds: 1), onTimeout: () => '')
-            .catchError((_) => '');
-        if (agent.isNotEmpty) LiveRelay.agent = agent;
+        // Sin esperarlo: el nombre de fábrica ya es el del reproductor.
+        unawaited(MpvProperties.read(_player, 'user-agent').then((agent) {
+          if (agent.isNotEmpty) LiveRelay.agent = agent;
+        }).catchError((_) {}));
       }
       // Todas de una vez, sin esperar una a una: tienen que llegar a mpv antes de
       // abrir el título.

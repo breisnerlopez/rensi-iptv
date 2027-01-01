@@ -207,7 +207,8 @@ void pruebaHls(String nombre,
     expect(d.listas - antes, lessThanOrEqualTo(4));
     expect(d.listas, lessThanOrEqualTo(9));
     expect(d.error(), isFalse);
-    expect(lineas('relevo'), isEmpty);
+    expect(lineas('relevo activo'), isEmpty);
+    expect(lineas('relevo corte'), isEmpty);
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 120)));
 }

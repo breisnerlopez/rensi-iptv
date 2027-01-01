@@ -50,6 +50,12 @@ abstract final class LiveRelay {
 
   /// Arranca el servidor (una vez) y lee el interruptor.
   static Future<void> ready() async {
+    // Los tests de pantalla llevan un reloj falso y un aislado no les contesta:
+    // ahí solo se usa si el test lo pide.
+    if (forced == null && Platform.environment.containsKey('FLUTTER_TEST')) {
+      _enabled = false;
+      return;
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       _enabled = forced ?? prefs.getBool(preference) ?? true;
