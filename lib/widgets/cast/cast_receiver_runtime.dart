@@ -28,6 +28,8 @@ import '../../services/backup_service.dart';
 import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_events.dart';
 import '../../services/cast/cast_handoff.dart';
+import '../../services/commands/app_commands.dart';
+import '../../services/commands/areas/handoff_commands.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/cast/cast_lan_address.dart';
@@ -138,7 +140,9 @@ class CastReceiverRuntime extends ChangeNotifier {
     Stream<Object?>? networkChanges,
     this.background = const CastReceiverBackground(),
     HandoffHost? handoffHost,
+    AppCommands? commands,
   })  : _handoffHostOverride = handoffHost,
+        _commands = commands ?? AppCommands.instance,
         _lanAddresses = lanAddresses ??
             (advertise
                 ? castLanAddresses
@@ -151,6 +155,8 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   final NavigatorState? Function() _navigator;
   final CastPlayerBuilder? _playerBuilder;
+
+  final AppCommands _commands;
 
   /// Qué hace este aparato con un relevo de otro (handoff_host.dart).
   final HandoffHost? _handoffHostOverride;
@@ -168,7 +174,7 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// «Enviar y traer entre aparatos», leído en cada uso: se apaga en Ajustes
   /// sin reiniciar nada.
   SharedPreferences? _prefs;
-  bool get handoffOn => _prefs?.getBool('cast_handoff') ?? true;
+  bool get handoffOn => _prefs?.getBool('cast_handoff') ?? false;
   final CastReceiverBackground background;
 
   /// Direcciones de la red local en las que escuchar; vacío = no hay red. Sin
@@ -316,7 +322,7 @@ class CastReceiverRuntime extends ChangeNotifier {
           name: _name,
           deviceId: tvId,
           // Apagado no se anuncia: el otro aparato ni lo intenta.
-          caps: {...port.caps, if (handoffOn) CastCap.handoff},
+          caps: {...port.caps, if (handoffOn) CastCap.commands},
           trakt: CastTrakt.connected,
           session: session.info,
         ),
@@ -345,6 +351,10 @@ class CastReceiverRuntime extends ChangeNotifier {
             (await SharedPreferences.getInstance()).getBool(_stillThereKey) ??
             true,
       );
+      _commands
+        ..unregister(HandoffCommands.names)
+        ..registerAll(handoffCommands(_handoffHost,
+            enabled: () => handoffOn, unknownDevice: _unknownDevice));
       _port = port;
       _session = session;
       PlayerState.incognito.addListener(session.incognitoChanged);
@@ -495,7 +505,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       service.onCommand.listen(_onCommand),
       service.onHistorySync.listen(_onHistorySync),
       service.onConfig.listen(_onConfig),
-      service.onHandoff.listen(_onHandoff),
+      service.onCall.listen(_onCall),
       session.onAsking.listen((asking) {
         final nav = _navigator();
         asking && nav != null
@@ -779,27 +789,39 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   // ── Relevo entre aparatos ─────────────────────────────────────────────────
 
-  bool _handingOff = false;
+  /// Las órdenes que esta app atiende. Las del relevo se apuntan al arrancar
+  /// el receptor; las demás áreas apuntan las suyas en el mismo registro.
+  AppCommands get commands => _commands;
 
-  /// Un aparato emparejado pide abrir algo aquí, saber qué se ve o que se deje
-  /// de ver. La petición ya viene autenticada (cast_receiver_server.dart); lo
-  /// que trae es una referencia, y se resuelve con la lista de este aparato.
-  Future<void> _onHandoff(CastHandoffEvent e) async {
-    if (!handoffOn) return e.reply(const HandoffReply(HandoffCode.off));
-    // De una en una: dos aperturas a la vez dejarían dos reproductores.
-    if (_handingOff || _askingConfig) {
-      return e.reply(const HandoffReply(HandoffCode.busy));
+  bool _opening = false;
+
+  /// Un aparato emparejado pide una orden por el canal cifrado. Ya viene
+  /// autenticada (cast_receiver_server.dart); aquí se decide con qué papel.
+  Future<void> _onCall(CastCallEvent e) async {
+    // De una en una las que abren: dos a la vez dejarían dos reproductores.
+    final opens = e.name == HandoffCommands.open;
+    if (opens && (_opening || _askingConfig)) {
+      return e.reply(const CommandResult.error(HandoffCode.busy).toJson());
     }
-    _handingOff = true;
+    if (opens) {
+      _opening = true;
+      _hidePin();
+    }
     try {
-      final who = e.peer.name.isNotEmpty ? e.peer.name : _unknownDevice();
-      if (e.request.kind == HandoffKind.push) _hidePin();
-      await e.reply(await answerHandoff(e.request, _handoffHost,
-          from: who, urlKey: e.urlKey));
-    } catch (_) {
-      await e.reply(const HandoffReply(HandoffCode.rejected));
+      final result = await _commands.dispatch(
+        CommandContext(
+          role: CommandRole.device,
+          face: CommandFace.app,
+          deviceId: e.peer.hello?.deviceId ?? '',
+          deviceName: e.peer.name,
+          urlKey: e.urlKey,
+        ),
+        e.name,
+        e.args,
+      );
+      await e.reply(result.toJson());
     } finally {
-      _handingOff = false;
+      if (opens) _opening = false;
     }
   }
 

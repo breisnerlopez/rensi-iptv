@@ -42,8 +42,8 @@ class CastCap {
   static const remote = 'remote';
   static const config = 'config';
 
-  /// Abre contenido por referencia y cuenta lo que ve (cast_handoff.dart).
-  static const handoff = 'handoff';
+  /// Atiende órdenes del servicio de control (lib/services/commands/).
+  static const commands = 'cmd';
 }
 
 /// Código de error del receptor (campo `err.code` de `state`).

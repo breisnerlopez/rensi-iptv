@@ -236,7 +236,7 @@ class CastSenderChannel {
     _ws!.pingInterval = _kPingInterval;
     _sub = _ws!.listen(_onMessage, onDone: () {
       _waiting?.cancel();
-      _failHandoffs(HandoffCode.unreachable);
+      _failCalls(HandoffCode.unreachable);
       if (_pairResult?.isCompleted == false) _pairResult!.complete(false);
       // Tras `superseded` el cierre es esperado (nos cedieron el control): NO
       // notificar caída, o el controlador intentaría reconectar contra la TV.
@@ -439,15 +439,20 @@ class CastSenderChannel {
     _send(MsgType.historySync, encodeHistorySyncBody(items, done: done));
   }
 
-  // ── Relevo entre aparatos (cast_handoff.dart) ─────────────────────────────
+  // ── Servicio de control (lib/services/commands/) ──────────────────────────
 
-  /// El otro aparato abre contenido por referencia y cuenta lo que ve.
-  bool get peerHandoff => _peerHello?.caps.contains(CastCap.handoff) ?? false;
+  /// El otro aparato atiende órdenes del servicio de control.
+  bool get peerCommands => _peerHello?.caps.contains(CastCap.commands) ?? false;
 
-  int _handoffN = 0;
-  int _handoffSeen = 0;
-  final Map<int, Completer<HandoffReply>> _handoffWaiting = {};
+  int _callN = 0;
+  int _callSeen = 0;
+  final Map<int, Completer<Map<String, dynamic>>> _callWaiting = {};
   List<int>? _keyBytes;
+
+  final _eventController = StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Avisos del otro aparato (`{ev, d}`), ya autenticados.
+  Stream<Map<String, dynamic>> get onEvent => _eventController.stream;
 
   /// Huella de [url] con la clave de esta conexión.
   Future<String> handoffUrlKeyOf(String url) async {
@@ -459,67 +464,68 @@ class CastSenderChannel {
   /// Lo mismo sin esperar; solo tras una primera llamada a [handoffUrlKeyOf].
   String handoffUrlKeySync(String url) => handoffUrlKey(_keyBytes!, url);
 
-  /// Pide un relevo ([HandoffKind]) y espera la respuesta autenticada. Sin
-  /// respuesta a tiempo devuelve [HandoffCode.timeout]; no lanza.
-  Future<HandoffReply> handoff(
-    String kind, {
-    HandoffRef? ref,
-    int posMs = 0,
+  /// Pide la orden [name] y espera su respuesta autenticada: `{ok, e?, r?}`.
+  /// Sin respuesta a tiempo, `{ok: false, e: timeout}`; no lanza por eso.
+  Future<Map<String, dynamic>> call(
+    String name, [
+    Map<String, dynamic> args = const {},
     Duration timeout = const Duration(seconds: 12),
-  }) async {
+  ]) async {
     final key = _sessionKey;
     if (key == null) throw StateError('no emparejado');
-    if (ref != null && !ref.isValid) {
-      throw ArgumentError('referencia no válida');
-    }
-    final n = ++_handoffN;
-    final done = _handoffWaiting[n] = Completer<HandoffReply>();
+    final n = ++_callN;
+    final done = _callWaiting[n] = Completer<Map<String, dynamic>>();
     try {
       _send(
-          MsgType.handoff,
-          await HandoffCodec.seal(key, dir: HandoffCodec.request, n: n, body: {
-            'k': kind,
-            if (ref != null) 'ref': ref.toJson(),
-            if (posMs > 0) 'pos': posMs,
-          }));
+          MsgType.cmd,
+          await HandoffCodec.seal(key,
+              dir: HandoffCodec.request,
+              n: n,
+              body: {'m': name, if (args.isNotEmpty) 'a': args}));
       return await done.future.timeout(timeout,
-          onTimeout: () => const HandoffReply(HandoffCode.timeout));
+          onTimeout: () => const {'ok': false, 'e': HandoffCode.timeout});
     } finally {
-      _handoffWaiting.remove(n);
+      _callWaiting.remove(n);
     }
   }
 
-  Future<void> _onHandoffResult(Map<String, dynamic> msg) async {
+  Future<void> _onSealed(Map<String, dynamic> msg) async {
     final key = _sessionKey;
     if (key == null) return;
     try {
       final clear = await HandoffCodec.open(key, msg,
-          dir: HandoffCodec.response, after: _handoffSeen);
-      _handoffSeen = wireInt(clear['n']);
-      final waiting = _handoffWaiting[wireInt(clear['re'], -1)];
-      if (waiting != null && !waiting.isCompleted) {
-        waiting.complete(HandoffReply.fromJson(clear));
+          dir: HandoffCodec.response, after: _callSeen);
+      _callSeen = wireInt(clear['n']);
+      if (msg['t'] == MsgType.event) {
+        if (!_eventController.isClosed) _eventController.add(clear);
+        return;
       }
+      final waiting = _callWaiting[wireInt(clear['re'], -1)];
+      if (waiting != null && !waiting.isCompleted) waiting.complete(clear);
     } on HandoffAuthError {
       // No lo firmó el aparato emparejado: como si no hubiera llegado.
     }
   }
 
-  void _failHandoffs(String code) {
-    for (final w in _handoffWaiting.values.toList()) {
-      if (!w.isCompleted) w.complete(HandoffReply(code));
+  /// Los mensajes en caja se abren en orden: su contador solo crece.
+  Future<void> _sealedChain = Future.value();
+
+  void _failCalls(String code) {
+    for (final w in _callWaiting.values.toList()) {
+      if (!w.isCompleted) w.complete({'ok': false, 'e': code});
     }
   }
 
   void _onMessage(dynamic data) {
     final msg = decodeMsg(data as String);
     switch (msg['t']) {
-      case MsgType.handoffResult:
-        unawaited(_onHandoffResult(msg));
+      case MsgType.cmdResult:
+      case MsgType.event:
+        _sealedChain = _sealedChain.then((_) => _onSealed(msg));
         break;
       case MsgType.error:
         // El otro no aceptó la caja: no va a haber respuesta.
-        if (msg['e'] == 'handoff') _failHandoffs(HandoffCode.rejected);
+        if (msg['e'] == 'cmd') _failCalls(HandoffCode.rejected);
         break;
       case MsgType.pairChallenge:
         _salt = base64.decode(msg['salt'] as String);
@@ -590,5 +596,6 @@ class CastSenderChannel {
     await _itemEndController.close();
     await _queueController.close();
     await _configController.close();
+    await _eventController.close();
   }
 }

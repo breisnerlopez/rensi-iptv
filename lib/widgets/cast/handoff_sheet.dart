@@ -46,7 +46,7 @@ Future<bool> handoffEnabled() async {
   try {
     return await UserPreferences.getCastHandoff();
   } catch (_) {
-    return true; // sin preferencias: como de fábrica
+    return false; // sin preferencias: como de fábrica, apagado
   }
 }
 
@@ -69,12 +69,12 @@ Future<HandoffIdentity> handoffIdentity() async {
 SharedPreferences? _prefs;
 
 /// Lo mismo sin esperar, para decidir si se pinta un botón. Antes de la primera
-/// lectura dice que sí, que es como viene de fábrica.
+/// lectura dice que no, que es como viene de fábrica.
 bool handoffOnNow() {
   unawaited(SharedPreferences.getInstance()
       .then<void>((p) => _prefs = p)
       .catchError((_) {}));
-  return _prefs?.getBool('cast_handoff') ?? true;
+  return _prefs?.getBool('cast_handoff') ?? false;
 }
 
 /// Hay «Enviar a…» para [item] en este aparato.

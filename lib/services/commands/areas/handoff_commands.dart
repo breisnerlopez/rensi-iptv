@@ -1,0 +1,72 @@
+// Órdenes del relevo entre aparatos: abrir aquí por referencia, contar lo que
+// se ve y soltarlo. Las usan «Enviar a…»/«Traer aquí» entre TV, la app del
+// móvil y la página; lo que hacen de verdad está en [HandoffHost].
+import '../../cast/cast_handoff.dart';
+import '../../cast/cast_protocol_v2.dart';
+import '../app_commands.dart';
+
+abstract final class HandoffCommands {
+  /// Abre [HandoffRef] con la lista de este aparato. `{ref, pos?}`.
+  static const open = 'item.open';
+
+  /// Lo que se ve ahora: `{code: playing, ref, pos}`.
+  static const now = 'player.now';
+
+  /// Deja de reproducir: lo sigue quien lo pide.
+  static const release = 'player.release';
+
+  static const names = [open, now, release];
+}
+
+String Function(String url) _urlKeyOf(CommandContext c) =>
+    // Por una puerta sin cifrar no hay huellas: ninguna dirección coincide.
+    c.urlKey ?? (_) => '';
+
+CommandResult _result(HandoffReply r) =>
+    r.ok ? CommandResult.ok(r.toJson()) : CommandResult.error(r.code);
+
+/// Las tres órdenes sobre [host]. [enabled] es el interruptor de Ajustes.
+List<AppCommand> handoffCommands(
+  HandoffHost host, {
+  bool Function()? enabled,
+  String Function()? unknownDevice,
+}) {
+  String who(CommandContext c) =>
+      c.deviceName.isNotEmpty ? c.deviceName : (unknownDevice?.call() ?? '');
+  return [
+    AppCommand(
+      name: HandoffCommands.open,
+      roles: CommandRoles.everyone,
+      enabled: enabled,
+      args: const {
+        'ref': CommandArg(ArgType.map, required: true, max: 16),
+        'pos': CommandArg(ArgType.integer),
+      },
+      run: (c, a) async {
+        final ref = HandoffRef.fromJson(wireMap(a['ref']));
+        if (ref == null) return const CommandResult.error(CommandError.bad);
+        return _result(HandoffReply(await host.open(ref,
+            posMs: wireInt(a['pos']).clamp(0, 1 << 40),
+            urlKey: _urlKeyOf(c),
+            from: who(c))));
+      },
+    ),
+    AppCommand(
+      name: HandoffCommands.now,
+      roles: CommandRoles.members,
+      mutates: false,
+      enabled: enabled,
+      run: (c, _) async => _result(await host.nowPlaying(_urlKeyOf(c)) ??
+          const HandoffReply(HandoffCode.nothing)),
+    ),
+    AppCommand(
+      name: HandoffCommands.release,
+      roles: CommandRoles.members,
+      enabled: enabled,
+      run: (c, _) async {
+        await host.release(to: who(c));
+        return _result(const HandoffReply(HandoffCode.released));
+      },
+    ),
+  ];
+}

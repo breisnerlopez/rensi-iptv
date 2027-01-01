@@ -916,7 +916,7 @@ class UserPreferences {
   /// «Enviar y traer entre aparatos»: este aparato abre lo que le envía otro
   /// emparejado y le cuenta lo que ve. Apagado, ni lo ofrece ni contesta.
   static Future<bool> getCastHandoff() async =>
-      (await SharedPreferences.getInstance()).getBool('cast_handoff') ?? true;
+      (await SharedPreferences.getInstance()).getBool('cast_handoff') ?? false;
 
   /// La TV encadena sola el siguiente episodio de la cola.
   static Future<bool> getCastAutoNext() async =>

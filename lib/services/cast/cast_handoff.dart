@@ -2,7 +2,9 @@
 //
 // Va por el mismo canal que el envío del teléfono a la TV (mismo
 // descubrimiento, mismo emparejamiento, mismos aparatos de confianza; ver
-// cast_protocol.dart) y añade un único tipo de mensaje en cada sentido.
+// cast_protocol.dart) como órdenes del servicio de control
+// (lib/services/commands/areas/handoff_commands.dart). Aquí están la
+// referencia que viaja y la caja autenticada de TODAS las órdenes.
 //
 // Qué viaja: una REFERENCIA al contenido (tipo, id del catálogo, huella de la
 // lista) y la posición. Nunca el servidor, el usuario, la clave ni una URL: el
@@ -25,18 +27,6 @@ import 'cast_protocol_v2.dart';
 /// Versión del relevo. Un aparato que recibe una mayor contesta
 /// [HandoffCode.version] en vez de adivinar.
 const int kHandoffVersion = 1;
-
-/// Qué pide el mensaje (campo `k`).
-class HandoffKind {
-  /// «Abre esto ahí».
-  static const push = 'push';
-
-  /// «¿Qué estás viendo?». No cambia nada en quien contesta.
-  static const pull = 'pull';
-
-  /// «Ya lo sigo yo: deja de reproducir».
-  static const release = 'release';
-}
 
 /// Resultado (campo `code`). Los últimos no viajan: los pone quien envía.
 class HandoffCode {
@@ -216,6 +206,15 @@ class HandoffReply {
         if (posMs > 0) 'pos': posMs,
       };
 
+  /// De la respuesta de una orden (`{ok, e?, r?}`).
+  factory HandoffReply.fromResult(Map<String, dynamic> result) {
+    if (result['ok'] != true) {
+      final e = wireString(result['e']);
+      return HandoffReply(e.isEmpty ? HandoffCode.rejected : e);
+    }
+    return HandoffReply.fromJson(wireMap(result['r']) ?? const {});
+  }
+
   factory HandoffReply.fromJson(Map<String, dynamic> j) {
     final code = wireString(j['code']);
     final ref = HandoffRef.fromJson(wireMap(j['ref']));
@@ -283,23 +282,6 @@ class HandoffCodec {
   }
 }
 
-/// Petición de relevo ya autenticada que el servidor entrega a la app.
-class HandoffRequest {
-  final String kind;
-  final HandoffRef? ref;
-  final int posMs;
-  final int version;
-  const HandoffRequest(
-      {required this.kind, this.ref, this.posMs = 0, this.version = 1});
-
-  factory HandoffRequest.fromClear(Map<String, dynamic> j) => HandoffRequest(
-        kind: wireString(j['k']),
-        ref: HandoffRef.fromJson(wireMap(j['ref'])),
-        posMs: wireInt(j['pos']).clamp(0, 1 << 40),
-        version: wireInt(j['v'], 1),
-      );
-}
-
 /// Lo que hace la app con un relevo, en el aparato que recibe y en el que
 /// envía. El receptor de la TV y las pantallas hablan con esto; las pruebas
 /// ponen uno de mentira.
@@ -327,30 +309,4 @@ abstract class HandoffHost {
   /// Pausa y reanuda lo de aquí mientras se espera la respuesta del otro.
   void pauseLocal();
   void resumeLocal();
-}
-
-/// Atiende [request] con [host] en el aparato que recibe. [from] es el nombre
-/// de quien lo pide. No lanza: lo que falle es un rechazo.
-Future<HandoffReply> answerHandoff(
-  HandoffRequest request,
-  HandoffHost host, {
-  required String from,
-  required String Function(String url) urlKey,
-}) async {
-  try {
-    switch (request.kind) {
-      case HandoffKind.push:
-        final ref = request.ref;
-        if (ref == null) return const HandoffReply(HandoffCode.rejected);
-        return HandoffReply(await host.open(ref,
-            posMs: request.posMs, urlKey: urlKey, from: from));
-      case HandoffKind.pull:
-        return await host.nowPlaying(urlKey) ??
-            const HandoffReply(HandoffCode.nothing);
-      case HandoffKind.release:
-        await host.release(to: from);
-        return const HandoffReply(HandoffCode.released);
-    }
-  } catch (_) {/* abajo */}
-  return const HandoffReply(HandoffCode.rejected);
 }

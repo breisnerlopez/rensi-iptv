@@ -15,6 +15,8 @@ import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/cast/cast_tls.dart';
 import 'package:rensi_iptv/services/cast/handoff_client.dart';
+import 'package:rensi_iptv/services/commands/app_commands.dart';
+import 'package:rensi_iptv/services/commands/areas/handoff_commands.dart';
 
 const _url = 'http://proveedor.example:8080';
 const _user = 'usuario-secreto';
@@ -104,16 +106,24 @@ class _Device {
       tvId: id,
       tls: tls,
       onIssueToken: issued.add,
+      maxCallsPerMinute: 12,
       helloBuilder: v1
           ? null
           : () => CastHello(
-              name: name, deviceId: id, caps: {if (on) CastCap.handoff}),
+              name: name, deviceId: id, caps: {if (on) CastCap.commands}),
     );
-    server.onHandoff.listen((e) async {
-      requests.add(e.request);
-      if (!on) return e.reply(const HandoffReply(HandoffCode.off));
-      await e.reply(await answerHandoff(e.request, this.host,
-          from: e.peer.name, urlKey: e.urlKey));
+    commands.registerAll(handoffCommands(this.host, enabled: () => on));
+    server.onCall.listen((e) async {
+      requests.add(e.name);
+      await e.reply((await commands.dispatch(
+              CommandContext(
+                  role: CommandRole.device,
+                  face: CommandFace.tv,
+                  deviceName: e.peer.name,
+                  urlKey: e.urlKey),
+              e.name,
+              e.args))
+          .toJson());
     });
   }
 
@@ -121,7 +131,8 @@ class _Device {
   final _Host host;
   final trust = _Trust();
   final issued = <String>[];
-  final requests = <HandoffRequest>[];
+  final requests = <String>[];
+  final commands = AppCommands();
   late final CastReceiverServer server;
 
   /// «Enviar y traer entre aparatos» encendido.
@@ -223,14 +234,18 @@ class _Raw {
 
   Future<String> frame(int n, {Map<String, dynamic>? body, SecretKey? with_}) async =>
       encodeMsg(
-          MsgType.handoff,
+          MsgType.cmd,
           await HandoffCodec.seal(with_ ?? key!,
               dir: HandoffCodec.request,
               n: n,
-              body: body ?? {'k': HandoffKind.push, 'ref': _movie().toJson()}));
+              body: body ??
+                  {
+                    'm': HandoffCommands.open,
+                    'a': {'ref': _movie().toJson()}
+                  }));
 
-  Future<HandoffReply> result() async => HandoffReply.fromJson(
-      await HandoffCodec.open(key!, await next(MsgType.handoffResult),
+  Future<HandoffReply> result() async => HandoffReply.fromResult(
+      await HandoffCodec.open(key!, await next(MsgType.cmdResult),
           dir: HandoffCodec.response, after: 0));
 }
 
@@ -498,15 +513,34 @@ void main() {
     test('un mensaje de una versión más nueva se contesta «versión»', () async {
       final raw = await _Raw.connect(salon.server.port);
       expect(await raw.pair('111111'), isTrue);
-      raw.ws.add(encodeMsg(MsgType.handoff, {
+      raw.ws.add(encodeMsg(MsgType.cmd, {
         'box': await CastCrypto.encryptJson(raw.key!, {
           'v': kHandoffVersion + 1,
           'dir': HandoffCodec.request,
           'n': 1,
-          'k': 'teletransporte',
+          'm': 'teletransporte.total',
         }),
       }));
       expect((await raw.result()).code, HandoffCode.version);
+      expect(salon.host.opened, isEmpty);
+      await raw.ws.close();
+    });
+
+    test('una orden que esta versión no tiene se contesta «desconocida»; una '
+        'que el papel no puede usar, «prohibida»', () async {
+      salon.commands.register(AppCommand(
+          name: 'backup.read',
+          roles: const {CommandRole.owner},
+          run: (_, __) => const CommandResult.ok({'secreto': 1})));
+      final raw = await _Raw.connect(salon.server.port);
+      expect(await raw.pair('111111'), isTrue);
+      raw.ws.add(await raw.frame(1, body: {'m': 'tracks.set'}));
+      expect((await raw.result()).code, CommandError.unknown);
+      raw.ws.add(await raw.frame(2, body: {'m': 'backup.read'}));
+      expect((await raw.result()).code, CommandError.forbidden);
+      raw.ws.add(await raw.frame(3,
+          body: {'m': HandoffCommands.open, 'a': {'ref': 'http://x/1'}}));
+      expect((await raw.result()).code, CommandError.bad);
       expect(salon.host.opened, isEmpty);
       await raw.ws.close();
     });
@@ -556,7 +590,7 @@ void main() {
     });
 
     test('por wss con el certificado del otro fijado', () async {
-      final tls = await CastTls.generate();
+      final tls = CastTls.generate();
       final seguro = _Device('Despacho', 'tv-despacho', pin: '555555', tls: tls);
       await seguro.start();
       addTearDown(seguro.stop);
@@ -579,10 +613,10 @@ void main() {
       final guess = await CastCrypto.deriveSessionKey('000000', [1, 2, 3]);
       raw.ws.add(await raw.frame(1, with_: guess));
       raw.ws.add(await raw.frame(2,
-          with_: guess, body: {'k': HandoffKind.pull}));
+          with_: guess, body: {'m': HandoffCommands.now}));
       expect((await raw.next(MsgType.error))['e'], 'not_paired');
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(raw.inbox.where((m) => m['t'] == MsgType.handoffResult), isEmpty);
+      expect(raw.inbox.where((m) => m['t'] == MsgType.cmdResult), isEmpty);
       expect(salon.host.opened, isEmpty);
       expect(salon.requests, isEmpty);
       await raw.ws.close();
@@ -604,14 +638,14 @@ void main() {
       expect(await raw.pair('111111'), isTrue);
       raw.ws.add(await raw.frame(1,
           with_: await CastCrypto.deriveSessionKey('111111', [9, 9])));
-      expect((await raw.next(MsgType.error))['e'], 'handoff');
-      raw.ws.add(encodeMsg(MsgType.handoff, {
-        'k': HandoffKind.push,
-        'ref': _movie().toJson(),
+      expect((await raw.next(MsgType.error))['e'], 'cmd');
+      raw.ws.add(encodeMsg(MsgType.cmd, {
+        'm': HandoffCommands.open,
+        'a': {'ref': _movie().toJson()},
         'n': 5,
         'dir': HandoffCodec.request,
       }));
-      expect((await raw.next(MsgType.error))['e'], 'handoff');
+      expect((await raw.next(MsgType.error))['e'], 'cmd');
       expect(salon.host.opened, isEmpty);
       expect(salon.requests, isEmpty);
       await raw.ws.close();
@@ -624,10 +658,10 @@ void main() {
       raw.ws.add(frame);
       expect((await raw.result()).code, HandoffCode.opened);
       raw.ws.add(frame);
-      expect((await raw.next(MsgType.error))['e'], 'handoff');
+      expect((await raw.next(MsgType.error))['e'], 'cmd');
       // Uno nuevo con un contador ya usado tampoco.
       raw.ws.add(await raw.frame(1));
-      expect((await raw.next(MsgType.error))['e'], 'handoff');
+      expect((await raw.next(MsgType.error))['e'], 'cmd');
       expect(salon.host.opened, hasLength(1));
       await raw.ws.close();
     });
@@ -644,7 +678,7 @@ void main() {
       expect(await two.pair(salon.issued.single), isTrue,
           reason: 'mismo aparato, con su token');
       two.ws.add(captured);
-      expect((await two.next(MsgType.error))['e'], 'handoff');
+      expect((await two.next(MsgType.error))['e'], 'cmd');
       expect(salon.host.opened, hasLength(1));
       await two.ws.close();
     });
@@ -653,10 +687,10 @@ void main() {
         () async {
       final raw = await _Raw.connect(salon.server.port);
       expect(await raw.pair('111111'), isTrue);
-      raw.ws.add(await raw.frame(1, body: {'k': HandoffKind.pull}));
-      final answer = await raw.next(MsgType.handoffResult);
-      raw.ws.add(encodeMsg(MsgType.handoff, {'box': answer['box']}));
-      expect((await raw.next(MsgType.error))['e'], 'handoff');
+      raw.ws.add(await raw.frame(1, body: {'m': HandoffCommands.now}));
+      final answer = await raw.next(MsgType.cmdResult);
+      raw.ws.add(encodeMsg(MsgType.cmd, {'box': answer['box']}));
+      expect((await raw.next(MsgType.error))['e'], 'cmd');
       expect(salon.requests, hasLength(1));
       await raw.ws.close();
     });
@@ -688,20 +722,21 @@ void main() {
                 const CastHello(
                     name: 'Salón',
                     deviceId: 'tv-salon',
-                    caps: {CastCap.handoff}).toJson()));
-          } else if (m['t'] == MsgType.handoff) {
-            ws.add(encodeMsg(MsgType.handoffResult, {
+                    caps: {CastCap.commands}).toJson()));
+          } else if (m['t'] == MsgType.cmd) {
+            ws.add(encodeMsg(MsgType.cmdResult, {
               'box': await CastCrypto.encryptJson(
                   await CastCrypto.deriveSessionKey('x', [1]), {
                 'v': 1,
                 'dir': HandoffCodec.response,
                 'n': 1,
                 're': 1,
-                'code': HandoffCode.opened,
+                'ok': true,
+                'r': {'code': HandoffCode.opened},
               }),
             }));
-            ws.add(encodeMsg(MsgType.handoffResult,
-                {'code': HandoffCode.opened, 're': 1, 'n': 2}));
+            ws.add(encodeMsg(MsgType.cmdResult,
+                {'ok': true, 'r': {'code': HandoffCode.opened}, 're': 1, 'n': 2}));
           }
         });
       });
@@ -725,17 +760,17 @@ void main() {
       c.dispose();
     });
 
-    test('demasiadas peticiones seguidas: «ocupado», sin llegar a la app',
+    test('demasiadas peticiones seguidas: se frenan sin llegar a la app',
         () async {
       final raw = await _Raw.connect(salon.server.port);
       expect(await raw.pair('111111'), isTrue);
       final codes = <String>[];
       for (var n = 1; n <= 14; n++) {
-        raw.ws.add(await raw.frame(n, body: {'k': HandoffKind.pull}));
+        raw.ws.add(await raw.frame(n, body: {'m': HandoffCommands.now}));
         codes.add((await raw.result()).code);
       }
       expect(codes.take(12), everyElement(HandoffCode.nothing));
-      expect(codes.skip(12), everyElement(HandoffCode.busy));
+      expect(codes.skip(12), everyElement(CommandError.rate));
       expect(salon.requests, hasLength(12));
       await raw.ws.close();
     });

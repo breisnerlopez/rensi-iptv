@@ -141,20 +141,22 @@ void main() {
     Future<Map<String, dynamic>> sealed(int n,
             {String dir = HandoffCodec.request, SecretKey? with_}) =>
         HandoffCodec.seal(with_ ?? key, dir: dir, n: n, body: {
-          'k': HandoffKind.push,
-          'ref': HandoffRef(contentType: 'vod', id: '1', source: _source)
-              .toJson(),
-          'pos': 90000,
+          'm': 'item.open',
+          'a': {
+            'ref': HandoffRef(contentType: 'vod', id: '1', source: _source)
+                .toJson(),
+            'pos': 90000,
+          },
         });
 
     test('lo que cierra un emparejado lo abre el otro, entero', () async {
       final clear = await HandoffCodec.open(key, await sealed(1),
           dir: HandoffCodec.request, after: 0);
-      final req = HandoffRequest.fromClear(clear);
-      expect(req.kind, HandoffKind.push);
-      expect(req.ref!.id, '1');
-      expect(req.posMs, 90000);
-      expect(req.version, kHandoffVersion);
+      expect(clear['m'], 'item.open');
+      final args = clear['a'] as Map<String, dynamic>;
+      expect(HandoffRef.fromJson(args['ref'] as Map<String, dynamic>)!.id, '1');
+      expect(args['pos'], 90000);
+      expect(clear['v'], kHandoffVersion);
     });
 
     test('en el cable no se lee nada: va cifrado', () async {
@@ -175,7 +177,7 @@ void main() {
       await expectLater(
           HandoffCodec.open(
               key,
-              {'k': HandoffKind.push, 'n': 1, 'dir': HandoffCodec.request},
+              {'m': 'item.open', 'n': 1, 'dir': HandoffCodec.request},
               dir: HandoffCodec.request,
               after: 0),
           throwsA(isA<HandoffAuthError>()));
