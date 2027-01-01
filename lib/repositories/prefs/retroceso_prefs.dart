@@ -39,7 +39,13 @@ final liveShiftLevel = PrefKey<int>(
 );
 
 /// Minutos elegidos (0 = apagado).
-Future<int> liveShiftMinutes() async {
+///
+/// [withRemote]: el reproductor es el de TV, que es el que tiene cómo
+/// retroceder. En el táctil aún no hay controles para ello: ahí «de fábrica»
+/// no guarda nada (escribiría en el móvil sin que sirviera), y solo cuenta lo
+/// que el usuario haya elegido a mano.
+Future<int> liveShiftMinutes({bool withRemote = true}) async {
+  if (!withRemote && await liveShiftLevel.readOrNull() == null) return 0;
   final level = await liveShiftLevel.read();
   return level >= 0 && level < liveShiftChoices.length
       ? liveShiftChoices[level]

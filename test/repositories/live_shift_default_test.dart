@@ -41,6 +41,14 @@ void main() {
     expect(await liveShiftMinutes(), 0);
   });
 
+  test('en el reproductor táctil (sin controles de retroceso) «de fábrica» '
+      'no guarda nada; lo elegido a mano sí', () async {
+    expect(await liveShiftMinutes(withRemote: false), 0);
+    expect(await liveShiftMinutes(), 15);
+    await liveShiftLevel.write(2);
+    expect(await liveShiftMinutes(withRemote: false), 30);
+  });
+
   test('eligió 30 o 60 min: sigue con lo suyo', () async {
     await liveShiftLevel.write(3);
     expect(await liveShiftMinutes(), 60);

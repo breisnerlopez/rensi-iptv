@@ -15,7 +15,11 @@ class LiveShiftHost {
     required this.isLive,
     required this.onReopen,
     this.onNotice,
+    this.withRemote = true,
   });
+
+  /// El reproductor de TV (con mando). Ver [liveShiftMinutes].
+  final bool withRemote;
 
   final Player player;
   final bool isLive;
@@ -49,7 +53,7 @@ class LiveShiftHost {
   Future<void> prepare() async {
     if (!isLive || _disposed || player.platform is! NativePlayer) return;
     try {
-      final minutes = await liveShiftMinutes();
+      final minutes = await liveShiftMinutes(withRemote: withRemote);
       if (minutes <= 0 || _disposed) return;
       _enabled = true;
       final session = await LiveShiftSession.open(
