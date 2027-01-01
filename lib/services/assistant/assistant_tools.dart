@@ -44,6 +44,21 @@ enum AssistantKind {
       raw is String ? values.asNameMap()[raw] : null;
 }
 
+/// Cuánto puede cambiar una orden.
+enum CommandLevel {
+  /// Solo consulta.
+  read,
+
+  /// Abre o reproduce: nada guardado cambia.
+  act,
+
+  /// Cambia algo que se puede deshacer.
+  change,
+
+  /// Borra o desvincula: pide confirmación en pantalla.
+  destructive,
+}
+
 /// Un título del catálogo tal como lo maneja el asistente: lo que se pinta en
 /// su tarjeta y cómo llegar al ítem reproducible. Al modelo solo le llega
 /// [ref] y los datos de [toModel]; nunca direcciones ni identificadores del
@@ -148,13 +163,14 @@ enum AssistantScreen {
 /// Lo que se pregunta antes de hacer algo que no tiene vuelta atrás.
 enum AssistantConfirm {
   clearHistory,
+
+  /// Parte del historial: unas fechas o un tipo.
+  clearHistoryPart,
   clearFavorites,
   clearSearches,
   disconnectTrakt,
   disconnectDrive,
   parentalSetting,
-  restoreBackup,
-  changePin,
 }
 
 /// Lo que se hizo, para decirlo en pantalla.
@@ -169,6 +185,9 @@ enum AssistantDoneKind {
   settingChanged,
   navigated,
   historyCleared,
+
+  /// Un título fuera del historial o de «Seguir viendo» (se puede deshacer).
+  historyRemoved,
   favoritesCleared,
   searchesCleared,
   accountDisconnected,
@@ -248,7 +267,9 @@ abstract interface class AssistantHost {
   bool get isTv;
 
   /// Pregunta en pantalla, con el foco en «No».
-  Future<bool> confirm(AssistantConfirm what, {String? subject});
+  /// El texto lo compone la app a partir de [what], [subject] y [count]: el
+  /// modelo no redacta la pregunta.
+  Future<bool> confirm(AssistantConfirm what, {String? subject, int? count});
 
   /// Pide el PIN del control parental. Cierto si se dio o si no hay PIN.
   Future<bool> verifyPin();
@@ -325,7 +346,7 @@ class AssistantToolbox {
   AppDatabase get _db => _database ?? getIt<AppDatabase>();
 
   /// Resultados por consulta que se mandan al modelo.
-  static const maxItems = 12;
+  static const maxItems = 20;
 
   /// Tope del texto de un resultado.
   static const maxResultChars = 6000;
@@ -335,12 +356,34 @@ class AssistantToolbox {
 
   AssistantItem? item(String ref) => _refs[ref];
 
+  /// Qué puede tocar cada orden. Lo destructivo pasa siempre por
+  /// [AssistantHost.confirm]; lo que abre una pantalla no ejecuta nada.
+  static const levels = <String, CommandLevel>{
+    'search_catalog': CommandLevel.read,
+    'list_filters': CommandLevel.read,
+    'get_library': CommandLevel.read,
+    'recommend': CommandLevel.read,
+    'get_details': CommandLevel.read,
+    'list_settings': CommandLevel.read,
+    'list_sources': CommandLevel.read,
+    'open_title': CommandLevel.act,
+    'play': CommandLevel.act,
+    'play_trailer': CommandLevel.act,
+    'navigate': CommandLevel.act,
+    'protected_action': CommandLevel.act,
+    'set_favorite': CommandLevel.change,
+    'set_watched': CommandLevel.change,
+    'set_setting': CommandLevel.change,
+    'clear_data': CommandLevel.destructive,
+    'disconnect_account': CommandLevel.destructive,
+  };
+
   static final List<ToolSpec> specs = [
     ToolSpec(
       'search_catalog',
       "Search the user's own catalogue (movies, series, live channels). All "
           'filters are optional and combine. Without "query" it browses by '
-          'filters. Returns at most 12 items with refs.',
+          'filters. Returns at most 20 items with refs.',
       _schema({
         'query': {
           'type': 'string',
@@ -471,10 +514,19 @@ class AssistantToolbox {
     ),
     ToolSpec(
       'clear_data',
-      'Delete user data in bulk. Irreversible: the app asks the user to '
-          'confirm on screen first.',
+      'Delete user data. "history" can be narrowed to one item (ref), a type '
+          'or a date range (from_date/to_date, YYYY-MM-DD, by when it was '
+          'watched); narrow it whenever the user did not ask for everything. '
+          '"continue_watching" needs a ref and only forgets the progress of '
+          'that title. Bulk deletions are irreversible: the app itself asks '
+          'the user to confirm on screen, stating how many items go.',
       _schema({
-        'what': _enum(['history', 'favorites', 'search_history']),
+        'what': _enum(
+            ['history', 'continue_watching', 'favorites', 'search_history']),
+        'ref': _refHelp,
+        'type': _enum(_kinds),
+        'from_date': _str,
+        'to_date': _str,
       }, [
         'what'
       ]),
@@ -490,8 +542,8 @@ class AssistantToolbox {
     ),
     ToolSpec(
       'protected_action',
-      'Restoring a backup over the current data and changing the parental '
-          'PIN are done by the user: after on-screen confirmation this opens '
+      'Restoring a backup, changing the parental PIN, managing playlists or '
+          "the assistant's own key are done by the user: this only opens "
           'Settings, where they finish it themselves.',
       _schema({
         'action': _enum(['restore_backup', 'change_pin']),
@@ -1151,9 +1203,21 @@ class AssistantToolbox {
     final item = _itemOf(args);
     final title = item?.title ?? _text(args['title']);
     if (title == null) return ToolOutcome.error('need_ref_or_title');
-    final content = await item?.content();
-    final key = content?.vodStream?.youtubeTrailer ??
-        content?.seriesStream?.youtubeTrailer;
+    String? key;
+    if (item != null && item.kind != AssistantKind.live) {
+      // El que trae el proveedor, si trae alguno.
+      final series = item.kind == AssistantKind.series;
+      final row = await _db.customSelect(
+        'SELECT youtube_trailer AS y FROM '
+        '${series ? 'series_streams' : 'vod_streams'} WHERE playlist_id = ? '
+        'AND ${series ? 'series_id' : 'stream_id'} = ? LIMIT 1',
+        variables: [
+          Variable.withString(_playlist.id),
+          Variable.withString(item.id),
+        ],
+      ).getSingleOrNull();
+      key = row?.readNullable<String>('y')?.trim();
+    }
     final year = item?.year ?? _whole(args['year']);
     final ok = await host.trailer(
       youtubeKey: key != null && RegExp(r'^[\w-]{6,20}$').hasMatch(key)
@@ -1361,34 +1425,126 @@ class AssistantToolbox {
 
   // --- Lo que no tiene vuelta atrás -------------------------------------------
 
+  static DateTime? _day(Object? v) {
+    final m = v is String
+        ? RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(v.trim())
+        : null;
+    if (m == null) return null;
+    final d = DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+    return d.year < 2000 || d.year > 2100 ? null : d;
+  }
+
   Future<ToolOutcome> _clear(Map<String, Object?> args) async {
-    final (confirm, done) = switch (args['what']) {
-      'history' => (
-          AssistantConfirm.clearHistory,
-          AssistantDoneKind.historyCleared
-        ),
-      'favorites' => (
-          AssistantConfirm.clearFavorites,
-          AssistantDoneKind.favoritesCleared
-        ),
-      'search_history' => (
-          AssistantConfirm.clearSearches,
-          AssistantDoneKind.searchesCleared
-        ),
-      _ => (null, null),
-    };
-    if (confirm == null) return ToolOutcome.error('invalid_arguments');
-    if (!await host.confirm(confirm)) return _declined(null);
-    switch (confirm) {
-      case AssistantConfirm.clearHistory:
-        await WatchHistoryService().clearAllHistory();
-        await host.historyChanged();
-      case AssistantConfirm.clearFavorites:
-        await FavoritesRepository().clearAllFavorites();
-      default:
+    final what = args['what'];
+    final kind = AssistantKind.parse(args['type']);
+    switch (what) {
+      case 'search_history':
+        final n = (await RecentSearchesService.getAll()).length;
+        if (n == 0) return ToolOutcome({'ok': true, 'deleted': 0});
+        if (!await host.confirm(AssistantConfirm.clearSearches, count: n)) {
+          return _declined(null);
+        }
         await RecentSearchesService.clear();
+        return ToolOutcome({'ok': true, 'deleted': n},
+            done: AssistantDone(AssistantDoneKind.searchesCleared, value: '$n'));
+      case 'favorites':
+        final favorites = FavoritesRepository();
+        final mine = [
+          for (final f in await _db.getFavoritesByPlaylist(_playlist.id))
+            if (kind == null || f.contentType == kind.type) f,
+        ];
+        if (mine.isEmpty) return ToolOutcome({'ok': true, 'deleted': 0});
+        if (!await host.confirm(AssistantConfirm.clearFavorites,
+            count: mine.length)) {
+          return _declined(null);
+        }
+        await favorites.removeFavorites([for (final f in mine) f.id]);
+        return ToolOutcome({'ok': true, 'deleted': mine.length},
+            done: AssistantDone(AssistantDoneKind.favoritesCleared,
+                value: '${mine.length}'));
+      case 'history' || 'continue_watching':
+        return _clearHistory(args, kind, progressOnly: what != 'history');
+      default:
+        return ToolOutcome.error('invalid_arguments');
     }
-    return ToolOutcome({'ok': true}, done: AssistantDone(done!));
+  }
+
+  Future<ToolOutcome> _clearHistory(Map<String, Object?> args, AssistantKind? kind,
+      {required bool progressOnly}) async {
+    final service = WatchHistoryService();
+    final hasRef = args['ref'] != null;
+    final item = _itemOf(args);
+    if (hasRef && item == null) return _badRef;
+    if (progressOnly && item == null) {
+      return ToolOutcome.error('need_ref', const {
+        'hint': 'get_library list=continue_watching gives the refs',
+      });
+    }
+    final from = _day(args['from_date']), to = _day(args['to_date']);
+    if ((args['from_date'] != null && from == null) ||
+        (args['to_date'] != null && to == null)) {
+      return ToolOutcome.error('invalid_date', const {'hint': 'use YYYY-MM-DD'});
+    }
+    final until = to?.add(const Duration(days: 1));
+    final scoped = item != null || from != null || to != null || kind != null;
+    final rows = [
+      for (final h in await service.getAllWatchHistory())
+        if (h.playlistId == _playlist.id &&
+            (kind == null || h.contentType == kind.type) &&
+            (from == null || !h.lastWatched.isBefore(from)) &&
+            (until == null || h.lastWatched.isBefore(until)) &&
+            (item == null ||
+                (item.kind == AssistantKind.series
+                    ? h.seriesId == item.id
+                    : h.streamId == item.id)))
+          h,
+    ];
+    // Una serie cuenta como un título, no como sus episodios.
+    final titles = {for (final h in rows) h.seriesId ?? h.streamId}.length;
+    if (rows.isEmpty) {
+      return ToolOutcome({'ok': true, 'deleted': 0, 'note': 'nothing matched'});
+    }
+
+    if (item != null) {
+      // Un título: se hace y se ofrece deshacer.
+      for (final h in rows) {
+        progressOnly
+            ? await service.dropProgress(h)
+            : await service.deleteWatchHistory(h.playlistId, h.streamId);
+      }
+      await host.historyChanged();
+      return ToolOutcome(
+        {'ok': true, 'title': item.title},
+        done: AssistantDone(
+          AssistantDoneKind.historyRemoved,
+          subject: item.title,
+          undo: () async {
+            for (final h in rows) {
+              await service.saveWatchHistory(h);
+            }
+            await host.historyChanged();
+          },
+        ),
+      );
+    }
+
+    if (!await host.confirm(
+        scoped
+            ? AssistantConfirm.clearHistoryPart
+            : AssistantConfirm.clearHistory,
+        count: titles)) {
+      return _declined(null);
+    }
+    if (scoped) {
+      for (final h in rows) {
+        await service.deleteWatchHistory(h.playlistId, h.streamId);
+      }
+    } else {
+      await service.clearAllHistory();
+    }
+    await host.historyChanged();
+    return ToolOutcome({'ok': true, 'deleted': titles},
+        done: AssistantDone(AssistantDoneKind.historyCleared, value: '$titles'));
   }
 
   Future<ToolOutcome> _disconnect(Map<String, Object?> args) async {
@@ -1406,14 +1562,12 @@ class AssistantToolbox {
             subject: account == 'trakt' ? 'Trakt' : 'Google Drive'));
   }
 
+  /// Restaurar una copia y cambiar el PIN los hace la persona: aquí solo se
+  /// le lleva a Ajustes.
   Future<ToolOutcome> _protected(Map<String, Object?> args) async {
-    final confirm = switch (args['action']) {
-      'restore_backup' => AssistantConfirm.restoreBackup,
-      'change_pin' => AssistantConfirm.changePin,
-      _ => null,
-    };
-    if (confirm == null) return ToolOutcome.error('invalid_arguments');
-    if (!await host.confirm(confirm)) return _declined(null);
+    if (args['action'] != 'restore_backup' && args['action'] != 'change_pin') {
+      return ToolOutcome.error('invalid_arguments');
+    }
     if (!await host.navigate(AssistantScreen.settings)) {
       return ToolOutcome.error('unavailable');
     }

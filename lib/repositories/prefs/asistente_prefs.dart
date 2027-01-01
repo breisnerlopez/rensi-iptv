@@ -1,7 +1,7 @@
 import 'pref_key.dart';
 
 /// Servicios que se ofrecen en Ajustes › Asistente. El orden es el de la lista.
-const assistantProviderIds = ['deepseek', 'openai', 'custom'];
+const assistantProviderIds = ['deepseek', 'openai'];
 
 /// Servicio elegido. Cada uno guarda su clave y su modelo: se puede tener los
 /// dos y pasar de uno a otro.
@@ -26,24 +26,12 @@ const assistantModel = PrefKey<String>(
   normalize: _short,
 );
 
-String? _address(String v) {
-  final t = v.trim();
-  if (t.isEmpty) return t;
-  final uri = Uri.tryParse(t);
-  if (uri == null ||
-      uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty ||
-      !(uri.isScheme('http') || uri.isScheme('https'))) {
-    return null;
-  }
-  return t.length > 300 ? null : t;
-}
-
-/// Dirección del servicio «Personalizado» (compatible con OpenAI).
-const assistantCustomUrl = PrefKey<String>(
-  'assistant_custom_url',
+/// Dirección del servicio simulado. Solo la lee la app de pruebas.
+const assistantQaBase = PrefKey<String>(
+  'qa_base_asistente',
   defaultValue: '',
-  normalize: _address,
+  scope: PrefScope.device,
+  reason: 'dirección del asistente simulado, solo en compilaciones QA',
 );
 
 /// Claves de API, una por servicio (`assistant.api_key.deepseek`…).
@@ -59,6 +47,6 @@ const assistantApiKey = SecretPref(
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const asistentePrefs = PrefsFragment(
   'asistente',
-  keys: [assistantProvider, assistantModel, assistantCustomUrl],
+  keys: [assistantProvider, assistantModel, assistantQaBase],
   secrets: [assistantApiKey],
 );

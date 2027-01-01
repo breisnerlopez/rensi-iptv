@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-import 'assistant_config.dart';
+import 'assistant_presets.dart';
 import 'assistant_provider.dart';
 
 /// Cliente del formato «chat completions» con herramientas y respuesta por
@@ -115,7 +115,6 @@ class OpenAiCompatibleProvider implements AssistantProvider {
             'max_tokens': limit,
             'thinking': {'type': 'disabled'},
           },
-        AssistantDialect.generic => {'max_tokens': limit},
       },
     };
   }

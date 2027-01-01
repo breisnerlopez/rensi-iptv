@@ -1,0 +1,191 @@
+import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
+
+/// En qué se diferencian los servicios que hablan «chat completions».
+enum AssistantDialect {
+  /// DeepSeek: `max_tokens`, razonamiento encendido de fábrica (se apaga: una
+  /// orden del mando no lo necesita y tarda el triple), saldo agotado = 402.
+  deepseek,
+
+  /// OpenAI: `max_completion_tokens`, saldo agotado = 429 con su tipo, un
+  /// último trozo de consumo sin `choices`.
+  openai,
+}
+
+/// Un servicio de los que se eligen en Ajustes › Asistente.
+@immutable
+class AssistantPreset {
+  const AssistantPreset({
+    required this.id,
+    required this.name,
+    required this.baseUrl,
+    required this.defaultModel,
+    required this.models,
+    required this.dialect,
+  });
+
+  /// Lo que se guarda: no se renombra.
+  final String id;
+
+  /// Marca: igual en todos los idiomas.
+  final String name;
+  final String baseUrl;
+  final String defaultModel;
+
+  /// Los que se ofrecen en la lista; se puede escribir otro.
+  final List<String> models;
+  final AssistantDialect dialect;
+
+  static const deepseek = AssistantPreset(
+    id: 'deepseek',
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com',
+    defaultModel: 'deepseek-flash',
+    models: ['deepseek-flash', 'deepseek-v4-pro'],
+    dialect: AssistantDialect.deepseek,
+  );
+
+  static const openai = AssistantPreset(
+    id: 'openai',
+    name: 'ChatGPT (OpenAI)',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-6-luna',
+    models: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol'],
+    dialect: AssistantDialect.openai,
+  );
+
+  static const all = [deepseek, openai];
+
+  static AssistantPreset byId(String id) =>
+      all.firstWhere((p) => p.id == id, orElse: () => deepseek);
+}
+
+/// Con qué se habla ahora mismo: servicio, dirección, modelo y clave.
+@immutable
+class AssistantConfig {
+  const AssistantConfig({
+    required this.preset,
+    required this.baseUrl,
+    required this.model,
+    required this.apiKey,
+  });
+
+  final AssistantPreset preset;
+  final String baseUrl;
+  final String model;
+  final String apiKey;
+
+  bool get hasKey => apiKey.isNotEmpty;
+
+  /// Falta algo para poder preguntar.
+  bool get isComplete =>
+      hasKey && baseUrl.isNotEmpty && model.isNotEmpty;
+
+  Uri endpoint(String path) {
+    final base = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return Uri.parse('$base$path');
+  }
+
+  @override
+  String toString() =>
+      'AssistantConfig(${preset.id}, $model, clave: ${hasKey ? 'sí' : 'no'})';
+}
+
+/// Lee y guarda la elección del usuario. Las claves van al almacén seguro del
+/// aparato, una por servicio, y no salen de él: ni copia, ni registro, ni
+/// diagnóstico.
+class AssistantSettings {
+  AssistantSettings._();
+  static final AssistantSettings instance = AssistantSettings._();
+
+  /// Hay clave para el servicio elegido: el asistente se ofrece en el menú.
+  final ValueNotifier<bool> enabled = ValueNotifier(false);
+
+  /// Sube al cambiar cualquier cosa: quien tenga una conversación abierta
+  /// vuelve a leer con qué habla.
+  final ValueNotifier<int> revision = ValueNotifier(0);
+
+  Future<String> providerId() => assistantProvider.read();
+
+  Future<String?> keyOf(String id) async {
+    try {
+      final v = (await assistantApiKey.of(id).read())?.trim();
+      return v == null || v.isEmpty ? null : v;
+    } catch (_) {
+      return null; // almacén ilegible: como si no hubiera
+    }
+  }
+
+  Future<bool> hasKey(String id) async => await keyOf(id) != null;
+
+  Future<String> modelOf(AssistantPreset preset) async {
+    final own = await assistantModel.of(preset.id).read();
+    return own.isEmpty ? preset.defaultModel : own;
+  }
+
+  static const _qa = bool.fromEnvironment('RENSI_QA');
+
+  /// Los tests no pueden fijar constantes de compilación.
+  @visibleForTesting
+  static bool? debugQa;
+
+  /// Solo en la app de pruebas: dirección del servicio simulado
+  /// (`tool/fake_assistant/serve.dart`). Vacía: el servicio de verdad.
+  Future<String> _baseUrl(AssistantPreset preset) async {
+    if (debugQa ?? _qa) {
+      final base = (await assistantQaBase.read()).trim();
+      final uri = Uri.tryParse(base);
+      if (uri != null &&
+          uri.host.isNotEmpty &&
+          (uri.isScheme('http') || uri.isScheme('https'))) {
+        return base.replaceAll(RegExp(r'/+$'), '');
+      }
+    }
+    return preset.baseUrl;
+  }
+
+  /// Lo guardado para un servicio, sea o no el elegido.
+  Future<AssistantConfig> configFor(AssistantPreset preset) async =>
+      AssistantConfig(
+        preset: preset,
+        baseUrl: await _baseUrl(preset),
+        model: await modelOf(preset),
+        apiKey: await keyOf(preset.id) ?? '',
+      );
+
+  Future<AssistantConfig> load() async {
+    final config = await configFor(AssistantPreset.byId(await providerId()));
+    enabled.value = config.hasKey;
+    return config;
+  }
+
+  Future<void> _changed() async {
+    await load();
+    revision.value++;
+  }
+
+  Future<void> setProvider(String id) async {
+    await assistantProvider.write(id);
+    await _changed();
+  }
+
+  /// Vacío: vuelve al de fábrica.
+  Future<void> setModel(String id, String model) async {
+    final key = assistantModel.of(id);
+    model.trim().isEmpty ? await key.remove() : await key.write(model.trim());
+    await _changed();
+  }
+
+  /// Vacía: la borra.
+  Future<void> setKey(String id, String value) async {
+    final clean = value.trim();
+    if (clean.isEmpty) {
+      await assistantApiKey.of(id).delete();
+    } else {
+      await assistantApiKey.of(id).write(clean);
+    }
+    await _changed();
+  }
+}
