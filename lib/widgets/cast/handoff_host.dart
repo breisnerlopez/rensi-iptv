@@ -1,0 +1,584 @@
+// El relevo entre aparatos visto desde la app: qué se está viendo aquí, cómo se
+// abre aquí lo que se ve en otro, y el aviso «Recibido de…» con deshacer.
+//
+// Quien recibe resuelve la referencia con SU lista activa (su base de datos,
+// sus credenciales). Lo que llega por la red no trae ni una dirección.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:rensi_iptv/design/design.dart';
+
+import '../../database/database.dart';
+import '../../l10n/localization_extension.dart';
+import '../../models/content_type.dart';
+import '../../models/m3u_item.dart';
+import '../../models/playlist_content_model.dart';
+import '../../models/playlist_model.dart';
+import '../../screens/drive/drive_player_host.dart';
+import '../../screens/live_stream/live_stream_screen.dart';
+import '../../services/app_lock.dart';
+import '../../services/app_navigator.dart';
+import '../../services/app_state.dart';
+import '../../services/cast/cast_handoff.dart';
+import '../../services/cast/cast_privacy.dart';
+import '../../services/cast/cast_protocol_v2.dart';
+import '../../services/drive/drive_link.dart';
+import '../../services/live/live_rules.dart';
+import '../../services/parental_categories.dart';
+import '../../services/player_state.dart';
+import '../../services/playlist_service.dart';
+import '../../services/service_locator.dart';
+import '../../utils/navigate_by_content_type.dart';
+import '../player_widget.dart';
+
+String _typeOf(ContentType t) => switch (t) {
+      ContentType.liveStream => 'live',
+      ContentType.vod => 'vod',
+      ContentType.series => 'series',
+    };
+
+/// La huella de [playlist], o '' si no tiene (un archivo suelto).
+String handoffSourceOf(Playlist? playlist) =>
+    castSourceKey(url: playlist?.url, username: playlist?.username);
+
+/// [item] como referencia para otro aparato, o null si no se puede enviar: una
+/// grabación, una descarga, un archivo de Drive o una repetición, que solo
+/// existen aquí, o una lista sin origen que el otro pueda reconocer.
+///
+/// De un elemento de una lista M3U solo sale la huella de su dirección, y se
+/// calcula después, ya emparejado: la dirección se queda en este aparato.
+HandoffDraft? handoffDraftOf(
+  ContentItem item, {
+  Playlist? playlist,
+  String seriesTitle = '',
+  String? seriesId,
+  int? episode,
+}) {
+  final list = playlist ?? AppState.currentPlaylist;
+  final source = handoffSourceOf(list);
+  if (list == null ||
+      source.isEmpty ||
+      item.isCatchup ||
+      item.overrideUrl != null) {
+    return null;
+  }
+  HandoffRef ref({String id = ''}) => HandoffRef(
+        contentType: _typeOf(item.contentType),
+        id: id,
+        seriesId: item.contentType == ContentType.series
+            ? (item.seriesId ?? seriesId ?? '')
+            : '',
+        season: item.season,
+        episode: episode,
+        title: item.name,
+        seriesTitle: seriesTitle,
+        source: source,
+      );
+  if (list.type == PlaylistType.m3u || item.m3uItem != null) {
+    final url = item.m3uItem?.url ?? item.url;
+    if (url.isEmpty || DriveLink.isDrive(url)) return null;
+    final draft = ref();
+    // Un id de serie de una lista M3U puede ser cualquier texto: no viaja.
+    return HandoffDraft(
+      HandoffRef(
+        contentType: draft.contentType,
+        season: draft.season,
+        episode: draft.episode,
+        title: draft.title,
+        seriesTitle: draft.seriesTitle,
+        source: source,
+      ),
+      url: url,
+    );
+  }
+  var draft = ref(id: item.id);
+  // Un id de serie raro no impide enviar el episodio: solo no viaja.
+  if (!draft.isValid && draft.seriesId.isNotEmpty) {
+    draft = HandoffRef(
+      contentType: draft.contentType,
+      id: draft.id,
+      season: draft.season,
+      episode: draft.episode,
+      title: draft.title,
+      seriesTitle: draft.seriesTitle,
+      source: source,
+    );
+  }
+  return draft.isValid ? HandoffDraft(draft) : null;
+}
+
+/// Lo que se ve ahora en el reproductor de este aparato, como borrador de
+/// envío. De un episodio busca su serie en el catálogo de aquí: el otro
+/// aparato la necesita si nunca ha abierto esa serie.
+Future<HandoffDraft?> handoffDraftOfPlaying({
+  HandoffCatalog catalog = const HandoffCatalog(),
+}) async {
+  final item = PlayerState.currentContent;
+  final list = catalog.active;
+  if (item == null || list == null || !PlayerState.isPlayerActive) return null;
+  String? seriesId;
+  if (item.contentType == ContentType.series &&
+      item.seriesId == null &&
+      list.type == PlaylistType.xtream) {
+    try {
+      seriesId = (await catalog.db.findEpisodesById(item.id, list.id))?.seriesId;
+    } catch (_) {/* sin catálogo: viaja sin serie */}
+  }
+  return handoffDraftOf(item, playlist: list, seriesId: seriesId);
+}
+
+/// Cierra [route] (la del reproductor) y espera a que suelte su conexión.
+Future<void> closePlayerRoute(Route<Object?>? route) async {
+  if (route == null || !route.isActive) return;
+  final navigator = route.navigator;
+  route.isCurrent ? navigator?.pop() : navigator?.removeRoute(route);
+  for (var i = 0; i < 40 && PlayerState.isPlayerActive; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  await PlayerState.released
+      .timeout(const Duration(seconds: 3), onTimeout: () {});
+}
+
+/// Una referencia resuelta con la lista de este aparato.
+class HandoffResolved {
+  final String code;
+  final ContentItem? item;
+  final List<ContentItem> queue;
+  final String? categoryId;
+  final String playlistId;
+  const HandoffResolved(
+    this.code, {
+    this.item,
+    this.queue = const [],
+    this.categoryId,
+    this.playlistId = '',
+  });
+}
+
+/// De dónde salen las listas y los títulos: la app, o unos de mentira en tests.
+class HandoffCatalog {
+  const HandoffCatalog();
+
+  Playlist? get active => AppState.currentPlaylist;
+
+  /// Pide al proveedor, con la cuenta de ESTE aparato, los episodios de una
+  /// serie que aquí aún no se había abierto. false si no contesta.
+  Future<bool> fetchSeries(String seriesId) async {
+    try {
+      final info = await AppState.xtreamCodeRepository
+          ?.getSeriesInfo(seriesId, forceRefresh: true)
+          .timeout(const Duration(seconds: 8));
+      return info != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<Playlist>> playlists() => PlaylistService.getPlaylists();
+
+  List<M3uItem> get m3uItems => AppState.m3uItems ?? const [];
+
+  AppDatabase get db => getIt<AppDatabase>();
+}
+
+/// Resuelve [ref] con la lista activa, sin pedir nada a la red.
+Future<HandoffResolved> resolveHandoff(
+  HandoffRef ref,
+  String Function(String url) urlKey, {
+  HandoffCatalog catalog = const HandoffCatalog(),
+}) async {
+  if (!ref.isValid) return const HandoffResolved(HandoffCode.rejected);
+  final active = catalog.active;
+  if (active == null || handoffSourceOf(active) != ref.source) {
+    var known = false;
+    try {
+      known = (await catalog.playlists())
+          .any((p) => handoffSourceOf(p) == ref.source);
+    } catch (_) {/* sin base de datos: no la tiene */}
+    return HandoffResolved(
+        known ? HandoffCode.otherSource : HandoffCode.noSource);
+  }
+  const missing = HandoffResolved(HandoffCode.notFound);
+  final type = switch (ref.contentType) {
+    'live' => ContentType.liveStream,
+    'vod' => ContentType.vod,
+    _ => ContentType.series,
+  };
+  if (active.type == PlaylistType.m3u) {
+    if (ref.urlKey.isEmpty) return missing;
+    for (final m in catalog.m3uItems) {
+      if (m.contentType != type || urlKey(m.url) != ref.urlKey) continue;
+      return HandoffResolved(
+        HandoffCode.opened,
+        item: ContentItem(m.id, m.name ?? '', m.tvgLogo ?? '', m.contentType,
+            m3uItem: m),
+        categoryId: m.categoryId,
+        playlistId: active.id,
+      );
+    }
+    return missing;
+  }
+  if (ref.id.isEmpty) return missing;
+  final db = catalog.db;
+  switch (type) {
+    case ContentType.vod:
+      final v = await db.findMovieById(ref.id, active.id);
+      if (v == null) return missing;
+      return HandoffResolved(
+        HandoffCode.opened,
+        item: ContentItem(v.streamId, v.name, v.streamIcon, ContentType.vod,
+            containerExtension: v.containerExtension, vodStream: v),
+        categoryId: v.categoryId,
+        playlistId: active.id,
+      );
+    case ContentType.liveStream:
+      final l = await db.findLiveStreamById(ref.id, active.id);
+      if (l == null) return missing;
+      return HandoffResolved(
+        HandoffCode.opened,
+        item: ContentItem(
+            l.streamId, l.name, l.streamIcon, ContentType.liveStream,
+            liveStream: l),
+        categoryId: l.categoryId,
+        playlistId: active.id,
+      );
+    case ContentType.series:
+      final episode = await db.findEpisodesById(ref.id, active.id);
+      if (episode == null) return missing;
+      final series = await db.findSeriesById(episode.seriesId, active.id);
+      final all = await db.getEpisodesBySeriesId(episode.seriesId, active.id);
+      ContentItem of(EpisodesData e) => ContentItem(
+            e.episodeId,
+            e.title,
+            e.movieImage ?? series?.cover ?? '',
+            ContentType.series,
+            containerExtension: e.containerExtension,
+            season: e.season,
+            seriesId: e.seriesId,
+          );
+      return HandoffResolved(
+        HandoffCode.opened,
+        item: of(episode),
+        queue: [for (final e in all) of(e)],
+        categoryId: series?.categoryId,
+        playlistId: active.id,
+      );
+  }
+}
+
+class AppHandoffHost implements HandoffHost {
+  AppHandoffHost({
+    NavigatorState? Function()? navigator,
+    this.catalog = const HandoffCatalog(),
+    this.castSessionActive,
+    this.noticeFor = const Duration(seconds: 12),
+  }) : _navigator = navigator ?? (() => appNavigatorKey.currentState);
+
+  static AppHandoffHost instance = AppHandoffHost();
+
+  final NavigatorState? Function() _navigator;
+  final HandoffCatalog catalog;
+
+  /// Lo que suena lo envió un teléfono con su cuenta: no es de esta lista.
+  final bool Function()? castSessionActive;
+
+  /// Cuánto se queda el aviso «Recibido de…» si nadie lo toca.
+  final Duration noticeFor;
+
+  @override
+  Future<String> canOpen(
+      HandoffRef ref, String Function(String url) urlKey) async {
+    final r = await _resolveShown(ref, urlKey);
+    return r.code;
+  }
+
+  /// Lo que aquí está oculto no se abre porque lo pida otro aparato.
+  Future<HandoffResolved> _resolveShown(
+      HandoffRef ref, String Function(String url) urlKey) async {
+    var r = await resolveHandoff(ref, urlKey, catalog: catalog);
+    // Un episodio de una serie que aquí nunca se abrió: sus episodios se piden
+    // al proveedor con la cuenta de este aparato.
+    if (r.code == HandoffCode.notFound &&
+        ref.contentType == 'series' &&
+        ref.seriesId.isNotEmpty &&
+        await catalog.fetchSeries(ref.seriesId)) {
+      r = await resolveHandoff(ref, urlKey, catalog: catalog);
+    }
+    if (r.item == null) return r;
+    final rules = await ParentalCategories.load();
+    return rules.shows(r.categoryId)
+        ? r
+        : const HandoffResolved(HandoffCode.notFound);
+  }
+
+  @override
+  Future<String> open(
+    HandoffRef ref, {
+    required int posMs,
+    required String Function(String url) urlKey,
+    String from = '',
+  }) async {
+    // Con la app cerrada con PIN sonaría detrás del bloqueo.
+    if (await AppLock.blocksPlayback()) return HandoffCode.rejected;
+    final r = await _resolveShown(ref, urlKey);
+    final item = r.item;
+    if (item == null) return r.code;
+    final nav = _navigator();
+    if (nav == null || !nav.mounted) return HandoffCode.rejected;
+    final rules = await ParentalCategories.load();
+    final asksPin = rules.asks(r.categoryId) ||
+        await LiveRules.asksPinFor(r.playlistId, item);
+    // Lo que había, por si se deshace.
+    final before = from.isEmpty ? null : await _snapshot();
+    if (asksPin) {
+      // El PIN se escribe aquí, delante de este aparato; quien envía no espera.
+      unawaited(_openAfterPin(nav, r, posMs, from, before));
+      return HandoffCode.parental;
+    }
+    await _closePlayer();
+    if (!nav.mounted) return HandoffCode.rejected;
+    _push(nav, r, posMs);
+    if (from.isNotEmpty) _notice(nav, from, item.name, before);
+    return HandoffCode.opened;
+  }
+
+  Future<void> _openAfterPin(NavigatorState nav, HandoffResolved r, int posMs,
+      String from, _Snapshot? before) async {
+    final item = r.item!;
+    if (!await parentalAllowsCategory(nav.context, r.categoryId)) return;
+    if (!nav.mounted ||
+        !await parentalAllowsChannel(nav.context, r.playlistId, item)) {
+      return;
+    }
+    await _closePlayer();
+    if (!nav.mounted) return;
+    _push(nav, r, posMs);
+    if (from.isNotEmpty) _notice(nav, from, item.name, before);
+  }
+
+  void _push(NavigatorState nav, HandoffResolved r, int posMs) {
+    final item = r.item!;
+    final live = item.contentType == ContentType.liveStream;
+    unawaited(nav.push(MaterialPageRoute<void>(
+      settings: const RouteSettings(name: 'handoff'),
+      builder: (_) => live
+          // Con su lista de canales y su zapping, como al abrirlo a mano.
+          ? LiveStreamScreen(content: item)
+          : Scaffold(
+              backgroundColor: RensiColors.dark(amoled: true).bg,
+              body: DrivePlayerGate(
+                item: item,
+                queue: r.queue.isEmpty ? null : r.queue,
+                builder: (item, queue) => PlayerWidget(
+                  contentItem: item,
+                  queue: queue,
+                  // Sin posición decide el historial de este aparato.
+                  startPositionMs: posMs > 0 ? posMs : null,
+                  skipCastGate: true,
+                ),
+              ),
+            ),
+    )));
+  }
+
+  Future<_Snapshot?> _snapshot() async {
+    final draft = _playingDraft();
+    final item = PlayerState.currentContent;
+    if (draft == null || item == null) return null;
+    return _Snapshot(item, List.of(PlayerState.queue ?? const []), _position());
+  }
+
+  HandoffDraft? _playingDraft() {
+    if (!PlayerState.isPlayerActive ||
+        PlayerState.incognito.value ||
+        (castSessionActive?.call() ?? false)) {
+      return null;
+    }
+    final item = PlayerState.currentContent;
+    return item == null ? null : handoffDraftOf(item, playlist: catalog.active);
+  }
+
+  int _position() {
+    final item = PlayerState.currentContent;
+    if (item == null || item.contentType == ContentType.liveStream) return 0;
+    return PlayerState.activePlayer?.state.position.inMilliseconds ?? 0;
+  }
+
+  @override
+  Future<HandoffReply?> nowPlaying(String Function(String url) urlKey) async {
+    final draft = _playingDraft();
+    if (draft == null) return null;
+    final ref = draft.needsUrlKey
+        ? draft.ref.withUrlKey(urlKey(draft.url))
+        : draft.ref;
+    if (!ref.isValid) return null;
+    // Lo que aquí no deja rastro tampoco se le cuenta a otro aparato.
+    if (await CastPrivacy.hides(
+      playlistId: catalog.active?.id ?? '',
+      contentType: ref.contentType,
+      streamId: ref.id,
+      seriesId: ref.seriesId,
+      title: '${ref.seriesTitle} ${ref.title}',
+    )) {
+      return null;
+    }
+    return HandoffReply(HandoffCode.playing, ref: ref, posMs: _position());
+  }
+
+  @override
+  Future<void> release({String to = ''}) async {
+    if (!PlayerState.isPlayerActive) return;
+    await _closePlayer();
+    final context = _navigator()?.context;
+    if (to.isEmpty || context == null || !context.mounted) return;
+    RensiToast.show(context, context.loc.env_moved_to(to),
+        icon: RensiIcons.castOn);
+  }
+
+  @override
+  void pauseLocal() => unawaited(PlayerState.activePlayer?.pause());
+
+  @override
+  void resumeLocal() => unawaited(PlayerState.activePlayer?.play());
+
+  /// Cierra el reproductor y espera a que suelte su conexión y su
+  /// decodificador: dos a la vez son dos conexiones de la cuenta.
+  Future<void> _closePlayer() async {
+    if (!PlayerState.isPlayerActive) return;
+    if (!AppNavigation.prepareForExternalLink()) {
+      _navigator()?.popUntil((r) => r.isFirst);
+    }
+    for (var i = 0; i < 40 && PlayerState.isPlayerActive; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await PlayerState.released
+        .timeout(const Duration(seconds: 3), onTimeout: () {});
+  }
+
+  // ── Aviso con deshacer ────────────────────────────────────────────────────
+
+  Route<bool>? _noticeRoute;
+  Timer? _noticeTimer;
+
+  void _hideNotice() {
+    _noticeTimer?.cancel();
+    final route = _noticeRoute;
+    _noticeRoute = null;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  /// «Recibido de [from]» sobre lo recién abierto. OK lo quita; «Deshacer»
+  /// cierra lo recibido y vuelve a lo que había. Se va solo.
+  void _notice(
+      NavigatorState nav, String from, String title, _Snapshot? before) {
+    _hideNotice();
+    // Tras el fotograma en que entra el reproductor, para quedar encima.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!nav.mounted) return;
+      final route = _noticeRoute = RawDialogRoute<bool>(
+        barrierDismissible: true,
+        barrierLabel: '',
+        barrierColor: null,
+        transitionDuration: const Duration(milliseconds: 120),
+        pageBuilder: (_, __, ___) =>
+            HandoffReceivedCard(from: from, title: title),
+      );
+      _noticeTimer = Timer(noticeFor, _hideNotice);
+      unawaited(nav.push(route).then((undo) async {
+        if (identical(_noticeRoute, route)) {
+          _noticeRoute = null;
+          _noticeTimer?.cancel();
+        }
+        if (undo != true) return;
+        await _closePlayer();
+        if (before == null || !nav.mounted) return;
+        _push(
+            nav,
+            HandoffResolved(HandoffCode.opened,
+                item: before.item, queue: before.queue),
+            before.posMs);
+      }));
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+}
+
+class _Snapshot {
+  final ContentItem item;
+  final List<ContentItem> queue;
+  final int posMs;
+  const _Snapshot(this.item, this.queue, this.posMs);
+}
+
+/// Tarjeta «Recibido de…» con sus dos botones, abajo, sin tapar la imagen.
+class HandoffReceivedCard extends StatelessWidget {
+  const HandoffReceivedCard(
+      {super.key, required this.from, required this.title});
+  final String from;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    final c = RensiColors.of(context);
+    final t = RensiType.of(context);
+    final m = RensiMetrics.of(context);
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: EdgeInsets.all(m.marginV),
+          child: Material(
+            color: c.surface2,
+            borderRadius: RensiRadius.containerAll,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: RensiSpace.s4, vertical: RensiSpace.s3),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(RensiIcons.castOn, color: c.accentText),
+                    const SizedBox(width: RensiSpace.s3),
+                    Flexible(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(loc.env_received_from(from),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.bodyStrong.copyWith(color: c.text)),
+                          if (title.isNotEmpty)
+                            Text(title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.caption.copyWith(color: c.text2)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: RensiSpace.s4),
+                    RensiButton(
+                      key: const ValueKey('f:relevo:aceptar'),
+                      label: loc.env_keep,
+                      autofocus: true,
+                      onPressed: () => Navigator.of(context).pop(false),
+                    ),
+                    const SizedBox(width: RensiSpace.s2),
+                    RensiButton(
+                      key: const ValueKey('f:relevo:deshacer'),
+                      label: loc.env_undo,
+                      style: RensiButtonStyle.secondary,
+                      onPressed: () => Navigator.of(context).pop(true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

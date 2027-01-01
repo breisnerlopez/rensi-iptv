@@ -14,6 +14,9 @@ const castingPrefs = PrefsFragment(
       defaultValue: true,
       scope: PrefScope.backupPerModel,
     ),
+    // «Enviar y traer entre aparatos»: abrir aquí lo que envía otro aparato
+    // emparejado y contarle lo que se ve. La fila está en sharing_section.dart.
+    PrefKey<bool>('cast_handoff', defaultValue: true),
     // Lo elige el usuario, así que viaja; pero solo vuelve al mismo modelo:
     // dos aparatos con el mismo nombre no se distinguirían en la red.
     PrefKey<String>(

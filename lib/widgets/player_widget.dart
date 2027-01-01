@@ -2030,6 +2030,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // so leaving this false keeps the background refresh from being wedged off
     // for the rest of the session. dispose() always clears it.
     PlayerState.isPlayerActive = true;
+    PlayerState.activePlayer = _player;
 
     _castGate = Completer<bool>();
     _initializePlayer();
@@ -2110,6 +2111,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   @override
   void dispose() {
     PlayerState.isPlayerActive = false;
+    if (identical(PlayerState.activePlayer, _player)) {
+      PlayerState.activePlayer = null;
+    }
     _detachRemote?.call();
     _tvControls?.dispose();
     _tvDelegate?.dispose();

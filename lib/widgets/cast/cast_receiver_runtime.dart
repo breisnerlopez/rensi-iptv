@@ -27,6 +27,7 @@ import '../../services/app_navigator.dart';
 import '../../services/backup_service.dart';
 import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_events.dart';
+import '../../services/cast/cast_handoff.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/cast/cast_lan_address.dart';
@@ -46,6 +47,7 @@ import '../../services/watch_history_service.dart';
 import 'cast_remote_input.dart';
 import 'cast_settings_section.dart';
 import 'cast_tv_overlays.dart';
+import 'handoff_host.dart';
 import 'player_widget_cast_port.dart';
 import '../parental_pin_dialog.dart';
 import '../../services/trakt/trakt_service.dart';
@@ -135,7 +137,9 @@ class CastReceiverRuntime extends ChangeNotifier {
     Future<List<InternetAddress>> Function()? lanAddresses,
     Stream<Object?>? networkChanges,
     this.background = const CastReceiverBackground(),
-  })  : _lanAddresses = lanAddresses ??
+    HandoffHost? handoffHost,
+  })  : _handoffHostOverride = handoffHost,
+        _lanAddresses = lanAddresses ??
             (advertise
                 ? castLanAddresses
                 : () async => [InternetAddress.loopbackIPv4]),
@@ -147,6 +151,24 @@ class CastReceiverRuntime extends ChangeNotifier {
 
   final NavigatorState? Function() _navigator;
   final CastPlayerBuilder? _playerBuilder;
+
+  /// Qué hace este aparato con un relevo de otro (handoff_host.dart).
+  final HandoffHost? _handoffHostOverride;
+  late final HandoffHost _handoffHost = _handoffHostOverride ??
+      AppHandoffHost(
+        navigator: _navigator,
+        castSessionActive: () => _session?.isActive ?? false,
+      );
+
+  /// Id con el que este aparato se anuncia ('' si no recibe): quien busca
+  /// aparatos para enviar lo usa para no ofrecerse a sí mismo.
+  String get tvId => _tvId;
+  String _tvId = '';
+
+  /// «Enviar y traer entre aparatos», leído en cada uso: se apaga en Ajustes
+  /// sin reiniciar nada.
+  SharedPreferences? _prefs;
+  bool get handoffOn => _prefs?.getBool('cast_handoff') ?? true;
   final CastReceiverBackground background;
 
   /// Direcciones de la red local en las que escuchar; vacío = no hay red. Sin
@@ -258,7 +280,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       var tvId = '';
       var tokensLoadedOk = false;
       try {
-        tvId = await _loadTvId();
+        tvId = _tvId = await _loadTvId();
         await _loadTrusted();
         tokensLoadedOk = true;
       } catch (_) {/* sin confianza guardada: se pedirá el código */}
@@ -267,6 +289,9 @@ class CastReceiverRuntime extends ChangeNotifier {
         unawaited(_wipeStandaloneCreds());
       }
       await _reloadPlaylists();
+      try {
+        _prefs = await SharedPreferences.getInstance();
+      } catch (_) {/* sin preferencias: como de fábrica */}
 
       final port = PlayerWidgetCastPort(
         navigator: _navigator,
@@ -290,7 +315,8 @@ class CastReceiverRuntime extends ChangeNotifier {
         helloBuilder: () => CastHello(
           name: _name,
           deviceId: tvId,
-          caps: port.caps,
+          // Apagado no se anuncia: el otro aparato ni lo intenta.
+          caps: {...port.caps, if (handoffOn) CastCap.handoff},
           trakt: CastTrakt.connected,
           session: session.info,
         ),
@@ -469,6 +495,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       service.onCommand.listen(_onCommand),
       service.onHistorySync.listen(_onHistorySync),
       service.onConfig.listen(_onConfig),
+      service.onHandoff.listen(_onHandoff),
       session.onAsking.listen((asking) {
         final nav = _navigator();
         asking && nav != null
@@ -749,6 +776,41 @@ class CastReceiverRuntime extends ChangeNotifier {
   }
 
   bool _askingConfig = false;
+
+  // ── Relevo entre aparatos ─────────────────────────────────────────────────
+
+  bool _handingOff = false;
+
+  /// Un aparato emparejado pide abrir algo aquí, saber qué se ve o que se deje
+  /// de ver. La petición ya viene autenticada (cast_receiver_server.dart); lo
+  /// que trae es una referencia, y se resuelve con la lista de este aparato.
+  Future<void> _onHandoff(CastHandoffEvent e) async {
+    if (!handoffOn) return e.reply(const HandoffReply(HandoffCode.off));
+    // De una en una: dos aperturas a la vez dejarían dos reproductores.
+    if (_handingOff || _askingConfig) {
+      return e.reply(const HandoffReply(HandoffCode.busy));
+    }
+    _handingOff = true;
+    try {
+      final who = e.peer.name.isNotEmpty ? e.peer.name : _unknownDevice();
+      if (e.request.kind == HandoffKind.push) _hidePin();
+      await e.reply(await answerHandoff(e.request, _handoffHost,
+          from: who, urlKey: e.urlKey));
+    } catch (_) {
+      await e.reply(const HandoffReply(HandoffCode.rejected));
+    } finally {
+      _handingOff = false;
+    }
+  }
+
+  String _unknownDevice() {
+    final context = _navigator()?.context;
+    final loc = context != null && context.mounted
+        ? AppLocalizations.of(context)
+        : null;
+    return (loc ?? lookupAppLocalizations(const Locale('en')))
+        .env_unknown_device;
+  }
 
   // ── Continuar una serie sin el móvil ──────────────────────────────────────
 

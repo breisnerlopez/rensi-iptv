@@ -16,6 +16,8 @@ import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 import 'cinema_touch_section.dart';
+import 'package:rensi_iptv/design/rensi_icons.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 
 class VideoSettingsWidget extends StatefulWidget {
   const VideoSettingsWidget({super.key});
@@ -330,6 +332,11 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                   _buildExternalPlayerRow(context),
                   const SizedBox(height: 16),
                 ],
+                if (PlayerState.currentContent != null &&
+                    canHandoff(PlayerState.currentContent!)) ...[
+                  _buildHandoffRow(context),
+                  const SizedBox(height: 16),
+                ],
                 _buildTrackSectionGeneric<VideoTrack>(
                   context,
                   icon: Icons.video_settings,
@@ -565,6 +572,41 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
 
   /// "Open in external player" row: launches the current stream in VLC/MX via an
   /// ACTION_VIEW intent. Android-only (gated by the caller).
+  /// «Enviar a otro aparato…»: lo abre allí por donde va y aquí lo cierra.
+  Widget _buildHandoffRow(BuildContext context) {
+    return InkWell(
+      key: const ValueKey('f:reproductor:enviar-aparato'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () {
+        final anchor = _VideoSettingsWidgetState._globalContext;
+        if (anchor == null || !anchor.mounted) return;
+        widget.onClose();
+        sendFromPlayer(anchor);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            const Icon(RensiIcons.cast, color: Colors.white, size: 20),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                context.loc.env_send_to,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: AppThemes.bodySmallSize,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildExternalPlayerRow(BuildContext context) {
     final loc = context.loc;
     return InkWell(
