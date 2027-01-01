@@ -16,6 +16,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/playback/interlaced_copy.dart';
+import 'package:rensi_iptv/playback/live_cadence.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/playback/mpv_plane_controller.dart';
 import 'package:rensi_iptv/playback/plane_hookup.dart';
@@ -26,6 +27,7 @@ import 'package:rensi_iptv/services/cinema/engine_features.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/mpv_properties.dart';
 import 'package:rensi_iptv/services/player_state.dart' as rensi;
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/video_decoder_service.dart';
@@ -1892,6 +1894,461 @@ void main() {
         'interlaced_channels': [clave(peli)]
       });
       expect(salida(), isNot(contains('salida')));
+      await close(t);
+    });
+  });
+
+  group('TV MediaTek: progresivo a 29,97/30 por copia (cadencia)', () {
+    const mtk = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
+    String clave(ContentItem item) =>
+        'c${InterlacedChannels.keyOf(PlayerLinks.recallKey(item))}';
+    setUp(() {
+      LiveEvents.instance.clear();
+      liveCadenceOverride = LiveCadenceRemedy.copy;
+    });
+    tearDown(() => liveCadenceOverride = null);
+
+    /// Lo que el relevo diría al leer la cabecera del canal [item].
+    Future<void> cabecera(WidgetTester t, ContentItem item,
+        {double? fps = 29.97,
+        int alto = 1088,
+        bool interlaced = false,
+        bool first = true}) async {
+      LiveRelay.onFields!(LiveRelay.lastOwner, item.url, interlaced, {
+        'alto': alto,
+        'mbaff': 0,
+        if (fps != null) 'fps': fps,
+        'primero': first ? 1 : 0,
+      });
+      await settle(t, 8000);
+    }
+
+    Map salida() =>
+        native.lastWhere((c) => c.method == 'abrir').arguments as Map;
+    int abiertos() => names().where((m) => m == 'abrir').length;
+    Iterable<String> registro() => LiveEvents.instance.lines
+        .where((l) => l.contains(' cadencia ') || l.contains(' entrelazado '))
+        .map((l) => l.substring(l.indexOf(RegExp('cadencia|entrelazado'))));
+    Future<List<String>> recordados() async =>
+        (await SharedPreferences.getInstance())
+            .getStringList('interlaced_channels') ??
+        const [];
+
+    testPlane(
+        '1080p a 29,97: un solo cambio a que pinte mpv, sin reabrir al '
+        'proveedor, y se recuerda', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      expect(salida(), isNot(contains('salida')), reason: 'directo al plano');
+      expect(abiertos(), 1);
+      engine.ordenes.clear();
+      await cabecera(t, canal);
+      expect(abiertos(), 2);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(salida(), containsPair('hwdec', 'mediacodec'));
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+          reason: 'el flujo abierto sigue: ni otra conexión ni segundo arranque');
+      expect(find.byType(PlaneVideoView), findsOneWidget);
+      expect(await recordados(), [clave(canal)]);
+      expect(registro(), ['cadencia remedio=copia motivo=29.97p']);
+      // Otra conexión del relevo dice lo mismo: ya no se toca.
+      await cabecera(t, canal);
+      await cabecera(t, canal, first: false);
+      expect(abiertos(), 2);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+      await close(t);
+    });
+
+    for (final (nombre, fps, alto) in const [
+      ('25', 25.0, 1088),
+      ('50', 50.0, 1088),
+      ('59,94', 59.94, 1088),
+      ('4K a 29,97', 29.97, 2160),
+      ('30,2', 30.2, 720),
+    ]) {
+      testPlane('$nombre: se queda directo al plano', (t) async {
+        final canal = canales().first;
+        await open(t, surface: '', facts: mtk, item: canal);
+        await cabecera(t, canal, fps: fps, alto: alto);
+        expect(abiertos(), 1);
+        expect(await recordados(), isEmpty);
+        expect(registro(), isEmpty);
+        await close(t);
+      });
+    }
+
+    testPlane('720p a 30: también por copia', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal, fps: 30, alto: 720);
+      expect(abiertos(), 2);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(registro(), ['cadencia remedio=copia motivo=30.00p']);
+      await close(t);
+    });
+
+    testPlane('quien eligió el decodificador a mano manda', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal, extra: {
+        'video_decoder_mode': 'hw_direct',
+        'interlaced_channels': [clave(canal)],
+      });
+      expect(salida(), isNot(contains('salida')));
+      await cabecera(t, canal);
+      expect(abiertos(), 1);
+      expect(registro(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('en otra TV no se aplica', (t) async {
+      final canal = canales().first;
+      await open(t, item: canal);
+      await cabecera(t, canal);
+      expect(abiertos(), 1);
+      expect(registro(), isEmpty);
+      await close(t);
+    });
+
+    testPlane(
+        'recordado: abre ya por copia, sin cambio después; si deja de serlo, '
+        'vuelve al directo y se olvida', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal, extra: {
+        'interlaced_channels': [clave(canal)]
+      });
+      expect(abiertos(), 1);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(registro(), ['cadencia remedio=copia motivo=recordado']);
+      await cabecera(t, canal);
+      expect(abiertos(), 1, reason: 'sigue siéndolo: nada que cambiar');
+      expect(await recordados(), [clave(canal)]);
+      await close(t);
+
+      await open(t, surface: '', facts: mtk, item: canal, extra: {
+        'interlaced_channels': [clave(canal)]
+      });
+      engine.ordenes.clear();
+      // Sin cadencia declarada no se deshace lo aprendido.
+      await cabecera(t, canal, fps: null);
+      expect(abiertos(), 1);
+      expect(await recordados(), [clave(canal)]);
+      await close(t);
+
+      await open(t, surface: '', facts: mtk, item: canal, extra: {
+        'interlaced_channels': [clave(canal)]
+      });
+      engine.ordenes.clear();
+      await cabecera(t, canal, fps: 25);
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+      expect(abiertos(), 2);
+      expect(salida(), isNot(contains('salida')));
+      expect(await recordados(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('la cabecera no dice la cadencia: vale la del reproductor',
+        (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      MpvProperties.readOverride =
+          (_, name) async => name == 'container-fps' ? '29.970030' : '';
+      addTearDown(() => MpvProperties.readOverride = null);
+      await cabecera(t, canal, fps: null);
+      expect(abiertos(), 2);
+      expect(registro(), ['cadencia remedio=copia motivo=29.97p']);
+      await close(t);
+    });
+
+    group('con el remedio «ritmo»', () {
+      setUp(() => liveCadenceOverride = LiveCadenceRemedy.slow);
+      tearDown(() => liveCadenceOverride = null);
+      Iterable<String> velocidades() =>
+          engine.ajustes.where((a) => a.startsWith('velocidad'));
+
+      testPlane('1080p a 29,97: mismo plano a 0,96, sin remontar ni reabrir',
+          (t) async {
+        final canal = canales().first;
+        await open(t, surface: '', facts: mtk, item: canal);
+        engine.ordenes.clear();
+        await cabecera(t, canal);
+        expect(abiertos(), 1);
+        expect(salida(), isNot(contains('salida')));
+        expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+        expect(engine.state.rate, 0.96);
+        expect(velocidades(), ['velocidad 0.96']);
+        expect(await recordados(), isEmpty);
+        expect(registro(), ['cadencia remedio=ritmo motivo=29.97p']);
+        // Lo mismo otra vez: ni otra orden ni otra línea.
+        await cabecera(t, canal, first: false);
+        expect(velocidades(), hasLength(1));
+        expect(registro(), hasLength(1));
+        // El canal pasa a otra cadencia: de vuelta a 1,00×.
+        await cabecera(t, canal, fps: 25, first: false);
+        expect(engine.state.rate, 1);
+        expect(registro().last, 'cadencia remedio=nada motivo=otra_cadencia');
+        await close(t);
+      });
+
+      testPlane('a 25 o con el decodificador a mano: 1,00×', (t) async {
+        final canal = canales().first;
+        await open(t, surface: '', facts: mtk, item: canal);
+        await cabecera(t, canal, fps: 25);
+        expect(velocidades(), isEmpty);
+        await close(t);
+        await open(t, surface: '', facts: mtk, item: canal, extra: {
+          'video_decoder_mode': 'hw_direct',
+        });
+        await cabecera(t, canal);
+        expect(velocidades(), isEmpty);
+        expect(registro(), isEmpty);
+        await close(t);
+      });
+
+      testPlane('al cambiar de canal vuelve a 1,00×', (t) async {
+        final q = canales();
+        await open(t, surface: '', facts: mtk, item: q.first, queue: q);
+        await cabecera(t, q.first);
+        expect(engine.state.rate, 0.96);
+        EventBus().emit('player_content_item_index_changed', 1);
+        await settle(t, 8000);
+        expect(engine.state.rate, 1);
+        await close(t);
+      });
+    });
+
+    testPlane('entrelazado a 29,97: va por lo suyo, no por la cadencia',
+        (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal, interlaced: true);
+      expect(abiertos(), 2);
+      expect(registro(), ['entrelazado modo=copia motivo=detectado']);
+      expect(await recordados(),
+          [InterlacedChannels.keyOf(PlayerLinks.recallKey(canal))]);
+      await close(t);
+    });
+  });
+
+  group('TV MediaTek: progresivo a 29,97/30 re-temporizado (cadencia)', () {
+    const mtk = {'isTelevision': true, 'socManufacturer': 'Mediatek'};
+    late Map<String, String> lee;
+    setUp(() {
+      LiveEvents.instance.clear();
+      lee = {'container-fps': '29.970030', 'avsync': '0.001'};
+      MpvProperties.readOverride = (_, name) async => lee[name] ?? '';
+    });
+    tearDown(() {
+      MpvProperties.readOverride = null;
+      liveCadencePathOverride = null;
+    });
+
+    Future<void> cabecera(WidgetTester t, ContentItem item,
+        {double fps = 29.97, bool first = true}) async {
+      LiveRelay.onFields!(LiveRelay.lastOwner, item.url, false,
+          {'alto': 1088, 'mbaff': 0, 'fps': fps, 'primero': first ? 1 : 0});
+      await settle(t, 8000);
+    }
+
+    Map salida() =>
+        native.lastWhere((c) => c.method == 'abrir').arguments as Map;
+    int abiertos() => names().where((m) => m == 'abrir').length;
+    Iterable<String> registro() => LiveEvents.instance.lines
+        .where((l) => l.contains(' cadencia '))
+        .map((l) => l.substring(l.indexOf('cadencia')));
+    Iterable<String> ordenes() => engine.commands.where((c) =>
+        c.contains('correct-pts') || c.startsWith('set fps') || c.startsWith('seek'));
+
+    test('de fábrica: re-temporizar, por el plano directo', () {
+      expect(liveCadenceDefault, LiveCadenceRemedy.retime);
+      expect(liveCadencePathDefault, LiveCadencePath.direct);
+    });
+
+    testPlane('por el plano directo (de fábrica): se pone y se ancla sin '
+        'remontar ni reabrir', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      expect(ordenes(), isEmpty);
+      engine.ordenes.clear();
+      await cabecera(t, canal);
+      expect(abiertos(), 1);
+      expect(salida(), isNot(contains('salida')));
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+          reason: 'ni otra conexión ni segundo arranque');
+      expect(ordenes(),
+          ['set fps 29.970', 'set correct-pts no', 'seek 0 relative+exact']);
+      expect(registro(), [
+        'cadencia remedio=retemporiza camino=plano fps=29.97',
+        'cadencia reancla=inicio',
+      ]);
+      // Lo mismo otra vez a mitad de emisión: nada.
+      await cabecera(t, canal, first: false);
+      expect(ordenes(), hasLength(3));
+      // Otra conexión (se reabrió): solo se vuelve a anclar.
+      await cabecera(t, canal);
+      expect(ordenes(), hasLength(4));
+      expect(ordenes().last, 'seek 0 relative+exact');
+      expect(registro().last, 'cadencia reancla=reapertura');
+      await close(t);
+    });
+
+    testPlane(
+        'por copia (respaldo): un cambio a que pinte mpv sin reabrir, y '
+        'entonces se re-temporiza', (t) async {
+      liveCadencePathOverride = LiveCadencePath.copy;
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      engine.ordenes.clear();
+      await cabecera(t, canal);
+      expect(abiertos(), 2);
+      expect(salida(), containsPair('salida', 'gpu'));
+      expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty);
+      expect(ordenes(),
+          ['set fps 29.970', 'set correct-pts no', 'seek 0 relative+exact']);
+      expect(registro().first,
+          'cadencia remedio=retemporiza camino=copia fps=29.97');
+      await cabecera(t, canal, first: false);
+      expect(abiertos(), 2);
+      await close(t);
+    });
+
+    testPlane('se quita al zapear, y el canal siguiente va con lo de siempre',
+        (t) async {
+      final q = canales();
+      await open(t, surface: '', facts: mtk, item: q.first, queue: q);
+      await cabecera(t, q.first);
+      expect(ordenes(), contains('set correct-pts no'));
+      engine.commands.clear();
+      EventBus().emit('player_content_item_index_changed', 1);
+      await settle(t, 8000);
+      expect(ordenes(), containsAllInOrder(['set correct-pts yes', 'set fps 0']));
+      expect(ordenes(), isNot(contains('set correct-pts no')));
+      expect(registro().last, 'cadencia remedio=nada motivo=otro_canal');
+      // El nuevo, a 25: nada que poner ni que anclar.
+      engine.commands.clear();
+      lee['container-fps'] = '25';
+      await cabecera(t, q[1], fps: 25);
+      expect(ordenes(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('el canal pasa a otra cadencia: se quita', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      engine.commands.clear();
+      lee['container-fps'] = '25';
+      await cabecera(t, canal, fps: 25, first: false);
+      expect(ordenes(), ['set correct-pts yes', 'set fps 0']);
+      await close(t);
+    });
+
+    testPlane('cine: ni se pone ni queda pegado', (t) async {
+      await open(t, surface: '', facts: mtk, item: pelicula());
+      expect(
+          engine.commands
+              .where((c) => c.contains('correct-pts') || c.startsWith('set fps')),
+          isEmpty);
+      await close(t);
+    });
+
+    testPlane('empalme del relevo: se vuelve a anclar cuando llega a pantalla',
+        (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      engine.commands.clear();
+      lee['demuxer-cache-duration'] = '3.0';
+      LiveRelay.onEvent!('empalme', const {});
+      await settle(t, 2500);
+      expect(ordenes(), isEmpty, reason: 'aún quedan 3 s guardados por delante');
+      await settle(t, 2500);
+      expect(ordenes(), ['seek 0 relative+exact']);
+      expect(registro().last, 'cadencia reancla=empalme');
+      engine.commands.clear();
+      LiveRelay.onEvent!('discontinuidad', const {});
+      await settle(t, 5000);
+      expect(ordenes(), ['seek 0 relative+exact']);
+      await close(t);
+    });
+
+    testPlane('desfase sostenido de audio e imagen: se vuelve a anclar',
+        (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      await settle(t, 5000);
+      engine.commands.clear();
+      expect(ordenes(), isEmpty, reason: 'con 1 ms de desfase no se toca');
+      lee['avsync'] = '-0.200';
+      await settle(t, 4500);
+      expect(ordenes(), contains('seek 0 relative+exact'));
+      expect(registro().last, 'cadencia reancla=desfase');
+      await close(t);
+    });
+
+    testPlane('el decodificador tira imágenes sin contarlas: se vuelve a anclar',
+        (t) async {
+      final canal = canales().first;
+      lee['decoder-frame-drop-count'] = '0';
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      await settle(t, 3000);
+      engine.commands.clear();
+      lee['decoder-frame-drop-count'] = '2';
+      await settle(t, 2500);
+      expect(ordenes(), ['seek 0 relative+exact']);
+      expect(registro().last, 'cadencia reancla=descartes');
+      await close(t);
+    });
+
+    testPlane('app de pruebas: el remedio se puede apagar o cambiar', (t) async {
+      final canal = canales().first;
+      liveCadenceQa = liveCadenceParse('nada');
+      addTearDown(() => liveCadenceQa = null);
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      expect(abiertos(), 1);
+      expect(ordenes(), isEmpty);
+      expect(registro(), isEmpty);
+      await close(t);
+      expect(liveCadenceParse('copia'), LiveCadenceRemedy.copy);
+      expect(liveCadenceParse('ritmo'), LiveCadenceRemedy.slow);
+      expect(liveCadenceParse('retemporiza'), LiveCadenceRemedy.retime);
+      expect(liveCadenceParse(''), isNull);
+      expect(liveCadenceParse('otra'), isNull);
+    });
+
+    testPlane('sin la cadencia del reproductor, o distinta: no se toca nada',
+        (t) async {
+      final canal = canales().first;
+      lee.remove('container-fps');
+      await open(t, surface: '', facts: mtk, item: canal);
+      await cabecera(t, canal);
+      lee['container-fps'] = '25';
+      await cabecera(t, canal);
+      expect(abiertos(), 1);
+      expect(ordenes(), isEmpty);
+      expect(registro(), isEmpty);
+      await close(t);
+    });
+
+    testPlane('a 25, a 50, o con el decodificador a mano: nada', (t) async {
+      final canal = canales().first;
+      await open(t, surface: '', facts: mtk, item: canal);
+      lee['container-fps'] = '25';
+      await cabecera(t, canal, fps: 25);
+      lee['container-fps'] = '50';
+      await cabecera(t, canal, fps: 50);
+      expect(abiertos(), 1);
+      expect(ordenes(), isEmpty);
+      await close(t);
+      lee['container-fps'] = '29.970030';
+      await open(t, surface: '', facts: mtk, item: canal, extra: {
+        'video_decoder_mode': 'hw_direct',
+      });
+      await cabecera(t, canal);
+      expect(abiertos(), 1);
+      expect(ordenes(), isEmpty);
       await close(t);
     });
   });
