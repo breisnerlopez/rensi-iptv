@@ -152,10 +152,14 @@ class CastReceiverRuntime extends ChangeNotifier {
     return {
       ...now.toJson(),
       if (state != null) ...{
-        'dur': state.duration.inMilliseconds,
         'playing': state.playing,
         'buffering': state.buffering,
-        'rate': state.rate,
+        // De lo que no se cuenta, tampoco la duración ni el ritmo: bastan
+        // para adivinar el título.
+        if (!now.untold) ...{
+          'dur': state.duration.inMilliseconds,
+          'rate': state.rate,
+        },
       },
     };
   }
@@ -304,14 +308,24 @@ class CastReceiverRuntime extends ChangeNotifier {
   static DateTime _secretsAt = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<void>? _secretsLoading;
 
+  static final _credentialParam = RegExp(
+      r'user|login|pass|pwd|token|key|auth|secret|sid|session',
+      caseSensitive: false);
+
   static Iterable<String> _of(Playlist? list) sync* {
     if (list == null) return;
     yield list.username ?? '';
     yield list.password ?? '';
     final uri = Uri.tryParse(list.url ?? '');
     yield uri?.host ?? '';
-    // Una lista M3U lleva a veces las credenciales en la propia dirección.
-    yield* uri?.queryParameters.values ?? const <String>[];
+    // Una lista M3U lleva a veces las credenciales en la propia dirección:
+    // solo esos parámetros (un `type=m3u_plus` o `output=ts` no es secreto).
+    for (final MapEntry(key: k, value: v)
+        in (uri?.queryParameters ?? const <String, String>{}).entries) {
+      if (_credentialParam.hasMatch(k)) yield v;
+    }
+    yield uri?.userInfo.split(':').first ?? '';
+    yield uri?.userInfo.split(':').last ?? '';
   }
 
   static Future<void> refreshSecrets() => _secretsLoading ??= () async {
@@ -335,8 +349,9 @@ class CastReceiverRuntime extends ChangeNotifier {
     return {..._secretCache, ..._of(AppState.currentPlaylist)}..remove('');
   }
 
-  /// ¿App cerrada con PIN? Cerrada se sabe al instante; «abierta» se vuelve a
-  /// comprobar como mucho cada dos segundos (se pregunta en cada orden y en
+  /// ¿App cerrada con PIN? Lo que la app ya sabe cerrado vale al momento; si
+  /// se cerró en segundo plano puede tardar hasta 2 s en notarse, porque
+  /// «abierta» solo se vuelve a comprobar cada dos segundos (se pregunta en cada orden y en
   /// cada aviso).
   static DateTime _lockAt = DateTime.fromMillisecondsSinceEpoch(0);
   static Future<bool> _locked() async {
