@@ -38,21 +38,23 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     AssistantSettings.debugQa = true;
     settings.enabled.value = false;
-    // Encendido en Ajustes: apagado, la página de la clave ni se abre.
-    settings.on.value = true;
+    settings.on.value = false;
+    settings.debugForgetStart();
   });
   tearDown(() {
     AssistantSettings.debugQa = null;
     settings.on.value = false;
+    settings.debugForgetStart();
   });
 
   group('guardado', () {
     test('apagado hasta que hay clave; una por servicio', () async {
-      // Con el interruptor de Ajustes encendido (apagado, ni con clave).
       expect((await settings.load()).isComplete, isFalse);
       expect(settings.enabled.value, isFalse);
 
+      // Guardar la clave lo enciende sin más pasos.
       await settings.setKey('deepseek', '  sk-deep-1111  ');
+      expect(settings.on.value, isTrue);
       expect(settings.enabled.value, isTrue);
       expect((await settings.load()).apiKey, 'sk-deep-1111');
 
@@ -66,9 +68,13 @@ void main() {
       expect(now.baseUrl, 'https://api.openai.com/v1');
       expect(await settings.keyOf('deepseek'), 'sk-deep-1111');
 
+      // Quitar la del servicio elegido lo apaga; queda la del otro, así que
+      // al volver a él sigue encendido como estaba.
       await settings.setKey('openai', '');
+      expect(settings.on.value, isFalse);
       expect(settings.enabled.value, isFalse);
       await settings.setProvider('deepseek');
+      expect(settings.on.value, isTrue);
       expect(settings.enabled.value, isTrue);
     });
 

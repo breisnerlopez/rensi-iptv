@@ -556,7 +556,7 @@ void main() {
 
       await deliver!(_key);
       await tester.pump();
-      expect(find.text('Clave guardada. Termina en …6789'), findsOneWidget);
+      expect(find.text('Clave guardada y asistente encendido. Termina en …6789'), findsOneWidget);
       expect(find.textContaining('sk-prueba'), findsNothing);
       expect(checked, ['deepseek:sk-mala-000000000', 'deepseek:$_key']);
       await tester.pump(const Duration(seconds: 3));

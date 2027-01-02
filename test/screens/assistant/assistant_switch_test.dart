@@ -1,7 +1,9 @@
-// El interruptor «Usar el asistente» (Ajustes › Cuentas). Sale APAGADO de
-// fábrica, y apagado el asistente no existe: no hay entrada en el menú ni
-// botón en el teléfono, ninguna puerta lo abre, no se lee el almacén seguro
-// al arrancar y no se crea nada suyo.
+// «El asistente estará apagado hasta que se ponga la clave». Sin clave está
+// apagado y no existe: no hay entrada en el menú ni botón en el teléfono,
+// ninguna puerta lo abre, no se lee el almacén seguro al arrancar, no hay
+// red y no se crea nada suyo. Guardar una clave que el servicio acepta lo
+// enciende sin más pasos; quitarla lo apaga; y entre medias manda el
+// interruptor «Usar el asistente» (Ajustes › Cuentas).
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,10 +20,14 @@ import 'package:rensi_iptv/navigation/mobile/phone_bars.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_app_host.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_entry.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:rensi_iptv/screens/settings/settings_store.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
+import 'package:rensi_iptv/services/assistant/assistant_key_relay.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
+import 'package:rensi_iptv/services/assistant/assistant_provider.dart';
 import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 
@@ -84,6 +90,44 @@ List<String> _watchSecureStore(Map<String, String> data) {
   return store.calls;
 }
 
+const _clave = 'sk-prueba-0123456789';
+const _guardada = {'assistant.api_key.deepseek': _clave};
+
+/// El servicio, de mentira: acepta la clave o la rechaza con [fails].
+class _Servicio implements AssistantProvider {
+  _Servicio(this.fails);
+  final AssistantErrorKind? fails;
+  static int calls = 0;
+
+  @override
+  Future<void> test() async {
+    calls++;
+    final kind = fails;
+    if (kind != null) throw AssistantException(kind);
+  }
+
+  @override
+  void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<KeyCheck> _guardar(String key, {AssistantErrorKind? fails}) =>
+    checkAndSaveAssistantKey('deepseek', key,
+        providerFor: (_) => _Servicio(fails));
+
+/// Cualquier intento de salir a la red queda apuntado (y no sale).
+class _SinRed extends HttpOverrides {
+  int clients = 0;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    clients++;
+    throw StateError('red en una prueba sin red');
+  }
+}
+
 Widget _shell() => HomeShell(
       playlist: Playlist(
         id: 'p1',
@@ -109,7 +153,11 @@ void main() {
   void off() {
     settings.on.value = false;
     settings.enabled.value = false;
+    settings.debugForgetStart();
+    _Servicio.calls = 0;
   }
+
+  setUp(off);
 
   tearDown(() async {
     off();
@@ -144,25 +192,50 @@ void main() {
       expect(settings.enabled.value, isTrue);
     });
 
-    test('encendido sin clave: está, pero aún no se puede pedir', () async {
+    test('interruptor encendido y sin clave (de una versión anterior): está '
+        'apagado, y el interruptor guardado no se toca', () async {
       await setUpHarness(prefs: {assistantOn.name: true});
       _watchSecureStore({});
       await settings.start();
-      expect(settings.on.value, isTrue);
+      expect(settings.on.value, isFalse);
       expect(settings.enabled.value, isFalse);
+      expect(await assistantOn.read(), isTrue);
     });
 
-    test('apagarlo lo guarda y lo quita aunque haya clave', () async {
-      await setUpHarness(prefs: {assistantOn.name: true});
-      _watchSecureStore({'assistant.api_key.deepseek': 'sk-prueba-0123456789'});
+    test('quien ya tenía clave y lo dejó apagado en una versión anterior '
+        'sigue apagado al actualizar: se respeta su elección', () async {
+      await setUpHarness(prefs: {assistantOn.name: false});
+      final calls = _watchSecureStore(_guardada);
       await settings.start();
-      await settings.setOn(false);
+      expect(settings.on.value, isFalse);
+      expect(await assistantOn.read(), isFalse);
+      expect(calls, isEmpty);
+      // Ni al pintarse la tarjeta de Ajustes (que sí lee si hay clave).
+      expect((await settings.load()).hasKey, isTrue);
+      expect(settings.on.value, isFalse);
+      // Lo enciende él, con el interruptor: la clave ya está.
+      expect(await settings.setOn(true), isTrue);
+      expect(settings.on.value, isTrue);
+    });
+
+    test('apagarlo lo guarda y lo quita aunque haya clave; encenderlo lo '
+        'devuelve', () async {
+      await setUpHarness(prefs: {assistantOn.name: true});
+      _watchSecureStore(_guardada);
+      await settings.start();
+      expect(await settings.setOn(false), isTrue);
       expect(await assistantOn.read(), isFalse);
       expect(settings.on.value, isFalse);
       expect(settings.enabled.value, isFalse);
       // Una clave guardada no lo vuelve a «activar» por detrás.
       await settings.load();
+      expect(settings.on.value, isFalse);
       expect(settings.enabled.value, isFalse);
+
+      expect(await settings.setOn(true), isTrue);
+      expect(await assistantOn.read(), isTrue);
+      expect(settings.on.value, isTrue);
+      expect(settings.enabled.value, isTrue);
     });
 
     test('restaurar una copia con el interruptor en otra posición lo aplica '
@@ -211,9 +284,134 @@ void main() {
     });
   });
 
+  group('la clave lo enciende', () {
+    test('sin clave no se enciende ni con el interruptor: lo dice y no guarda '
+        'nada', () async {
+      await setUpHarness();
+      _watchSecureStore({});
+      await settings.start();
+      expect(await settings.setOn(true), isFalse);
+      expect(settings.on.value, isFalse);
+      expect(settings.enabled.value, isFalse);
+      expect(await assistantOn.read(), isFalse);
+    });
+
+    test('guardar una clave que el servicio acepta lo deja encendido, sin más '
+        'pasos', () async {
+      await setUpHarness();
+      final calls = _watchSecureStore({});
+      await settings.start();
+      var changed = 0;
+      void count() => changed++;
+      settings.on.addListener(count);
+      addTearDown(() => settings.on.removeListener(count));
+
+      expect(await _guardar(_clave), KeyCheck.saved);
+      expect(_Servicio.calls, 1, reason: 'una comprobación, contra el doble');
+      expect(calls, contains('write'));
+      expect(settings.on.value, isTrue);
+      expect(settings.enabled.value, isTrue);
+      expect(await assistantOn.read(), isTrue);
+      expect(changed, 1);
+
+      // Y sigue encendido al volver a arrancar.
+      off();
+      await settings.start();
+      expect(settings.on.value, isTrue);
+    });
+
+    for (final (kind, check) in [
+      (AssistantErrorKind.unauthorized, KeyCheck.invalid),
+      (AssistantErrorKind.forbidden, KeyCheck.invalid),
+      (AssistantErrorKind.network, KeyCheck.unreachable),
+    ]) {
+      test('clave que no se pudo dar por buena (${kind.name}): ni se guarda '
+          'ni se enciende, y se dice por qué', () async {
+        await setUpHarness();
+        final calls = _watchSecureStore({});
+        await settings.start();
+        expect(await _guardar('sk-rechazada-000000', fails: kind), check);
+        expect(settings.on.value, isFalse);
+        expect(settings.enabled.value, isFalse);
+        expect(await assistantOn.read(), isFalse);
+        expect(calls, isNot(contains('write')));
+      });
+    }
+
+    test('con formato imposible (vacía) ni se pregunta al servicio', () async {
+      await setUpHarness();
+      _watchSecureStore({});
+      await settings.start();
+      expect(await _guardar('   '), KeyCheck.failed);
+      expect(_Servicio.calls, 0);
+      expect(settings.on.value, isFalse);
+    });
+
+    test('una clave rechazada no apaga ni cambia la que ya funcionaba',
+        () async {
+      await setUpHarness(prefs: {assistantOn.name: true});
+      _watchSecureStore(_guardada);
+      await settings.start();
+      expect(
+          await _guardar('sk-otra-mala-000000',
+              fails: AssistantErrorKind.unauthorized),
+          KeyCheck.invalid);
+      expect(settings.on.value, isTrue);
+      expect(await settings.keyOf('deepseek'), _clave);
+    });
+
+    test('apagado a mano con clave: sigue apagado hasta que él lo enciende o '
+        'guarda una clave nueva, que lo enciende', () async {
+      await setUpHarness(prefs: {assistantOn.name: true});
+      _watchSecureStore(_guardada);
+      await settings.start();
+      await settings.setOn(false);
+      // Cambiar de modelo o de tope no lo enciende por detrás.
+      await settings.setModel('deepseek', 'deepseek-v4-pro');
+      expect(settings.on.value, isFalse);
+
+      expect(await _guardar('sk-nueva-9876543210'), KeyCheck.saved);
+      expect(settings.on.value, isTrue);
+      expect(await assistantOn.read(), isTrue);
+      expect(await settings.keyOf('deepseek'), 'sk-nueva-9876543210');
+    });
+
+    test('quitar la clave lo apaga y deja el interruptor apagado: al arrancar '
+        'ya no se mira el almacén', () async {
+      await setUpHarness(prefs: {assistantOn.name: true});
+      final calls = _watchSecureStore(_guardada);
+      await settings.start();
+      expect(settings.on.value, isTrue);
+
+      await settings.setKey('deepseek', '');
+      expect(settings.on.value, isFalse);
+      expect(settings.enabled.value, isFalse);
+      expect(await assistantOn.read(), isFalse);
+      expect(await settings.keyOf('deepseek'), isNull);
+
+      off();
+      calls.clear();
+      await settings.start();
+      expect(settings.on.value, isFalse);
+      expect(calls, isEmpty);
+    });
+
+    test('elegir un servicio sin clave lo apaga; volver al que la tiene lo '
+        'deja como estaba', () async {
+      await setUpHarness(prefs: {assistantOn.name: true});
+      _watchSecureStore(_guardada);
+      await settings.start();
+      await settings.setProvider('openai');
+      expect(settings.on.value, isFalse);
+      await settings.setProvider('deepseek');
+      expect(settings.on.value, isTrue);
+    });
+  });
+
   group('en la TV', () {
-    testWidgets('apagado no hay entrada en el menú; al encender aparece y al '
-        'apagar se va', (tester) async {
+    testWidgets('sin clave no hay entrada en el menú, tampoco dándole al '
+        'interruptor; al guardar la clave aparece, al apagar se va y al '
+        'quitar la clave también', (tester) async {
       await setUpHarness();
       _watchSecureStore({});
       await pumpAt(tester, _shell(), tv960);
@@ -222,16 +420,28 @@ void main() {
 
       await tester.runAsync(() => settings.setOn(true));
       await tester.pump();
+      expect(_railEntry, findsNothing);
+
+      await tester.runAsync(() => _guardar(_clave));
+      await tester.pump();
       expect(_railEntry, findsOneWidget);
 
       await tester.runAsync(() => settings.setOn(false));
+      await tester.pump();
+      expect(_railEntry, findsNothing);
+
+      await tester.runAsync(() => settings.setOn(true));
+      await tester.pump();
+      expect(_railEntry, findsOneWidget);
+
+      await tester.runAsync(() => settings.setKey('deepseek', ''));
       await tester.pump();
       expect(_railEntry, findsNothing);
     });
   });
 
   group('en el teléfono', () {
-    testWidgets('apagado no hay botón en la barra; al encender aparece',
+    testWidgets('sin clave no hay botón en la barra; al guardarla aparece',
         (tester) async {
       await setUpHarness(tv: false);
       _watchSecureStore({});
@@ -241,24 +451,85 @@ void main() {
 
       await tester.runAsync(() => settings.setOn(true));
       await tester.pump();
+      expect(_phoneButton, findsNothing);
+
+      await tester.runAsync(() => _guardar(_clave));
+      await tester.pump();
       expect(_phoneButton, findsOneWidget);
     });
   });
 
   group('Ajustes', () {
-    test('apagado se ve el interruptor y no la tarjeta de la clave; '
-        'encendido, los dos', () async {
-      await setUpHarness();
+    test('el interruptor y la tarjeta de la clave están siempre a la vista: '
+        'la clave se pone ahí, y el interruptor dice cómo está de verdad',
+        () async {
+      await setUpHarness(prefs: {assistantOn.name: true});
+      _watchSecureStore({});
+      await settings.start();
       final store = SettingsStore();
       addTearDown(store.dispose);
-      bool visible(String id) => SettingsRegistry.entries
-          .singleWhere((e) => e.id == id)
-          .isVisible(store, tv: true);
-      expect(visible(assistantOn.name), isTrue);
-      expect(visible('assistant'), isFalse);
-      settings.on.value = true;
-      expect(visible(assistantOn.name), isTrue);
-      expect(visible('assistant'), isTrue);
+      await store.load();
+      SettingsEntry entry(String id) =>
+          SettingsRegistry.entries.singleWhere((e) => e.id == id);
+      final toggle = entry(assistantOn.name) as ToggleEntry;
+      expect(toggle.isVisible(store, tv: true), isTrue);
+      expect(entry('assistant').isVisible(store, tv: true), isTrue);
+      // Guardado «encendido», pero sin clave: la fila dice apagado.
+      expect(toggle.value(store), isFalse);
+      await settings.setKey('deepseek', _clave);
+      expect(toggle.value(store), isTrue);
+      expect(toggle.isVisible(store, tv: true), isTrue);
+      expect(entry('assistant').isVisible(store, tv: true), isTrue);
+    });
+
+    testWidgets('la fila, sin clave: no enciende y dice que primero va la '
+        'clave; con clave apaga y enciende', (tester) async {
+      await setUpHarness();
+      _watchSecureStore({});
+      final store = SettingsStore();
+      addTearDown(store.dispose);
+      var repaints = 0;
+      store.addListener(() => repaints++);
+      final toggle = SettingsRegistry.entries
+          .singleWhere((e) => e.id == assistantOn.name) as ToggleEntry;
+      late BuildContext ctx;
+      await pumpAt(
+          tester,
+          Builder(builder: (c) {
+            ctx = c;
+            return const SizedBox();
+          }),
+          tv960);
+      const aviso = 'Pon primero la clave, aquí debajo: al guardarla, el '
+          'asistente se enciende solo';
+
+      await tester.runAsync(() => toggle.onChanged(ctx, store, true));
+      await tester.pump();
+      expect(settings.on.value, isFalse);
+      expect(toggle.value(store), isFalse);
+      expect(find.text(aviso), findsOneWidget);
+      expect(repaints, greaterThan(0));
+      await tester.pump(const Duration(seconds: 6));
+
+      await tester.runAsync(() => settings.setKey('deepseek', _clave));
+      expect(toggle.value(store), isTrue);
+      await tester.runAsync(() => toggle.onChanged(ctx, store, false));
+      await tester.pump();
+      expect(toggle.value(store), isFalse);
+      expect(await tester.runAsync(assistantOn.read), isFalse);
+      await tester.runAsync(() => toggle.onChanged(ctx, store, true));
+      await tester.pump();
+      expect(toggle.value(store), isTrue);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    test('los avisos están en los 10 idiomas', () {
+      for (final code in ['es', 'en', 'ar', 'de', 'fr', 'hi', 'pt', 'ru', 'tr', 'zh']) {
+        final arb = File('lib/l10n/src/asistente/$code.arb').readAsStringSync();
+        for (final key in ['asi_switch_needs_key', 'asi_switch_help', 'asi_key_saved', 'asi_key_removed']) {
+          expect(arb, contains('"$key": "'), reason: '$code: $key');
+        }
+      }
     });
 
     testWidgets('el asistente no se enciende ni se apaga a sí mismo',
@@ -307,6 +578,38 @@ void main() {
   });
 
   group('las puertas', () {
+    testWidgets('sin clave, aunque el interruptor guardado diga encendido: '
+        'ninguna abre el asistente, no hay órdenes y no sale nada a la red',
+        (tester) async {
+      await setUpHarness(prefs: {assistantOn.name: true});
+      _watchSecureStore({});
+      final before = HttpOverrides.current;
+      final red = _SinRed();
+      HttpOverrides.global = red;
+      addTearDown(() => HttpOverrides.global = before);
+      await tester.runAsync(settings.start);
+      late BuildContext ctx;
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: appNavigatorKey,
+        home: Builder(builder: (c) {
+          ctx = c;
+          return const Text('inicio');
+        }),
+      ));
+      openAssistantFromAnywhere();
+      await openAssistant(ctx, request: 'pon algo');
+      await openAssistantPanel(ctx);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(AssistantScreen), findsNothing);
+      expect(find.text('inicio'), findsOneWidget);
+      expect(AppCommands.instance.namesFor(CommandRole.assistant), isEmpty);
+      expect(assistantUnavailableActions(), contains(RensiAction.goAssistant));
+      expect(red.clients, 0, reason: 'sin clave no hay ni una llamada');
+      expect(_Servicio.calls, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('apagado, ninguna abre el asistente ni crea sus órdenes',
         (tester) async {
       await setUpHarness();

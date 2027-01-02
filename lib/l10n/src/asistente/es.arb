@@ -8,12 +8,12 @@
   "asi_key_none": "Sin poner",
   "asi_key_ends": "Termina en …{end}",
   "asi_key_remove": "Quitar clave",
-  "asi_key_removed": "Clave quitada",
+  "asi_key_removed": "Clave quitada. El asistente queda apagado",
   "asi_key_paste": "Pegar clave",
   "asi_key_type": "Escribir la clave",
   "asi_key_scan": "Ponerla con el teléfono",
   "asi_key_empty_clipboard": "No hay ninguna clave copiada",
-  "asi_key_saved": "Clave guardada. Termina en …{end}",
+  "asi_key_saved": "Clave guardada y asistente encendido. Termina en …{end}",
   "asi_key_saved_no_balance": "Clave guardada, pero tu cuenta de {service} no tiene saldo",
   "asi_key_checking": "Comprobando la clave…",
   "asi_test": "Comprobar que funciona",
@@ -134,5 +134,6 @@
   "asi_diag_cap": "Tope de hoy: {n}",
   "asi_confirm_history_all": "Incluye lo visto en categorías ocultas o protegidas con PIN.",
   "asi_switch_title": "Usar el asistente",
-  "asi_switch_help": "Un asistente de IA que busca y reproduce lo que le pidas, con tu propia clave de un servicio de IA. Apagado no aparece en la app ni lee nada."
+  "asi_switch_help": "Un asistente de IA que busca y reproduce lo que le pidas, con tu propia clave de un servicio de IA. Está apagado hasta que pongas la clave: al guardarla se enciende solo, y aquí lo puedes apagar. Apagado no aparece en la app ni lee nada.",
+  "asi_switch_needs_key": "Pon primero la clave, aquí debajo: al guardarla, el asistente se enciende solo"
 }

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
 /// Qué pasó con la clave que llegó del teléfono.
@@ -115,24 +114,19 @@ class AssistantKeyRelay {
     }
   }
 
-  /// Null si el aparato no está en una red local, o si el asistente está
-  /// apagado en Ajustes: apagado, este puerto no se abre nunca.
+  /// Null si el aparato no está en una red local. Solo lo abre la pantalla de
+  /// la clave, que es por donde se enciende el asistente: la app no lo abre
+  /// nunca por su cuenta, y al apagar el asistente se cierra ([stopAll]).
   static Future<AssistantKeyRelay?> start({
     required KeyRelayTexts texts,
     required Future<KeyCheck> Function(String key) onKey,
     InternetAddress? address,
     DateTime Function() now = DateTime.now,
   }) async {
-    if (!AssistantSettings.instance.on.value) return null;
     try {
       final listener = await LanListener.open(
           addresses: address == null ? null : [address]);
       if (listener == null) return null;
-      // Se apagó mientras se abría.
-      if (!AssistantSettings.instance.on.value) {
-        await listener.close();
-        return null;
-      }
       final rng = Random.secure();
       final token = List.generate(
         16,

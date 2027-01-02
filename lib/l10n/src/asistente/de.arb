@@ -8,12 +8,12 @@
   "asi_key_none": "Nicht eingerichtet",
   "asi_key_ends": "Endet auf …{end}",
   "asi_key_remove": "Schlüssel entfernen",
-  "asi_key_removed": "Schlüssel entfernt",
+  "asi_key_removed": "Schlüssel entfernt. Der Assistent ist jetzt ausgeschaltet",
   "asi_key_paste": "Schlüssel einfügen",
   "asi_key_type": "Schlüssel eintippen",
   "asi_key_scan": "Mit dem Handy eingeben",
   "asi_key_empty_clipboard": "Kein Schlüssel kopiert",
-  "asi_key_saved": "Schlüssel gespeichert. Endet auf …{end}",
+  "asi_key_saved": "Schlüssel gespeichert und Assistent eingeschaltet. Endet auf …{end}",
   "asi_key_saved_no_balance": "Schlüssel gespeichert, aber dein {service}-Konto hat kein Guthaben",
   "asi_key_checking": "Schlüssel wird geprüft…",
   "asi_test": "Prüfen, ob es funktioniert",
@@ -134,5 +134,6 @@
   "asi_diag_cap": "Limit für heute: {n}",
   "asi_confirm_history_all": "Dazu gehört auch, was du in ausgeblendeten oder PIN-geschützten Kategorien gesehen hast.",
   "asi_switch_title": "Assistenten verwenden",
-  "asi_switch_help": "Ein KI-Assistent, der findet und abspielt, worum du bittest – mit deinem eigenen Schlüssel für einen KI-Dienst. Ausgeschaltet erscheint er nicht in der App und liest nichts."
+  "asi_switch_help": "Ein KI-Assistent, der findet und abspielt, worum du bittest – mit deinem eigenen Schlüssel für einen KI-Dienst. Er bleibt aus, bis du den Schlüssel einrichtest: Beim Speichern schaltet er sich von selbst ein, und hier kannst du ihn ausschalten. Ausgeschaltet erscheint er nicht in der App und liest nichts.",
+  "asi_switch_needs_key": "Richte zuerst den Schlüssel ein, direkt hier darunter: Beim Speichern schaltet sich der Assistent von selbst ein"
 }

@@ -8,14 +8,19 @@ un ajuste o borrar parte del historial.
 
 1. Crea una clave en la web de DeepSeek o de ChatGPT (OpenAI). Ese servicio cobra su uso
    aparte; Rensi no cobra nada.
-2. En la TV, abre **Asistente** en el menú (o Ajustes → Cuentas → Asistente) y elige
-   **Poner la clave**. Sale un código QR.
+2. En la TV, abre Ajustes → Cuentas → Asistente y elige **Poner la clave**. Sale un
+   código QR.
 3. Escanéalo con el teléfono, en la misma wifi, y pega la clave en la página que se abre.
    Rensi la comprueba al momento y te dice si no vale o si la cuenta no tiene saldo.
    La clave va del teléfono a la TV sin cifrar dentro de tu red: hazlo en una wifi de
    confianza, no en una pública.
 
 En el teléfono basta con copiar la clave y pulsar **Pegar clave**.
+
+El asistente está apagado hasta que pones la clave: mientras tanto no aparece en el menú
+ni hace nada. Al guardar una clave que el servicio acepta se enciende solo. Después lo
+puedes apagar y volver a encender con **Usar el asistente** (Ajustes → Cuentas) sin
+quitar la clave; si quitas la clave, se apaga, y al poner otra se vuelve a encender.
 
 Puedes guardar una clave de cada servicio y cambiar de uno a otro cuando quieras.
 

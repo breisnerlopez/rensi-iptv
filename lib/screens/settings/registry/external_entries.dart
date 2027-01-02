@@ -124,20 +124,23 @@ final externalEntries = <SettingsEntry>[
     title: (_) => 'Google Drive',
     builder: (_, __) => const DriveSettingsCard(),
   ),
-  // El asistente entra apagado: esta fila lo enciende, y solo entonces se
-  // ven su tarjeta (servicio y clave), su entrada en el menú y su botón.
-  prefEntry(
-    assistantOn.name,
-    SettingDescriptor.toggle(
-      section: SettingSection.accounts,
-      title: (loc) => loc.asi_switch_title,
-      subtitle: (loc) => loc.asi_switch_help,
-      order: 29,
-    ),
-    onChanged: (_, store, value) async {
-      if (!await store.write(assistantOn.name, value)) return;
-      await AssistantSettings.instance.setOn(value == true);
-      store.refresh(); // la tarjeta de debajo aparece o se va
+  // El asistente está apagado hasta que se pone la clave (en la tarjeta de
+  // debajo): guardarla lo enciende. Esta fila dice cómo está y lo apaga o lo
+  // vuelve a encender después; sin clave no enciende nada y lo dice.
+  ToggleEntry(
+    id: assistantOn.name,
+    category: SettingsCategory.accounts,
+    order: 29,
+    title: (loc) => loc.asi_switch_title,
+    help: (loc) => loc.asi_switch_help,
+    value: (_) => AssistantSettings.instance.on.value,
+    onChanged: (context, store, value) async {
+      final needsKey = context.loc.asi_switch_needs_key;
+      final done = await AssistantSettings.instance.setOn(value);
+      if (!done && context.mounted) {
+        RensiToast.show(context, needsKey, isError: true);
+      }
+      store.refresh();
     },
   ),
   CardEntry(
@@ -146,8 +149,9 @@ final externalEntries = <SettingsEntry>[
     order: 30,
     title: (loc) => loc.asi_title,
     help: (loc) => loc.asi_settings_hint,
-    visibleWhen: (_) => AssistantSettings.instance.on.value,
-    builder: (_, __) => const AssistantSettingsCard(),
+    // Siempre a la vista: es donde se pone la clave. Al guardarla o quitarla
+    // el interruptor de encima se mueve solo.
+    builder: (_, store) => AssistantSettingsCard(onPower: store.refresh),
   ),
   CardEntry(
     id: 'grupos',

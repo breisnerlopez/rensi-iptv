@@ -125,14 +125,27 @@ class AssistantSettings {
   AssistantSettings._();
   static final AssistantSettings instance = AssistantSettings._();
 
-  /// El interruptor de Ajustes ([assistantOn]), apagado de fábrica. Con él
-  /// apagado el asistente no existe: ni entrada en el menú, ni botón, ni
-  /// tecla del mando, y nadie lee su clave. Lo pone [start] al arrancar.
+  /// El asistente está ENCENDIDO: el interruptor de Ajustes ([assistantOn])
+  /// está puesto Y hay clave para el servicio elegido. Sin clave está apagado
+  /// diga lo que diga el interruptor. Apagado no existe: ni entrada en el
+  /// menú, ni botón, ni tecla del mando, ni llamadas, ni trabajo de fondo.
+  /// Lo pone [start] al arrancar.
+  ///
+  /// Quién mueve el interruptor: guardar una clave que el servicio acepta lo
+  /// pone ([setKey]), quitar la clave lo quita, y entre medias manda la fila
+  /// de Ajustes ([setOn]).
   final ValueNotifier<bool> on = ValueNotifier(false);
 
-  /// Encendido y con clave para el servicio elegido: se puede pedir ya
-  /// (la tecla «Asistente» del buscador).
+  /// Lo mismo que [on] (la tecla «Asistente» del buscador): se puede pedir ya.
   final ValueNotifier<bool> enabled = ValueNotifier(false);
+
+  /// El interruptor guardado, sin mirar si hay clave.
+  bool _switch = false;
+
+  void _set(bool value) {
+    on.value = value;
+    enabled.value = value;
+  }
 
   /// Al arrancar la app. Con el interruptor apagado solo lee esa
   /// preferencia: el almacén seguro ni se toca.
@@ -152,37 +165,45 @@ class AssistantSettings {
   Future<void> _sync() async {
     final before = on.value;
     try {
-      on.value = await assistantOn.read();
+      _switch = await assistantOn.read();
     } catch (_) {
-      on.value = false; // ante la duda, apagado
+      _switch = false; // ante la duda, apagado
     }
-    if (!on.value) {
-      enabled.value = false;
-      if (before) {
-        revision.value++;
-        await AssistantKeyRelay.stopAll();
-      }
-      return;
+    if (_switch) {
+      // Solo entonces se mira si hay clave. Sin ella queda apagado, pero el
+      // interruptor guardado no se toca: un almacén que hoy no se deja leer
+      // no debe apagárselo para siempre a quien sí tiene clave.
+      await load();
+    } else {
+      _set(false);
     }
-    await load();
-    if (!before) revision.value++;
+    if (on.value == before) return;
+    revision.value++;
+    if (!on.value) await AssistantKeyRelay.stopAll();
   }
 
   @visibleForTesting
-  void debugForgetStart() => _hooked = false;
+  void debugForgetStart() {
+    _hooked = false;
+    _switch = false;
+  }
 
-  /// Enciende o apaga el asistente (la fila de Ajustes).
-  Future<void> setOn(bool value) async {
+  /// Enciende o apaga el asistente (la fila de Ajustes). Falso si se pide
+  /// encender y no hay clave para el servicio elegido: sin clave no se
+  /// enciende, y el interruptor guardado no se toca.
+  Future<bool> setOn(bool value) async {
+    if (value && !await hasKey(await providerId())) return false;
     await assistantOn.write(value);
-    on.value = value;
+    _switch = value;
     if (value) {
       await _changed();
     } else {
-      enabled.value = false;
+      _set(false);
       revision.value++;
       // Apagado no queda ningún puerto suyo abierto.
       await AssistantKeyRelay.stopAll();
     }
+    return true;
   }
 
   /// Se llama justo antes de cada llamada al servicio que no hace la
@@ -242,15 +263,35 @@ class AssistantSettings {
         apiKey: await keyOf(preset.id) ?? '',
       );
 
+  Future<bool> _anyKey() async {
+    for (final id in assistantProviderIds) {
+      if (await hasKey(id)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _switchOff() async {
+    _switch = false;
+    try {
+      await assistantOn.write(false);
+    } catch (_) {
+      // Sin poder guardarlo sigue apagado: no hay clave.
+    }
+  }
+
   Future<AssistantConfig> load() async {
     final config = await configFor(AssistantPreset.byId(await providerId()));
-    enabled.value = on.value && config.hasKey;
+    _set(_switch && config.hasKey);
     return config;
   }
 
   Future<void> _changed() async {
+    final before = on.value;
     await load();
     revision.value++;
+    // Apagado (se quitó la clave, se eligió un servicio sin ella) no queda
+    // ningún puerto suyo abierto.
+    if (before && !on.value) await AssistantKeyRelay.stopAll();
   }
 
   Future<void> setProvider(String id) async {
@@ -265,13 +306,27 @@ class AssistantSettings {
     await _changed();
   }
 
-  /// Vacía: la borra.
+  /// Guarda la clave de un servicio; vacía, la borra.
+  ///
+  /// Guardar una clave ENCIENDE el asistente sin más pasos, también si el
+  /// usuario lo había apagado a mano: poner una clave nueva es pedirlo. Quien
+  /// llama ya la ha comprobado contra el servicio (`checkAndSaveAssistantKey`):
+  /// una que el servicio rechaza no llega aquí. Borrar la del servicio elegido
+  /// lo APAGA (sin clave no hay asistente), y si no queda ninguna el
+  /// interruptor se guarda apagado: al arrancar no se vuelve a mirar el
+  /// almacén seguro.
   Future<void> setKey(String id, String value) async {
     final clean = value.trim();
     if (clean.isEmpty) {
       await assistantApiKey.of(id).delete();
+      // Sin ninguna clave, el interruptor queda apagado. Si queda la de otro
+      // servicio se deja como estaba: al volver a ese servicio sigue como el
+      // usuario lo tenía.
+      if (!await _anyKey()) await _switchOff();
     } else {
       await assistantApiKey.of(id).write(clean);
+      await assistantOn.write(true);
+      _switch = true;
     }
     await _changed();
   }

@@ -332,8 +332,9 @@ void main() {
       await tester.pump(const Duration(minutes: 2));
     });
 
-    test('con el asistente apagado el puerto no se abre nunca, y apagarlo '
-        'cierra el que hubiera', () async {
+    test('el puerto lo abre la pantalla de la clave también con el asistente '
+        'apagado (así se enciende), y apagarlo o quitar la clave lo cierra',
+        () async {
       final settings = AssistantSettings.instance;
       final texts = keyRelayTexts(
           await AppLocalizations.delegate.load(const Locale('es')),
@@ -355,19 +356,35 @@ void main() {
         }
       }
 
+      addTearDown(() async {
+        await AssistantKeyRelay.stopAll();
+        settings.on.value = false;
+        settings.enabled.value = false;
+        settings.debugForgetStart();
+      });
       settings.on.value = false;
-      expect(await start(), isNull, reason: 'apagado no abre nada');
-
-      await settings.setOn(true);
-      addTearDown(() => settings.on.value = false);
-      final relay = (await start())!;
-      expect(Uri.parse(relay.url).host, '127.0.0.1',
+      final first = (await start())!;
+      expect(Uri.parse(first.url).host, '127.0.0.1',
           reason: 'atado a una dirección concreta, no a todas');
-      expect(await answers(relay), isTrue);
+      expect(await answers(first), isTrue);
+      await first.stop();
+      expect(await answers(first), isFalse);
 
-      await settings.setOn(false);
+      // Encendido (con clave): apagarlo a mano cierra el que hubiera.
+      await settings.setKey('deepseek', 'sk-prueba-0123456789');
+      expect(settings.on.value, isTrue);
+      final relay = (await start())!;
+      expect(await answers(relay), isTrue);
+      expect(await settings.setOn(false), isTrue);
       expect(await answers(relay), isFalse, reason: 'apagar lo cierra');
-      expect(await start(), isNull);
+
+      // Y quitar la clave, también.
+      expect(await settings.setOn(true), isTrue);
+      final other = (await start())!;
+      expect(await answers(other), isTrue);
+      await settings.setKey('deepseek', '');
+      expect(settings.on.value, isFalse);
+      expect(await answers(other), isFalse, reason: 'sin clave se cierra');
     });
   });
 

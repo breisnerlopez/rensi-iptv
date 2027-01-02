@@ -9,12 +9,12 @@
   "asi_key_ends": "Ends in …{end}",
   "@asi_key_ends": {"placeholders": {"end": {"type": "String"}}},
   "asi_key_remove": "Remove key",
-  "asi_key_removed": "Key removed",
+  "asi_key_removed": "Key removed. The assistant is now off",
   "asi_key_paste": "Paste key",
   "asi_key_type": "Type the key",
   "asi_key_scan": "Set it from your phone",
   "asi_key_empty_clipboard": "There is no copied key",
-  "asi_key_saved": "Key saved. Ends in …{end}",
+  "asi_key_saved": "Key saved and assistant turned on. Ends in …{end}",
   "@asi_key_saved": {"placeholders": {"end": {"type": "String"}}},
   "asi_key_saved_no_balance": "Key saved, but your {service} account has no credit",
   "@asi_key_saved_no_balance": {"placeholders": {"service": {"type": "String"}}},
@@ -178,5 +178,6 @@
   "@asi_diag_cap": {"placeholders": {"n": {"type": "int"}}},
   "asi_confirm_history_all": "This includes what you watched in hidden or PIN-protected categories.",
   "asi_switch_title": "Use the assistant",
-  "asi_switch_help": "An AI assistant that finds and plays what you ask for, with your own key for an AI service. When off, it does not appear in the app and reads nothing."
+  "asi_switch_help": "An AI assistant that finds and plays what you ask for, with your own key for an AI service. It stays off until you set the key: saving it turns the assistant on, and you can turn it off here. When off, it does not appear in the app and reads nothing.",
+  "asi_switch_needs_key": "Set the key first, just below: saving it turns the assistant on"
 }
