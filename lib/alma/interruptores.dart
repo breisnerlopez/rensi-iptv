@@ -40,11 +40,36 @@ class AlmaSwitches {
 
   /// Lee lo guardado ahora (también tras cambiarlo en Ajustes o restaurar una
   /// copia) y lo deja en [now].
-  static Future<AlmaSwitches> read() async => _now = AlmaSwitches(
-        detalles: await almaDetalles.read(),
-        sorpresas: await almaHuevos.read(),
-        juegos: await almaJuegos.read(),
+  static Future<AlmaSwitches> read() async {
+    if (debugReadError case final error?) throw error;
+    return _now = AlmaSwitches(
+      detalles: await almaDetalles.read(),
+      sorpresas: await almaHuevos.read(),
+      juegos: await almaJuegos.read(),
+    );
+  }
+
+  /// Los valores de fábrica (los que declara cada clave).
+  static AlmaSwitches get deFabrica => AlmaSwitches(
+        detalles: almaDetalles.defaultValue,
+        sorpresas: almaHuevos.defaultValue,
+        juegos: almaJuegos.defaultValue,
       );
+
+  /// [read] para el arranque: nunca lanza. Si las preferencias no se pueden
+  /// leer, se queda con los valores [deFabrica].
+  static Future<AlmaSwitches> readOrFactory() async {
+    try {
+      return await read();
+    } catch (e) {
+      debugPrint('AlmaSwitches: no se pudieron leer; valores de fábrica ($e)');
+      return _now = deFabrica;
+    }
+  }
+
+  /// Hace fallar [read], para probar que quien lo llama lo aguanta.
+  @visibleForTesting
+  static Object? debugReadError;
 
   @visibleForTesting
   static void debugSet(AlmaSwitches value) => _now = value;

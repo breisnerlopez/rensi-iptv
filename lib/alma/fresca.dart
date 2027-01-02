@@ -19,6 +19,10 @@ import 'alma.dart';
 /// el mando no hace nada: la hora se corrige en cuanto alguien la mira de
 /// verdad. Envuelve la zona que contiene los elementos enfocables Y la hora.
 ///
+/// **Zona pequeña.** Una ficha (sus botones y su línea de hora) o una fila de
+/// Inicio; nunca la pantalla entera ni un Inicio completo: al cambiar el
+/// minuto se repinta todo lo que hay dentro del [builder].
+///
 /// No añade oyentes propios, no entra en el recorrido del foco y no se queda
 /// con ninguna tecla (las deja pasar todas).
 class AlmaFresca extends StatefulWidget {
