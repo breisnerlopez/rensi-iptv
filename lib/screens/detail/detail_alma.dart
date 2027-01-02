@@ -7,29 +7,76 @@ import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 /// «Detalles sobre lo que ves» y calla con la app cerrada con PIN.
 bool get detailAlmaOn => AlmaDetalle.shows(AlmaPieza.detalles);
 
+/// El reloj de las frases de la ficha. Solo las pruebas lo cambian.
+@visibleForTesting
+DateTime Function()? debugDetailAlmaNow;
+
+/// Las frases con el idioma, el formato de hora y el reloj del aparato.
+Alma detailAlma(BuildContext context) =>
+    Alma.of(context, now: debugDetailAlmaNow);
+
+/// Lee los interruptores dentro de la carga que la ficha ya hace (tres
+/// consultas a preferencias en memoria), ANTES de pedir el historial: el
+/// hueco de la línea se reserva desde el principio y nada salta cuando el
+/// historial llega. Si falla, apagado.
+Future<void> readDetailAlma() async {
+  try {
+    await AlmaSwitches.read();
+  } catch (_) {
+    /* sin preferencias: sin detalles */
+  }
+}
+
 /// La línea de «Detalles con alma» de una ficha, junto al botón principal.
 ///
 /// Con el interruptor apagado no ocupa nada: la ficha queda como estaba.
 /// Encendido, reserva su alto haya frase o no, para que nada se mueva cuando
-/// llega. El lector de pantalla la oye con el botón ([detailAlmaHint]), no
+/// llega. De [texts] (de la más completa a la más corta) pinta la primera que
+/// cabe entera: nunca una frase cortada con puntos suspensivos si hay una más
+/// corta. El lector de pantalla la oye con el botón ([detailAlmaHint]), no
 /// suelta.
 class DetailAlmaLine extends StatelessWidget {
   const DetailAlmaLine(
-    this.text, {
+    this.texts, {
     super.key,
-    this.lines = 1,
+    this.lines = 2,
     this.center = false,
     this.padding = EdgeInsets.zero,
   });
 
-  final String? text;
+  final List<String> texts;
 
-  /// Líneas que se reservan y a las que se corta.
+  /// Líneas que se reservan y en las que tiene que caber.
   final int lines;
   final bool center;
 
   /// Solo se aplica encendido.
   final EdgeInsetsGeometry padding;
+
+  /// La primera de [texts] que cabe en [lines] líneas de [width]; si ninguna,
+  /// la última (la más corta), que se cortará.
+  static String? fit(
+    List<String> texts, {
+    required TextStyle style,
+    required double width,
+    required int lines,
+    required TextScaler scaler,
+    required TextDirection direction,
+  }) {
+    if (texts.isEmpty) return null;
+    for (final text in texts.take(texts.length - 1)) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: lines,
+        textScaler: scaler,
+        textDirection: direction,
+      )..layout(maxWidth: width);
+      final fits = !painter.didExceedMaxLines;
+      painter.dispose();
+      if (fits) return text;
+    }
+    return texts.last;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,24 +84,32 @@ class DetailAlmaLine extends StatelessWidget {
     final style = RensiType.of(
       context,
     ).label.copyWith(color: RensiTone.of(context).secondary);
-    final text = this.text;
     return Padding(
       padding: padding,
       child: ConstrainedBox(
         constraints: BoxConstraints(
           minHeight: linesHeight(context, style, lines),
         ),
-        child: text == null
+        child: texts.isEmpty
             ? null
-            : AlmaVisible(
-                child: ExcludeSemantics(
-                  child: Text(
-                    text,
-                    key: const ValueKey('ficha:alma'),
-                    maxLines: lines,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: center ? TextAlign.center : TextAlign.start,
-                    style: style,
+            : LayoutBuilder(
+                builder: (context, box) => AlmaVisible(
+                  child: ExcludeSemantics(
+                    child: Text(
+                      fit(
+                        texts,
+                        style: style,
+                        width: box.maxWidth,
+                        lines: lines,
+                        scaler: MediaQuery.textScalerOf(context),
+                        direction: Directionality.of(context),
+                      )!,
+                      key: const ValueKey('ficha:alma'),
+                      maxLines: lines,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: center ? TextAlign.center : TextAlign.start,
+                      style: style,
+                    ),
                   ),
                 ),
               ),
@@ -66,16 +121,6 @@ class DetailAlmaLine extends StatelessWidget {
 /// El botón principal con la frase como parte de lo que se lee de él. Siempre
 /// envuelve igual (con o sin frase) para que el botón no se remonte ni pierda
 /// el foco cuando la frase llega.
-Widget detailAlmaHint(String? text, Widget button) => MergeSemantics(
-  child: Semantics(hint: text, child: button),
+Widget detailAlmaHint(List<String> texts, Widget button) => MergeSemantics(
+  child: Semantics(hint: texts.isEmpty ? null : texts.first, child: button),
 );
-
-/// Lee los interruptores dentro de la carga del historial que la ficha ya
-/// hace (tres consultas a preferencias en memoria). Si falla, apagado.
-Future<void> readDetailAlma() async {
-  try {
-    await AlmaSwitches.read();
-  } catch (_) {
-    /* sin preferencias: sin detalles */
-  }
-}

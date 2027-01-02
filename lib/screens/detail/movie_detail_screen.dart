@@ -124,6 +124,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     super.initState();
     initDetailActions();
     _ahead = IndexAhead(_primary, () => _gone ? null : widget.contentItem.url);
+    _primary.addListener(_refreshAlma);
     _loadHistory();
     _loadDownload();
     _historySub = EventBus()
@@ -134,6 +135,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // La hora de la frase se refresca al volver a esta pantalla.
+    ModalRoute.of(context);
     if (_started) return;
     _started = true;
     unawaited(_loadDetails(Localizations.localeOf(context)));
@@ -152,10 +155,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     super.dispose();
   }
 
+  /// La hora de fin se calcula al pintar y no hay temporizador: se refresca
+  /// cuando el botón principal recupera el foco (también al volver de otra
+  /// pantalla).
+  void _refreshAlma() {
+    if (mounted && _primary.hasFocus && detailAlmaOn) setState(() {});
+  }
+
   Future<void> _loadHistory() async {
+    // Antes que el historial: el hueco de la frase no espera a nadie.
+    final was = detailAlmaOn;
+    await readDetailAlma();
+    if (mounted && was != detailAlmaOn) setState(() {});
     try {
       final h = await DetailServices.instance.history(_historyKey);
-      await readDetailAlma();
       if (mounted) setState(() => _history = h);
     } catch (_) {
       /* sin historial: se ofrece reproducir */
@@ -565,14 +578,15 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
 
   /// La frase de «Detalles con alma» de esta ficha: una o ninguna. Se calcula
   /// al pintar, con el historial que ya está cargado.
-  String? get _alma {
-    if (!detailAlmaOn || _gone) return null;
+  List<String> get _alma {
+    if (!detailAlmaOn || _gone) return const [];
     final w = _watch;
     final h = _history;
     final total = w.total > Duration.zero ? w.total : _movie.duration;
-    return Alma.of(context).fichaPelicula(
+    return detailAlma(context).fichaPelicula(
       watched: w.isWatched,
       resume: w.canResume,
+      // Vista y no a medias: el botón la empieza de cero.
       left: w.canResume ? w.remaining : total,
       lastWatched: w.lastWatched,
       watchedAt: h?.watchedAt,
@@ -749,6 +763,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
               width: _actionsWidth,
               child: DetailAlmaLine(
                 _alma,
+                lines: 1,
                 padding: const EdgeInsets.only(top: 6),
               ),
             ),

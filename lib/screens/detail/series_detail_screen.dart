@@ -141,6 +141,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // La hora de la frase se refresca al volver a esta pantalla.
+    ModalRoute.of(context);
     if (_started) return;
     _started = true;
     unawaited(load());
@@ -176,6 +178,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   // --- Carga --------------------------------------------------------------
 
   Future<void> load() async {
+    // Antes que nada: el hueco de la frase se reserva desde el principio.
+    await readDetailAlma();
+    if (!mounted) return;
     final retry = loads > 0;
     setState(() {
       loads++;
@@ -251,7 +256,6 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   }
 
   Future<Map<String, WatchHistory>> _readRows(SeriesDetail d) async {
-    await readDetailAlma();
     try {
       final keys = {for (final e in d.episodes) e.historyKey};
       return {
@@ -358,6 +362,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       tmdb = null;
       enriching = true;
       _tmdbSeasons.clear();
+      _tmdbVersion++;
     });
     await _loadTmdb(detail);
     if (!mounted) return;
@@ -382,7 +387,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       Localizations.localeOf(context),
     );
     if (!mounted || list.isEmpty) return;
-    setState(() => _tmdbSeasons[number] = {for (final e in list) e.number: e});
+    setState(() {
+      _tmdbSeasons[number] = {for (final e in list) e.number: e};
+      _tmdbVersion++;
+    });
   }
 
   // --- Lectura ------------------------------------------------------------
@@ -493,12 +501,19 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     };
   }
 
-  /// La frase de «Detalles con alma» de esta ficha: una o ninguna. Se calcula
-  /// al pintar, con las filas y los episodios que ya están cargados.
-  String? get alma {
+  /// Lo que se sabe de la serie para «Detalles con alma». Recorre todos los
+  /// episodios, así que se guarda mientras no cambien el historial, los
+  /// episodios ni lo cargado de TMDb (una telenovela tiene 900 capítulos).
+  AlmaSerie? _almaFacts;
+  (Object?, Object?, Object?, int)? _almaKey;
+  int _tmdbVersion = 0;
+
+  AlmaSerie? _facts() {
     final d = detail;
     final u = upNext;
-    if (!detailAlmaOn || d == null || u == null) return null;
+    if (d == null || u == null) return null;
+    final key = (d, states, u, _tmdbVersion);
+    if (_almaKey == key) return _almaFacts;
     AlmaEp ep(EpisodeView e) {
       final s = stateOf(e);
       final whole =
@@ -508,19 +523,34 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         number: e.number,
         watched: s.isWatched,
         left: s.canResume ? s.remaining : whole,
+        byHand:
+            s.isWatched &&
+            AlmaHechos.markedByHand(
+              _rows[e.historyKey]?.watchDuration,
+              _rows[e.historyKey]?.totalDuration,
+            ),
       );
     }
 
     final resume = u.kind == UpNextKind.resume;
-    final known = _tmdbSeasons[u.episode.season]?.keys.toSet();
-    return Alma.of(context).fichaSerie(
+    _almaKey = key;
+    return _almaFacts = AlmaHechos.serie(
       eps: [for (final e in d.episodes) ep(e)],
       next: ep(u.episode),
       resume: resume,
       lastWatched: resume ? stateOf(u.episode).lastWatched : null,
-      known: known,
+      knownOf: (season) {
+        final known = _tmdbSeasons[season];
+        return known == null || known.isEmpty ? null : known.keys.toSet();
+      },
     );
   }
+
+  /// Las frases de «Detalles con alma» de esta ficha, de la más completa a la
+  /// más corta; vacía si no hay nada que decir. La hora se calcula al pintar.
+  List<String> get alma => detailAlmaOn
+      ? detailAlma(context).fichaSerie(_facts())
+      : const [];
 
   /// Avance del episodio a medias, bajo el botón principal.
   Widget? progress({double width = 120}) {

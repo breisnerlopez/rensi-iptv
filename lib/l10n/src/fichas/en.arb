@@ -319,6 +319,9 @@
       "day": {
         "type": "String"
       },
+      "h": {
+        "type": "String"
+      },
       "time": {
         "type": "String"
       }
@@ -330,8 +333,56 @@
       "day": {
         "type": "String"
       },
+      "h": {
+        "type": "String"
+      },
       "time": {
         "type": "String"
+      }
+    }
+  },
+  "fic_alma_left_ends": "{day, select, tomorrow{{left} · ends tomorrow at {time}} other{{left} · ends at {time}}}",
+  "@fic_alma_left_ends": {
+    "placeholders": {
+      "left": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      },
+      "h": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_alma_seen_ends": "{day, select, tomorrow{{seen} · if you start now, it ends tomorrow at {time}} other{{seen} · if you start now, it ends at {time}}}",
+  "@fic_alma_seen_ends": {
+    "placeholders": {
+      "seen": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      },
+      "h": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_alma_marked": "{unit, select, today{Marked as watched today} yesterday{Marked as watched yesterday} days{{n, plural, other{Marked as watched {n} days ago}}} weeks{{n, plural, =1{Marked as watched a week ago} other{Marked as watched {n} weeks ago}}} months{{n, plural, =1{Marked as watched a month ago} other{Marked as watched {n} months ago}}} years{{n, plural, =1{Marked as watched a year ago} other{Marked as watched {n} years ago}}} other{Marked as watched today}}",
+  "@fic_alma_marked": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
       }
     }
   },
