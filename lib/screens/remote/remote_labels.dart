@@ -22,6 +22,7 @@ extension RemoteLabels on AppLocalizations {
         RensiAction.goSettings => map_act_go_settings,
         RensiAction.goSearch => map_act_go_search,
         RensiAction.voiceSearch => map_act_voice_search,
+        RensiAction.goAssistant => asi_title,
         RensiAction.resumeLast => map_act_resume_last,
         RensiAction.lastLiveChannel => map_act_last_live,
         RensiAction.contextMenu => map_act_context_menu,

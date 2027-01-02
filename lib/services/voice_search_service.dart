@@ -109,12 +109,17 @@ class VoiceSearchService {
   /// Abre el dictado del sistema. Una segunda llamada mientras hay uno abierto
   /// devuelve el mismo resultado: el lado nativo solo admite uno y respondería
   /// «nada» a la segunda pulsación de OK.
-  Future<VoiceResult> dictate({String? localeTag, String? prompt}) =>
-      _session ??= _dictate(localeTag, prompt).whenComplete(() {
+  ///
+  /// Con [raw] la frase llega entera, sin quitarle «busca…» o «pon…»: para
+  /// quien las entiende como órdenes (el asistente).
+  Future<VoiceResult> dictate(
+          {String? localeTag, String? prompt, bool raw = false}) =>
+      _session ??= _dictate(localeTag, prompt, raw).whenComplete(() {
         _session = null;
       });
 
-  Future<VoiceResult> _dictate(String? localeTag, String? prompt) async {
+  Future<VoiceResult> _dictate(
+      String? localeTag, String? prompt, bool raw) async {
     try {
       final res = await _channel.invokeMethod<String>('startVoiceSearch', {
         'locale': localeTag,
@@ -133,7 +138,7 @@ class VoiceSearchService {
           return null;
         },
       );
-      final text = cleanDictation(res ?? '');
+      final text = raw ? tidyDictation(res ?? '') : cleanDictation(res ?? '');
       if (text.isNotEmpty) return VoiceResult(VoiceOutcome.recognized, text);
       return const VoiceResult(VoiceOutcome.cancelled);
     } on PlatformException catch (e) {
@@ -172,6 +177,7 @@ class VoiceSearchService {
   static const Duration listenLimit = Duration(seconds: 30);
 
   int _lastListen = 0;
+  bool _raw = false;
   Completer<VoiceResult>? _listen;
   Timer? _watch, _whole;
 
@@ -196,8 +202,9 @@ class VoiceSearchService {
   /// Escucha hasta que se calla quien habla, se llama a [stopListening] o falla.
   /// Termina siempre: cada espera tiene su límite. Otra llamada anula la
   /// anterior.
-  Future<VoiceResult> listen({String? localeTag}) {
+  Future<VoiceResult> listen({String? localeTag, bool raw = false}) {
     stopListening();
+    _raw = raw;
     final done = _listen = Completer<VoiceResult>();
     final id = ++_lastListen;
     _listening.value = const VoiceListening();
@@ -262,8 +269,8 @@ class VoiceSearchService {
   void _finish(VoiceOutcome otherwise, [String text = '']) {
     final done = _listen;
     if (done == null) return;
-    final heard = cleanDictation(
-        text.isNotEmpty ? text : _listening.value?.text ?? '');
+    final said = text.isNotEmpty ? text : _listening.value?.text ?? '';
+    final heard = _raw ? tidyDictation(said) : cleanDictation(said);
     _listen = null;
     _watch?.cancel();
     _whole?.cancel();
@@ -284,6 +291,13 @@ class VoiceSearchService {
   /// Con el micrófono se habla como al Asistente («busca Dune») y el reconocedor
   /// a veces cierra con punto. Se queda el título. Solo órdenes que no abren
   /// títulos: «Search Party» o «Play» no se tocan.
+  /// Solo espacios de sobra y el punto final que pone el reconocedor.
+  static String tidyDictation(String raw) => raw
+      .trim()
+      .replaceFirst(RegExp(r'[.,;]+$'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
   static String cleanDictation(String raw) => raw
       .trim()
       .replaceFirst(_command, '')

@@ -126,6 +126,34 @@ archivos siguen en tu Drive hasta que los borres.
 Si la búsqueda de subtítulos en línea está disponible y la usas, OpenSubtitles.com recibe
 el título o el identificador, la temporada, el episodio y los idiomas de subtítulos.
 
+### El asistente (opcional)
+
+Está apagado hasta que pones tu propia clave de DeepSeek o de ChatGPT (OpenAI) en
+Ajustes → Cuentas → Asistente. Cuando le pides algo, Rensi envía al servicio que elegiste
+solo lo que hace falta para contestar esa petición, de esta lista:
+
+- tu petición, tal como la dices o la escribes;
+- de tu catálogo: títulos, géneros, años, notas, idioma y duración, y la ficha de un
+  título cuando se consulta (sinopsis, reparto, director y fecha de estreno);
+- nombres de categorías de tu lista, hasta 60. Los pone tu proveedor;
+- lo que has visto y por dónde vas, el último episodio visto de una serie, lo guardado en
+  Mi lista y los títulos de tu lista de deseos;
+- el nombre y el valor de tus ajustes, salvo los del control parental, que no se envían;
+- cuántas listas tienes y de qué tipo, nunca su nombre;
+- el idioma de la app, si es una TV o un teléfono, y la fecha.
+
+Lo que has ocultado o protegido con PIN (categorías, canales y sus títulos) no se envía
+nunca, tampoco después de dar el PIN: el PIN deja verlo en la pantalla, no mandarlo
+fuera. No se envían la dirección de tu lista, tu usuario, tu contraseña, el nombre de la
+lista, las direcciones de los vídeos ni tu PIN. Tus últimas peticiones (hasta 6) se
+guardan solo en el aparato para repetirlas, no van en la copia de seguridad y se borran
+con «Borrar conversación»; las respuestas no se guardan. Al poner la clave con el
+teléfono, va a la TV por la red de tu casa sin cifrar dentro de esa red. El contador de peticiones del día se queda
+en el aparato. La clave se guarda solo en ese aparato, no va en las copias de seguridad
+ni en el diagnóstico, y puedes quitarla cuando quieras. El servicio cobra su uso aparte y trata
+lo recibido según su propia política:
+[DeepSeek](https://www.deepseek.com/privacy) u [OpenAI](https://openai.com/policies/privacy-policy).
+
 ### La red de tu casa
 
 - **Enviar a la TV**: el teléfono encuentra y maneja tu TV directamente por la red local,

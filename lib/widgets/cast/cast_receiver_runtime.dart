@@ -969,10 +969,16 @@ class CastReceiverRuntime extends ChangeNotifier {
         final pid = wireString(m['pid']);
         if (pid.isNotEmpty) unawaited(TvStandaloneCredsService.delete(pid));
       case MsgType.remoteKey:
-        // La pregunta de la configuración se contesta delante de la TV.
-        if (_askingConfig) return;
-        CastRemoteInput.handle(wireString(m['k']),
-            text: m['text'] is String ? m['text'] as String : null);
+        // Una pregunta solo-TV (la configuración, las del asistente) se
+        // contesta delante de la TV: la tecla no se aplica y al móvil se le
+        // dice, en vez de callar.
+        final applied = !_askingConfig &&
+            CastRemoteInput.handle(wireString(m['k']),
+                text: m['text'] is String ? m['text'] as String : null);
+        final from = m[kCastFrom];
+        if (!applied && from is CastPeer && CastRemoteInput.owesBusyNotice()) {
+          _service?.sendMessageTo(from.socket, MsgType.remoteBusy, const {});
+        }
     }
   }
 

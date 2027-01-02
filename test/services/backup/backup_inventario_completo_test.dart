@@ -131,6 +131,10 @@ const _clavesQueNoViajan = <String, String>{
   'qa_seed_file_done': 'app de pruebas',
   'qa_base_trakt': 'app de pruebas',
   'grupos_por_subir': 'hay un cambio de ESTE aparato esperando a subir al grupo',
+  'qa_base_asistente': 'app de pruebas',
+  // El asistente: lo dicho y lo gastado hoy son de este aparato.
+  'assistant_recent': 'frases dichas en voz alta en esta casa',
+  'assistant_day': 'contador de peticiones del día de este aparato',
 };
 
 /// Secretos que se quedan en el aparato.
@@ -144,6 +148,7 @@ const _secretosQueNoViajan = <String, String>{
   'groups.membership': 'la clave del grupo: con ella se entra en el sitio de '
       'otro aparato',
   'groups.identity': 'la identidad anónima de esta instalación en el servicio',
+  'assistant.api_key.': 'clave de pago del usuario: se escribe en cada aparato',
 };
 
 /// Tablas que no viajan (o solo para las listas cargadas de un archivo).
@@ -231,6 +236,10 @@ class _Fila {
 }
 
 const _filasSinClave = <String, _Fila>{
+  // La clave de API se queda en el aparato (_secretosQueNoViajan).
+  'assistant': _Fila(
+    k: ['assistant_provider', 'assistant_model_', 'assistant_daily_cap'],
+  ),
   'sources_manage': _Fila(t: ['playlists']),
   'sources_summary': _Fila(t: ['playlists']),
   'source_access': _Fila(t: ['playlists']),
@@ -315,6 +324,7 @@ const _filasSinClave = <String, _Fila>{
 /// Claves con formato propio: el valor genérico no pasa su validador.
 final _muestras = <String, Object>{
   // Valores que la app ofrece de verdad: los valida el aparato que los recibe.
+  'assistant_provider': 'openai',
   'video_decoder_mode': 'hw_direct',
   'video_surface': 'textura',
   'remote_bindings_v1': jsonEncode({

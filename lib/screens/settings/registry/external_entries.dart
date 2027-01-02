@@ -20,6 +20,9 @@ import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
+import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_settings_card.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/drive_settings_card.dart';
 import 'package:rensi_iptv/screens/settings/group_settings_card.dart';
@@ -105,6 +108,31 @@ final externalEntries = <SettingsEntry>[
     order: 20,
     title: (_) => 'Google Drive',
     builder: (_, __) => const DriveSettingsCard(),
+  ),
+  // El asistente entra apagado: esta fila lo enciende, y solo entonces se
+  // ven su tarjeta (servicio y clave), su entrada en el menú y su botón.
+  prefEntry(
+    assistantOn.name,
+    SettingDescriptor.toggle(
+      section: SettingSection.accounts,
+      title: (loc) => loc.asi_switch_title,
+      subtitle: (loc) => loc.asi_switch_help,
+      order: 29,
+    ),
+    onChanged: (_, store, value) async {
+      if (!await store.write(assistantOn.name, value)) return;
+      await AssistantSettings.instance.setOn(value == true);
+      store.refresh(); // la tarjeta de debajo aparece o se va
+    },
+  ),
+  CardEntry(
+    id: 'assistant',
+    category: SettingsCategory.accounts,
+    order: 30,
+    title: (loc) => loc.asi_title,
+    help: (loc) => loc.asi_settings_hint,
+    visibleWhen: (_) => AssistantSettings.instance.on.value,
+    builder: (_, __) => const AssistantSettingsCard(),
   ),
   CardEntry(
     id: 'grupos',

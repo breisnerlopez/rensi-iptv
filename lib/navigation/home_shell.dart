@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -150,6 +152,7 @@ class HomeShellState extends State<HomeShell>
     HardwareKeyboard.instance.addHandler(_onAnyKey);
     // Perder el foco no siempre trae otro fotograma en el que mirarlo.
     FocusManager.instance.addListener(_watchFocus);
+    AssistantSettings.instance.on.addListener(_assistantChanged);
     ResumePoint.rememberSection(widget.playlist.id, _current);
     // La primera sección toma el foco con su `autofocus`; se vigila igual.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -206,6 +209,13 @@ class HomeShellState extends State<HomeShell>
     if (!widget.sections.contains(_current)) _current = AppSection.home;
   }
 
+  /// La entrada del menú (y el botón del teléfono) siguen al interruptor de
+  /// Ajustes › Cuentas › «Usar el asistente»: aparecen al encenderlo, aún sin
+  /// clave (dentro es donde se pone), y se van al apagarlo.
+  void _assistantChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     AppNavigation.detach(this);
@@ -213,6 +223,7 @@ class HomeShellState extends State<HomeShell>
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onAnyKey);
     FocusManager.instance.removeListener(_watchFocus);
+    AssistantSettings.instance.on.removeListener(_assistantChanged);
     _exitTimer?.cancel();
     _settleTimer?.cancel();
     for (final n in _railNodes.values) {
@@ -719,6 +730,15 @@ class HomeShellState extends State<HomeShell>
                     icon: RensiIcons.search,
                     onSelect: widget.onSearch,
                   ),
+                  // Solo con el asistente encendido en Ajustes. Sin clave
+                  // también: dentro es donde se pone.
+                  if (AssistantSettings.instance.on.value)
+                    RailEntry(
+                      id: 'assistant',
+                      label: context.loc.asi_title,
+                      icon: RensiIcons.assistant,
+                      onSelect: () => openAssistant(context),
+                    ),
                   for (final s in widget.sections)
                     if (s != AppSection.settings) _sectionEntry(context, s),
                   if (!_remote && CastEntry.available)
@@ -816,6 +836,9 @@ class HomeShellState extends State<HomeShell>
                   onSource: _openSources,
                   onDownloads: widget.onDownloads,
                   onSearch: widget.onSearch,
+                  onAssistant: AssistantSettings.instance.on.value
+                      ? () => openAssistant(context)
+                      : null,
                   onSettings: _openSettingsRoute,
                 ),
               Expanded(

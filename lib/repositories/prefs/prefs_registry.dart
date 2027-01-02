@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../user_preferences.dart';
 import 'ajustes_prefs.dart';
 import 'alma_prefs.dart';
+import 'asistente_prefs.dart';
 import 'bufer_prefs.dart';
 import 'busqueda_prefs.dart';
 import 'casting_prefs.dart';
@@ -53,6 +54,7 @@ abstract final class PrefsRegistry {
     corePrefs,
     ajustesPrefs,
     almaPrefs,
+    asistentePrefs,
     buferPrefs,
     busquedaPrefs,
     castingPrefs,

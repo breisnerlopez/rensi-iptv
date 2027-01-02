@@ -70,6 +70,7 @@ class _CastForegroundBridgeState extends State<CastForegroundBridge> {
           m.by.isEmpty ? loc.cst_other_phone : m.by, m.device),
       CastMessageKind.configAccepted => loc.cst_config_ok,
       CastMessageKind.configRejected => loc.cst_config_rejected,
+      CastMessageKind.answerOnTv => loc.cst_answer_on_tv,
       CastMessageKind.needsWifi => loc.cast_need_wifi,
       CastMessageKind.notSent => loc.cast_send_failed,
       CastMessageKind.refusedParental => loc.pta_refused_parental,

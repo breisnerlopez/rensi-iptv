@@ -15,6 +15,7 @@ class PhoneTopBar extends StatelessWidget {
     required this.onDownloads,
     required this.onSearch,
     required this.onSettings,
+    this.onAssistant,
   });
 
   final Playlist playlist;
@@ -22,6 +23,10 @@ class PhoneTopBar extends StatelessWidget {
   final VoidCallback onDownloads;
   final VoidCallback onSearch;
   final VoidCallback onSettings;
+
+  /// Null con el asistente apagado en Ajustes (así sale de fábrica): el
+  /// botón no existe. Encendido está aunque falte la clave: dentro se pone.
+  final VoidCallback? onAssistant;
 
   @override
   Widget build(BuildContext context) => RensiTextScale(
@@ -88,6 +93,8 @@ class PhoneTopBar extends StatelessWidget {
                     loc.cast_to_tv,
                     () => CastEntry.openRemote?.call(context)),
               action(RensiIcons.download, loc.downloads_title, onDownloads),
+              if (onAssistant != null)
+                action(RensiIcons.assistant, loc.asi_title, onAssistant!),
               action(RensiIcons.search, loc.search, onSearch),
               action(RensiIcons.settings, loc.nav_settings, onSettings),
             ],

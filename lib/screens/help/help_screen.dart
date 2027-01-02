@@ -5,9 +5,20 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_screen.dart';
 import 'package:rensi_iptv/screens/help/remote_buttons.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/screens/help/remote_hints.dart';
 
-enum HelpTopic { remote, player, lists, video, backup, updates, privacy, more }
+enum HelpTopic {
+  remote,
+  player,
+  lists,
+  video,
+  backup,
+  updates,
+  assistant,
+  privacy,
+  more,
+}
 
 /// Ajustes → Ayuda. También es la ayuda contextual: cualquier pantalla puede
 /// abrirla en su tema con `HelpScreen.route(HelpTopic.video)`.
@@ -34,7 +45,11 @@ class HelpScreen extends StatelessWidget {
     );
     return RensiSectionsScreen(
       title: loc.dia_help_title,
-      initial: topic?.name,
+      // El tema del asistente no existe con él apagado: se abre por el primero.
+      initial: topic == HelpTopic.assistant &&
+              !AssistantSettings.instance.on.value
+          ? null
+          : topic?.name,
       sections: [
         RensiSection(
           id: HelpTopic.remote.name,
@@ -100,6 +115,18 @@ class HelpScreen extends StatelessWidget {
             (null, loc.dia_help_updates_a2),
           ]),
         ),
+        // Con el asistente apagado en Ajustes, su ayuda tampoco se ofrece.
+        if (AssistantSettings.instance.on.value)
+          RensiSection(
+            id: HelpTopic.assistant.name,
+            icon: RensiIcons.assistant,
+            title: loc.asi_title,
+            builder: (_) => texts([
+              (loc.asi_help_q1, loc.asi_help_a1),
+              (loc.asi_help_q2, loc.asi_help_a2),
+              (loc.asi_help_q3, loc.asi_help_a3),
+            ]),
+          ),
         RensiSection(
           id: HelpTopic.privacy.name,
           icon: RensiIcons.lock,

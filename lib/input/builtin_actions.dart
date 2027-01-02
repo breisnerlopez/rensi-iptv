@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
@@ -59,6 +60,17 @@ final Map<RensiAction, BuiltinAction> builtinActions = {
   RensiAction.goSearch: BuiltinAction(_playlist, _openSearch),
   RensiAction.voiceSearch:
       BuiltinAction(_playlist, (i) => _openSearch(i, voice: true)),
+  // Con el asistente apagado en Ajustes no abre nada (lo frenan las propias
+  // puertas). Encendido y sin clave sí: ahí es donde se pone.
+  RensiAction.goAssistant: BuiltinAction(_playlist, (i) {
+    final context = appNavigatorKey.currentContext;
+    // Con algo reproduciéndose, en un panel al lado: no corta el vídeo.
+    if (i.context.isPlayer && context != null) {
+      openAssistantPanel(context);
+    } else {
+      openAssistantFromAnywhere();
+    }
+  }),
   RensiAction.resumeLast: BuiltinAction(_playlist, (i) => _playFromHistory(i)),
   RensiAction.lastLiveChannel: BuiltinAction(
       _playlist, (i) => _playFromHistory(i, only: ContentType.liveStream)),

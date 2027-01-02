@@ -197,6 +197,19 @@ class SecretPref {
   final bool isAccount;
   final bool family;
 
+  /// El secreto concreto de una familia.
+  SecretPref of(String suffix) {
+    assert(family, '$name no es una familia de secretos');
+    return SecretPref(
+      '$name$suffix',
+      scope: scope,
+      reason: reason,
+      normalize: normalize,
+      excludedFrom: excludedFrom,
+      isAccount: isAccount,
+    );
+  }
+
   bool matches(String key) => family ? key.startsWith(name) : key == name;
 
   String? coerce(Object? raw) {

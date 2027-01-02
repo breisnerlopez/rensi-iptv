@@ -21,6 +21,25 @@ abstract final class TvOnlyPrompts {
 
   static void leave(Object handle) => _open.remove(handle);
 
+  static int _originating = 0;
+
+  /// Hay en marcha algo cuyas preguntas son solo-TV (una orden del
+  /// asistente): el PIN o la confirmación destructiva que la app abra
+  /// mientras tanto tampoco los contesta nadie de fuera. Las mismas
+  /// preguntas abiertas por la persona con su mando siguen aceptando el
+  /// mando del móvil.
+  static bool get originating => _originating > 0;
+
+  /// Ejecuta [body] marcando como solo-TV las preguntas que abra.
+  static Future<T> originate<T>(Future<T> Function() body) async {
+    _originating++;
+    try {
+      return await body();
+    } finally {
+      _originating--;
+    }
+  }
+
   /// Hay una pregunta abierta ahora.
   static bool get active {
     if (_open.isNotEmpty) return true;
@@ -39,5 +58,6 @@ abstract final class TvOnlyPrompts {
   static void reset() {
     _open.clear();
     checks.clear();
+    _originating = 0;
   }
 }

@@ -69,6 +69,7 @@ abstract final class RensiIcons {
   static const IconData viewGrid = Icons.grid_view_rounded;
   static const IconData viewDetail = Icons.view_agenda_outlined;
   static const IconData mic = Icons.mic_none_rounded;
+  static const IconData assistant = Icons.auto_awesome_outlined;
   static const IconData keyboard = Icons.keyboard_outlined;
   static const IconData backspace = Icons.backspace_outlined;
   static const IconData more = Icons.more_horiz_rounded;

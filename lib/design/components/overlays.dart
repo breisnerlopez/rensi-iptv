@@ -210,6 +210,19 @@ class RensiDialogAction<T> {
   final bool autofocus;
 }
 
+/// Confirmaciones con una acción destructiva («Borrar», «Restaurar»…) que
+/// solo se contestan delante de la TV: las que se abren mientras [tvOnly]
+/// dice que sí (una orden del asistente). La app lo apunta en sus preguntas
+/// solo-TV (lib/widgets/tv_only_checks.dart). Las demás aceptan el mando del
+/// móvil, como siempre.
+abstract final class RensiDestructivePrompts {
+  static int _open = 0;
+  static bool get open => _open > 0;
+
+  /// Lo pone la app: true mientras lo que se abra deba ser solo-TV.
+  static bool Function()? tvOnly;
+}
+
 /// Diálogo modal. ATRÁS lo cierra y devuelve null. El foco empieza en la acción
 /// marcada con `autofocus`; si hay una destructiva, en la primera que NO lo es;
 /// si no, en la primera.
@@ -228,7 +241,13 @@ Future<T?> showRensiDialog<T>(
     first = actions.indexWhere((a) => a.style != RensiButtonStyle.destructive);
   }
   if (first < 0) first = 0;
-  return _open<T>(
+  final counted =
+      actions.any((a) => a.style == RensiButtonStyle.destructive) &&
+          (RensiDestructivePrompts.tvOnly?.call() ?? false);
+  final Future<T?> shown;
+  if (counted) RensiDestructivePrompts._open++;
+  try {
+    shown = _open<T>(
     context,
     overVideo: overVideo,
     barrier: RensiColors.of(context).scrimDialog,
@@ -319,7 +338,15 @@ Future<T?> showRensiDialog<T>(
         ),
       );
     },
-  );
+    );
+  } catch (_) {
+    // No llegó a abrirse: no queda contada.
+    if (counted) RensiDestructivePrompts._open--;
+    rethrow;
+  }
+  return shown.whenComplete(() {
+    if (counted) RensiDestructivePrompts._open--;
+  });
 }
 
 /// ARRIBA y ABAJO desplazan el mensaje mientras quede algo oculto; después, la

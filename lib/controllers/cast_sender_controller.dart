@@ -180,6 +180,10 @@ enum CastMessageKind {
   configAccepted,
   configRejected,
 
+  /// El mando del móvil no hace nada ahora: la TV pregunta algo que solo se
+  /// contesta con su mando.
+  answerOnTv,
+
   /// No hay red local con la que servirle el vídeo a la TV.
   needsWifi,
   notSent,
@@ -2349,6 +2353,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     s.onConfigResult.listen((m) => _say(wireBool(m['ok'])
         ? CastMessageKind.configAccepted
         : CastMessageKind.configRejected));
+    s.onRemoteBusy.listen((_) => _say(CastMessageKind.answerOnTv));
     return s;
   }
 

@@ -275,10 +275,18 @@ class KeyBindings {
 
   /// Acciones que se pueden poner en esta pulsación, sin mirar las reglas que
   /// dependen del resto del mapa.
-  static List<RensiAction> actionsFor(RemoteContext context) => [
-        for (final a in RensiAction.values)
-          if (a.assignable && a.validIn(context)) a,
-      ];
+  static List<RensiAction> actionsFor(RemoteContext context) {
+    final hidden = unavailable?.call() ?? const <RensiAction>{};
+    return [
+      for (final a in RensiAction.values)
+        if (a.assignable && a.validIn(context) && !hidden.contains(a)) a,
+    ];
+  }
+
+  /// Acciones que ahora no se ofrecen para asignar porque lo que abren está
+  /// apagado en Ajustes (el asistente). Lo pone la app al arrancar. Una tecla
+  /// que ya la tuviera la conserva: vuelve a servir al encenderlo.
+  static Set<RensiAction> Function()? unavailable;
 
   // --- Cambios --------------------------------------------------------------
 

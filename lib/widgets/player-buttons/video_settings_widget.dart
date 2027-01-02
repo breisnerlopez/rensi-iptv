@@ -1,3 +1,7 @@
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
+import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'dart:async';
@@ -411,6 +415,10 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                         ContentType.liveStream),
                 const SizedBox(height: 16),
                 _buildSpeedSection(context),
+                if (AssistantSettings.instance.on.value) ...[
+                  const SizedBox(height: 16),
+                  _buildAssistantRow(context),
+                ],
               ],
             ),
           ),
@@ -604,6 +612,26 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
 
   /// "Open in external player" row: launches the current stream in VLC/MX via an
   /// ACTION_VIEW intent. Android-only (gated by the caller).
+  /// Abre el asistente en un panel al lado, sin cortar el vídeo.
+  Widget _buildAssistantRow(BuildContext context) => RensiDarkScope(
+        child: RensiListRow(
+          key: const ValueKey('f:reproductor:asistente'),
+          title: context.loc.asi_title,
+          icon: RensiIcons.assistant,
+          chevron: true,
+          onPressed: () {
+            // El panel se cierra y su contexto muere: se abre sobre el
+            // navegador, que sigue ahí.
+            final navigator = appNavigatorKey.currentContext ??
+                Navigator.maybeOf(context, rootNavigator: true)?.context;
+            VideoSettingsWidget.hideOverlay();
+            if (navigator != null && navigator.mounted) {
+              openAssistantPanel(navigator);
+            }
+          },
+        ),
+      );
+
   /// «Enviar a otro aparato…»: lo abre allí por donde va y aquí lo cierra.
   Widget _buildHandoffRow(BuildContext context) {
     return InkWell(

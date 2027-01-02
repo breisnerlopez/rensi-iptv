@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:rensi_iptv/playback/live_relay/hls_switch.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
@@ -7,7 +8,10 @@ import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
+import 'package:rensi_iptv/input/key_bindings.dart';
 import 'package:rensi_iptv/input/remote_key_interceptor.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_runtime.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +37,7 @@ import 'services/tv_home_service.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
+import 'package:rensi_iptv/widgets/tv_only_checks.dart';
 import 'widgets/cast/cast_flow.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
@@ -79,8 +84,18 @@ Future<void> main() async {
   // Control parental dentro del reproductor y su «Ir a…».
   await PlayerAppLinks.install();
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
+  // El PIN y las confirmaciones que solo se contestan delante de la TV.
+  installTvOnlyChecks();
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
+  // El asistente propio: apagado de fábrica. Solo con su interruptor
+  // encendido mira si hay clave (almacén seguro) antes de pintar el menú.
+  unawaited(AssistantSettings.instance.start());
+  // Probar una clave o preguntar por los modelos también cuenta para el tope.
+  AssistantSettings.instance.onServiceCall =
+      () => unawaited(AssistantRuntime.instance.countCall());
+  // Apagado, su acción tampoco se ofrece al asignar teclas del mando.
+  KeyBindings.unavailable = assistantUnavailableActions;
   // Botón «Enviar a la TV» de la barra superior y del raíl de tableta.
   if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/dispose_with_dialog.dart';
@@ -26,12 +27,21 @@ Future<bool> showParentalPinDialog(BuildContext context,
   if (svc.isUnlocked && !always) return true;
   if (!await svc.hasPin()) return true; // can't gate without a PIN set
   if (!context.mounted) return false;
-  final ok = await showDialog<bool>(
-    context: context,
-    // Se abre sobre el Inicio y las listas, que se rehacen: el foco es suyo.
-    builder: (_) => const RensiModalFocus(child: _ParentalPinDialog()),
-  );
-  return ok ?? false;
+  // Pedido por una orden del asistente, solo se teclea delante de la TV. El
+  // PIN que pide la app por su cuenta acepta el mando del móvil, como siempre.
+  final prompt = TvOnlyPrompts.originating
+      ? TvOnlyPrompts.enter('PIN parental (asistente)')
+      : null;
+  try {
+    final ok = await showDialog<bool>(
+      context: context,
+      // Se abre sobre el Inicio y las listas, que se rehacen: el foco es suyo.
+      builder: (_) => const RensiModalFocus(child: _ParentalPinDialog()),
+    );
+    return ok ?? false;
+  } finally {
+    if (prompt != null) TvOnlyPrompts.leave(prompt);
+  }
 }
 
 /// Asks for the CURRENT PIN even within the grace period: changing or removing
