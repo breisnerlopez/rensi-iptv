@@ -158,7 +158,9 @@ class Cadencia {
   ///   «apartar» no sirve de alfombra.
   void regular() {
     expect(atras, 0, reason: 'la marca de la imagen retrocede: $this');
-    expect(huecos, lessThanOrEqualTo(2 * (segundos / 20).ceil()),
+    // (Redondeo, no techo: una ventana «de 20 s» dura unas décimas más.)
+    final tramos = (segundos / 20).round();
+    expect(huecos, lessThanOrEqualTo(2 * (tramos < 1 ? 1 : tramos)),
         reason: 'cadencia irregular con el remedio puesto: $this');
     expect(huecosApartados, lessThanOrEqualTo(3 * anclas),
         reason: 'demasiados huecos junto a un re-anclaje: $this');
