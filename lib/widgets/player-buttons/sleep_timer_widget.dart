@@ -87,12 +87,17 @@ class SleepTimerWidget extends StatelessWidget {
                   children: [
                     const Icon(Icons.bedtime, color: Colors.white70),
                     const SizedBox(width: 12),
-                    Text(
-                      sheetContext.loc.sleep_timer,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: AppThemes.bodySize,
-                        fontWeight: FontWeight.w600,
+                    // Flexible: con letra grande el título no se sale.
+                    Flexible(
+                      child: Text(
+                        sheetContext.loc.sleep_timer,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: AppThemes.bodySize,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
