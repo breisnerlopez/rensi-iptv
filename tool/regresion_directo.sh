@@ -11,6 +11,10 @@
 # medido (también en build/regresion_directo/RESUMEN.md). Sale con error si
 # alguno falla. Ver docs/dev/REGRESION-DIRECTO.md.
 set -uo pipefail
+# Trabajo pesado: pide su plaza al semáforo de la máquina, si lo hay.
+if [ -z "${REGRESION_CON_PLAZA:-}" ] && command -v pesado >/dev/null; then
+  REGRESION_CON_PLAZA=1 exec pesado "$0" "$@"
+fi
 cd "$(dirname "$0")/.."
 if [ "${1:-}" = "--largo" ]; then
   shift

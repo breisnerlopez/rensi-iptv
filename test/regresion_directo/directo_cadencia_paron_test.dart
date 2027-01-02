@@ -14,7 +14,7 @@ void main() {
           'puesto, la cadencia sigue regular y la imagen no se queda parada',
       (t, r) async {
     final p = ProveedorSimulado(
-        programa: Programa.p1080a2997(marcasRepetidas: 4.6), rafaga: 10);
+        programa: Programa.p1080a2997(marcasRepetidas: 4.6), rafaga: 14);
     final d = CanalSimulado(t, p, tvConPlano: true, pistaTarda: 1.4);
     await d.empieza();
     await d.mira(30, listo: () => d.remedio().length >= 2);
@@ -40,12 +40,19 @@ void main() {
       }
       d.cumple(uno, porMinuto: 12);
       d.cumple(await d.mira(3), porMinuto: 12);
-      p.enmudece(6);
-      d.cumple(await d.mira(9), porMinuto: 12);
+      // El segundo, más largo: tras el primer corte el umbral de silencio
+      // sube (a 8 s, y hasta 12), y tiene que volver a cortar de verdad.
+      final medio = p.conexiones;
+      p.enmudece(largo ? 16 : 13);
+      final dos = await d.mira(16, listo: () => p.conexiones > medio);
+      d.cumple(dos, porMinuto: 12);
+      d.cumple(await d.mira(2), porMinuto: 12);
       r['conexiones_en_dos_parones'] = p.conexiones - antes;
-      expect(p.conexiones - antes, inInclusiveRange(vueltas == 1 ? 1 : 0, 2),
-          reason: 'una conexión por parón, como mucho');
-
+      if (vueltas == 1) {
+        expect(p.conexiones - antes, 2,
+            reason: 'dos parones, dos reconexiones (una cada vez)');
+      }
+      expect(p.conexiones - antes, lessThanOrEqualTo(2));
       if (p.conexiones == antes) {
         // Ni cortó ni empalmó: no hay nada que volver a anclar.
         final c = await d.cadencia(10);
@@ -64,7 +71,7 @@ void main() {
           .skip(anclas)
           .toList();
       expect(nuevas, isNotEmpty, reason: 'vuelve a anclar en el empalme');
-      expect(nuevas.length, lessThanOrEqualTo(2));
+      expect(nuevas.length, lessThanOrEqualTo(p.conexiones - antes));
       for (final l in nuevas) {
         expect(l, startsWith('cadencia reancla=empalme resultado=ok'),
             reason: 'y queda puesto');

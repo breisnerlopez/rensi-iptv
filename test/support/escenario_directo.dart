@@ -78,8 +78,37 @@ class Medida {
   double conAviso = 0;
   int avisos = 0;
 
-  /// Cuadros de vídeo que dice el motor haber pasado (-1: no lo dice).
-  int cuadros = -1;
+  /// Imágenes que se han VISTO pasar, una a una: pasos de la marca de la
+  /// imagen en pantalla (`time-pos`, que con vídeo es la de la imagen), leída
+  /// sin parar. Solo cuentan los pasos vistos enteros (lecturas seguidas a
+  /// menos de 12 ms). No es una cuenta que el motor deduzca de la posición.
+  int cuadros = 0;
+
+  /// Segundos de imagen que cubren esos pasos (lo que se alcanzó a mirar) y,
+  /// de ellos, los que la marca avanzó sin ser una imagen nueva (la lleva el
+  /// sonido: no hay vídeo).
+  double cubierto = 0;
+
+  /// Imágenes por segundo que tienen que pasar: las de la pista
+  /// (`container-fps`), o el doble si el motor desentrelaza (saca una imagen
+  /// por campo: medido, también con una pista progresiva). 0: no se sabe.
+  double fps = 0;
+
+  /// ¿Había pista de vídeo encendida al acabar?
+  bool conVideo = true;
+
+  /// Imágenes que el motor dice haber tirado (salida y decodificador).
+  int descartes = 0;
+
+  /// Parte de las imágenes de la pista que se han visto pasar en lo mirado:
+  /// 1 = todas. (-1: no se pudo medir.)
+  double get imagen =>
+      fps <= 0 || cubierto <= 0 ? -1 : cuadros / (cubierto * fps);
+
+  /// Veces que la imagen ha estado parada un segundo o más, y segundos que
+  /// suman.
+  int paradas = 0;
+  double paradaTotal = 0;
 
   /// El ritmo más bajo al que ha ido el motor (1 = a su velocidad).
   double ritmo = 1;
@@ -92,7 +121,11 @@ class Medida {
         'parada_sin_aviso_max_s': _d(paradaSinAviso),
         'avisos': avisos,
         'con_aviso_s': _d(conAviso),
+        'paradas': paradas,
+        'parada_total_s': _d(paradaTotal),
         'cuadros': cuadros,
+        'imagen': imagen < 0 ? -1 : (imagen * 100).round() / 100,
+        'descartes': descartes,
         'ritmo_min': ritmo,
       };
 }
@@ -104,11 +137,15 @@ class Cadencia {
   /// Pasos de imagen vistos enteros, y cuántos de ellos saltaron una.
   int vistos = 0, huecos = 0, lecturas = 0;
 
+  /// Pasos que no se juzgan por caer junto a un re-anclaje.
+  int apartados = 0;
+
   /// Parte de los pasos que son huecos: 0 = regular.
   double get irregular => vistos == 0 ? 1 : huecos / vistos;
 
   @override
-  String toString() => '$huecos huecos en $vistos pasos ($lecturas lecturas)';
+  String toString() => '$huecos huecos en $vistos pasos '
+      '($lecturas lecturas, $apartados apartados por re-anclaje)';
 }
 
 /// Un canal (o varios) del [proveedor] simulado en el reproductor de verdad.
@@ -166,7 +203,7 @@ class CanalSimulado extends DirectoDePrueba {
     await abre();
     // media_kit deja el vídeo apagado hasta que alguien lo pinta, y aquí no
     // hay pantalla: se enciende desde el principio con una salida nula, para
-    // que se decodifique de verdad y se puedan contar los cuadros.
+    // que se decodifique de verdad y se puedan ver pasar las imágenes.
     await hasta(() => sonido.motor != null, 10);
     if (tvConPlano) {
       _enciende();
@@ -293,12 +330,18 @@ class CanalSimulado extends DirectoDePrueba {
     var antes = Duration.zero;
     double? valor;
     var seguido = false;
+    // Al volver a anclar, la app deja pasar adrede unas imágenes con su marca
+    // real (200 ms): ahí puede haber un hueco que no es el fallo. Lo visto
+    // en el medio segundo de antes y el cuarto de después no se juzga.
+    final espera = <(int, int)>[];
+    var anclas = remedio().length, fuera = 0;
     while (reloj.elapsedMilliseconds < segundos * 1000) {
+      var vistos = 0, huecos = 0;
       await tester.runAsync(() async {
         final tramo = Stopwatch()..start();
         var ultima = tramo.elapsedMicroseconds;
         while (tramo.elapsedMilliseconds < 250) {
-          final v = double.tryParse(await _lee('time-pos'));
+          final v = double.tryParse(await _marca());
           final ahora = tramo.elapsedMicroseconds;
           if (ahora - ultima > 12000) seguido = false;
           ultima = ahora;
@@ -306,8 +349,8 @@ class CanalSimulado extends DirectoDePrueba {
           if (v != null && v != valor) {
             if (valor != null && seguido) {
               final pasos = (v - valor!) * fps;
-              c.vistos++;
-              if (pasos > 1.5 || pasos <= 0) c.huecos++;
+              vistos++;
+              if (pasos > 1.5 || pasos <= 0) huecos++;
             }
             valor = v;
             seguido = true;
@@ -319,6 +362,28 @@ class CanalSimulado extends DirectoDePrueba {
       final ahora = reloj.elapsed;
       await tester.pump(ahora - antes);
       antes = ahora;
+      if (remedio().length != anclas) {
+        anclas = remedio().length;
+        c.apartados += espera.fold(vistos, (a, b) => a + b.$1);
+        espera.clear();
+        fuera = 1;
+        continue;
+      }
+      if (fuera > 0) {
+        fuera--;
+        c.apartados += vistos;
+        continue;
+      }
+      espera.add((vistos, huecos));
+      if (espera.length > 2) {
+        final (v, h) = espera.removeAt(0);
+        c.vistos += v;
+        c.huecos += h;
+      }
+    }
+    for (final (v, h) in espera) {
+      c.vistos += v;
+      c.huecos += h;
     }
     return c;
   }
@@ -326,6 +391,11 @@ class CanalSimulado extends DirectoDePrueba {
   /// Una propiedad de mpv.
   Future<String> texto(String propiedad) async =>
       await tester.runAsync(() => _lee(propiedad)) ?? '';
+
+  /// La marca de la imagen en pantalla. Sin esperar a nada de media_kit: se
+  /// lee cientos de veces por segundo y el reproductor ya está en marcha.
+  Future<String> _marca() =>
+      mpv.getProperty('time-pos', waitForInitialization: false);
 
   void _enciende() {
     unawaited(mpv.setProperty('vo', 'null', waitForInitialization: false));
@@ -410,7 +480,13 @@ class CanalSimulado extends DirectoDePrueba {
       {bool Function()? listo, void Function(double t)? cada}) async {
     final m = Medida();
     final reloj = Stopwatch()..start();
-    final cuadros0 = await numero('estimated-frame-number');
+    m.fps = await numero('container-fps');
+    if (m.fps < 0) m.fps = 0;
+    if (await texto('deinterlace') == 'yes') m.fps *= 2;
+    final descartes0 = await _descartes();
+    double? marca;
+    var lectura = 0, seguido = false;
+    final ojo = Stopwatch()..start();
     var antes = Duration.zero;
     var ultima = posicion;
     final primera = ultima;
@@ -419,8 +495,29 @@ class CanalSimulado extends DirectoDePrueba {
     var muestras = 0;
     while (reloj.elapsedMilliseconds < segundos * 1000 &&
         !(listo?.call() ?? false)) {
-      await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.runAsync(() async {
+        final tramo = Stopwatch()..start();
+        while (tramo.elapsedMilliseconds < 100) {
+          final v = double.tryParse(await _marca());
+          final us = ojo.elapsedMicroseconds;
+          if (us - lectura > 12000) seguido = false;
+          lectura = us;
+          if (v != null && v != marca) {
+            final paso = marca == null ? -1.0 : v - marca!;
+            // Hacia atrás o más de 3 s: un salto (recarga, retroceso), no
+            // una imagen.
+            if (seguido && paso > 0 && paso < 3) {
+              m.cubierto += paso;
+              // Una imagen nueva avanza un cuadro. Pasos bastante más
+              // pequeños son del sonido: sin vídeo la marca la lleva él.
+              if (m.fps <= 0 || paso * m.fps >= 0.6) m.cuadros++;
+            }
+            marca = v;
+            seguido = true;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+      });
       final ahora = reloj.elapsed;
       await tester.pump(ahora - antes);
       antes = ahora;
@@ -446,6 +543,10 @@ class CanalSimulado extends DirectoDePrueba {
         if (salto > m.atras) m.atras = salto;
       }
       if (enPausa || p > ultima + const Duration(milliseconds: 50)) {
+        if (quieta >= 1) {
+          m.paradas++;
+          m.paradaTotal += quieta;
+        }
         quieta = quietaCallada = 0;
       } else {
         quieta += paso;
@@ -455,20 +556,33 @@ class CanalSimulado extends DirectoDePrueba {
       if (quietaCallada > m.paradaSinAviso) m.paradaSinAviso = quietaCallada;
       ultima = p;
     }
+    if (quieta >= 1) {
+      m.paradas++;
+      m.paradaTotal += quieta;
+    }
     m.segundos = reloj.elapsedMilliseconds / 1000;
     m.avance = (posicion - primera).inMilliseconds / 1000;
-    final cuadros1 = await numero('estimated-frame-number');
+    final vid = await texto('vid');
+    m.conVideo = vid.isNotEmpty && vid != 'no';
+    final descartes1 = await _descartes();
+    m.descartes = descartes0 < 0 || descartes1 < descartes0
+        ? 0
+        : descartes1 - descartes0;
     final alFinal = await numero('speed');
     if (alFinal > 0 && alFinal < m.ritmo) m.ritmo = alFinal;
     if (m.ritmo < total.ritmo) total.ritmo = m.ritmo;
-    m.cuadros =
-        cuadros0 < 0 || cuadros1 < 0 ? -1 : (cuadros1 - cuadros0).round();
     total
       ..segundos += m.segundos
       ..avance += m.avance
       ..conAviso += m.conAviso
       ..avisos += m.avisos
-      ..cuadros = m.cuadros < 0 ? total.cuadros : (total.cuadros < 0 ? 0 : total.cuadros) + m.cuadros;
+      ..cuadros += m.cuadros
+      ..cubierto += m.cubierto
+      ..descartes += m.descartes
+      ..paradas += m.paradas
+      ..paradaTotal += m.paradaTotal
+      ..fps = m.fps > 0 ? m.fps : total.fps
+      ..conVideo = m.conVideo;
     if (m.atras > total.atras) total.atras = m.atras;
     if (m.parada > total.parada) total.parada = m.parada;
     if (m.paradaSinAviso > total.paradaSinAviso) {
@@ -504,16 +618,39 @@ class CanalSimulado extends DirectoDePrueba {
     seVe(m);
   }
 
-  /// «La imagen avanza» es la IMAGEN: si la posición (que la lleva el sonido)
-  /// ha avanzado, el vídeo tiene que haber pasado sus cuadros. Un vídeo
-  /// congelado con el sonido siguiendo no vale. Solo se puede contar en un
-  /// rato sin saltos (una recarga o un retroceso reinician la cuenta).
+  /// «La imagen avanza» es la IMAGEN, vista pasar: si la posición ha avanzado
+  /// un segundo o más, en lo que se alcanzó a mirar tienen que haber pasado al
+  /// menos el 80 % de las imágenes que tocan (las de la cadencia de SU pista,
+  /// `container-fps`: 25, 29,97, 50…; ver [Medida.fps]), y no más del 120 %
+  /// (la cuenta es de imágenes, no de otra cosa), con la pista encendida y sin
+  /// que el motor tire más del 20 %. Las contrapruebas
+  /// (directo_contraprueba_test.dart: una imagen por segundo, y vídeo apagado
+  /// con el sonido siguiendo) tienen que hacer fallar esto.
   void seVe(Medida m) {
-    if (m.avance < 1 || m.atras > 0.5) return;
-    expect(m.cuadros, greaterThanOrEqualTo((m.avance * 25 * 0.8).floor()),
-        reason: 'la posición avanza ${m.avance.toStringAsFixed(1)} s pero el '
-            'vídeo no pasa sus cuadros: imagen congelada con el sonido '
-            'siguiendo');
+    if (m.avance < 1) return;
+    final que = 'la posición avanza ${m.avance.toStringAsFixed(1)} s';
+    expect(m.conVideo, isTrue, reason: '$que sin pista de vídeo');
+    expect(m.fps, greaterThan(0),
+        reason: '$que y el motor no sabe la cadencia de la pista');
+    expect(m.cuadros, greaterThanOrEqualTo(m.avance.floor()),
+        reason: '$que y apenas se ven pasar imágenes '
+            '(${m.cuadros} en ${m.cubierto.toStringAsFixed(1)} s mirados)');
+    expect(m.imagen, greaterThanOrEqualTo(0.8),
+        reason: '$que pero solo pasan ${m.cuadros} imágenes en '
+            '${m.cubierto.toStringAsFixed(1)} s mirados, a '
+            '${m.fps.toStringAsFixed(2)} por segundo: imagen parada o a '
+            'saltos con el sonido siguiendo');
+    expect(m.imagen, lessThanOrEqualTo(1.2),
+        reason: 'pasan más imágenes de las que tiene la pista: la medida '
+            'está contando otra cosa');
+    expect(m.descartes, lessThanOrEqualTo((m.avance * m.fps * 0.2).ceil()),
+        reason: '$que y el motor tira imágenes');
+  }
+
+  Future<int> _descartes() async {
+    final a = int.tryParse(await texto('frame-drop-count'));
+    final b = int.tryParse(await texto('decoder-frame-drop-count'));
+    return a == null && b == null ? -1 : (a ?? 0) + (b ?? 0);
   }
 
   /// El directo se ve siempre a 1,00×.

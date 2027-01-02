@@ -11,18 +11,23 @@
 #   4. `retroceso` 20 min  pausa/atrás/directo y el RECORTE DE DISCO (la
 #                          ventana es de 15 min: hasta los 18 no se ve);
 #   5. `cadencia`  10 min  el remedio de la cadencia con sus anclas de cada
-#                          minuto, y la cadencia medida todo el rato.
+#                          minuto, y la cadencia medida todo el rato;
+#   6. `goteo`      3 min  proveedor a 0,25× con pausas: cómo se para.
 #
 # Deja la tabla en build/regresion_directo/CANDIDATA.md y sale con error si
 # algo falla. Ver docs/dev/REGRESION-DIRECTO.md («Antes de dar una candidata»).
 set -uo pipefail
+# Trabajo pesado: pide su plaza al semáforo de la máquina, si lo hay.
+if [ -z "${REGRESION_CON_PLAZA:-}" ] && command -v pesado >/dev/null; then
+  REGRESION_CON_PLAZA=1 exec pesado "$0" "$@"
+fi
 cd "$(dirname "$0")/.."
 salida=build/regresion_directo
 mal=0
 tool/regresion_directo.sh || mal=1
 mkdir -p "$salida/rapido"
 mv "$salida"/*.json "$salida"/*.log "$salida"/RESUMEN.md "$salida/rapido/" 2>/dev/null
-for par in caida:15 estados:10 retroceso:20 cadencia:10; do
+for par in caida:15 estados:10 retroceso:20 cadencia:10 goteo:3; do
   n=${par%%:*}; min=${par##*:}
   printf '%-14s %2s min  ' "$n" "$min"
   if RENSI_SOAK=1 RENSI_SOAK_MIN=$min flutter test --no-pub --reporter expanded \

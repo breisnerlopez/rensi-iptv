@@ -77,14 +77,24 @@ Dos avisos para quien lo use:
 | `caudal` | 16 Mbps y cambio 720p → 1080i a mitad: sin recargar ni reconectar |
 | `entrelazado` | Detección de entrelazado antes de la imagen; decisión «por copia» y memoria por canal |
 | `cadencia` | 1080p a 29,97 con marcas de tiempo repetidas (1 de cada 4,6) en una TV MediaTek simulada: el remedio (`cadencia remedio=retemporiza camino=plano` + `reancla=inicio resultado=ok`) se pone solo aunque la cabecera llegue 1,4 s antes de que el reproductor tenga la pista, sin reabrir ni remontar, y la cadencia MEDIDA queda regular (≤ 3 % de pasos con hueco). Contraprueba: quitando el remedio, la misma medida ve el fallo (> 12 %) |
-| `cadencia_paron` | Con el remedio puesto, el proveedor calla dos veces seguidas: reconecta solo, `reancla=empalme resultado=ok`, el remedio sigue puesto, cadencia regular, sin recarga ni imagen parada |
+| `cadencia_paron` | Con el remedio puesto, el proveedor calla dos veces seguidas (6 s y 13 s: dos reconexiones de verdad): `reancla=empalme resultado=ok`, el remedio sigue puesto, cadencia regular, sin recarga ni imagen parada |
+| `contraprueba` | El instrumento falla cuando debe: con una imagen por segundo (`vf=fps=1`) y con el vídeo apagado y el sonido siguiendo, `seVe()` TIENE que fallar; y vuelve a pasar al arreglarlo |
+| `goteo` | Proveedor a 0,25× con pausas de 8–9 s, 3 min: cuántas veces se para la imagen y cuánto (`paradas`, `parada_total_s`, `parada_max_s`). Medida para comparar arreglos del colchón. **Solo en largo** (`--largo 3 goteo`) |
 
 En cada uno se mira, dos veces por segundo (`CanalSimulado.mira`):
 
-- que la **imagen avanza**: la posición (que la lleva el sonido) **y los
-  cuadros de vídeo**. `seVe()` exige que, si la posición ha avanzado, el vídeo
-  haya pasado al menos el 80 % de sus cuadros: un vídeo congelado con el sonido
-  siguiendo no pasa. Lo exigen todos los escenarios;
+- que la **imagen avanza**, viéndola pasar: la marca de la imagen en pantalla
+  (`time-pos`, que con vídeo es la de la imagen) se lee cientos de veces por
+  segundo y se cuentan sus pasos, una imagen cada uno. `seVe()` exige, si la
+  posición ha avanzado un segundo o más, que en lo que se alcanzó a mirar pasen
+  entre el 80 % y el 120 % de las imágenes que tocan (la cadencia de la pista,
+  `container-fps`; el doble si el motor desentrelaza), con la pista de vídeo
+  encendida y sin que el motor tire más del 20 %. Lo exigen todos los
+  escenarios. **No es** la cuenta `estimated-frame-number` de mpv (esa sale de
+  la posición y no prueba nada). Qué caza y qué no: `contraprueba` lo demuestra
+  con una imagen por segundo y con el vídeo apagado y el sonido siguiendo; la
+  salida es nula, así que lo que pase después del motor (decodificador por
+  hardware, panel) no se ve;
 - cuánto está **parada sin que la pantalla lo diga**;
 - si **salta atrás** (una recarga o un empalme que repite);
 - los avisos «Reintentando…», visibles de verdad: pintados y sin nada que los
@@ -150,10 +160,13 @@ tool/regresion_directo_candidata.sh
 
 Algo más de una hora, uno detrás de otro: la batería rápida entera y, en largo, lo que
 la suite no puede ver — `caida` (15 min: peticiones con el canal caído),
-`estados` (10 min: acaba con el 403 que para) y `retroceso` (20 min: el
-recorte de disco, que no empieza hasta pasada la ventana de 15). La tabla
+`estados` (10 min: acaba con el 403 que para), `retroceso` (20 min: el
+recorte de disco, que no empieza hasta pasada la ventana de 15), `cadencia`
+(10 min: el remedio con sus anclas de cada minuto y la cadencia medida todo
+el rato) y `goteo` (3 min: cómo se para con un proveedor a 0,25×). La tabla
 queda en `build/regresion_directo/CANDIDATA.md`. Se pasa una vez por cada
-candidata a versión, con la máquina lo más libre posible (con `pesado`).
+candidata a versión, con la máquina lo más libre posible. Los guiones piden
+ellos mismos su plaza a `pesado` si está instalado.
 
 Cada escenario, acabe bien o mal, deja una línea `REGRESION <nombre> {…}` en su
 salida y `build/regresion_directo/<nombre>.json`; el lanzador las junta en
@@ -167,7 +180,13 @@ Se ejecuta igual y tiene que fallar; el resumen sale como `FALLO CONOCIDO` con
 la explicación, la suite sigue en verde y, el día que la app lo arregle, la
 prueba falla pidiendo que se quite la marca.
 
-Hoy no hay ninguno. (El que hubo —el mensaje claro de qué contesta el
+Hoy hay uno, en `goteo` (solo en largo): con un proveedor a 0,25× y pausas de
+8–9 s, la primera vez que se vacía el colchón la imagen queda parada unos 11 s
+a rehacerlo con solo la rueda de carga; «Reintentando…» no sale hasta el
+segundo vaciado. Línea base medida en `tren/0102`: 10 paradas en 3 min, 132 s
+parados, la más larga 15 s.
+
+(El que hubo antes —el mensaje claro de qué contesta el
 proveedor no salía con el canal ya viéndose— se arregló y `html` lo exige.)
 
 ### Tope de peticiones en caída (pendiente de decisión)
@@ -256,6 +275,9 @@ el decodificador por software de verdad):
   que la carga de la máquina quita muestras pero no inventa huecos.
 - La contraprueba va en el propio escenario: se quita el remedio a mano y la
   misma medida tiene que ver el fallo.
+- Lo que pasa en el medio segundo de antes y el cuarto de después de cada
+  re-anclaje no se juzga: ahí la app deja pasar adrede unas imágenes con su
+  marca real, y un hueco no es el fallo.
 
 **Lo que sigue sin verse aquí**: el decodificador por hardware y el compositor
 del televisor. Si un cambio hace que el panel vuelva a perder imágenes con el
@@ -276,6 +298,11 @@ remedio puesto (otra causa), esta batería no lo nota.
   Android; aquí se prueban la detección, la decisión y la memoria, y el cambio
   en sí queda en `test/playback/player_widget_plane_test.dart` con el lado
   nativo simulado.
+- **La cadencia más allá de lo medido**: se mide sobre las marcas de tiempo con
+  las que el motor presenta, con salida nula. Solo se prueba 1080p a 29,97;
+  **50/59,94, 4K y el sonido de verdad (la salida de audio es nula) no se
+  prueban**. Un vídeo que se congele DESPUÉS del motor (decodificador por
+  hardware, compositor, panel) con el sonido siguiendo no se ve desde aquí.
 - **La red de verdad**: todo es `127.0.0.1`. Ni pérdida de paquetes, ni wifi,
   ni DNS, ni el ancho de banda de casa.
 - **La carga de decodificar** un canal de 16 Mbps (ver arriba).

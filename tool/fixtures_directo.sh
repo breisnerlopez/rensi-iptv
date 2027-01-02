@@ -1,6 +1,6 @@
 #!/bin/bash
 # Regenera los clips de la batería de regresión del directo
-# (test/fixtures/directo_1080i.ts y directo_720p.ts). Son sintéticos (carta de
+# (test/fixtures/directo_1080i.ts, directo_720p.ts y directo_1080p2997.ts). Son sintéticos (carta de
 # ajuste de ffmpeg y un tono): nada de ningún proveedor. Solo hace falta si se
 # quieren cambiar; los que hay en el repositorio son los que usan las pruebas.
 #

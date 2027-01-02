@@ -377,6 +377,28 @@ class Tirones {
     }
   }
 
+  /// Pausas casi iguales, de [pausaMin] a [pausaMax] segundos, con [entre]
+  /// segundos de entrega entre una y otra: un proveedor que va soltando el
+  /// canal a golpes cortos. (El ciclo se repite cada minuto.)
+  Tirones.regulares({
+    double pausaMin = 8,
+    double pausaMax = 9,
+    double entre = 1,
+    int semilla = 7,
+  })  : porMinuto = 60 ~/ (entre + (pausaMin + pausaMax) / 2),
+        mediana = (pausaMin + pausaMax) / 2,
+        maxima = pausaMax {
+    final azar = Random(semilla);
+    final sobra = 60 - porMinuto * (entre + mediana);
+    var t = 0.0;
+    for (var i = 0; i < porMinuto; i++) {
+      t += entre + sobra / porMinuto;
+      final d = pausaMin + (pausaMax - pausaMin) * azar.nextDouble();
+      _ciclo.add((t, t + d));
+      t += mediana;
+    }
+  }
+
   /// Por dónde del ciclo se empieza. Con `maximaEn`, la pausa más larga cae en
   /// ese segundo: una prueba corta también la ve.
   double _desfase = 0;
