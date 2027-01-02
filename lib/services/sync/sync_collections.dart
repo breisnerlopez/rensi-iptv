@@ -690,11 +690,9 @@ class HistorySync extends SyncCollection {
           // Con algo bloqueado aquí, lo que no se puede clasificar no se
           // guarda: queda pendiente hasta que el catálogo lo diga. Pasado un
           // mes sin poder, se da por visto y no se vuelve a mirar.
-          if (expired(r, sources)) {
-            done.add(k);
-          } else {
-            withheld.add(k);
-          }
+          // Caducado o no, este aparato no lo tiene: no va a su archivo.
+          withheld.add(k);
+          if (expired(r, sources)) done.add(k);
           continue;
         }
         withheld.remove(k);
@@ -893,11 +891,9 @@ class FavoritesSync extends SyncCollection {
         // Sin poder clasificarlo y con algo bloqueado aquí: pendiente, y
         // pasado un mes, descartado.
         if (privacy.unknown.contains(SyncPrivacy.favoriteKey(saved))) {
-          if (expired(r, sources)) {
-            done.add(k);
-          } else {
-            withheld.add(k);
-          }
+          // Caducado o no, este aparato no lo tiene: no va a su archivo.
+          withheld.add(k);
+          if (expired(r, sources)) done.add(k);
           continue;
         }
         withheld.remove(k);
@@ -1147,13 +1143,26 @@ class SettingsSync extends SyncCollection {
       for (final MapEntry(key: k, value: v) in all.entries)
         if (crosses(k) && _scalar(v)) k: jsonEncode(v),
     };
-    _seenNow = current;
+    // Lo que se puso aquí porque llegó de otro aparato conserva la fecha con
+    // la que llegó (`@clave`) mientras siga con ese valor: si la pasada que
+    // lo aplicó murió antes de guardarse, la siguiente no lo toma por un
+    // cambio de este aparato.
+    int? received(String k) => seen == null || seen[k] != current[k]
+        ? null
+        : int.tryParse(seen['@$k'] ?? '');
+    _seenNow = {
+      ...current,
+      for (final k in current.keys)
+        if (received(k) case final at?) '@$k': '$at',
+    };
     final changedAt = sources.toShared(DateTime.now());
     return SyncContents({
       for (final MapEntry(key: k, value: v) in all.entries)
         if (_mine(k) && _scalar(v) && SourcePrivacy.setting(v) != null)
           k: (
-            at: seen != null && seen[k] != current[k] ? changedAt : null,
+            at: seen != null && seen[k] != current[k]
+                ? changedAt
+                : received(k),
             data: {'v': v},
           ),
     });
@@ -1208,12 +1217,20 @@ class SettingsSync extends SyncCollection {
     // Una versión distinta de la app puede no admitir un valor: entonces no
     // consta como puesto, y el de aquí no pasa por un cambio nuevo.
     final now = await UserPreferences.exportSettings();
-    // Lo que se acaba de poner no es un cambio hecho aquí.
-    final seen = _seenNow;
-    if (seen != null) {
-      for (final k in values.keys) {
-        if (now[k] case final v?) seen[k] = jsonEncode(v);
-      }
+    // Lo que se acaba de poner no es un cambio hecho aquí, y tiene que
+    // constar YA: si la pasada falla después (la subida, la red), la
+    // siguiente no puede fecharlo como propio.
+    final applied = {
+      for (final k in values.keys)
+        if (now[k] case final v?) ...{
+          k: jsonEncode(v),
+          '@$k': '${changes[k]!.at}',
+        },
+    };
+    _seenNow?.addAll(applied);
+    if (applied.isNotEmpty) {
+      final known = await _seenBefore() ?? {...?_seenNow};
+      await driveSyncSettingsSeen.write(jsonEncode(known..addAll(applied)));
     }
     return {
       for (final e in values.entries)

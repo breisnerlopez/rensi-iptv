@@ -60,6 +60,20 @@ class _CountingHistory extends HistorySync {
   }
 }
 
+/// Revienta la primera vez que se lee: una pasada que muere a medias.
+class _BreaksOnce extends WishlistSync {
+  bool broke = false;
+
+  @override
+  Future<SyncContents> read(SyncSources sources) {
+    if (!broke) {
+      broke = true;
+      throw StateError('a medias');
+    }
+    return super.read(sources);
+  }
+}
+
 /// Un aparato entero: base de datos, preferencias y almacén seguro propios. La
 /// app los usa como globales, así que solo hay uno «encendido» cada vez.
 class _Device {
@@ -738,9 +752,14 @@ void main() {
       await cuarto.run();
       expect(await minutes('b', '6'), 30);
       expect(await minutes('b', '5'), isNull);
-      // Pasado el mes se da por visto.
+      // Pasado el mes se da por visto, y ni en esa pasada va a su archivo.
       later(const Duration(days: 2));
       await cuarto.run();
+      expect(uploaded('tv-cuarto'), isNot(contains('|5"')));
+      expect(uploaded('tv-cuarto'), isNot(contains('Título 5')));
+      later();
+      await cuarto.run();
+      expect(uploaded('tv-cuarto'), isNot(contains('|5"')));
       await movie(cuarto, 'b', '5', 'Cinco');
       later(const Duration(minutes: 31));
       await cuarto.run();
@@ -754,6 +773,81 @@ void main() {
       await sala.run();
       await cuarto.run();
       expect(await minutes('b', '5'), 55);
+    });
+
+    test('lo propio que deja de poder clasificarse sale del archivo sin que '
+        'nadie lo tome por borrado, y al volver no pisa un avance posterior '
+        'de otro aparato', () async {
+      await sala.use();
+      await source('a');
+      await UserPreferences.setLockedCategories(['7']);
+      await movie(sala, 'a', '2', 'Dos');
+      await watch('a', '2', 40);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      expect(await minutes('b', '2'), 40);
+      // El cuarto avanza después.
+      later();
+      await watch('b', '2', 55);
+      await cuarto.run();
+      // La sala recarga su catálogo: ya no puede clasificarlo.
+      later();
+      await sala.use();
+      await sala.db.customStatement('DELETE FROM vod_streams');
+      later(const Duration(minutes: 31));
+      await sala.run();
+      expect(uploaded('tv-sala'), isNot(contains('|2"')));
+      expect(uploaded('tv-sala'), isNot(contains('"x":')),
+          reason: 'retirarlo del archivo no es una baja');
+      expect(await minutes('a', '2'), 40, reason: 'aquí sigue');
+      // En el cuarto no se borra ni retrocede, pasada tras pasada.
+      for (var i = 0; i < 2; i++) {
+        later();
+        await cuarto.run();
+        expect(await minutes('b', '2'), 55);
+        await sala.run();
+      }
+      // Vuelve el catálogo: la sala recibe el avance posterior del cuarto y
+      // no le impone el suyo antiguo con fecha nueva.
+      await sala.use();
+      await movie(sala, 'a', '2', 'Dos');
+      later(const Duration(minutes: 31));
+      await sala.run();
+      expect(await minutes('a', '2'), 55);
+      expect(uploaded('tv-sala'), contains('"p":3300000'));
+      later();
+      await cuarto.run();
+      expect(await minutes('b', '2'), 55);
+      expect(utf8.decode(fileOf('tv-cuarto').bytes), isNot(contains('"x":')));
+    });
+
+    test('recién arrancada y con el reproductor abierto, la primera pasada '
+        '(solo subir) no republica lo que estaba retenido', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '5', 40);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await UserPreferences.setHiddenCategories(['8']);
+      await cuarto.run();
+      expect(await minutes('b', '5'), isNull);
+      expect(uploaded('tv-cuarto'), isNot(contains('|5"')));
+      // La app se reinicia (se pierde lo que había en memoria), abre directa
+      // un vídeo y se pausa: pasada forzada con el reproductor abierto.
+      later();
+      await cuarto.use();
+      cuarto.busy = true;
+      await watch('b', '9', 20);
+      expect(await cuarto.sync.run(force: true), isTrue);
+      expect(uploaded('tv-cuarto'), isNot(contains('|5"')));
+      expect(uploaded('tv-cuarto'), isNot(contains('Título 5')));
+      cuarto.busy = false;
+      later();
+      await cuarto.run();
+      expect(uploaded('tv-cuarto'), isNot(contains('|5"')));
     });
 
     test('un canal oculto o con candado de uno en uno no sale como favorito '
@@ -1174,6 +1268,39 @@ void main() {
       p = await SharedPreferences.getInstance();
       expect(p.getInt('seek_step_s'), 20);
       expect(p.getBool('autoplay_next'), isTrue);
+    });
+
+    test('ajustes: si la pasada falla después de aplicar lo recibido, la '
+        'siguiente no lo fecha como un cambio de este aparato', () async {
+      Map<String, dynamic> sent(String device) =>
+          ((jsonDecode(utf8.decode(fileOf(device).bytes)) as Map)['records']
+              as Map)['settings'] as Map<String, dynamic>;
+      sala.prefs = {'drive_sync_enabled': true, 'seek_step_s': 10};
+      cuarto.prefs = {'drive_sync_enabled': true, 'seek_step_s': 30};
+      await sala.run();
+      await cuarto.run();
+      later();
+      await sala.use();
+      await (await SharedPreferences.getInstance()).setInt('seek_step_s', 20);
+      await sala.run();
+      final stamp = (sent('tv-sala')['seek_step_s'] as Map)['a'];
+      // El cuarto lo recibe y lo aplica, pero la pasada revienta justo
+      // después, antes de guardar nada (aquí, la colección siguiente).
+      later();
+      final broken = _BreaksOnce();
+      cuarto.collections = [SettingsSync(), broken];
+      await cuarto.use();
+      expect(await cuarto.sync.run(), isFalse);
+      expect(broken.broke, isTrue);
+      expect((await SharedPreferences.getInstance()).getInt('seek_step_s'), 20);
+      // Siguiente pasada: es el cambio de la sala, con su fecha.
+      later();
+      cuarto.collections = null;
+      await cuarto.run();
+      expect((sent('tv-cuarto')['seek_step_s'] as Map)['a'], stamp);
+      later();
+      await sala.run();
+      expect((sent('tv-sala')['seek_step_s'] as Map)['a'], stamp);
     });
 
     test('ajustes que aquí no cruzan (volumen, retraso del sonido…) recibidos de '

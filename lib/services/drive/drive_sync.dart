@@ -1123,7 +1123,16 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
     final published = {
       for (final c in collections)
-        c.name: _published(c, after[c.name]!.records, sources),
+        c.name: _published(
+          c,
+          after[c.name]!.records,
+          sources,
+          // Sin haber aplicado nada (reproductor abierto) no se sabe qué de
+          // lo pendiente está retenido por privacidad: la lista de retenidos
+          // se rehace al aplicar y no sobrevive a un reinicio. No se publica
+          // nada de lo que este aparato no tiene puesto.
+          skip: uploadOnly ? after[c.name]!.pending : const {},
+        ),
     };
     final result = (
       newer: newer,
@@ -1230,10 +1239,14 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   /// Lo que se sube, siempre en el mismo orden: el mismo contenido en otro
   /// orden no es un cambio.
   static SyncRecords _published(
-      SyncCollection c, SyncRecords records, SyncSources sources) {
+      SyncCollection c, SyncRecords records, SyncSources sources,
+      {Set<String> skip = const {}}) {
     var keys = [
       for (final k in records.keys)
-        if (c.belongs(k, sources) && !c.withheld.contains(k)) k,
+        if (c.belongs(k, sources) &&
+            !c.withheld.contains(k) &&
+            !skip.contains(k))
+          k,
     ];
     final limit = c.publishLimit;
     if (limit != null && keys.length > limit) {
