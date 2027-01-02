@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_key_map.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_transport.dart'
+    show clockLabel;
 
 import '../../../integration/harness.dart' show loadFonts;
 import 'fake_controls_delegate.dart';
@@ -43,6 +45,10 @@ void main() {
       await t.pump(const Duration(milliseconds: 20));
     }
   }
+
+  final bar = find.byKey(const ValueKey('player_live_shift_bar'));
+  Finder inBar(String text) =>
+      find.descendant(of: bar, matching: find.text(text));
 
   void run(String name, LiveShift? initial,
       Future<void> Function(WidgetTester t, ControlsHarness h, FakeControlsDelegate d) body) {
@@ -80,12 +86,51 @@ void main() {
       shift(behind: 155), (t, h, d) async {
     await send(t, [left]);
     await t.pump(s(0.8));
-    // 21:30 − 20 min guardados; viendo 21:30 − 2:45.
-    expect(find.text('21:10'), findsOneWidget);
+    // 21:30 − 20 min guardados; viendo 21:30 − 2:45. Se mira DENTRO de la
+    // barra: el rótulo lleva además el reloj de verdad de la máquina, y si la
+    // suite corre a las 21:10 o a las 21:27 esa hora está dos veces en
+    // pantalla.
+    expect(inBar('21:10'), findsOneWidget);
     expect(find.text('21:30'), findsWidgets);
-    expect(find.text('21:27'), findsOneWidget);
+    expect(inBar('21:27'), findsOneWidget);
     expect(find.text('−02:45'), findsOneWidget);
   });
+
+  // El minuto «malo», a propósito: la hora más antigua (o la que se ve) de la
+  // barra es la misma que marca el reloj del rótulo. La barra lleva la suya
+  // una sola vez; en pantalla esa hora está dos veces.
+  for (final (what, ahead) in [
+    ('la más antigua', const Duration(minutes: 20)),
+    ('la que se ve', const Duration(seconds: 155)),
+  ]) {
+    testWidgets('la barra lleva su hora aunque el reloj del rótulo marque la '
+        'misma ($what)', (t) async {
+      // A mitad de minuto, para que no cambie mientras se mira.
+      final wall = DateTime.now();
+      final mid = DateTime(
+          wall.year, wall.month, wall.day, wall.hour, wall.minute, 30);
+      final d = FakeControlsDelegate.live()
+        ..liveShift.value = LiveShift(
+          window: const Duration(minutes: 30),
+          available: const Duration(seconds: 1200),
+          behind: const Duration(seconds: 155),
+          liveAt: mid.add(ahead),
+        );
+      final h = await ControlsHarness.pump(t, d);
+      await send(t, [left]);
+      await t.pump(s(0.8));
+      final same = clockLabel(t.element(bar), mid);
+      expect(inBar(same), findsOneWidget, reason: 'una vez en la barra');
+      // Si el minuto no ha cambiado desde `wall`, también la lleva el reloj.
+      final onScreen = find.text(same).evaluate().length;
+      if (DateTime.now().minute == wall.minute) {
+        expect(onScreen, 2, reason: 'la de la barra y la del reloj');
+      } else {
+        expect(onScreen, greaterThanOrEqualTo(1));
+      }
+      await h.close();
+    });
+  }
 
   run('mantener pulsado acelera y no pasa de lo guardado', shift(available: 400),
       (t, h, d) async {
