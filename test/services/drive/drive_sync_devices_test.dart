@@ -2326,4 +2326,186 @@ void main() {
       expect(sala.sync.lastAt, isNull);
     });
   });
+
+  group('marcas de una fila del historial', () {
+    late Map<String, List<HistoryMark>> store;
+    late List<String> delivered;
+
+    setUp(() {
+      store = {};
+      delivered = [];
+      HistoryMarksSync.marks =
+          () async => [...?store[_Device.on!.id]];
+      HistoryMarksSync.onMarks = (marks) async {
+        final mine = store.putIfAbsent(_Device.on!.id, () => []);
+        for (final m in marks) {
+          delivered.add('${_Device.on!.id}:${m.playlistId}/${m.streamId}'
+              ':${m.marks}');
+          mine
+            ..removeWhere((o) =>
+                o.playlistId == m.playlistId && o.streamId == m.streamId)
+            ..add(m);
+        }
+      };
+      addTearDown(() {
+        HistoryMarksSync.marks = null;
+        HistoryMarksSync.onMarks = null;
+      });
+    });
+
+    /// Marca la fila tal como está ahora en el aparato en uso.
+    Future<void> mark(String playlist, String id, Map<String, int> marks) async {
+      final row = (await WatchHistoryService().getWatchHistory(playlist, id))!;
+      store.putIfAbsent(_Device.on!.id, () => [])
+        ..removeWhere((o) => o.playlistId == playlist && o.streamId == id)
+        ..add((
+          playlistId: playlist,
+          streamId: id,
+          at: row.lastWatched,
+          marks: marks,
+        ));
+    }
+
+    Future<DateTime?> seenAt(String playlist, String id) async =>
+        (await WatchHistoryService().getWatchHistory(playlist, id))
+            ?.lastWatched;
+
+    Map<String, dynamic> published(String device, String collection) =>
+        ((jsonDecode(utf8.decode(fileOf(device).bytes))
+                as Map<String, dynamic>)['records']
+            as Map<String, dynamic>)[collection] as Map<String, dynamic>? ??
+        const {};
+
+    test('una marca puesta a una fila ya compartida llega al otro aparato '
+        'sin cambiar la fila ni su fecha', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      expect(delivered, isEmpty);
+      final before = jsonEncode(published('tv-sala', 'history'));
+
+      later();
+      await sala.use();
+      final was = await seenAt('a', '7');
+      await mark('a', '7', {'g': 1});
+      await sala.run();
+      expect(await seenAt('a', '7'), was);
+      expect(jsonEncode(published('tv-sala', 'history')), before,
+          reason: 'la fila se publica igual: la marca va aparte');
+      expect(published('tv-sala', 'history_marks'), hasLength(1));
+
+      later();
+      await cuarto.use();
+      final there = await seenAt('b', '7');
+      await cuarto.run();
+      expect(delivered, ['tv-cuarto:b/7:{g: 1}']);
+      expect(store['tv-cuarto']!.single.at, there,
+          reason: 'con la fecha de la fila de este aparato');
+      expect(await seenAt('b', '7'), there);
+      expect(await minutes('b', '7'), 40);
+
+      // Estable: ni se vuelve a entregar ni los aparatos se corrigen.
+      later();
+      await sala.run();
+      later();
+      await cuarto.run();
+      expect(delivered, hasLength(1));
+      expect(await minutes('b', '7'), 40);
+    });
+
+    test('cambiar el valor de la marca se propaga aunque ni el punto ni la '
+        'fecha de la fila cambien', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await mark('a', '7', {'g': 1});
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      expect(delivered, ['tv-cuarto:b/7:{g: 1}']);
+
+      later();
+      await sala.use();
+      await mark('a', '7', {'g': 2});
+      await sala.run();
+      later();
+      await cuarto.run();
+      expect(delivered.last, 'tv-cuarto:b/7:{g: 2}');
+      expect(await minutes('b', '7'), 40);
+    });
+
+    test('una marca nueva sobre una fila vieja no pisa un avance posterior '
+        'del otro aparato', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 10);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+
+      // El cuarto sigue viendo, sin marca, y lo sube.
+      later();
+      await watch('b', '7', 60);
+      await cuarto.run();
+      final advanced = await seenAt('b', '7');
+
+      // El salón, sin haberlo visto aún, marca su fila vieja.
+      later();
+      await sala.use();
+      await mark('a', '7', {'g': 1});
+      await sala.run();
+      expect(await minutes('a', '7'), 60, reason: 'el avance posterior gana');
+      expect(published('tv-sala', 'history_marks'), isEmpty,
+          reason: 'la marca era de la sesión anterior');
+
+      later();
+      await cuarto.run();
+      expect(delivered, isEmpty);
+      expect(await minutes('b', '7'), 60);
+      expect(await seenAt('b', '7'), advanced);
+    });
+
+    test('una marca ya publicada de una sesión anterior no se entrega a '
+        'quien siguió viendo después', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 10);
+      await mark('a', '7', {'g': 1});
+      await cuarto.use();
+      await source('b');
+      later();
+      await watch('b', '7', 60);
+      final advanced = await seenAt('b', '7');
+      // El salón sube primero su fila vieja con la marca.
+      await sala.run();
+      expect(published('tv-sala', 'history_marks'), hasLength(1));
+
+      await cuarto.run();
+      expect(delivered, isEmpty);
+      expect(await minutes('b', '7'), 60);
+      expect(await seenAt('b', '7'), advanced);
+
+      later();
+      await sala.run();
+      expect(await minutes('a', '7'), 60);
+      expect(published('tv-sala', 'history_marks'), isEmpty);
+      expect(delivered, isEmpty);
+    });
+
+    test('una marca mal formada se salta sin tumbar la pasada', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await mark('a', '7', {'nombre demasiado largo y raro': 1});
+      await sala.run();
+      expect(published('tv-sala', 'history_marks'), isEmpty);
+      expect(published('tv-sala', 'history'), hasLength(1));
+    });
+  });
 }

@@ -565,8 +565,10 @@ class HistorySync extends SyncCollection {
     return id == null ? null : '$source|${_encode(id)}';
   }
 
-  @override
-  Future<SyncContents> read(SyncSources sources) async {
+  /// Las filas que salen de este aparato, con su clave, y las fuentes de las
+  /// que ahora mismo no se puede decir todo.
+  Future<({Map<String, WatchHistory> rows, Set<String> incomplete})> visible(
+      SyncSources sources) async {
     final rows = await (_db.select(_db.watchHistories)
           ..where((t) => t.contentType
               .equalsValue(ContentType.liveStream)
@@ -579,7 +581,7 @@ class HistorySync extends SyncCollection {
       for (final h in all)
         if (m3u(h)) h.streamId,
     });
-    final out = <String, SyncLocalItem>{};
+    final out = <String, WatchHistory>{};
     final incomplete = <String>{};
     final privacy = await _privacy.history(all);
     // De la más antigua a la más reciente: si la misma fuente está dos veces,
@@ -601,14 +603,25 @@ class HistorySync extends SyncCollection {
         incomplete.add(source);
         continue;
       }
-      out['$source|${_encode(id)}'] = (
+      out['$source|${_encode(id)}'] = h;
+    }
+    return (rows: out, incomplete: incomplete);
+  }
+
+  @override
+  Future<SyncContents> read(SyncSources sources) async {
+    final seen = await visible(sources);
+    final out = <String, SyncLocalItem>{};
+    seen.rows.forEach((key, h) {
+      final m3u = sources.isM3u(_part(key, 0));
+      out[key] = (
         at: sources.toShared(h.lastWatched),
         data: {
           't': h.contentType.index,
           'n': SourcePrivacy.text(h.title) ?? '',
           if (SourcePrivacy.image(h.imagePath) case final i?) 'i': i,
           // El de una lista M3U también se inventa en cada aparato.
-          if (h.seriesId case final s? when !m3u(h))
+          if (h.seriesId case final s? when !m3u)
             's': SourcePrivacy.mark(s),
           'p': h.watchDuration?.inMilliseconds ?? 0,
           'd': h.totalDuration?.inMilliseconds ?? 0,
@@ -619,8 +632,8 @@ class HistorySync extends SyncCollection {
             'w': sources.toShared(h.watchedAt!),
         },
       );
-    }
-    return SyncContents(out, incomplete);
+    });
+    return SyncContents(out, seen.incomplete);
   }
 
   @override
@@ -761,6 +774,169 @@ class HistorySync extends SyncCollection {
   @override
   void announce() => EventBus().emit('history_changed', null);
 }
+
+/// Una marca puesta a una fila del historial: de qué sesión ([at], la fecha
+/// local de la fila) y qué dice ([marks], nombre → valor).
+typedef HistoryMark = ({
+  String playlistId,
+  String streamId,
+  DateTime at,
+  Map<String, int> marks,
+});
+
+/// Marcas opcionales que acompañan a una fila del historial (quien las pone
+/// decide qué significan). Viajan en su propia colección, con su propia
+/// fecha: poner o cambiar una marca no toca la fila ni su fecha, así que no
+/// puede hacer retroceder ni pisar el avance de otro aparato.
+///
+/// Una marca es de UNA sesión: lleva la fecha de la fila a la que se puso. Se
+/// publica mientras la fila de aquí siga siendo esa sesión y se entrega en el
+/// otro aparato solo cuando su fila también lo es. Si la fila de allí ya es
+/// posterior (alguien siguió viendo), la marca es de una sesión pasada y se
+/// descarta; si aún no ha llegado, espera.
+///
+/// No hay «quitar la marca»: deja de publicarse cuando [marks] deja de darla
+/// o la fila avanza, pero lo ya entregado no se retira en los demás.
+class HistoryMarksSync extends SyncCollection {
+  HistoryMarksSync(this.history);
+
+  static const collection = 'history_marks';
+
+  /// Para avisar de que una marca cambió sin que cambiara el historial.
+  static const changedEvent = 'history_marks_changed';
+
+  /// Las marcas que hay ahora en este aparato. Sin nadie que las dé, la
+  /// colección no hace nada.
+  static Future<List<HistoryMark>> Function()? marks;
+
+  /// Marcas llegadas de otro aparato para filas que aquí son esa misma
+  /// sesión ([HistoryMark.at] es la fecha de la fila de aquí). Puede repetir.
+  static Future<void> Function(List<HistoryMark> marks)? onMarks;
+
+  /// Cuánto pueden diferir dos fechas de la misma sesión (redondeos y el
+  /// ajuste de reloj entre pasadas).
+  static const tolerance = Duration(seconds: 2);
+
+  static const _maxMarks = 8;
+  static final _markName = RegExp(r'^\w{1,16}$');
+
+  final HistorySync history;
+
+  @override
+  String get name => collection;
+
+  static Map<String, int>? _clean(Object? raw) {
+    if (raw is! Map || raw.isEmpty || raw.length > _maxMarks) return null;
+    final out = <String, int>{};
+    for (final e in raw.entries) {
+      final k = e.key, v = e.value;
+      if (k is! String || !_markName.hasMatch(k) || v is! int) return null;
+      out[k] = v;
+    }
+    return Map.fromEntries(
+        out.entries.toList()..sort((a, b) => a.key.compareTo(b.key)));
+  }
+
+  bool _sameSession(int a, int b) =>
+      (a - b).abs() <= tolerance.inMilliseconds;
+
+  @override
+  Future<SyncContents> read(SyncSources sources) async {
+    final given = await marks?.call() ?? const <HistoryMark>[];
+    if (given.isEmpty) return const SyncContents({});
+    // Solo de lo que sale: lo oculto o bloqueado tampoco cuenta sus marcas.
+    final seen = await history.visible(sources);
+    final byRow = <(String, String), String>{
+      for (final e in seen.rows.entries)
+        (e.value.playlistId, e.value.streamId): e.key,
+    };
+    final out = <String, SyncLocalItem>{};
+    for (final m in given) {
+      final key = byRow[(m.playlistId, m.streamId)];
+      final clean = _clean(m.marks);
+      if (key == null || clean == null) continue;
+      final row = sources.toShared(seen.rows[key]!.lastWatched);
+      // La marca de una sesión anterior ya no es de esta fila.
+      if (!_sameSession(row, sources.toShared(m.at))) continue;
+      out[key] = (at: null, data: {'a': row, 'm': clean});
+    }
+    return SyncContents(out, seen.incomplete);
+  }
+
+  /// La fecha de la sesión puede bailar unos milisegundos entre aparatos.
+  @override
+  bool same(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final x = a['a'], y = b['a'];
+    return x is int &&
+        y is int &&
+        _sameSession(x, y) &&
+        jsonEncode(_clean(a['m'])) == jsonEncode(_clean(b['m']));
+  }
+
+  @override
+  String sourceOf(String key) => _part(key, 0);
+
+  @override
+  bool belongs(String key, SyncSources sources) => sources.has(_part(key, 0));
+
+  @override
+  Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
+    final keys = _wellFormed(changes.keys, 2, sources, rejected);
+    final ids = await _references.find(
+      {
+        for (final k in keys)
+          if (sources.isM3u(_part(k, 0))) _decode(_part(k, 1)),
+      },
+      {for (final p in sources.playlists) p.id},
+    );
+    final service = WatchHistoryService();
+    final done = <String>{};
+    final out = <HistoryMark>[];
+    for (final k in keys) {
+      try {
+        final r = changes[k]!, d = r.data;
+        // Que en otro aparato ya no esté no retira nada aquí.
+        if (d == null || !r.isAlive) {
+          done.add(k);
+          continue;
+        }
+        final session = d['a'], clean = _clean(d['m']);
+        if (session is! int || clean == null) {
+          rejected.add(k);
+          continue;
+        }
+        final source = _part(k, 0), playlistId = sources.idOf(source)!;
+        final raw = _decode(_part(k, 1));
+        final id =
+            sources.isM3u(source) ? ids[(playlistId, raw)]?.id : raw;
+        final row =
+            id == null ? null : await service.getWatchHistory(playlistId, id);
+        final here = row == null ? null : sources.toShared(row.lastWatched);
+        if (here == null || here < session - tolerance.inMilliseconds) {
+          // La fila aún no está (o no puede estar: es privada aquí). Espera;
+          // pasado un mes se deja de mirar.
+          if (expired(r, sources)) done.add(k);
+          continue;
+        }
+        if (_sameSession(here, session)) {
+          out.add((
+            playlistId: playlistId,
+            streamId: id!,
+            at: row!.lastWatched,
+            marks: clean,
+          ));
+        }
+        // Si la fila de aquí es posterior, la marca es de una sesión pasada.
+        done.add(k);
+      } catch (_) {
+        rejected.add(k);
+      }
+    }
+    if (out.isNotEmpty) await onMarks?.call(out);
+    return done;
+  }
+}
+
 
 class FavoritesSync extends SyncCollection {
   static const collection = 'favorites';

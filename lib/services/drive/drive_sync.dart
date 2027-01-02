@@ -370,15 +370,21 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     this.retryDelay = const Duration(seconds: 1),
     this.timing = const DriveSyncTiming(),
     bool Function()? isBusy,
-  })  : collections = collections ??
-            [
-              HistorySync(),
-              FavoritesSync(),
-              WishlistSync(),
-              SettingsSync(),
-            ],
+  })  : collections = collections ?? defaultCollections(),
         _device = device ?? DriveDevice.current,
         _isBusy = isBusy ?? (() => PlayerState.isPlayerActive);
+
+  /// Las marcas van después del historial: su fila ya está puesta.
+  static List<SyncCollection> defaultCollections() {
+    final history = HistorySync();
+    return [
+      history,
+      HistoryMarksSync(history),
+      FavoritesSync(),
+      WishlistSync(),
+      SettingsSync(),
+    ];
+  }
 
   final DriveAuth auth;
   final DriveSyncStore store;
@@ -404,6 +410,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   static const _changeEvents = [
     'history_changed',
+    HistoryMarksSync.changedEvent,
     'favorites_changed',
     'tmdb_wishlist_changed',
   ];

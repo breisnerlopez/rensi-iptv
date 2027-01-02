@@ -238,3 +238,26 @@ casa («OK en la otra tele» y listo).
   expondría el acceso a las copias de seguridad del usuario, no solo al historial.
 - Si se elige: solo entre aparatos conectados en esa misma sesión, con confirmación en las dos pantallas, y
   nunca hacia un teléfono.
+
+## Marcas de una fila del historial
+
+Otra parte de la app puede poner marcas a una fila del historial (nombre →
+entero; qué significan es cosa suya) y hacer que lleguen a los demás aparatos
+sin tocar la fila. Van en su propia colección, `history_marks`, con la misma
+clave que la fila y su propia fecha.
+
+- `HistoryMarksSync.marks`: da las marcas que hay ahora en este aparato
+  (lista local, id local, fecha local de la fila marcada, marcas).
+- `HistoryMarksSync.onMarks`: recibe las que llegan, ya con los
+  identificadores y la fecha de la fila de este aparato. Puede repetir.
+- `HistoryMarksSync.changedEvent`: para avisar de un cambio de marca que no
+  vino con un cambio del historial.
+
+Una marca es de una sesión: lleva la fecha de la fila a la que se puso. Solo
+se publica mientras la fila de aquí siga siendo esa sesión y solo se entrega
+donde la fila también lo es (dos segundos de margen). Si allí la fila ya es
+posterior, la marca se descarta; si aún no ha llegado, espera hasta un mes.
+Así una marca nunca mueve un avance ni una fecha. Las marcas de lo oculto o
+bloqueado no salen, como su fila. No existe «quitar la marca» en los demás:
+deja de publicarse, pero lo entregado no se retira. Un aparato con una
+versión anterior ignora la colección.
