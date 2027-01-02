@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/controllers/history_reload_gate.dart';
 import 'package:rensi_iptv/controllers/xtream_code_home_controller.dart';
 import 'package:rensi_iptv/models/api_configuration_model.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
@@ -85,6 +86,11 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
   final WatchHistoryController _history = WatchHistoryController();
   StreamSubscription<dynamic>? _historyChangedSub;
 
+  /// Con un reproductor encima no se recarga: se hace al volver (ver la clase).
+  late final HistoryReloadGate _historyGate = HistoryReloadGate(() {
+    if (mounted) _history.loadWatchHistory();
+  });
+
   final GlobalKey<HomeShellState> _shellKey = GlobalKey<HomeShellState>();
 
   @override
@@ -98,7 +104,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     // o castear a la TV), sin depender de cambiar de pestaña.
     _historyChangedSub = EventBus()
         .on<dynamic>('history_changed')
-        .listen((_) => mounted ? _history.loadWatchHistory() : null);
+        .listen((_) => mounted ? _historyGate.changed() : null);
     // Also check on first mount: a cold start into a stale last-playlist should
     // freshen too, not only an app resume.
     WidgetsBinding.instance
@@ -202,6 +208,7 @@ class _XtreamCodeHomeScreenState extends State<_XtreamHome>
     WidgetsBinding.instance.removeObserver(this);
     CatalogSync.instance.removeListener(_onCatalogReady);
     _historyChangedSub?.cancel();
+    _historyGate.dispose();
     _history.removeListener(_onHistoryChanged);
     _history.dispose();
     _controller.dispose();

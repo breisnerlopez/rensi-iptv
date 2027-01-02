@@ -7,6 +7,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/tv_home_service.dart';
+import 'package:rensi_iptv/controllers/history_reload_gate.dart';
 import 'package:rensi_iptv/controllers/watch_history_controller.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/view_state.dart';
@@ -80,6 +81,11 @@ class _M3UHomeScreenState extends State<_M3uHome> {
   final WatchHistoryController _history = WatchHistoryController();
   StreamSubscription<dynamic>? _historyChangedSub;
 
+  /// Con un reproductor encima no se recarga: se hace al volver (ver la clase).
+  late final HistoryReloadGate _historyGate = HistoryReloadGate(() {
+    if (mounted) _history.loadWatchHistory();
+  });
+
   final GlobalKey<HomeShellState> _shellKey = GlobalKey<HomeShellState>();
 
   @override
@@ -91,7 +97,7 @@ class _M3UHomeScreenState extends State<_M3uHome> {
     // Refrescar "Continuar viendo" al guardar historial (ver algo o castear).
     _historyChangedSub = EventBus()
         .on<dynamic>('history_changed')
-        .listen((_) => mounted ? _history.loadWatchHistory() : null);
+        .listen((_) => mounted ? _historyGate.changed() : null);
     // Android TV: publishes this playlist on the home screen (no-op elsewhere).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) TvHomeService.instance.onHomeReady(this);
@@ -113,6 +119,7 @@ class _M3UHomeScreenState extends State<_M3uHome> {
   void dispose() {
     TvHomeService.instance.onHomeGone(this);
     _historyChangedSub?.cancel();
+    _historyGate.dispose();
     _history.removeListener(_onHistoryChanged);
     _history.dispose();
     _controller.dispose();

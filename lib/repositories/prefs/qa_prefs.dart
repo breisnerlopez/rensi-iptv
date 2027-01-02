@@ -60,6 +60,35 @@ const qaStoreCapMb = PrefKey<int>(
   reason: 'solo la app de pruebas: tope fingido del archivo',
 );
 
+/// Segundos que mpv lee por delante en cine y series (`VodCache`), para medir
+/// 20/30/60 en una TV sin recompilar (`qa_pref qa_vod_cache_secs=30`); 0 = los
+/// de fábrica. Vale desde el siguiente título. Solo lo lee la app de pruebas.
+const qaVodCacheSecs = PrefKey<int>(
+  'qa_vod_cache_secs',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
+/// Arranque retenido en cine y series (`qa_pref qa_vod_hold=1`): no pinta hasta
+/// tener 3 s y, sin datos, para en vez de ir a tirones. Solo la app de pruebas.
+const qaVodHold = PrefKey<int>(
+  'qa_vod_hold',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
+/// Cine y series (`qa_pref qa_vod_donate=1`): mpv vuelve a prestar a lo ya
+/// visto lo que no usa por delante, como antes, para comparar la memoria en
+/// una TV. Solo la app de pruebas.
+const qaVodDonate = PrefKey<int>(
+  'qa_vod_donate',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -71,6 +100,9 @@ const qaPrefs = PrefsFragment(
     qaCadenceRemedy,
     qaStore,
     qaStoreCapMb,
+    qaVodCacheSecs,
+    qaVodHold,
+    qaVodDonate,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',
