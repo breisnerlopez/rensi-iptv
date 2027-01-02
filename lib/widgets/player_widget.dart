@@ -3135,7 +3135,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Parado sin que entre nada unos 5 s: también una película, que mientras
     // tanto insiste por su cuenta el motor.
     return (_midPlayBuffering && _emptySamples >= 8) ||
-            (live && (_relayWaiting || (_liveBuffer?.notice ?? false)))
+            (live && (_relayWaiting || (_liveBuffer?.shown ?? false)))
         ? loc.vivo_conn_lost
         : null;
   }
@@ -7020,6 +7020,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
             seconds: 0,
             paced: LiveBuffer.paced(seconds),
             limit: seconds,
+            onLongStop: () {
+              if (!mounted || _playerDisposed) return;
+              // La puerta ha visto moverse la imagen de este canal antes de
+              // vaciarse: llegó a verse, aunque el vigilante (cada 5 s) aún
+              // no lo hubiera apuntado. Sin esto, un vaciado a los pocos
+              // segundos de abrir pasaba entero sin «Reintentando…».
+              _watchedChannelKey = PlayerLinks.recallKey(contentItem);
+              _liveBuffer?.held();
+              _bufferHudTick.value++;
+            },
           );
         } else {
           // Cine y series: lo decide [VodCache] (ver ahí qué limita de verdad
@@ -8492,7 +8502,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                           _vodRecovering ||
                           _vodFrozen ||
                           _relayWaiting ||
-                          (_liveBuffer?.notice ?? false)) &&
+                          (_liveBuffer?.shown ?? false)) &&
                       _lossLabel(context.loc) != null)),
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,

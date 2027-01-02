@@ -20,31 +20,65 @@ abstract final class LiveStart {
   static int nearest(int seconds) => choices.reduce(
       (a, b) => (b - seconds).abs() < (a - seconds).abs() ? b : a);
 
-  /// Tras vaciarse el colchón a mitad de canal, lo mínimo que se espera a
-  /// tener antes de seguir. A 1,00× el colchón ya no crece: lo que se rehaga
-  /// aquí es lo que queda hasta cambiar de canal. Por eso la espera se adapta
-  /// a cómo entrega el proveedor ([refillFor]).
+  /// Tras vaciarse el colchón a mitad de canal, el SUELO: lo mínimo que se
+  /// espera a tener antes de seguir (menos que esto es un parpadeo de imagen).
+  ///
+  /// Parado, el colchón solo crece con lo que entregue el proveedor, y a 1,00×
+  /// cada segundo de colchón que se rehaga es un segundo de imagen parada. Por
+  /// eso lo que se pide de más ([refillFor]) es un OBJETIVO que solo se espera
+  /// mientras la emisión sigue llegando; con el suelo en la mano y sin que
+  /// llegue nada, se vuelve ([refillStall], [refillPatience]).
   static const refillSeconds = 2;
 
-  /// Techo de esa espera.
+  /// Techo del suelo cuando los vaciados se encadenan ([floorFor]).
+  static const refillFloorCeiling = 4;
+
+  /// Vaciados más juntos que esto suben el suelo: mejor una parada algo más
+  /// larga que muchas cortas seguidas.
+  static const floorWithin = Duration(seconds: 20);
+
+  /// El suelo de esta parada: [refillSeconds], y 1 s más por cada vaciado
+  /// anterior en [floorWithin] ([recent] los cuenta, con este), hasta
+  /// [refillFloorCeiling]. El objetivo nunca es menos que el suelo.
+  static double floorFor({required int recent}) {
+    final floor = refillSeconds + (recent > 1 ? recent - 1 : 0);
+    return (floor > refillFloorCeiling ? refillFloorCeiling : floor).toDouble();
+  }
+
+  /// Techo del objetivo.
   static const refillCeiling = 10.0;
 
   /// Las pausas de entrega que cuentan: las de los últimos minutos.
   static const pauseMemory = Duration(minutes: 5);
 
-  /// Dos vaciados en menos de esto: el colchón rehecho no bastó, al techo.
+  /// Dos vaciados en menos de esto se anotan como repetidos (`repetido=1`).
+  /// Ya no se pide más objetivo por ello: si el proveedor no dio para él,
+  /// pedir más solo alarga la parada (medido en TV: 18 s y después 20,8 s
+  /// parado para salir con 2,3 s de colchón).
   static const repeatWithin = Duration(minutes: 2);
 
-  /// Lo que hay que rehacer tras un vaciado: algo más que la pausa de entrega
-  /// más larga vista ([longestPause], en segundos), para que la siguiente no
-  /// lo vuelva a vaciar; al techo si los vaciados se repiten. Nunca más que el
-  /// tope del ajuste «Búfer» ([limit]).
-  static double refillFor({
-    required double longestPause,
-    required bool repeated,
-    required int limit,
-  }) {
-    var wait = repeated ? refillCeiling : longestPause * 1.3;
+  /// Parado, con el suelo ya en la mano y este rato sin que llegue nada: la
+  /// ráfaga del proveedor se acabó y ha empezado otra pausa de las suyas.
+  /// Seguir parado sería esperar con imagen que enseñar: se vuelve.
+  static const refillStall = Duration(seconds: 1);
+
+  /// Lo más que dura la parada DESDE QUE VUELVE la emisión, llegue al ritmo
+  /// que llegue: después, con lo que haya. (Antes era «objetivo + 1,5 s»: hasta
+  /// 11,5 s, sobre lo que hubiera durado la pausa.)
+  static const refillPatience = Duration(milliseconds: 3500);
+
+  /// Una parada por vaciado que dure esto se explica en pantalla (el aviso de
+  /// conexión), también la primera del canal: nunca más de unos segundos
+  /// parado solo con la rueda.
+  static const noticeAfter = Duration(seconds: 3);
+
+  /// El objetivo tras un vaciado: algo más que la pausa de entrega más larga
+  /// vista ([longestPause], en segundos), para que la siguiente no lo vuelva a
+  /// vaciar. Nunca más que el tope del ajuste «Búfer» ([limit]). Un proveedor
+  /// que tras su pausa manda de golpe lo atrasado lo da enseguida; al que no,
+  /// no se le espera ([refillStall], [refillPatience]).
+  static double refillFor({required double longestPause, required int limit}) {
+    var wait = longestPause * 1.3;
     if (wait < refillSeconds) wait = refillSeconds.toDouble();
     if (wait > refillCeiling) wait = refillCeiling;
     if (wait > limit) wait = limit.toDouble();
@@ -57,9 +91,10 @@ abstract final class LiveStart {
 }
 
 /// Lleva `cache-pause*` de mpv: al abrir, esperar a tener [seconds]; ya en
-/// marcha, lo del directo ([paced]: tras un vaciado, parar UNA vez a rehacer
-/// un colchón que aguante las pausas de este proveedor; si no, como antes del
-/// ajuste, sin parar nunca).
+/// marcha, lo del directo ([paced]: tras un vaciado, parar lo justo: hasta
+/// tener el suelo y, mientras la emisión siga llegando, un colchón que aguante
+/// las pausas de este proveedor; si no, como antes del ajuste, sin parar
+/// nunca).
 class LiveStartGate {
   LiveStartGate(
     this.player, {
@@ -71,6 +106,7 @@ class LiveStartGate {
     DateTime Function()? clock,
     void Function(String event, Map<String, Object?> data)? log,
     bool timer = true,
+    this.onLongStop,
   })  : _write = write ?? ((n, v) => MpvProperties.write(player!, n, v)),
         _read = read ??
             ((n) => MpvProperties.read(player!, n)
@@ -87,6 +123,10 @@ class LiveStartGate {
 
   /// El tope del ajuste «Búfer».
   final int limit;
+
+  /// La parada por vaciado en curso ya dura [LiveStart.noticeAfter]: hay que
+  /// decirlo. Una vez por parada.
+  final void Function()? onLongStop;
   final Future<void> Function(String name, String value) _write;
   final Future<String> Function(String name) _read;
   final DateTime Function() _now;
@@ -103,7 +143,14 @@ class LiveStartGate {
 
   // En marcha.
   bool _played = false, _held = false, _released = false;
-  DateTime? _backAt, _stalledSince;
+  DateTime? _backAt, _stalledSince, _stopAt;
+  String? _why;
+  bool _toldStop = false;
+
+  /// El usuario pausó en mitad de una parada a rehacer, y mpv sigue sin tener
+  /// con qué seguir: al quitar la pausa es la MISMA parada, no otro vaciado.
+  bool _userPaused = false;
+  double _longest = 0, _floor = 0;
   double? _cacheEnd, _applied, _told;
   final List<(DateTime, double)> _pauses = [];
   final List<DateTime> _drains = [];
@@ -118,9 +165,11 @@ class LiveStartGate {
   Future<void> arm() async {
     if (_disposed || !active) return;
     _opening = seconds > 0;
-    _forced = _released = _held = _played = false;
+    _forced = _released = _held = _played = _userPaused = false;
+    _floor = 0;
     _armedAt = _now();
-    _dataAt = _backAt = _stalledSince = null;
+    _dataAt = _backAt = _stalledSince = _stopAt = null;
+    _why = null;
     _firstPosition = _cacheEnd = null;
     // Otro canal, otro proveedor: lo visto del anterior no cuenta.
     _pauses.clear();
@@ -159,8 +208,10 @@ class LiveStartGate {
       final sofar = now.difference(since).inMilliseconds / 1000;
       if (sofar > longest) longest = sofar;
     }
-    return LiveStart.refillFor(
-        longestPause: longest, repeated: _repeated(now), limit: limit);
+    _longest = longest;
+    final wait = LiveStart.refillFor(longestPause: longest, limit: limit);
+    // Con vaciados encadenados el suelo sube, y el objetivo con él.
+    return _floor > wait && _floor <= limit ? _floor : wait;
   }
 
   bool _repeated(DateTime now) =>
@@ -217,24 +268,44 @@ class LiveStartGate {
       _delivery(double.tryParse(v[4]), idle: v[5] == 'yes', now: now);
 
       final draining = held && !userPaused && _played;
-      if (draining && !_held) {
-        // Se ha vaciado: se rehace de una vez un colchón que aguante.
+      if (!held) _userPaused = false;
+      if (draining && !_held && _userPaused) {
+        // Vuelve de una pausa del usuario y sigue vacío: la parada continúa.
+        _userPaused = false;
+        _stopAt = now;
+        _toldStop = false;
+        _why = null;
+        _released = false;
+        _log('bufer rehacer sigue', {'espera_s': _refill(now), 'suelo_s': _floor});
+      } else if (draining && !_held) {
+        // Se ha vaciado: se para lo justo a rehacer colchón.
         _drains.add(now);
         _drains.removeWhere(
             (d) => now.difference(d) > LiveStart.repeatWithin);
+        _stopAt = now;
+        _toldStop = false;
         _backAt = null;
+        _why = null;
         _released = false;
+        _floor = LiveStart.floorFor(
+          recent: _drains
+              .where((d) => now.difference(d) <= LiveStart.floorWithin)
+              .length,
+        );
         final wait = _refill(now);
         _applied = _told = wait;
         await _write('cache-pause-wait', '$wait');
         _log('bufer rehacer', {
           'espera_s': wait,
-          'motivo': _repeated(now)
-              ? 'repetido'
-              : wait > LiveStart.refillSeconds
-                  ? 'pausa'
-                  : 'minimo',
+          'motivo': _longest * 1.3 > LiveStart.refillSeconds ? 'pausa' : 'minimo',
+          'pausa_s': _longest.toStringAsFixed(1),
+          'suelo_s': _floor,
+          'repetido': _repeated(now) ? 1 : 0,
         });
+      } else if (!draining && _held) {
+        // Ha vuelto la imagen (o la ha parado el usuario): lo que costó.
+        _userPaused = userPaused && held;
+        _finished(now, buffer, userPaused ? 'usuario' : _why ?? 'lleno');
       }
       _held = draining;
       if (_released) {
@@ -253,19 +324,35 @@ class LiveStartGate {
         _log('bufer rehacer sube', {'espera_s': wait});
       }
       if (!draining) return;
-      // La parada tampoco se alarga sin fin: desde que vuelve la emisión, lo
-      // pedido y un poco más.
+      if (!_toldStop &&
+          _stopAt != null &&
+          now.difference(_stopAt!) >= LiveStart.noticeAfter) {
+        _toldStop = true;
+        onLongStop?.call();
+      }
+      // Sin nada que enseñar no hay qué decidir: manda el proveedor (y, si
+      // calla del todo, el relevo y el reintento de siempre).
       if (buffer < 0.5) return;
       _backAt ??= now;
-      final most = Duration(milliseconds: (wait * 1000).round()) +
-          LiveStart.grace;
-      if (now.difference(_backAt!) >= most) {
+      // Al objetivo llega mpv solo. Antes de eso se vuelve si seguir parado ya
+      // no compra nada: hay suelo y la emisión ha dejado de llegar (otra pausa
+      // del proveedor: esperarla parado con imagen en la mano es congelar de
+      // más), o ya se ha esperado lo que se espera desde que volvió.
+      final stalled = _stalledSince;
+      final String? why;
+      if (buffer >= _floor &&
+          stalled != null &&
+          now.difference(stalled) >= LiveStart.refillStall) {
+        why = 'sin_entrega';
+      } else if (now.difference(_backAt!) >= LiveStart.refillPatience) {
+        why = 'plazo';
+      } else {
+        why = null;
+      }
+      if (why != null) {
         _released = true;
         _applied = null;
-        _log('bufer rehacer', {
-          'motivo': 'plazo',
-          'bufer': buffer.toStringAsFixed(1),
-        });
+        _why = why;
         await _write('cache-pause-wait', '0');
       }
     } catch (_) {
@@ -273,6 +360,21 @@ class LiveStartGate {
     } finally {
       _busy = false;
     }
+  }
+
+  /// `bufer rehacer fin`: por qué se volvió y los segundos reales de imagen
+  /// parada (`parado_s`), de ellos los que no llegó nada (`sin_datos_s`).
+  void _finished(DateTime now, double buffer, String why) {
+    final stop = _stopAt;
+    if (stop == null) return;
+    _stopAt = null;
+    String secs(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(1);
+    _log('bufer rehacer fin', {
+      'motivo': why,
+      'parado_s': secs(now.difference(stop)),
+      'sin_datos_s': secs((_backAt ?? now).difference(stop)),
+      'bufer': buffer.toStringAsFixed(1),
+    });
   }
 
   /// Apunta las pausas de entrega: ratos en que no llega emisión nueva.

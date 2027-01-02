@@ -119,9 +119,9 @@ abstract final class LiveBuffer {
       // Algo más que el tope: mpv deja de leer al llegar aquí.
       'demuxer-readahead-secs': '${seconds + readaheadMargin}',
       // Con el colchón a cero, una parada antes que ir a trompicones: se
-      // espera a tener [refillSeconds] de emisión (o lo que [LiveStartGate]
-      // vea que hace falta con este proveedor) y se sigue. Nunca hasta llenar
-      // el tope, y nunca al abrir.
+      // espera a tener [refillSeconds] de emisión (o, mientras siga llegando,
+      // lo que [LiveStartGate] vea que hace falta con este proveedor) y se
+      // sigue. Nunca hasta llenar el tope, y nunca al abrir.
       'cache-pause': 'yes',
       'cache-pause-wait': '$refillSeconds',
       'cache-pause-initial': 'no',
@@ -199,22 +199,73 @@ class LiveBufferController {
   static const noticeBelow = 3.0;
   static const noticeClear = 5.0;
 
+  /// Por debajo de esto, y vaciándose, se avisa a la primera mirada; entre
+  /// esto y [noticeBelow] hacen falta dos seguidas. Un canal a ráfagas baja de
+  /// [noticeBelow] un par de segundos en cada pausa y se repone: avisar ahí
+  /// era encender y apagar el cartel en cada ráfaga (23 veces en 7 min, medido
+  /// en TV, sin que la imagen se parase).
+  static const noticeNow = 1.5;
+
+  /// Con baches que se repiten (dos avisos o paradas en [repeatWindow]
+  /// miradas), el aviso no se quita hasta [calmSamples] miradas sin otro
+  /// (2 min y 1 min), tampoco por haber colchón: un proveedor a 0,9× se para
+  /// cada 20–40 s, y uno a ráfagas apura en cada pausa; quitarlo y ponerlo
+  /// cada vez es un parpadeo. Un bache aislado se quita como siempre: con
+  /// colchón ([noticeClear]) o tras un rato sin bajar.
+  static const repeatWindow = 60, calmSamples = 30;
+
+  /// Una parada a menos miradas que esto del aviso que la anunció es el mismo
+  /// bache.
+  static const _sameBump = 5;
+
+  /// El aviso, como se REGISTRA (`aviso_conexion`): con baches repetidos se
+  /// queda puesto (pegado) para no alternar. Lo que se pinta es [shown].
   bool notice = false;
 
+  /// El cartel en pantalla («Se perdió la conexión. Reintentando…»). Con un
+  /// bache aislado, lo mismo que [notice]. Pegado, el texto sería falso sobre
+  /// una imagen que no se para: se pinta en el primer y el segundo bache y,
+  /// desde ahí, solo mientras la imagen esté parada de verdad.
+  bool get shown => notice && (!_sticky || _showBump || _stoppedNow);
+
   /// La imagen se mueve y queda colchón: lo que pase con la conexión no se ve.
-  bool get covers => _played && !notice && _still == 0;
+  bool get covers => _played && !shown && _still == 0;
 
   /// mpv está parado rellenando (`paused-for-cache`), según la última mirada.
   bool refilling = false;
 
   bool _announced = false;
   bool _played = false;
-  int _still = 0, _steady = 0;
+  int _still = 0, _steady = 0, _samples = 0, _low = 0;
+  int _lastOn = -1000, _lastBump = -1000;
+  bool _wasWaiting = false;
+
+  /// Pegado: ha habido dos baches en [repeatWindow]. Dura hasta que el aviso
+  /// se quita, aunque el primero salga ya de la ventana.
+  bool _sticky = false;
+
+  /// El bache en curso es de los que se pintan; la imagen está parada.
+  bool _showBump = false, _stoppedNow = false;
+
+  /// En qué mirada empezó cada bache reciente (aviso encendido, o parada con
+  /// el aviso ya puesto de antes).
+  final List<int> _stops = [];
   double? _lastPosition, _logged;
   final List<double> _recent = [];
 
   void update(LiveBufferSample s) {
     refilling = s.waiting;
+    _samples++;
+    // Una parada con el aviso ya puesto de antes es otro bache; si el aviso
+    // está apagado, lo cuenta al encenderse.
+    if (s.waiting &&
+        !_wasWaiting &&
+        !s.userPaused &&
+        notice &&
+        _samples - _lastOn > _sameBump) {
+      _bump();
+    }
+    _wasWaiting = s.waiting;
     _picture(s);
     if (!_announced) {
       // En cada apertura, y no al crearlo: el registro solo apunta con el
@@ -240,13 +291,48 @@ class LiveBufferController {
     });
   }
 
+  /// [LiveStartGate] avisa: la imagen lleva unos segundos parada rellenando
+  /// tras un vaciado. Se dice ya, sin esperar a la mirada siguiente y aunque
+  /// aquí aún no constara que el canal se veía (un vaciado a los pocos
+  /// segundos de abrir: antes esa primera parada pasaba entera sin aviso). Lo
+  /// quita lo de siempre: colchón rehecho o un rato sin bajar.
+  void held() {
+    _played = true;
+    _wasWaiting = true;
+    _stoppedNow = true;
+    _say(
+      true,
+      LiveBufferSample(buffer: 0, position: _lastPosition ?? 0, waiting: true),
+      'parada_vaciado',
+    );
+  }
+
   /// Otra apertura (cambio de canal, recarga): lo visto hasta aquí no cuenta.
   void reopened() {
+    // Pegado y sin pintar (la imagen no estaba parada): al soltarse el pegado
+    // el cartel saldría de la nada. Se apaga. Uno que se está viendo (un corte
+    // con sus recargas) sigue puesto.
+    if (notice && !shown) {
+      _say(
+        false,
+        LiveBufferSample(
+            buffer: _recent.isEmpty ? 0 : _recent.last,
+            position: _lastPosition ?? 0),
+        '',
+      );
+    }
     _played = false;
     refilling = false;
     _still = _steady = 0;
     _lastPosition = null;
     _recent.clear();
+    _stops.clear();
+    // El pegado era de aquel canal (o de aquella apertura).
+    _sticky = _showBump = _stoppedNow = false;
+    _lastBump = -1000;
+    _low = 0;
+    _lastOn = -1000;
+    _wasWaiting = false;
     _announced = false;
   }
 
@@ -273,26 +359,65 @@ class LiveBufferController {
   }
 
   void _notice(LiveBufferSample s) {
-    if (s.userPaused) return _say(false, s, '');
+    if (s.userPaused) {
+      _stoppedNow = false;
+      return _say(false, s, '');
+    }
     if (!_played) return;
     final stopped = s.waiting || _still >= 2;
+    _stoppedNow = stopped;
     final peak = _recent.fold<double>(0, (a, b) => a > b ? a : b);
     final draining = s.buffer < noticeBelow &&
         ((s.input != null && s.input! <= 0) || peak - s.buffer >= 1.5);
+    _low = draining ? _low + 1 : 0;
     if (stopped) return _say(true, s, 'imagen_parada');
-    if (draining) return _say(true, s, 'bufer_bajo');
+    if (draining) {
+      // Apurado de verdad, o bajo dos miradas seguidas: se dice. Bajo una
+      // sola mirada puede ser la pausa de un canal a ráfagas, que se repone.
+      if (s.buffer < noticeNow || _low >= 2) {
+        // Con el aviso ya puesto, otro bache: cuenta para no quitarlo.
+        if (notice && _samples - _lastBump > _sameBump) _bump();
+        _say(true, s, 'bufer_bajo');
+      }
+      return;
+    }
+    // Ni parado ni apurando: el bache, si lo había, ha pasado.
+    _showBump = false;
     if (!notice) return;
     // Para quitarlo: que se vea y que haya vuelto a llenarse, o que lleve un
     // rato sin bajar.
     final before = _recent.isEmpty ? s.buffer : _recent.last;
     _steady = s.buffer >= before - 0.2 ? _steady + 1 : 0;
+    if (_sticky) {
+      // Se repite: hasta que pase un rato sin otro bache, se queda.
+      if (_samples - _lastBump >= calmSamples &&
+          (s.buffer >= noticeClear || _steady >= 3)) {
+        _say(false, s, '');
+      }
+      return;
+    }
     if (s.buffer >= noticeClear || _steady >= 3) _say(false, s, '');
+  }
+
+  /// Otro bache (aviso que se enciende, o parada o apuro con él ya puesto).
+  void _bump() {
+    _stops.removeWhere((n) => _samples - n > repeatWindow);
+    _stops.add(_samples);
+    _lastBump = _samples;
+    if (_stops.length >= 2) _sticky = true;
+    _showBump = _stops.length <= 2;
   }
 
   void _say(bool on, LiveBufferSample s, String why) {
     if (on == notice) return;
     notice = on;
     _steady = 0;
+    if (on) {
+      _lastOn = _samples;
+      _bump();
+    } else {
+      _sticky = _showBump = false;
+    }
     _log('aviso_conexion', {
       'estado': on ? 'si' : 'no',
       if (on) 'motivo': why,
@@ -324,6 +449,9 @@ class LiveBufferDriver {
   bool _busy = false, _disposed = false;
 
   bool get notice => controller.notice;
+
+  /// El cartel en pantalla ([LiveBufferController.shown]).
+  bool get shown => controller.shown;
   bool get covers => controller.covers;
 
   static const _names = [
@@ -355,7 +483,7 @@ class LiveBufferDriver {
       }
       final most = int.tryParse(p['demuxer-max-bytes']!);
       if (most != null && most > 0) controller.maxBytes = most;
-      final before = (controller.notice, controller.covers);
+      final before = (controller.shown, controller.covers);
       controller.update(LiveBufferSample(
         buffer: buffer,
         position: position,
@@ -364,12 +492,20 @@ class LiveBufferDriver {
         userPaused: p['pause'] == 'yes',
         waiting: p['paused-for-cache'] == 'yes',
       ));
-      if (before != (controller.notice, controller.covers)) onChange?.call();
+      if (before != (controller.shown, controller.covers)) onChange?.call();
     } catch (_) {
       // Sin muestra: la siguiente.
     } finally {
       _busy = false;
     }
+  }
+
+  /// La parada por vaciado ya dura: el aviso, ahora ([LiveBufferController.held]).
+  void held() {
+    // Con el aviso pegado y sin pintar, también: la parada lo pinta ya.
+    if (_disposed || controller.shown) return;
+    controller.held();
+    onChange?.call();
   }
 
   void dispose() {

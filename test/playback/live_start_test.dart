@@ -18,6 +18,7 @@ class _Motor {
       },
       log: (e, d) => lineas
           .add([e, for (final x in d.entries) '${x.key}=${x.value}'].join(' ')),
+      onLongStop: () => avisos.add(ahora),
     );
   }
 
@@ -29,16 +30,22 @@ class _Motor {
   final escritos = <String>[];
   final lineas = <String>[];
 
+  /// Cuándo se pidió el aviso de parada larga.
+  final avisos = <DateTime>[];
+
   bool abierto = true, calla = false, empezado = false, parado = false;
+
+  /// El usuario tiene la pausa puesta; mpv ya no lee más (tiene lo que quería).
+  bool enPausa = false, ocioso = false;
   double bufer = 0, posicion = 0, fin = 0;
 
   String lee(String n) => switch (n) {
         'demuxer-cache-duration' => abierto ? '$bufer' : '',
         'time-pos' => abierto ? '$posicion' : '',
         'paused-for-cache' => parado ? 'yes' : 'no',
-        'pause' => 'no',
+        'pause' => enPausa ? 'yes' : 'no',
         'demuxer-cache-time' => '$fin',
-        'demuxer-cache-idle' => 'no',
+        'demuxer-cache-idle' => ocioso ? 'yes' : 'no',
         'speed' => '1.000000',
         _ => '',
       };
@@ -61,11 +68,12 @@ class _Motor {
             bufer < espera;
         empezado = !parado;
       } else if (parado) {
-        if (bufer >= espera) parado = false;
+        // mpv sigue al tener lo pedido, o si el demuxer ya no va a leer más.
+        if (bufer >= espera || (ocioso && bufer > 0)) parado = false;
       } else if (pausa && bufer <= 0) {
         parado = true;
       }
-      if (!parado) {
+      if (!parado && !enPausa) {
         final visto = bufer < 0.25 ? bufer : 0.25;
         bufer -= visto;
         posicion += visto;
@@ -76,18 +84,27 @@ class _Motor {
 }
 
 void main() {
-  test('cuánto rehacer: 1,3 × la pausa más larga, entre 2 y 10 s y sin pasar '
-      'del tope', () {
-    double r(double p, {bool rep = false, int limit = 60}) =>
-        LiveStart.refillFor(longestPause: p, repeated: rep, limit: limit);
+  test('el objetivo: 1,3 × la pausa más larga, entre 2 y 10 s y sin pasar del '
+      'tope; repetirse los vaciados ya no lo sube', () {
+    double r(double p, {int limit = 60}) =>
+        LiveStart.refillFor(longestPause: p, limit: limit);
     expect(r(0), 2);
     expect(r(1), 2);
     expect(r(3.5), 5); // 4,55 → al medio segundo de arriba
     expect(r(7), 9.5);
     expect(r(7.7), 10);
     expect(r(20), 10);
-    expect(r(0, rep: true), 10, reason: 'dos vaciados seguidos: al techo');
     expect(r(20, limit: 6), 6);
+  });
+
+  test('el suelo: 2 s; con vaciados encadenados (20 s) sube de 1 en 1 hasta '
+      '4 s (y el objetivo nunca es menos que el suelo)', () {
+    double f(int n) => LiveStart.floorFor(recent: n);
+    expect(f(0), 2);
+    expect(f(1), 2);
+    expect(f(2), 3);
+    expect(f(3), 4);
+    expect(f(9), 4);
   });
 
   test('empezar cuando haya 4 s, sin ráfaga: espera 4 s y arranca', () async {
@@ -167,7 +184,8 @@ void main() {
     m.calla = true;
     await m.pasa(7);
     expect(m.parado, isTrue);
-    expect(m.lineas.single, 'bufer rehacer espera_s=6.5 motivo=pausa',
+    expect(m.lineas.single,
+        'bufer rehacer espera_s=6.5 motivo=pausa pausa_s=5.0 suelo_s=2.0 repetido=0',
         reason: 'de momento, lo que se sabe: llevaba 5 s callado');
     // Vuelve, con lo atrasado de golpe.
     m
@@ -181,6 +199,9 @@ void main() {
     await m.pasa(3);
     expect(m.parado, isFalse);
     expect(m.bufer, closeTo(9.5, 0.5));
+    expect(m.lineas.last,
+        startsWith('bufer rehacer fin motivo=lleno parado_s=4.3 sin_datos_s=2.0'),
+        reason: '2 s sin nada (resto de la pausa) y 2,5 s llegando a 1×');
     // Otro tirón de 7 s: aguanta.
     m.calla = true;
     await m.pasa(7);
@@ -193,7 +214,8 @@ void main() {
     expect(m.lineas.where((l) => l.startsWith('bufer rehacer espera_s')), hasLength(1));
   });
 
-  test('dos vaciados en menos de 2 min: al techo', () async {
+  test('dos vaciados en menos de 2 min: se anota repetido, pero no se pide más '
+      '(antes: 10 s fijos)', () async {
     final m = _Motor(seconds: 0)..bufer = 1;
     await m.gate.arm();
     await m.pasa(5);
@@ -201,16 +223,17 @@ void main() {
       m.calla = true;
       await m.pasa(1.5 + i * 2);
       m.calla = false;
-      await m.pasa(20);
+      await m.pasa(30);
     }
     final esperas = m.lineas.where((l) => l.startsWith('bufer rehacer espera_s')).toList();
     expect(esperas, hasLength(2));
-    expect(esperas.last, 'bufer rehacer espera_s=10.0 motivo=repetido');
-    expect(m.espera, 10);
+    expect(esperas.last, startsWith('bufer rehacer espera_s=2.5 motivo=pausa'));
+    expect(esperas.last, endsWith('suelo_s=2.0 repetido=1'));
+    expect(m.espera, 5, reason: '1,3 × la pausa de 3,5 s, no el techo');
   });
 
-  test('la parada para rehacer tampoco se alarga sin fin: lo pedido y 1,5 s '
-      'desde que vuelve la emisión', () async {
+  test('la parada no se alarga: a los 3,5 s de volver la emisión se sigue con '
+      'lo que haya (antes: lo pedido + 1,5 s, hasta 11,5 s)', () async {
     final m = _Motor(seconds: 0)..bufer = 3;
     await m.gate.arm();
     await m.pasa(5);
@@ -224,8 +247,128 @@ void main() {
       await m.pasa(0.25);
     }
     expect(m.parado, isFalse);
-    expect(m.ahora.difference(desde).inSeconds, lessThanOrEqualTo(16));
-    expect(m.lineas.last, startsWith('bufer rehacer motivo=plazo'));
+    expect(m.ahora.difference(desde).inMilliseconds, lessThanOrEqualTo(5500));
+    await m.pasa(0.25);
+    expect(m.lineas.where((l) => l.startsWith('bufer rehacer fin')).first,
+        startsWith('bufer rehacer fin motivo=plazo parado_s='));
+  });
+
+  test('con el suelo en la mano y 1 s sin que llegue nada (otra pausa del '
+      'proveedor), se vuelve: no se espera parado a la siguiente ráfaga', () async {
+    final m = _Motor(seconds: 0)..bufer = 3;
+    await m.gate.arm();
+    await m.pasa(5);
+    m.calla = true;
+    await m.pasa(8); // vacío a los 3 s; 5 s parado sin nada
+    expect(m.parado, isTrue);
+    // Ráfaga de 2,5 s y vuelve a callar.
+    m
+      ..bufer += 2.5
+      ..fin += 2.5;
+    await m.pasa(1);
+    expect(m.parado, isTrue, reason: 'aún no lleva 1 s sin entrega');
+    await m.pasa(0.75);
+    expect(m.parado, isFalse);
+    await m.pasa(0.25);
+    expect(m.lineas.last,
+        startsWith('bufer rehacer fin motivo=sin_entrega parado_s=6.'));
+    expect(m.lineas.last, contains('sin_datos_s=5.'));
+  });
+
+  test('una parada por vaciado que llega a 3 s pide el aviso (una vez por '
+      'parada, también en la primera del canal); una más corta, no', () async {
+    final m = _Motor(seconds: 0)..bufer = 1;
+    await m.gate.arm();
+    await m.pasa(0.5);
+    // Primer vaciado, nada más abrir: 6 s sin nada.
+    m.calla = true;
+    final desde = m.ahora;
+    await m.pasa(3.5);
+    expect(m.avisos, isEmpty, reason: 'aún no lleva 3 s parado');
+    await m.pasa(1);
+    expect(m.avisos, hasLength(1));
+    expect(m.avisos.single.difference(desde).inMilliseconds,
+        inInclusiveRange(3750, 4500), reason: '1 s de colchón + 3 s parado');
+    await m.pasa(3);
+    expect(m.avisos, hasLength(1), reason: 'una vez por parada');
+    m.calla = false;
+    await m.pasa(30);
+    // Otro, corto: 2 s parado.
+    final antes = m.bufer;
+    m.calla = true;
+    await m.pasa(antes + 1.5);
+    m
+      ..calla = false
+      ..bufer += 12
+      ..fin += 12;
+    await m.pasa(10);
+    expect(m.lineas.where((l) => l.startsWith('bufer rehacer espera_s')),
+        hasLength(2));
+    expect(m.avisos, hasLength(1), reason: 'la corta no avisa');
+  });
+
+  test('vaciados encadenados (en 20 s): el suelo sube a 3 y a 4 s y el '
+      'objetivo con él, aunque no haya pausas apuntadas', () async {
+    final m = _Motor(seconds: 0)..bufer = 0.5;
+    await m.gate.arm();
+    await m.pasa(1);
+    // Entrega a 0,5×: 0,25 s de emisión cada medio segundo. Sin pausas ≥1 s.
+    for (var i = 0; i < 160; i++) {
+      m.calla = i.isOdd;
+      await m.pasa(0.25);
+    }
+    final suelos = [
+      for (final l in m.lineas.where((l) => l.startsWith('bufer rehacer espera_s')))
+        '${RegExp(r'espera_s=([\d.]+)').firstMatch(l)![1]}/'
+            '${RegExp(r'suelo_s=([\d.]+)').firstMatch(l)![1]}'
+    ];
+    expect(suelos.take(3), ['2.0/2.0', '3.0/3.0', '4.0/4.0'], reason: '$suelos');
+    expect(suelos.skip(3).every((s) => s == '4.0/4.0'), isTrue, reason: '$suelos');
+  });
+
+  test('el usuario pausa en mitad de una parada: se anota motivo=usuario, y al '
+      'quitar la pausa sigue la MISMA parada (no cuenta como otro vaciado ni '
+      'sube el suelo)', () async {
+    final m = _Motor(seconds: 0)..bufer = 2;
+    await m.gate.arm();
+    await m.pasa(1);
+    m.calla = true;
+    await m.pasa(4); // vacío a los 2 s; 2 s parado
+    expect(m.parado, isTrue);
+    m.enPausa = true;
+    await m.pasa(2);
+    expect(m.lineas.last, startsWith('bufer rehacer fin motivo=usuario parado_s=2.'));
+    m.enPausa = false;
+    await m.pasa(1);
+    expect(m.lineas.last, startsWith('bufer rehacer sigue espera_s='));
+    expect(m.lineas.last, endsWith('suelo_s=2.0'));
+    expect(m.lineas.where((l) => l.startsWith('bufer rehacer espera_s')),
+        hasLength(1), reason: 'un solo vaciado');
+    // Vuelve la emisión con lo atrasado.
+    m
+      ..calla = false
+      ..bufer += 10
+      ..fin += 10;
+    await m.pasa(1);
+    expect(m.parado, isFalse);
+    expect(m.lineas.last, startsWith('bufer rehacer fin motivo=lleno'));
+  });
+
+  test('mpv sigue solo porque el demuxer ya no va a leer más (idle): la parada '
+      'se cierra como llena, sin esperar al plazo', () async {
+    final m = _Motor(seconds: 0)..bufer = 2;
+    await m.gate.arm();
+    await m.pasa(1);
+    m.calla = true;
+    await m.pasa(4);
+    expect(m.parado, isTrue);
+    m
+      ..bufer += 1
+      ..fin += 1
+      ..ocioso = true;
+    await m.pasa(0.5);
+    expect(m.parado, isFalse);
+    expect(m.lineas.last, startsWith('bufer rehacer fin motivo=lleno parado_s=2.'));
   });
 
   test('otro canal: las pausas del anterior no cuentan', () async {
