@@ -98,5 +98,13 @@
   "ret_rec_keep_going": "Seguir grabando",
   "ret_rec_exit_keeps": "Estás grabando {channel}. La grabación sigue aunque salgas; para pararla, vuelve a abrir Rensi.",
   "ret_rec_exit_cuts": "Estás grabando {channel}. Si sales, la grabación puede cortarse (lo grabado queda guardado).",
-  "ret_rec_exit_stop": "Parar la grabación y salir"
+  "ret_rec_exit_stop": "Parar la grabación y salir",
+  "ret_rec_wait_start": "Espera un momento: la grabación está empezando.",
+  "ret_rec_stopped_storage": "La grabación se paró: la unidad donde se guardaba ya no está. Lo que llegó a escribirse sigue en ella.",
+  "ret_rec_no_storage": "No se puede grabar: no se sabe cuánto espacio queda en la carpeta de grabaciones. Comprueba la unidad o elige otra carpeta.",
+  "ret_rec_end_storage": "Se paró: la unidad dejó de estar",
+  "ret_rec_protected": "Grabación protegida",
+  "ret_rec_protected_channel": "un canal protegido",
+  "ret_rec_incognito_title": "Esta grabación quedará guardada",
+  "ret_rec_incognito_body": "Estás en modo incógnito, pero lo que grabes se queda en el aparato. Se guardará como grabación protegida: sin el nombre del canal a la vista."
 }

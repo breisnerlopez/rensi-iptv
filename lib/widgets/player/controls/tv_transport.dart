@@ -1,5 +1,6 @@
 // Transporte (línea de tiempo y botones) y fichas de opciones.
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 
@@ -346,6 +347,19 @@ class TvOptionsBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final ids = c.optionIds;
+    // Sin «Grabar» (apagada de fábrica), la fila de siempre, sin tocar.
+    if (!RecordingGate.on) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (var i = 0; i < ids.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            // Flexible: con siete fichas o letra grande encogen antes que salirse.
+            Flexible(child: _chip(context, ids[i], PlayerTokens.chipWidth)),
+          ],
+        ],
+      );
+    }
     // Las fichas encogen hasta un mínimo legible; si aun así no caben (diez
     // fichas: grabar, último canal y «volver al directo» a la vez), la fila
     // se desplaza y la ficha con el foco queda siempre a la vista.

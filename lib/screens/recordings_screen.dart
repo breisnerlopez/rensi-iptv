@@ -21,6 +21,8 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr/recording_server.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/utils/recording_text.dart';
@@ -43,6 +45,7 @@ String? recordingEndText(RecordingEnd? end, AppLocalizations loc) =>
       RecordingEnd.paused => loc.ret_rec_end_pause,
       RecordingEnd.fileLimit => loc.ret_rec_end_filesize,
       RecordingEnd.provider => loc.ret_rec_end_provider,
+      RecordingEnd.storage => loc.ret_rec_end_storage,
       RecordingEnd.stopped || null => null,
     };
 
@@ -76,6 +79,21 @@ Future<(Duration watched, Duration total)?> Function(String path)
 
 class RecordingsScreen extends StatefulWidget {
   const RecordingsScreen({super.key});
+
+  /// Pide el PIN para ver una grabación protegida. Verdadero si se puede (o
+  /// si no hay PIN puesto: no hay con qué preguntar).
+  @visibleForTesting
+  static Future<bool> Function(BuildContext context) askPin = _askPin;
+
+  static Future<bool> _askPin(BuildContext context) async {
+    try {
+      if (!await ParentalService.instance.hasPin()) return true;
+    } catch (_) {
+      return true;
+    }
+    if (!context.mounted) return false;
+    return showParentalPinDialog(context);
+  }
 
   @override
   State<RecordingsScreen> createState() => _RecordingsScreenState();
@@ -131,7 +149,11 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     return RensiListRow(
       key: const ValueKey('recordings:now'),
       icon: RensiIcons.record,
-      title: dvr.recordingChannel.isEmpty ? loc.ret_rec_now : dvr.recordingChannel,
+      title: dvr.recordingLocked
+          ? loc.ret_rec_protected
+          : dvr.recordingChannel.isEmpty
+              ? loc.ret_rec_now
+              : dvr.recordingChannel,
       subtitle: saving ? loc.ret_rec_saving : '${loc.ret_rec_now} · $elapsed',
       value: saving ? null : loc.dvr_stop,
       semanticValue: '${loc.ret_rec_sr_recording(DvrService.instance.clock().difference(since).inMinutes)}, '
@@ -222,8 +244,15 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
   }
 
   /// Canal (si el nombre es el del programa) · fecha · hora · duración.
+  /// Una grabación protegida no dice qué es sin el PIN.
+  bool _masked(Recording r) =>
+      r.card.locked && !ParentalService.instance.isUnlocked;
+
+  String _name(Recording r) =>
+      _masked(r) ? context.loc.ret_rec_protected : r.name;
+
   String _facts(BuildContext context, Recording r) => [
-        if (r.name != r.channel) r.channel,
+        if (!_masked(r) && r.name != r.channel) r.channel,
         _when(context, r.startedAt),
         if (r.duration != null) recordingLength(r.duration!),
       ].join(' · ');
@@ -259,7 +288,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     final resume = !r.card.seen && r.card.watched > Duration.zero;
     final choice = await askSettingChoice<String>(
       context,
-      title: r.name,
+      title: _name(r),
       options: [
         if (resume) ...[
           ('resume', loc.ret_rec_resume(recordingLength(r.card.watched))),
@@ -268,7 +297,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
           ('play', loc.ret_play),
         // Escribir con el mando no es cómodo: el nombre se cambia en el
         // teléfono o la tableta.
-        if (!recordingsOnTv()) ('rename', loc.ret_rec_rename),
+        if (!recordingsOnTv() && !_masked(r)) ('rename', loc.ret_rec_rename),
         ('delete', loc.ret_delete),
       ],
       current: resume ? 'resume' : 'play',
@@ -284,7 +313,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       case 'delete':
         final sure = await confirmDestructive(
           context,
-          title: loc.ret_delete_confirm(r.name),
+          title: loc.ret_delete_confirm(_name(r)),
           message: '${_facts(context, r)} · ${recordingSize(r.bytes, loc)}',
           action: loc.ret_delete,
         );
@@ -368,6 +397,12 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       });
 
   Future<void> _play(Recording r, {Duration from = Duration.zero}) async {
+    // Protegida: hereda el PIN del canal del que salió.
+    if (_masked(r)) {
+      if (!await RecordingsScreen.askPin(context)) return;
+      if (!mounted) return;
+      setState(() {}); // ya se pueden enseñar los nombres
+    }
     if (!File(r.path).existsSync()) {
       RensiToast.show(context, context.loc.ret_rec_missing, isError: true);
       return _load();
@@ -399,7 +434,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       // se montaría como la de una película del proveedor.
       final item = ContentItem(
         r.path,
-        r.name,
+        _name(r),
         '',
         ContentType.vod,
         containerExtension: 'ts',
@@ -408,7 +443,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
           playlistId: offlinePlaylistId,
           url: url,
           contentType: ContentType.vod,
-          name: r.name,
+          name: _name(r),
         ),
       );
       await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -521,7 +556,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     return RensiListRow(
       key: ValueKey('recording:${r.path}'),
       focusNode: _node(r.path),
-      title: r.name,
+      title: _name(r),
       subtitle: state == null ? facts : '$facts\n$state',
       subtitleLines: state == null ? 1 : 2,
       value: size,

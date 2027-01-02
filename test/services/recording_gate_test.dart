@@ -4,7 +4,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
 import 'package:rensi_iptv/services/dvr/recording_gate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
 
@@ -66,5 +69,38 @@ void main() {
   test('encendida: hay capa (la marca «REC» y quien lleva el servicio)', () {
     RecordingGate.debugOverride = true;
     expect(recordingLayers(), hasLength(1));
+  });
+
+  group('interruptor de ejecución (qa_grabar)', () {
+    tearDown(RecordingGate.debugForget);
+
+    test('de fábrica (sin la preferencia) está apagada', () async {
+      SharedPreferences.setMockInitialValues({});
+      await RecordingGate.load(qa: true);
+      expect(RecordingGate.on, isFalse);
+      expect(DvrService.instance.offered, isFalse);
+      expect(recordingLayers(), isEmpty);
+    });
+
+    test('la app de pruebas la enciende con qa_grabar=1, y la apaga con 0',
+        () async {
+      SharedPreferences.setMockInitialValues({'qa_grabar': 1});
+      await RecordingGate.load(qa: true);
+      expect(RecordingGate.on, isTrue);
+      SharedPreferences.setMockInitialValues({'qa_grabar': 0});
+      await RecordingGate.load(qa: true);
+      expect(RecordingGate.on, isFalse);
+    });
+
+    test('en la app real la preferencia no la enciende', () async {
+      SharedPreferences.setMockInitialValues({'qa_grabar': 1});
+      await RecordingGate.load(qa: false);
+      expect(RecordingGate.on, isFalse);
+    });
+
+    test('es de aparato: no viaja en la copia', () {
+      expect(qaGrabar.scope, PrefScope.device);
+      expect(qaGrabar.defaultValue, 0);
+    });
   });
 }

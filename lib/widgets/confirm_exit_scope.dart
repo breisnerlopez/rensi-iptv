@@ -4,6 +4,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/services/recording_keep_alive.dart';
+import 'package:rensi_iptv/utils/recording_text.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
@@ -58,7 +59,14 @@ class ConfirmExitScope extends StatelessWidget {
         final confirmed = await _askConfirmation(context);
         if (confirmed == null || confirmed == false) return;
         // «Parar la grabación y salir»: primero se cierra el archivo.
-        if (confirmed == 'stop') await DvrService.instance.stop(null);
+        if (confirmed == 'stop') {
+          // Cerrar el archivo puede tardar: que se vea que está en ello.
+          if (context.mounted) {
+            RensiToast.show(context, context.loc.ret_rec_saving);
+          }
+          await DvrService.instance.stop(null);
+          RensiToast.hide();
+        }
         await SystemNavigator.pop();
       },
       child: child,
@@ -83,8 +91,8 @@ class ConfirmExitScope extends StatelessWidget {
       message: !recording
           ? loc.exit_confirm_message
           : dvr.outlivesPlayer && keptAlive()
-              ? loc.ret_rec_exit_keeps(dvr.recordingChannel)
-              : loc.ret_rec_exit_cuts(dvr.recordingChannel),
+              ? loc.ret_rec_exit_keeps(recordingChannelLabel(loc))
+              : loc.ret_rec_exit_cuts(recordingChannelLabel(loc)),
       actions: [
         RensiDialogAction(label: loc.cancel, value: false, autofocus: true),
         if (recording)

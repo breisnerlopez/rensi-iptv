@@ -47,6 +47,8 @@ String recordingStopText(AppLocalizations loc, DvrProblem problem, String? saved
       DvrProblem.provider =>
         saved == null ? loc.dvr_failed : loc.ret_rec_stopped_provider,
       DvrProblem.saving => loc.ret_rec_wait_saving,
+      DvrProblem.storageGone => loc.ret_rec_stopped_storage,
+      DvrProblem.spaceUnknown => loc.ret_rec_no_storage,
     };
 
 /// ¿Es una mala noticia? (Cerrar al cambiar de canal o llegar a la duración
@@ -56,3 +58,12 @@ bool recordingStopIsError(DvrProblem problem, String? saved) =>
     (problem != DvrProblem.channelClosed &&
         problem != DvrProblem.maxDuration &&
         problem != DvrProblem.paused);
+
+/// El canal que se está grabando, para decirlo en pantalla. De uno protegido
+/// no se dice cuál es (quien mira puede no ser quien lo puso a grabar).
+String recordingChannelLabel(AppLocalizations loc) {
+  final dvr = DvrService.instance;
+  return dvr.recordingLocked
+      ? loc.ret_rec_protected_channel
+      : dvr.recordingChannel;
+}

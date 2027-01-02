@@ -1,3 +1,5 @@
+import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -695,6 +697,8 @@ class QaRuntime {
       final double v => prefs.setDouble(c.key, v),
       _ => prefs.setString(c.key, '$value'),
     };
+    // El interruptor de «Grabar» se nota sin reiniciar.
+    if (c.key == qaGrabar.name) await RecordingGate.load();
   }
 
   Future<void> _state() async {

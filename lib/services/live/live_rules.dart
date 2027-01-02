@@ -125,6 +125,14 @@ class LiveRules {
     return asksPinForKey(playlistId, keyOf(item));
   }
 
+  /// ¿Tiene candado ese canal, aunque la sesión esté desbloqueada ahora? Lo
+  /// que se guarde de él (una grabación) hereda la protección.
+  static Future<bool> hasLock(String? playlistId, ContentItem item) async =>
+      playlistId != null &&
+      item.contentType == ContentType.liveStream &&
+      _list(_map(await liveLockedChannels.read())[playlistId])
+          .contains(keyOf(item));
+
   static Future<bool> asksPinForKey(String playlistId, String key) async =>
       !ParentalService.instance.isUnlocked &&
       _list(_map(await liveLockedChannels.read())[playlistId]).contains(key);

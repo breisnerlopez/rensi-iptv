@@ -98,5 +98,13 @@
   "ret_rec_keep_going": "Weiter aufnehmen",
   "ret_rec_exit_keeps": "Du nimmst {channel} auf. Die Aufnahme läuft weiter, auch wenn du die App verlässt; zum Stoppen öffne Rensi erneut.",
   "ret_rec_exit_cuts": "Du nimmst {channel} auf. Wenn du die App verlässt, kann die Aufnahme abbrechen (das Aufgenommene bleibt gespeichert).",
-  "ret_rec_exit_stop": "Aufnahme stoppen und beenden"
+  "ret_rec_exit_stop": "Aufnahme stoppen und beenden",
+  "ret_rec_wait_start": "Einen Moment: Die Aufnahme startet gerade.",
+  "ret_rec_stopped_storage": "Die Aufnahme wurde gestoppt: Das Laufwerk, auf dem gespeichert wurde, ist nicht mehr da. Das bereits Geschriebene ist weiterhin darauf.",
+  "ret_rec_no_storage": "Aufnahme nicht möglich: Der freie Speicher im Aufnahmeordner ist unbekannt. Prüfe das Laufwerk oder wähle einen anderen Ordner.",
+  "ret_rec_end_storage": "Gestoppt: Das Laufwerk wurde entfernt",
+  "ret_rec_protected": "Geschützte Aufnahme",
+  "ret_rec_protected_channel": "einen geschützten Kanal",
+  "ret_rec_incognito_title": "Diese Aufnahme bleibt gespeichert",
+  "ret_rec_incognito_body": "Du bist im Inkognito-Modus, aber was du aufnimmst, bleibt auf dem Gerät. Es wird als geschützte Aufnahme gespeichert: ohne sichtbaren Kanalnamen."
 }

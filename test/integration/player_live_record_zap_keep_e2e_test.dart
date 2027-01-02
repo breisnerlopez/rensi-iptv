@@ -19,7 +19,7 @@ class _DosCanales extends Proveedor {
 
   @override
   List<ContentItem> cola(ContentItem item, String base) =>
-      [item, liveItem('$base/u/p/2', 'Dos')];
+      [item, liveItem('$base/u/p/2', 'Dos'), liveItem('$base/u/p/3', 'Tres')];
 }
 
 Future<Directory> _prepara(WidgetTester t, String name) async {
@@ -82,13 +82,35 @@ void main() {
         reason: 'el archivo sigue creciendo viendo el otro canal');
     expect(d.maxALaVez, 2, reason: 'ver + grabar: dos, y ni una más');
 
+    // A un tercer canal: sustituye la conexión de ver, no añade ninguna. Ya
+    // se contestó «Seguir grabando»: no vuelve a preguntar.
+    EventBus().emit('player_content_item_index_changed', 2);
+    await d.hasta(() => d.peticiones >= 3 && d.posicion.inSeconds >= 1, 25);
+    expect(question, findsNothing, reason: 'no añade conexión: no pregunta');
+    expect(d.peticiones, 3);
+    expect(dvr.isRecording, isTrue);
+    await d.hasta(() => false, 3);
+    expect(d.maxALaVez, 2, reason: 'siguen siendo dos');
+
+    // Pero si el hueco cambia (una descarga más), sí se pregunta otra vez.
+    final realOthers = RecordingSwitchPlan.others;
+    RecordingSwitchPlan.others = () async => 1;
+    EventBus().emit('player_content_item_index_changed', 1);
+    await d.hasta(() => question.evaluate().isNotEmpty, 10);
+    expect(find.text('Seguir grabando (usa 3 de tus 3 conexiones)'),
+        findsOneWidget);
+    await t.tap(find.text('Quedarme aquí'));
+    await d.hasta(() => question.evaluate().isEmpty, 5);
+    RecordingSwitchPlan.others = realOthers;
+    expect(d.peticiones, 3);
+
     // De vuelta al canal que se graba: no pregunta (no hay conexión nueva).
     EventBus().emit('player_content_item_index_changed', 0);
     await d.hasta(() => dvr.presenter.value != null, 10);
     expect(question, findsNothing);
     await d.hasta(() => d.aLaVez == 1, 15);
     await d.hasta(() => false, 4);
-    expect(d.peticiones, 2, reason: 'volver no abre otra conexión');
+    expect(d.peticiones, 3, reason: 'volver no abre otra conexión');
     expect(d.maxALaVez, 2);
     expect(dvr.isRecording, isTrue);
 

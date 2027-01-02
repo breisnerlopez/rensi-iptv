@@ -98,5 +98,13 @@
   "ret_rec_keep_going": "继续录制",
   "ret_rec_exit_keeps": "正在录制 {channel}。即使退出，录制也会继续；要停止，请重新打开 Rensi。",
   "ret_rec_exit_cuts": "正在录制 {channel}。如果退出，录制可能会中断（已录制的内容会保留）。",
-  "ret_rec_exit_stop": "停止录制并退出"
+  "ret_rec_exit_stop": "停止录制并退出",
+  "ret_rec_wait_start": "请稍候：录制正在开始。",
+  "ret_rec_stopped_storage": "录制已停止：保存录制的存储设备已不存在。已写入的内容仍在其中。",
+  "ret_rec_no_storage": "无法录制：不知道录制文件夹还剩多少空间。请检查存储设备或选择其他文件夹。",
+  "ret_rec_end_storage": "已停止：存储设备已移除",
+  "ret_rec_protected": "受保护的录制",
+  "ret_rec_protected_channel": "一个受保护的频道",
+  "ret_rec_incognito_title": "此录制将被保存",
+  "ret_rec_incognito_body": "你处于无痕模式，但录制的内容会留在设备上。它将作为受保护的录制保存：不显示频道名称。"
 }

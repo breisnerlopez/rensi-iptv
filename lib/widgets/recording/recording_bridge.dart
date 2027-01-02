@@ -26,7 +26,7 @@ Future<bool> askStopRecording(BuildContext context) async {
       appNavigatorKey.currentState?.overlay;
   final sure = await showRensiDialog<bool>(
     context,
-    title: loc.ret_rec_stop_confirm(dvr.recordingChannel),
+    title: loc.ret_rec_stop_confirm(recordingChannelLabel(loc)),
     message: loc.ret_rec_stop_confirm_body,
     actions: [
       RensiDialogAction(
@@ -51,6 +51,17 @@ Future<bool> askStopRecording(BuildContext context) async {
 /// ni marca, ni quien arranque el servicio de Android.
 List<Widget> recordingLayers() =>
     RecordingGate.on ? const [RecordingBridge()] : const [];
+
+/// [recordingLayers], en su sitio sobre la app.
+class RecordingLayers extends StatelessWidget {
+  const RecordingLayers({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final layers = recordingLayers();
+    return layers.isEmpty ? const SizedBox.shrink() : layers.single;
+  }
+}
 
 class RecordingBridge extends StatefulWidget {
   const RecordingBridge({

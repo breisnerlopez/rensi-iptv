@@ -160,8 +160,9 @@ class DownloadService {
 
   static bool _recordingApart(String playlistId) {
     final dvr = DvrService.instance;
-    if (!dvr.outlivesPlayer || dvr.presenter.value != null) return false;
-    final its = dvr.recordingPlaylistId;
+    if (!dvr.holdsConnection) return false;
+    // Cerrándose ya no se sabe de qué lista era: cuenta para todas.
+    final its = dvr.saving.value ? null : dvr.recordingPlaylistId;
     return its == null || its == playlistId;
   }
   final Future<DownloadNetwork> Function() _network;

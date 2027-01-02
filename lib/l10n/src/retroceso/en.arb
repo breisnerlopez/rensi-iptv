@@ -306,5 +306,13 @@
       }
     }
   },
-  "ret_rec_exit_stop": "Stop recording and exit"
+  "ret_rec_exit_stop": "Stop recording and exit",
+  "ret_rec_wait_start": "Wait a moment: the recording is starting.",
+  "ret_rec_stopped_storage": "The recording stopped: the drive it was being saved to is gone. What was written is still on it.",
+  "ret_rec_no_storage": "Cannot record: the free space in the recordings folder is unknown. Check the drive or choose another folder.",
+  "ret_rec_end_storage": "Stopped: the drive was removed",
+  "ret_rec_protected": "Protected recording",
+  "ret_rec_protected_channel": "a protected channel",
+  "ret_rec_incognito_title": "This recording will be saved",
+  "ret_rec_incognito_body": "You are in incognito mode, but what you record stays on the device. It will be saved as a protected recording: without the channel name in sight."
 }

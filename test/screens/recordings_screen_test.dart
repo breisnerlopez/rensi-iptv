@@ -12,6 +12,7 @@ import 'package:rensi_iptv/screens/recordings_screen.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -516,6 +517,38 @@ void main() {
     await pump(t);
     expect(find.byKey(const ValueKey('recordings:now')), findsOneWidget);
     expect(find.byKey(const ValueKey('recordings:go_live')), findsNothing);
+  });
+
+  testWidgets('grabación protegida: sin PIN no dice ni canal ni programa; '
+      'para verla pide el PIN, y sin él no se abre', (t) async {
+    RecordingCard.privateDir = '${dir.path}/.fichas';
+    final path = rec('Grabacion', 21,
+        card: const RecordingCard(
+            channel: 'Canal Secreto',
+            program: 'Programa Privado',
+            locked: true,
+            end: RecordingEnd.stopped));
+    final realAsk = RecordingsScreen.askPin;
+    var asked = 0;
+    RecordingsScreen.askPin = (_) async {
+      asked++;
+      return false;
+    };
+    addTearDown(() => RecordingsScreen.askPin = realAsk);
+    await pump(t);
+    expect(find.text('Grabación protegida'), findsOneWidget);
+    expect(find.textContaining('Secreto'), findsNothing);
+    expect(find.textContaining('Privado'), findsNothing);
+    // OK: el menú tampoco dice qué es.
+    await t.tap(find.byKey(ValueKey('recording:$path')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Secreto'), findsNothing);
+    // «Ver» pide el PIN; sin él no se abre nada.
+    await t.tap(find.text('Ver'));
+    await settle(t);
+    expect(asked, 1);
+    expect(find.byType(PlayerWidget), findsNothing);
+    expect(find.textContaining('Secreto'), findsNothing);
   });
 
   testWidgets('vacía: dice cómo grabar', (t) async {

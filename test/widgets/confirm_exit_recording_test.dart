@@ -1,5 +1,6 @@
 // Salir de la app (ATRÁS en la raíz, en la TV) mientras se graba: se dice qué
 // pasa con la grabación, y se puede parar antes de salir.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -85,7 +86,15 @@ void main() {
     File('${dir.path}/a.ts').writeAsBytesSync(List.filled(18800, 0x47));
     dvr.debugRecording('${dir.path}/a.ts', channel: 'La 1 HD');
     await back(t);
+    final release = Completer<int>();
+    dvr.relayStop = (_) => release.future;
     await t.tap(find.text('Parar la grabación y salir'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    // Mientras se cierra el archivo se ve que está en ello, y aún no se sale.
+    expect(find.text('Guardando…'), findsOneWidget);
+    expect(exits, 0);
+    release.complete(18800);
     for (var i = 0; i < 40; i++) {
       await t.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -93,5 +102,6 @@ void main() {
     }
     expect(dvr.isRecording, isFalse);
     expect(exits, 1);
+    expect(find.text('Guardando…'), findsNothing);
   });
 }

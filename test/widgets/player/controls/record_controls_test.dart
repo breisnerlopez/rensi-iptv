@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/design/player_tokens.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 
 import '../../../integration/harness.dart' show loadFonts;
@@ -203,5 +205,29 @@ void main() {
     expect(chip, findsNothing);
     expect(h.c.optionIds, contains(h.c.focusId));
     await h.close();
+  });
+
+  testWidgets('compuerta apagada: la fila de fichas es la de siempre (sin '
+      'desplazamiento, fichas flexibles del ancho de siempre)', (t) async {
+    RecordingGate.debugOverride = false;
+    addTearDown(() => RecordingGate.debugOverride = null);
+    final d = FakeControlsDelegate.live()..push();
+    final h = await ControlsHarness.pump(t, d);
+    await send(t, [ok]);
+    expect(find.byKey(const ValueKey('f:player:opts:scroll')), findsNothing);
+    expect(chip, findsNothing);
+    final pause = find.byKey(const ValueKey('f:player:opt:audio'));
+    expect(pause, findsOneWidget);
+    expect(find.ancestor(of: pause, matching: find.byType(Flexible)),
+        findsWidgets);
+    expect(t.getSize(pause).width, PlayerTokens.chipWidth);
+    await h.close();
+
+    // Encendida: la fila nueva (se desplaza si no caben).
+    RecordingGate.debugOverride = true;
+    final h2 = await ControlsHarness.pump(t, d);
+    await send(t, [ok]);
+    expect(find.byKey(const ValueKey('f:player:opts:scroll')), findsOneWidget);
+    await h2.close();
   });
 }

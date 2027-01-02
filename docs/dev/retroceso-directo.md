@@ -273,9 +273,47 @@ oyente; `DvrService` la lleva sin `Player`:
   `DvrProblem.provider`, ficha `RecordingEnd.provider`.
 - `directo` se compara por `data['canal'] == LiveRelay.channelKey(url)`.
 
+- **Carrera al empezar**: mientras `_toggleRecording` arranca (guía + relevo) el zapeo se rechaza con aviso
+  (`_dvrBusy`); tras `record()` se llama a `_syncRecording()` y la ficha lleva el canal para el que se pidió.
+- **Tras «Seguir grabando»** zapear a un tercer canal no vuelve a preguntar (sustituye la conexión de ver); sí
+  si el hueco cambia (`_keptPlan` frente al plan de ahora).
+- **«Guardando…» cuenta**: `DvrService.holdsConnection` (grabación por detrás, o cerrándose) lo miran
+  `LiveConnections.inUse`/`mayPreview`, las descargas (`recordingApart`) y el reproductor, que no abre otro
+  canal hasta que el relevo suelta.
+
+### Compuerta (`RecordingGate`)
+
+Apagada de fábrica. La enciende, en ejecución, la preferencia de aparato `qa_grabar=1`, que solo escribe la app
+de pruebas (`--es qa_pref qa_grabar=1`; docs/QA.md). Apagada: `DvrService.canRecord`/`offered` son falsos (sin
+ficha ni botón, sin los tres ajustes, sin «Grabaciones» en el menú), `record()` devuelve fallo sin tocar relevo ni
+disco, `recordingLayers()` no pone nada sobre la app (ni marca ni servicio de Android) y la fila de fichas del
+reproductor de TV es la de antes, sin tocar. En las pruebas automáticas viene encendida salvo en las que
+comprueban que apagada no deja rastro.
+
+### Partes (FAT32)
+
+En una carpeta externa se pide al relevo `maxPartBytes` = 3900 MiB (`DvrService.partBytes`): la grabación sigue
+en `a.part002.ts`, `a.part003.ts`… sin cortar la conexión. `Recording.partsOf`/`firstOf` las reconocen: en la
+lista es UNA fila (tamaño y duración sumados), se borra entera, `recover()` recorta la última parte a paquetes
+enteros y quita la vacía, y `RecordingServer.serveAll` las sirve seguidas como un solo vídeo (con `Range` que cruza
+de una a otra). La ficha y la marca van solo junto a la primera. Un hueco en la numeración corta la cadena.
+
+### Grabaciones protegidas
+
+Si el canal es de una categoría oculta o con PIN, tiene candado, es contenido para adultos (`adult_content.dart`)
+o se graba en incógnito (se pregunta antes: «Esta grabación quedará guardada»), la grabación hereda la protección
+(`RecordingCard.locked`): el archivo se llama `Grabacion-fecha.ts` y la ficha que va junto al vídeo no lleva ni
+canal ni programa ni título; esos nombres se guardan en `<carpeta de la app>/recordings/.fichas/`
+(`RecordingCard.privateDir`), nunca en la unidad externa. En «Grabaciones» sale como «Grabación protegida» hasta
+que la sesión parental está abierta, y «Ver» pide el PIN. Mientras se graba, la marca y las preguntas dicen «un
+canal protegido». Límite conocido: se abre con nombre neutro y su progreso se mueve a la ficha al volver; si la
+app muere viéndola queda, hasta reabrir «Grabaciones», una fila de historial de la lista «sin conexión» con ese
+nombre neutro.
+El registro (`LiveEvents`) nunca lleva rutas: de los avisos del relevo se quitan `url`, `path` y `siguiente`.
+
 Pendiente de este tramo: el servicio en primer plano de Android (`RecordingKeepAlive`, otra rama) para que el
-sistema no mate la app con la pantalla apagada; partes para FAT32 (`maxPartBytes`, tramo C); «desde hace N
-min» (`backlog`, tramo D); las descargas que EMPIEZAN mientras se graba no preguntan (sí cuentan para ofrecer
+sistema no mate la app con la pantalla apagada (enganchado en `RecordingBridge`; sin probar en aparato); «desde
+hace N min» (`backlog`, tramo D); las descargas que EMPIEZAN mientras se graba no preguntan (sí cuentan para ofrecer
 o no «Seguir grabando»).
 
 ## Cambios que harían falta en el relevo (propuesta, sin hacer)

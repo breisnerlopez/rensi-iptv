@@ -51,6 +51,9 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 - **Carpeta de grabaciones**: la memoria del aparato o una unidad USB/SD.
 - Si la TV se apaga de golpe mientras graba, lo grabado hasta ese momento no se pierde: al volver, la app
   la recupera y te lo dice.
+- Lo que grabes de un canal protegido (categoría oculta o con PIN, canal con candado) o en modo incógnito queda
+  como **grabación protegida**: en la lista no dice de qué canal es y para verla pide el PIN; su archivo tampoco
+  lleva el nombre del canal.
 - Algunos canales no se pueden grabar: la ficha «Grabar» sale apagada («No disponible») y OK dice por qué.
 - Las grabaciones se quedan en el aparato: no van en la copia de seguridad ni a Google Drive.
 

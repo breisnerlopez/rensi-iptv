@@ -40,7 +40,10 @@ enum RecordingEnd {
   fileLimit,
 
   /// El proveedor dejó de dar el canal y no volvió.
-  provider;
+  provider,
+
+  /// La unidad donde se grababa dejó de estar (un USB retirado).
+  storage;
 
   static RecordingEnd? parse(Object? name) {
     for (final v in values) {
@@ -59,7 +62,25 @@ class RecordingCard {
     this.watched = Duration.zero,
     this.seen = false,
     this.title = '',
+    this.locked = false,
   });
+
+  /// De un canal protegido (categoría oculta o con PIN, canal con candado,
+  /// contenido para adultos) o grabada en incógnito: hereda la protección.
+  /// Su archivo lleva un nombre neutro y esta ficha, que va junto al vídeo
+  /// (quizá en un USB), NO dice ni el canal ni el programa: esos nombres se
+  /// guardan aparte, en la carpeta privada de la app ([privateDir]).
+  final bool locked;
+
+  /// Dónde se guardan los nombres de las grabaciones protegidas: dentro de
+  /// la carpeta de la app, nunca en una unidad externa. Lo pone `DvrService`.
+  static String? privateDir;
+
+  static File? _privateFor(String recordingPath) {
+    final dir = privateDir;
+    if (dir == null) return null;
+    return File('$dir/${recordingPath.split('/').last}$suffix');
+  }
 
   /// El nombre del canal tal como se veía (el del archivo va sin acentos).
   final String channel;
@@ -97,16 +118,18 @@ class RecordingCard {
         watched: watched ?? this.watched,
         seen: seen ?? this.seen,
         title: title ?? this.title,
+        locked: locked,
       );
 
   Map<String, Object?> toJson() => {
         'v': 1,
-        if (channel.isNotEmpty) 'channel': channel,
-        if (program.isNotEmpty) 'program': program,
+        if (locked) 'locked': true,
+        if (!locked && channel.isNotEmpty) 'channel': channel,
+        if (!locked && program.isNotEmpty) 'program': program,
         if (end != null) 'end': end!.name,
         if (watched > Duration.zero) 'watched_ms': watched.inMilliseconds,
         if (seen) 'seen': true,
-        if (title.isNotEmpty) 'title': title,
+        if (!locked && title.isNotEmpty) 'title': title,
       };
 
   static String _text(Object? v) {
@@ -124,13 +147,29 @@ class RecordingCard {
       final json = jsonDecode(f.readAsStringSync());
       if (json is! Map) return null;
       final ms = json['watched_ms'];
+      final locked = json['locked'] == true;
+      // Los nombres de una protegida están aparte (si se grabó aquí).
+      Object? names = json;
+      if (locked) {
+        names = null;
+        try {
+          final private = _privateFor(recordingPath);
+          if (private != null &&
+              private.existsSync() &&
+              private.lengthSync() <= _maxBytes) {
+            names = jsonDecode(private.readAsStringSync());
+          }
+        } catch (_) {}
+      }
+      final n = names is Map ? names : const <Object?, Object?>{};
       return RecordingCard(
-        channel: _text(json['channel']),
-        program: _text(json['program']),
+        channel: _text(n['channel']),
+        program: _text(n['program']),
         end: RecordingEnd.parse(json['end']),
         watched: Duration(milliseconds: ms is int && ms > 0 ? ms : 0),
         seen: json['seen'] == true,
-        title: _text(json['title']),
+        title: _text(n['title']),
+        locked: locked,
       );
     } catch (_) {
       return null;
@@ -145,6 +184,21 @@ class RecordingCard {
       final tmp = File('${f.path}.tmp')
         ..writeAsStringSync(jsonEncode(toJson()), flush: true);
       tmp.renameSync(f.path);
+      if (locked) {
+        final private = _privateFor(recordingPath);
+        if (private != null) {
+          private.parent.createSync(recursive: true);
+          final t = File('${private.path}.tmp')
+            ..writeAsStringSync(
+                jsonEncode({
+                  if (channel.isNotEmpty) 'channel': channel,
+                  if (program.isNotEmpty) 'program': program,
+                  if (title.isNotEmpty) 'title': title,
+                }),
+                flush: true);
+          t.renameSync(private.path);
+        }
+      }
       return true;
     } catch (_) {
       return false;
@@ -155,6 +209,7 @@ class RecordingCard {
     for (final path in [
       fileFor(recordingPath).path,
       '${fileFor(recordingPath).path}.tmp',
+      if (_privateFor(recordingPath) case final p?) ...[p.path, '${p.path}.tmp'],
     ]) {
       try {
         final f = File(path);

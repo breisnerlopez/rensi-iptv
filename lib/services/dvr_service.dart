@@ -214,6 +214,12 @@ enum DvrProblem {
   /// Aún se está cerrando la grabación anterior (el relevo tarda en soltar
   /// el archivo y la conexión): no se empieza otra hasta que acabe.
   saving,
+
+  /// La unidad donde se grababa ya no está (un USB retirado).
+  storageGone,
+
+  /// No se sabe cuánto sitio queda donde se iba a grabar: no se empieza.
+  spaceUnknown,
 }
 
 /// Quién escribe el archivo.
@@ -411,6 +417,11 @@ class DvrService {
   /// Cómo se llama el canal que se graba (para decirlo), o ''.
   String get recordingChannel => isRecording ? _card.channel : '';
 
+  /// La que se graba es de un canal protegido (o en incógnito): su nombre no
+  /// se enseña sin el PIN.
+  bool get recordingLocked => isRecording && _card.locked;
+  bool _pendingLocked = false;
+
   /// ¿Sigue la grabación sin reproductor? Solo la que lleva el relevo.
   bool get outlivesPlayer => isRecording && _engine == DvrEngine.relay;
 
@@ -422,12 +433,15 @@ class DvrService {
   /// estuviera grabando [channel] en [path] desde [begun] (sin reproductor).
   @visibleForTesting
   void debugRecording(String path,
-      {required String channel, String key = '', DateTime? begun}) {
+      {required String channel,
+      String key = '',
+      DateTime? begun,
+      bool locked = false}) {
     _activePath = path;
     _engine = DvrEngine.relay;
-    _relayUrl = 'http://prueba.invalid/$channel';
+    _relayUrl = 'prueba:$channel';
     _pendingKey = key;
-    _card = RecordingCard(channel: channel);
+    _card = RecordingCard(channel: channel, locked: locked);
     _startedAt = begun ?? clock();
     idle.value = false;
     since.value = _startedAt;
@@ -441,9 +455,16 @@ class DvrService {
   }
 
   Future<Directory> _internalDir() async {
-    if (internalDirectory case final d?) return d();
-    final dir = await getApplicationSupportDirectory();
-    return Directory('${dir.path}/$recordingsSubdir');
+    final Directory own;
+    if (internalDirectory case final d?) {
+      own = await d();
+    } else {
+      final dir = await getApplicationSupportDirectory();
+      own = Directory('${dir.path}/$recordingsSubdir');
+    }
+    // Los nombres de las grabaciones protegidas, siempre aquí dentro.
+    RecordingCard.privateDir = '${own.path}/$privateCards';
+    return own;
   }
 
   /// Dónde se graba: la carpeta elegida, o la de la app si no hay o no está.
@@ -465,6 +486,12 @@ class DvrService {
     if (chosen.isNotEmpty) dirs.add(chosen);
     return dirs;
   }
+
+  /// Subcarpeta (dentro de la de la app) con los nombres de las protegidas.
+  static const privateCards = '.fichas';
+
+  /// Nombre de archivo de una grabación protegida: no dice de qué canal es.
+  static const neutralName = 'Grabacion';
 
   /// Marca de «se está grabando» junto al archivo. Si la app muere a media
   /// grabación, la marca se queda: así se sabe qué archivo hay que cerrar
@@ -686,8 +713,10 @@ class DvrService {
     String? relayUrl,
     double? fromPts,
     Duration kept = Duration.zero,
+    bool locked = false,
   }) async {
     if (!RecordingGate.on) return DvrProblem.failed;
+    _pendingLocked = locked;
     if (_activePath != null || _starting) return DvrProblem.failed;
     _pendingKey = channelKey;
     if (saving.value) return DvrProblem.saving;
@@ -742,13 +771,17 @@ class DvrService {
     final reserve = dvrReserveFor(internal: _internal);
     // Lo ya guardado se copia de golpe: tiene que caber además del margen.
     final backlog = kept.inSeconds * kLiveShiftTypicalBytesPerMinute ~/ 60;
-    if (free == null || free - backlog < reserve) return DvrProblem.noSpace;
+    // Sin saber lo libre (una unidad que no contesta) no es «sin espacio».
+    if (free == null) return DvrProblem.spaceUnknown;
+    if (free - backlog < reserve) return DvrProblem.noSpace;
 
     final begun = DateTime.now().subtract(kept);
-    var path = '${dir.path}/${Recording.fileName(channelName, begun)}';
+    // Protegida: el archivo (quizá en un USB) no dice de qué canal es.
+    final fileChannel = _pendingLocked ? neutralName : channelName;
+    var path = '${dir.path}/${Recording.fileName(fileChannel, begun)}';
     // Dos en el mismo segundo (parar y volver a grabar): no se pisa.
     for (var n = 2; File(path).existsSync() && n < 10; n++) {
-      path = '${dir.path}/${Recording.fileName('$channelName $n', begun)}';
+      path = '${dir.path}/${Recording.fileName('$fileChannel $n', begun)}';
     }
     try {
       switch (engine) {
@@ -777,7 +810,10 @@ class DvrService {
       LiveRelay.onRecording = relayEvent;
     }
     _mark(path);
-    _card = RecordingCard(channel: channelName.trim(), program: programName.trim())
+    _card = RecordingCard(
+        channel: channelName.trim(),
+        program: programName.trim(),
+        locked: _pendingLocked)
       ..write(path);
     _startedAt = clock();
     var max = 0;
@@ -819,6 +855,8 @@ class DvrService {
         DvrProblem.fileTooBig => RecordingEnd.fileLimit,
         DvrProblem.provider => RecordingEnd.provider,
         DvrProblem.saving => RecordingEnd.error,
+        DvrProblem.storageGone => RecordingEnd.storage,
+        DvrProblem.spaceUnknown => RecordingEnd.error,
       };
 
   /// En pruebas, otro reloj.
@@ -840,9 +878,18 @@ class DvrService {
       _tell(DvrProblem.maxDuration, saved);
       return;
     }
-    final free = await freeSpace(File(path).parent.path);
+    final folder = File(path).parent;
+    final free = await freeSpace(folder.path);
     if (_activePath != path) return;
-    if (free != null && free >= dvrReserveFor(internal: _internal)) return;
+    if (free == null) {
+      // No se sabe lo libre. Si la carpeta ya no está (un USB retirado), se
+      // acabó, y se dice lo que es; si sigue ahí, se sigue grabando: el
+      // relevo vigila lo suyo y avisará si no puede escribir.
+      if (await _folderThere(folder)) return;
+      final saved = await stop(player, why: DvrProblem.storageGone);
+      return _tell(DvrProblem.storageGone, saved);
+    }
+    if (free >= dvrReserveFor(internal: _internal)) return;
     final saved = await stop(player, why: DvrProblem.noSpace);
     _tell(DvrProblem.noSpace, saved);
   }
@@ -879,6 +926,10 @@ class DvrService {
     };
     final kept = _keep(path);
     _dropEmptyParts(path);
+    // Un fallo al escribir con la carpeta desaparecida es un USB retirado.
+    if (problem == DvrProblem.failed && !File(path).parent.existsSync()) {
+      problem = DvrProblem.storageGone;
+    }
     // En FAT32 un archivo no pasa de 4 GB: la escritura falla justo ahí. No
     // es un fallo del disco, y se dice lo que es.
     if (problem == DvrProblem.failed && kept != null && _atFileLimit(kept)) {
@@ -932,6 +983,21 @@ class DvrService {
   }
 
   /// El archivo si tiene algo; si quedó vacío se borra.
+  Future<bool> _folderThere(Directory folder) async {
+    try {
+      return await folder.exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// El relevo tiene abierta una conexión para grabar que no es la de ningún
+  /// reproductor: la de una grabación que sigue por detrás, o la de una que
+  /// se está cerrando («Guardando…»: el relevo la retiene hasta soltar el
+  /// archivo, hasta un minuto). Quien vaya a abrir otra la cuenta.
+  bool get holdsConnection =>
+      saving.value || (outlivesPlayer && presenter.value == null);
+
   /// Una parte que el relevo abrió y no llegó a llenar no es parte de nada.
   void _dropEmptyParts(String first) {
     for (final p in Recording.partsOf(first).reversed) {

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/services/live/live_connections.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const gb = 1024 * 1024 * 1024;
@@ -17,7 +18,7 @@ void main() {
   final dvr = DvrService.instance;
   late Directory dir;
   late Player player;
-  late int free;
+  int? free;
   final started = <(String, String, int)>[];
   final stopped = <String>[];
   final told = <(DvrProblem, String?)>[];
@@ -448,5 +449,85 @@ void main() {
     expect(await dvr.stop(null, why: DvrProblem.channelClosed), path);
     expect(stopped, [url]);
     expect(RecordingCard.read(path)!.end, RecordingEnd.channel);
+  });
+
+  test('«Guardando…» cuenta como conexión ocupada: para abrir otra cosa, para '
+      'la vista previa y para las descargas', () async {
+    var busy = false;
+    final realBusy = dvr.relayBusy, realPoll = dvr.savingPoll;
+    addTearDown(() => dvr
+      ..relayBusy = realBusy
+      ..savingPoll = realPoll);
+    dvr
+      ..savingPoll = const Duration(milliseconds: 20)
+      ..relayBusy = ((_) => busy)
+      ..relayStop = (u) async {
+        busy = true;
+        return 0;
+      };
+    await dvr.record(player, channelName: 'Canal', relayUrl: url);
+    final someone = Object();
+    dvr.presenter.value = someone;
+    expect(dvr.holdsConnection, isFalse, reason: 'va por la del reproductor');
+    expect(LiveConnections.recording(), isTrue);
+    final path = dvr.activePath!;
+    final stopping = dvr.stop(null);
+    await wait(60);
+    // Ya no «se graba», pero el relevo retiene la conexión.
+    expect(dvr.isRecording, isFalse);
+    expect(dvr.saving.value, isTrue);
+    expect(dvr.holdsConnection, isTrue);
+    expect(LiveConnections.recording(), isTrue, reason: 'sin vista previa');
+    File(path).writeAsBytesSync(List.filled(1880, 0x47));
+    busy = false;
+    await stopping;
+    expect(dvr.holdsConnection, isFalse);
+    expect(LiveConnections.recording(), isFalse);
+  });
+
+  test('USB retirado: con la carpeta desaparecida se para con su motivo, no '
+      '«sin espacio»', () async {
+    final usb = Directory('${dir.path}/usb/recordings');
+    SharedPreferences.setMockInitialValues({'rec_location': usb.path});
+    await dvr.record(player, channelName: 'C', relayUrl: url);
+    final path = dvr.activePath!;
+    expect(path, startsWith(usb.path));
+    // La unidad se va: ni carpeta ni forma de medir lo libre.
+    usb.parent.deleteSync(recursive: true);
+    free = null;
+    await wait(300);
+    expect(dvr.isRecording, isFalse);
+    expect(told.single.$1, DvrProblem.storageGone);
+  });
+
+  test('espacio desconocido con la carpeta en su sitio: no se para (no es '
+      '«sin espacio»)', () async {
+    await dvr.record(player, channelName: 'C', relayUrl: url);
+    free = null;
+    await wait(300);
+    expect(dvr.isRecording, isTrue);
+    expect(told, isEmpty);
+    await dvr.stop(null);
+  });
+
+  test('sin poder medir lo libre no se empieza, y se dice eso (no «sin '
+      'espacio»)', () async {
+    free = null;
+    expect(await dvr.record(player, channelName: 'C', relayUrl: url),
+        DvrProblem.spaceUnknown);
+    expect(started, isEmpty);
+  });
+
+  test('el relevo falla al escribir y la carpeta ya no está: es la unidad',
+      () async {
+    final usb = Directory('${dir.path}/usb/recordings');
+    SharedPreferences.setMockInitialValues({'rec_location': usb.path});
+    await dvr.record(player, channelName: 'C', relayUrl: url);
+    final path = dvr.activePath!;
+    usb.parent.deleteSync(recursive: true);
+    dvr.relayEvent('grabación fin',
+        {'motivo': 'error', 'url': url, 'path': path, 'bytes': 0});
+    await wait(100);
+    expect(told.single.$1, DvrProblem.storageGone);
   });
 }

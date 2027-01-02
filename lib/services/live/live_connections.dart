@@ -23,14 +23,16 @@ abstract final class LiveConnections {
   }
 
   /// ¿Hay una grabación en marcha? (Las pruebas ponen la suya.)
-  static bool Function() recording = () => DvrService.instance.isRecording;
+  static bool Function() recording = () =>
+      DvrService.instance.isRecording || DvrService.instance.saving.value;
 
   /// Conexiones que esta app tiene abiertas ahora: el reproductor, las
   /// descargas en curso y la grabación que sigue sin reproductor delante.
   static Future<int> inUse() async {
     var n = PlayerState.isPlayerActive || PlayerState.replacing ? 1 : 0;
     final dvr = DvrService.instance;
-    if (dvr.outlivesPlayer && dvr.presenter.value == null) n++;
+    // También la que se está cerrando: el relevo aún retiene su conexión.
+    if (dvr.holdsConnection) n++;
     try {
       final db = getIt<AppDatabase>();
       final count = countAll();

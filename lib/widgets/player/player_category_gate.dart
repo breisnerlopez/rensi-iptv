@@ -18,6 +18,10 @@ abstract final class PlayerCategoryGate {
   /// bloqueadas son `open`). Se llama por canal: que no lea de disco.
   static CategoryAccess Function(String categoryId)? accessOf;
 
+  /// ¿Está protegida esa categoría (oculta o con PIN), AUNQUE la sesión esté
+  /// desbloqueada ahora? Lo que se guarde de ella hereda la protección.
+  static bool Function(String categoryId)? protectedOf;
+
   /// Pide el PIN. Verdadero si se puede pasar.
   static Future<bool> Function(BuildContext context, String categoryId)? unlock;
 

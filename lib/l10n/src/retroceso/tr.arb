@@ -98,5 +98,13 @@
   "ret_rec_keep_going": "Kaydetmeye devam et",
   "ret_rec_exit_keeps": "{channel} kaydediliyor. Çıksanız da kayıt sürer; durdurmak için Rensi'yi yeniden açın.",
   "ret_rec_exit_cuts": "{channel} kaydediliyor. Çıkarsanız kayıt kesilebilir (kaydedilen bölüm saklanır).",
-  "ret_rec_exit_stop": "Kaydı durdur ve çık"
+  "ret_rec_exit_stop": "Kaydı durdur ve çık",
+  "ret_rec_wait_start": "Bir saniye: kayıt başlıyor.",
+  "ret_rec_stopped_storage": "Kayıt durdu: kaydedildiği sürücü artık yok. Yazılan bölüm hâlâ sürücüde.",
+  "ret_rec_no_storage": "Kayıt yapılamıyor: kayıt klasöründe ne kadar boş alan olduğu bilinmiyor. Sürücüyü kontrol edin veya başka bir klasör seçin.",
+  "ret_rec_end_storage": "Durdu: sürücü çıkarıldı",
+  "ret_rec_protected": "Korumalı kayıt",
+  "ret_rec_protected_channel": "korumalı bir kanal",
+  "ret_rec_incognito_title": "Bu kayıt saklanacak",
+  "ret_rec_incognito_body": "Gizli moddasınız, ancak kaydettikleriniz cihazda kalır. Korumalı kayıt olarak saklanır: kanal adı görünmez."
 }

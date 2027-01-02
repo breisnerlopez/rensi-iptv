@@ -36,6 +36,15 @@ const qaCadenceRemedy = PrefKey<String>(
   reason: 'solo la app de pruebas: opciones que se están midiendo',
 );
 
+/// Enciende «Grabar» (1) en la app de pruebas, para validarla en aparatos: la
+/// función sale apagada de fábrica (`RecordingGate`).
+const qaGrabar = PrefKey<int>(
+  'qa_grabar',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: enciende una función aún oculta',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -45,6 +54,7 @@ const qaPrefs = PrefsFragment(
     qaEntrelazadoFiltro,
     qaFreeMb,
     qaCadenceRemedy,
+    qaGrabar,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',

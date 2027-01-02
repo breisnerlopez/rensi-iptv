@@ -80,6 +80,14 @@ void main() {
     expect((r.duration! - recorded).inSeconds.abs(), lessThanOrEqualTo(8),
         reason: 'grabado ${recorded.inSeconds} s, dice ${r.duration}');
     expect(d.maxALaVez, 1, reason: 'cambiar de archivo no abre otra conexión');
+    // El registro cuenta el cambio de archivo, sin la ruta de ninguno.
+    final logged = lineas('relevo grabación parte');
+    expect(logged, isNotEmpty);
+    for (final line in logged) {
+      expect(line, isNot(contains(usb.path)), reason: line);
+      expect(line, isNot(contains('siguiente')), reason: line);
+      expect(line, isNot(contains('.ts')), reason: line);
+    }
     await d.para();
     await disposePlayerCleanly(t);
 

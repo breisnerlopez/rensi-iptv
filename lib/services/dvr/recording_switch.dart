@@ -47,7 +47,7 @@ class RecordingSwitchPlan {
     final dvr = DvrService.instance;
     final all = await LiveConnections.inUse();
     final player = PlayerState.isPlayerActive || PlayerState.replacing ? 1 : 0;
-    final apart = dvr.outlivesPlayer && dvr.presenter.value == null ? 1 : 0;
+    final apart = dvr.holdsConnection ? 1 : 0;
     final rest = all - player - apart;
     return rest < 0 ? 0 : rest;
   }

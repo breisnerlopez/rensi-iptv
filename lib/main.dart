@@ -90,6 +90,7 @@ Future<void> main() async {
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
   // Una grabación que quedó a medias por un cierre a la fuerza: se cierra bien.
+  await RecordingGate.load();
   if (RecordingGate.on) unawaited(DvrService.instance.recover());
   // Restos del retroceso tras un cierre brusco, y si cabe en este aparato.
   unawaited(liveShiftMinutes()
@@ -252,7 +253,7 @@ class MyApp extends StatelessWidget {
               // segundo plano + notificación con controles).
               const CastForegroundBridge(),
               // «REC» sobre cualquier pantalla mientras se graba por detrás.
-              ...recordingLayers(),
+              const RecordingLayers(),
             ]);
         if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(app);
         // Las pantallas antiguas pasan por un puente que lleva sus tamaños a la
