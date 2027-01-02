@@ -666,12 +666,13 @@ APK QA armeabi-v7a; base 51 787 165 bytes (`apks/tren0104/332b08d5de`).
 | `054de80a` | + la sala y el juego | 52 000 157 | +212 992 |
 | `2db4b9cd` | primera entrega de esta rama | 51 983 773 | +196 608 |
 | `dfa67f8e` | correcciones (lectura por páginas, «Tu año» solo con lo cierto, «El Acomodador») | 52 000 157 | +212 992 |
-| `3df1c5e8` | cuatro textos menos y dos más cortos | **51 983 773** | **+196 608 (192,0 KB)** |
+| `3df1c5e8` | cuatro textos menos y dos más cortos | 51 983 773 | +196 608 |
+| `832c7188` | PIN, mínimo de diez, sala que no se cruza con lo que suena, cifras corregidas | **51 983 773** | **+196 608 (192,0 KB)** |
 
 Dentro del tope (+250 KB) y por debajo de la alarma (+200 KB). `libapp.so` crece a
-escalones de 16 384 por segmento: código +118 144 (a 3 816 del escalón de arriba y a
-12 568 del de abajo); datos +81 472 (a 2 670 del de arriba). En la primera entrega de la
-rama los datos estaban a 358 bytes del escalón.
+escalones de 16 384 por segmento: código +118 528 (a 3 432 del escalón de arriba); datos
++82 840 (a **1 302** del de arriba: un par de textos nuevos en diez idiomas lo suben a
++212 992, que sigue dentro del tope pero pasa la alarma).
 
 Reparto por función medido en `497fdedd` (`--print-instructions-sizes-to`, solo código;
 después ha cambiado poco): el juego ~55 KB, «Tu año» (cálculo, lectura y pantalla)
