@@ -36,5 +36,6 @@
   },
   "pta_refused_parental": "The PIN wasn’t entered on the TV. Nothing was sent.",
   "pta_refused_locked": "The app on the TV is locked with a PIN. Open it there first.",
-  "pta_refused_busy": "The account has no free connections on the TV."
+  "pta_refused_busy": "The account has no free connections on the TV.",
+  "pta_no_device_network": "This network doesn’t let devices connect to each other. Connect this device to your home Wi-Fi or cable and try again."
 }

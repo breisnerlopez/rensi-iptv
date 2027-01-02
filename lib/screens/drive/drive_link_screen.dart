@@ -85,7 +85,10 @@ class _DriveLinkScreenState extends State<DriveLinkScreen> {
       _done();
     } on DriveException catch (e) {
       if (!mounted || e.error == DriveError.cancelled) return;
-      setState(() => _error = driveErrorText(l, e.error));
+      // Sin dirección privada no es Google quien falla: es esta red.
+      setState(() => _error = e.error == DriveError.offline && e.detail == 'lan'
+          ? l.pta_no_device_network
+          : driveErrorText(l, e.error));
     } catch (_) {
       if (mounted) setState(() => _error = l.drv_err_offline);
     }

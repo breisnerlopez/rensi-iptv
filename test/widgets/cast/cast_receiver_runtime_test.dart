@@ -1211,11 +1211,6 @@ void main() {
           return c;
         }))!;
         await live(t, () => got.contains(code), 'rechazo $code');
-        // Y además lo intenta él por su cuenta, con todo lo que tiene.
-        for (final cmd in [CmdType.stop, CmdType.pause, CmdType.next]) {
-          other.sendCommand(cmd);
-        }
-        other.sendCommand(CmdType.seek, {'ms': 999000});
         await idle(t);
         expect(tv.session!.isActive, isTrue, reason: '$code: sigue sonando');
         expect(tv.session!.current!.id, 'e1', reason: code);
@@ -1225,9 +1220,68 @@ void main() {
         await live(t, () => states.isNotEmpty, 'el dueño sigue al mando');
         await t.runAsync(other.close);
       }
-      // Y el dueño sí puede parar lo suyo.
-      owner.sendCommand(CmdType.stop);
-      await live(t, () => !tv.session!.isActive, 'el dueño para');
+      await shutdown(t, owner);
+    });
+
+    testWidgets('otro teléfono emparejado, sin envío rechazado, maneja lo que '
+        'suena como un mando más: su «parar» SÍ se atiende', (t) async {
+      await tvList();
+      await boot(t);
+      final owner = await phone(t);
+      await t.runAsync(() => owner.sendQueueLoad(spec()));
+      await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+      final other = (await t.runAsync(() async {
+        final c = CastSenderChannel()
+          ..localHello = const CastHello(name: 'Otro', deviceId: 'otro');
+        await c.connect('127.0.0.1', tv.port);
+        expect(await c.pair(tv.pin), isTrue);
+        return c;
+      }))!;
+      other.sendCommand(CmdType.next);
+      await live(t, () => tv.session!.current?.id == 'e2', 'salta');
+      other.sendCommand(CmdType.stop);
+      await live(t, () => !tv.session!.isActive, 'para');
+      await t.runAsync(other.close);
+      await shutdown(t, owner);
+    });
+
+    testWidgets('el rechazado, pasado el momento de su respuesta, manda '
+        '«parar» a propósito: se atiende', (t) async {
+      await tvList();
+      await boot(t);
+      tv.loadGate = CastLoadGate(
+          facts: (load, _) async => load.deviceId == 'otro'
+              ? const LoadFacts(appLocked: true)
+              : const LoadFacts(),
+          askPin: (_, __) async => false);
+      final owner = await phone(t);
+      await t.runAsync(() => owner.sendQueueLoad(spec()));
+      await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+      tv.session!.refusedStopWindow = const Duration(milliseconds: 400);
+      var ended = 0;
+      final other = (await t.runAsync(() async {
+        final c = CastSenderChannel()
+          ..localHello = const CastHello(name: 'Otro', deviceId: 'otro')
+          ..onEnded = (() => ended++);
+        await c.connect('127.0.0.1', tv.port);
+        expect(await c.pair(tv.pin), isTrue);
+        await c.sendQueueLoad(CastLoadSpec(
+            contentType: 'vod',
+            url: 'http://h:80',
+            username: 'u',
+            password: 'p',
+            deviceId: 'otro',
+            source: castSourceKey(url: 'http://h:80', username: 'u'),
+            queue: const [CastQueueItem(id: 'z', title: 'Otra', ext: 'mkv')]));
+        return c;
+      }))!;
+      await live(t, () => ended > 0, 'rechazado');
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 600)));
+      expect(tv.session!.isActive, isTrue);
+      other.sendCommand(CmdType.stop);
+      await live(t, () => !tv.session!.isActive, 'ahora sí para');
+      await t.runAsync(other.close);
       await shutdown(t, owner);
     });
 

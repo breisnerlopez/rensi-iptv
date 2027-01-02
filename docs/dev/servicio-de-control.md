@@ -367,12 +367,12 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
     pediría PIN no se añade y quien lo pidió recibe
     `error {e: queue, code: parental}`. Red de seguridad: solo se salta a
     elementos que pasaron la puerta.
-  - **Las órdenes sobre lo que suena** (parar, pausa, saltar, cola…) se
-    atienden solo si vienen de quien lo envió o tomó el control con un envío
-    admitido (`CastReceiverServer.owns`). Un teléfono al que se le rechaza un
-    envío recibe `ended` y contesta `stop` (así lo hace la 2.24.1): ese
-    `stop` no para lo de otro. Consecuencia: un segundo teléfono emparejado
-    ya no puede pausar lo que envió el primero; para mandar, envía él.
+  - **Las órdenes sobre lo que suena** las sigue dando cualquier aparato
+    emparejado, como un mando más (igual que antes). Una excepción: un
+    teléfono al que se le rechaza un envío recibe `ended` y contesta `stop`
+    (así lo hace la 2.24.1); ese primer `stop` de ese pase, en los 5 s
+    siguientes, se descarta: no corta lo que envió otro. Pasado ese momento,
+    su `stop` vale como el de cualquiera.
   - **Al añadir, elemento a elemento**: entra lo limpio de la tanda; si algo
     no entra, quien envía recibe el error y la cola que de verdad quedó
     (`queue`), con la que el emisor se vuelve a cuadrar. Las inserciones se
@@ -380,7 +380,9 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
   - **Series que la TV nunca abrió**: no guarda sus episodios, así que los
     pide a SU proveedor (una consulta por serie, con el tope de
     `ProviderGate`) y clasifica cada episodio por la serie a la que de verdad
-    pertenece. Si el proveedor no contesta, queda sin clasificar (pide PIN).
+    pertenece. Cuesta hasta 8 s antes de abrir, la primera vez que llega una
+    serie que la TV no conocía. Si el proveedor no contesta, queda sin
+    clasificar (pide PIN).
   - **Frenos**: tres preguntas por aparato (por su pase) y minuto; tras un
     «no» o caducar, el mismo envío se rechaza sin preguntar durante 30 s (la
     2.24.1 reenvía sola el LOAD 7 s después de reconectar: no pone la pregunta
@@ -606,3 +608,13 @@ documento.
 Lo que hay hoy en los archivos de «pantallas de TV» es un borrador que
 funciona, sin cerrar: sus textos y su forma los decide su autor con el alcance
 de producción (`estado/ideas/entre-tv-produccion.md`).
+
+### Sin dirección privada (CGNAT 100.64/10, IP pública, solo IPv6, Wi-Fi Direct)
+
+Los servidores hacia la red no abren. Lo que se ve: «Configurar con el
+teléfono», el informe por enlace y la copia por enlace dicen que se conecte el
+aparato a la red de casa; Drive dice «Esta red no permite conectar aparatos
+entre sí…» (antes culpaba a Google); Trakt no necesita aviso: su QR lleva
+entonces la dirección de Trakt directamente. 100.64.0.0/10 no se admite: el
+filtro de quién es «de casa» (`lan_guard`) no mira la interfaz, y un vecino
+de CGNAT del operador lo pasaría.

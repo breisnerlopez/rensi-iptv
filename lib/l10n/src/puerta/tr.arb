@@ -5,5 +5,6 @@
   "pta_pin_on_tv_body": "O TV bu içeriği PIN’iyle koruyor. {seconds} sn kaldı.",
   "pta_refused_parental": "TV’de PIN girilmedi. Hiçbir şey gönderilmedi.",
   "pta_refused_locked": "TV’deki uygulama PIN ile kilitli. Önce orada açın.",
-  "pta_refused_busy": "Hesabın TV’de boş bağlantısı yok."
+  "pta_refused_busy": "Hesabın TV’de boş bağlantısı yok.",
+  "pta_no_device_network": "Bu ağ, cihazların birbirine bağlanmasına izin vermiyor. Bu cihazı evdeki Wi-Fi’ye veya kabloya bağlayıp yeniden deneyin."
 }

@@ -284,6 +284,11 @@ class CastReceiverSession {
   /// que guardar de él. De uno rechazado no se guarda nada.
   final void Function(CastLoadRequest load)? onAdmitted;
 
+  /// A qué pases se les acaba de mandar «se acabó» por un envío rechazado,
+  /// y cuánto dura el momento en que su «parar» de respuesta no cuenta.
+  final _refusedEnded = <String, DateTime>{};
+  Duration refusedStopWindow = const Duration(seconds: 5);
+
   /// Lo que pasó la puerta en este envío. Con puerta, a nada más se salta.
   final _cleared = <String>{};
 
@@ -335,6 +340,7 @@ class CastReceiverSession {
           // Que vea lo que de verdad suena, no «cargando» lo rechazado.
           _tellSender(load, MsgType.state, state.toJson());
         } else {
+          if (token.isNotEmpty) _refusedEnded[token] = now();
           _tellSender(load, MsgType.ended, const {});
         }
         return;
@@ -1009,15 +1015,13 @@ class CastReceiverSession {
       unawaited(_answer(from, m['c'] as String));
       return;
     }
-    // Lo que suena lo maneja quien lo envió (o quien tomó el control con
-    // otro envío admitido). Un emparejado cualquiera no lo para ni lo mueve:
-    // tampoco el «parar» con que un teléfono contesta a su envío rechazado.
-    final owner = _load;
-    if (admit != null &&
-        from != null &&
-        owner != null &&
-        !_server.owns(from, owner.deviceId)) {
-      return;
+    // Cualquier emparejado maneja lo que suena, como un mando más. Con una
+    // excepción: el «parar» con el que un teléfono contesta al «se acabó» de
+    // su envío rechazado (así lo hace la 2.24.1) no es una orden de nadie, y
+    // no corta lo que envió otro. Solo ese, y solo en ese momento.
+    if (m['c'] == CmdType.stop && from != null && from.token.isNotEmpty) {
+      final at = _refusedEnded.remove(from.token);
+      if (at != null && now().difference(at) < refusedStopWindow) return;
     }
     _commandPeer = from;
     if (_asking && m['c'] != CmdType.stop && m['c'] != CmdType.stillThere) {

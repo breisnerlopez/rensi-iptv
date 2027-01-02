@@ -5,5 +5,6 @@
   "pta_pin_on_tv_body": "Dieser Fernseher schützt diesen Inhalt mit seiner PIN. Noch {seconds} s.",
   "pta_refused_parental": "Die PIN wurde am Fernseher nicht eingegeben. Es wurde nichts gesendet.",
   "pta_refused_locked": "Die App auf dem Fernseher ist mit einer PIN gesperrt. Öffne sie zuerst dort.",
-  "pta_refused_busy": "Das Konto hat am Fernseher keine freie Verbindung."
+  "pta_refused_busy": "Das Konto hat am Fernseher keine freie Verbindung.",
+  "pta_no_device_network": "Dieses Netzwerk lässt Geräte nicht miteinander verbinden. Verbinde dieses Gerät mit dem WLAN oder Kabel zu Hause und versuche es erneut."
 }
