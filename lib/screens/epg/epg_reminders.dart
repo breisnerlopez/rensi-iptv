@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -19,11 +20,11 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
 /// «Mis recordatorios» en un panel.
-Future<void> showEpgReminders(BuildContext context) => showRensiPanel<void>(
+Future<void> showEpgReminders(BuildContext context) => remoteNavigable(context, () => showRensiPanel<void>(
       context,
       title: context.loc.epg_my_reminders,
       builder: (context) => const EpgRemindersList(),
-    );
+    ));
 
 /// Recordatorios pendientes, por hora. OK quita el enfocado, y la misma fila
 /// ofrece deshacerlo. Sirve suelta (p. ej. como pestaña de Mi lista).
@@ -183,7 +184,7 @@ abstract final class EpgReminderAlerts {
     });
     final minutes =
         (r.start.difference(DateTime.now()).inSeconds / 60).ceil();
-    final watch = await showRensiDialog<bool>(
+    final watch = await remoteNavigable(context, () => showRensiDialog<bool>(
       context,
       title: r.title,
       message: [
@@ -204,7 +205,7 @@ abstract final class EpgReminderAlerts {
               value: true,
               style: RensiButtonStyle.primary),
       ],
-    );
+    ));
     timeout.cancel();
     await ReminderService(db).remove(r);
     if (watch == true && channel != null && context.mounted) {

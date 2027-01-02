@@ -16,6 +16,7 @@ import 'package:rensi_iptv/screens/backup/backup_screen.dart';
 import 'package:rensi_iptv/screens/backup/restore_screen.dart';
 import 'package:rensi_iptv/screens/catalog/catalog_screen.dart';
 import 'package:rensi_iptv/screens/developer_screen.dart';
+import 'package:rensi_iptv/screens/devices/conectar_movil_screen.dart';
 import 'package:rensi_iptv/screens/diagnostics/diagnostics_screen.dart';
 import 'package:rensi_iptv/screens/diagnostics/safe_mode_screen.dart';
 import 'package:rensi_iptv/screens/downloads_screen.dart';
@@ -100,6 +101,7 @@ final Map<String, ScreenBuilder> walkedScreens = {
   'mando-reproductor': (_) =>
       const RemoteContextScreen(remoteContext: RemoteContext.vodPlayer),
   'trakt': (_) => const TraktConnectScreen(),
+  'conectar-movil': (_) => const ConectarMovilScreen(),
 };
 
 /// Carpeta de usar y tirar de la pantalla que se está recorriendo.

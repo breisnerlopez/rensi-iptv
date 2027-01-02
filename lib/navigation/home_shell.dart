@@ -26,6 +26,7 @@ import 'package:rensi_iptv/navigation/source_panel.dart';
 import 'package:rensi_iptv/navigation/tv_nav_rail.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Armazón único de la app con una lista abierta (Xtream o M3U): raíl en TV y
@@ -741,6 +742,15 @@ class HomeShellState extends State<HomeShell>
                     ),
                   for (final s in widget.sections)
                     if (s != AppSection.settings) _sectionEntry(context, s),
+                  // «Traer aquí»: seguir en esta tele lo que se ve en otra.
+                  if (handoffOnNow())
+                    RailEntry(
+                      id: 'traer',
+                      label: context.loc.env_bring,
+                      hint: context.loc.env_bring_help,
+                      icon: RensiIcons.castOn,
+                      onSelect: () => bringHere(context),
+                    ),
                   if (!_remote && CastEntry.available)
                     RailEntry(
                       id: 'cast',

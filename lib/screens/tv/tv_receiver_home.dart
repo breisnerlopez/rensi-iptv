@@ -7,6 +7,7 @@
 // Drawer/BottomNav. `TvReceiverHost` already owns starting the Cast receiver
 // and showing the pairing PIN — this widget only renders the passive content
 // underneath it.
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -136,7 +137,7 @@ class _TvReceiverHomeState extends State<TvReceiverHome> {
     var selected =
         const ['auto', 'hw_direct', 'software'].contains(current) ? current : 'auto';
 
-    await showDialog<void>(
+    await remoteNavigable(context, () => showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
@@ -186,7 +187,7 @@ class _TvReceiverHomeState extends State<TvReceiverHome> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   @override

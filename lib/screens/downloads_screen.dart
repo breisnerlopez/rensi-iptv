@@ -1,5 +1,6 @@
 // Mi lista → Descargas: lo que baja, lo que hay para ver sin red y cuánto
 // ocupa. Funciona sin conexión y sin lista activa.
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -132,8 +133,12 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     }
   }
 
+  // Actúa sin preguntar (botones directos): solo con el mando de la TV.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => TvOnlyScreen(
+      reason: 'descargas', child: Builder(builder: _screen));
+
+  Widget _screen(BuildContext context) {
     final loc = context.loc;
     final m = RensiMetrics.of(context);
     final rows = _rows;

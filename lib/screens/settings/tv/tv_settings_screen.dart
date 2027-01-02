@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,24 @@ import '../settings_store.dart';
 /// Con el mando: enfocar una sección ya enseña su contenido; DERECHA u OK
 /// entran en la fila donde se estuvo; IZQUIERDA o ATRÁS vuelven al índice. En
 /// el índice, ATRÁS es de quien aloja la pantalla.
+/// Los ÚNICOS apartados de Ajustes que se manejan desde fuera (las teclas del
+/// móvil): interruptores y desplegables inocuos. Lista blanca: un apartado
+/// nuevo nace solo de la TV. El resto (cuentas y claves, fuentes, control
+/// parental, conectar el móvil, inicio de TV, mando, descargas, copia,
+/// avanzado y actualización) solo se maneja con el mando de la TV, igual que
+/// el buscador de ajustes, por el que se llega a cualquiera.
+const remoteSettings = {
+  SettingsCategory.playback,
+  SettingsCategory.audioSubtitles,
+  SettingsCategory.live,
+  SettingsCategory.appearance,
+};
+
+/// Dentro de esos apartados, las filas que actúan sin preguntar (piden datos
+/// fuera, abren las grabaciones o el explorador de archivos): desde fuera se
+/// pasa de largo, no se pulsan.
+const tvOnlySettingRows = {'epg_refresh', 'recordings', 'rec_location'};
+
 class TwoPaneSettings extends StatefulWidget {
   const TwoPaneSettings({super.key, required this.store, this.initial});
 
@@ -408,7 +427,13 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
               child: SingleChildScrollView(
                 controller: _scroll,
                 padding: EdgeInsets.only(bottom: m.marginV),
-                child: searching
+                // Lo que concede o protege solo se maneja con el mando de la
+                // TV: desde el móvil no se entra en estos apartados.
+                child: TvOnlyScreen(
+                  reason: searching ? 'ajustes:buscar' : 'ajustes:${_category.name}',
+                  whileFocused: true,
+                  enabled: searching || !remoteSettings.contains(_category),
+                  child: searching
                     ? SettingsSearchResults(store: _store, query: _query)
                     : SettingsEntryList(
                         // Cada sección empieza de cero: ni desplegables ni
@@ -421,9 +446,14 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
                           focusNode: _slotNode(e.id),
                           canRequestFocus: false,
                           skipTraversal: true,
-                          child: child,
+                          child: TvOnlyScreen.action(
+                            reason: 'ajustes:fila:${e.id}',
+                            enabled: tvOnlySettingRows.contains(e.id),
+                            child: child,
+                          ),
                         ),
                       ),
+                ),
               ),
             ),
           ),

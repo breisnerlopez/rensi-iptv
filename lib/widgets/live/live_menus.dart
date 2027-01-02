@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -183,7 +184,7 @@ Future<LiveGroupAction?> showLiveGroupMenu(
 Future<LiveChannelOrder?> chooseLiveChannelOrder(
         BuildContext context, LiveChannelOrder current,
         {required bool numbers}) =>
-    showRensiChoice(
+    remoteNavigable(context, () => showRensiChoice(
       context,
       title: context.loc.vivo_sort_channels,
       current: current,
@@ -192,11 +193,11 @@ Future<LiveChannelOrder?> chooseLiveChannelOrder(
         (LiveChannelOrder.name, context.loc.vivo_order_name),
         if (numbers) (LiveChannelOrder.number, context.loc.vivo_order_number),
       ],
-    );
+    ));
 
 Future<LiveGroupOrder?> chooseLiveGroupOrder(
         BuildContext context, LiveGroupOrder current) =>
-    showRensiChoice(
+    remoteNavigable(context, () => showRensiChoice(
       context,
       title: context.loc.vivo_sort_groups,
       current: current,
@@ -204,11 +205,11 @@ Future<LiveGroupOrder?> chooseLiveGroupOrder(
         (LiveGroupOrder.provider, context.loc.vivo_order_provider),
         (LiveGroupOrder.name, context.loc.vivo_order_name),
       ],
-    );
+    ));
 
 /// Cuánto retroceder en un canal con archivo de [days] días, en minutos.
 Future<int?> chooseLiveRewind(BuildContext context, int days) =>
-    showRensiChoice(
+    remoteNavigable(context, () => showRensiChoice(
       context,
       title: context.loc.vivo_rewind,
       current: 30,
@@ -217,7 +218,7 @@ Future<int?> chooseLiveRewind(BuildContext context, int days) =>
         for (final h in const [1, 2, 4, 8, 12, 24])
           if (h <= days * 24) (h * 60, context.loc.vivo_rewind_h(h)),
       ],
-    );
+    ));
 
 /// Deja listo el PIN para poner un candado: si no hay, lo crea; si lo hay, lo
 /// pide. False si se cancela.

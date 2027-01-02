@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:flutter/material.dart';
@@ -138,7 +139,7 @@ class _CategoryDetailViewState extends State<_CategoryDetailView> {
   }
 
   void _showSortOptions(CategoryDetailController controller) {
-    showModalBottomSheet(
+    remoteNavigable(context, () => showModalBottomSheet(
       context: context,
       builder: (_) {
         return SafeArea(
@@ -188,7 +189,7 @@ class _CategoryDetailViewState extends State<_CategoryDetailView> {
           ),
         );
       },
-    );
+    ));
   }
 
   /// Substitutes the raw category name with the localised "View all …"

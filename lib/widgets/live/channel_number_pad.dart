@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -5,11 +6,11 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 
 /// Teclado de cifras propio para ir a un canal por su número. Devuelve null si
 /// se cierra sin elegir.
-Future<int?> showChannelNumberPad(BuildContext context) => showDialog<int>(
+Future<int?> showChannelNumberPad(BuildContext context) => remoteNavigable(context, () => showDialog<int>(
       context: context,
       barrierColor: RensiColors.of(context).scrim,
       builder: (_) => const RensiTextScale(child: _NumberPad()),
-    );
+    ));
 
 class _NumberPad extends StatefulWidget {
   const _NumberPad();

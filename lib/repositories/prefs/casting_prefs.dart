@@ -34,6 +34,13 @@ const castingPrefs = PrefsFragment(
       scope: PrefScope.device,
       reason: 'última TV a la que envió este teléfono',
     ),
+    PrefKey<String>(
+      'companion_last_tv',
+      defaultValue: '',
+      scope: PrefScope.device,
+      reason: 'dónde estaba en la wifi de este móvil la última TV manejada: '
+          'en otro aparato no vale',
+    ),
     PrefKey<int>(
       'cast_active_session',
       defaultValue: 0,

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,7 +24,10 @@ import 'package:rensi_iptv/screens/search/search_model.dart';
 import 'package:rensi_iptv/screens/search/search_results.dart';
 import 'package:rensi_iptv/screens/search/tmdb_key_screen.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/commands/areas/text_commands.dart';
 import 'package:rensi_iptv/services/voice_search_service.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_notice.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart' show handoffName;
 
 /// Buscar, a pantalla completa.
 ///
@@ -153,13 +157,58 @@ class _SearchScreenState extends State<SearchScreen>
         _goToResults = _isTv;
       }
       if (widget.startWithVoice) unawaited(_startVoice());
+      _started = true;
+      if (_routeIsCurrent) _offerRemoteText();
     });
+  }
+
+  bool _started = false;
+
+  void _withdrawRemoteText() {
+    final handle = _remoteText;
+    if (handle == null) return;
+    _remoteText = null;
+    RemoteTextTargets.remove(handle);
+  }
+
+  Object? _remoteText;
+
+  /// En la TV el texto se compone con el teclado en pantalla, sin campo real:
+  /// se apunta para que el móvil conectado pueda escribir aquí.
+  void _offerRemoteText() {
+    if (!_isTv || _remoteText != null) return;
+    _remoteText = RemoteTextTargets.push(RemoteTextTarget(
+      identity: this,
+      kind: RemoteTextKind.search,
+      // Lo buscado no es secreto: el móvil ve lo que se va escribiendo.
+      echo: true,
+      label: context.loc.search,
+      read: () => _model.query,
+      write: (value, {required from}) {
+        if (!mounted) return;
+        _setQuery(value);
+        if (from.isNotEmpty) {
+          AppHandoffNotices.instance.info(
+              (c) => c.loc.env_phone_typing(handoffName(from)));
+        }
+      },
+      submit: () {
+        if (mounted) _enterResults();
+      },
+    ));
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _model.locale = Localizations.localeOf(context);
+    // Con otra pantalla encima, lo que escriba el móvil no debe caer en esta
+    // búsqueda que ya no se ve: se retira y se vuelve a apuntar al volver.
+    if (ModalRoute.isCurrentOf(context) ?? true) {
+      if (_started) _offerRemoteText();
+    } else {
+      _withdrawRemoteText();
+    }
   }
 
   @override
@@ -172,6 +221,7 @@ class _SearchScreenState extends State<SearchScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _withdrawRemoteText();
     _injected?.cancel();
     if (voiceSearchService.searchOnTop == _isOnTop) {
       voiceSearchService.searchOnTop = null;
@@ -206,6 +256,8 @@ class _SearchScreenState extends State<SearchScreen>
 
   void _onModel() {
     if (!mounted) return;
+    // El móvil conectado ve lo que se escribe aquí con el mando.
+    if (_remoteText != null) RemoteTextTargets.notifyChanged();
     final hadFocus = _resultsColumn.hasFocus;
     final focused = FocusManager.instance.primaryFocus;
     final spot = hadFocus && focused?.context != null ? focused!.rect : null;
@@ -481,7 +533,7 @@ class _SearchScreenState extends State<SearchScreen>
   /// Null si se cierra con ATRÁS: no se hace nada.
   Future<bool?> _askVoice(
           String title, String message, List<(String, bool)> options) =>
-      showRensiDialog<bool>(
+      remoteNavigable(context, () => showRensiDialog<bool>(
         context,
         title: title,
         message: message,
@@ -495,7 +547,7 @@ class _SearchScreenState extends State<SearchScreen>
                   i == 0 ? RensiButtonStyle.primary : RensiButtonStyle.secondary,
             ),
         ],
-      );
+      ));
 
   /// La app sabe el idioma pero no el país; el reconocedor acierta más con el
   /// acento del equipo («es-PE» en vez de «es»).
@@ -773,7 +825,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Future<void> _chooseSource() async {
-    final picked = await showRensiChoice<String>(
+    final picked = await remoteNavigable(context, () => showRensiChoice<String>(
       context,
       title: context.loc.bus_sources_all,
       current: _model.source?.id ?? '',
@@ -781,7 +833,7 @@ class _SearchScreenState extends State<SearchScreen>
         ('', context.loc.bus_sources_all),
         for (final p in _model.sources) (p.id, p.name),
       ],
-    );
+    ));
     if (picked == null || !mounted) return;
     _model.setSource(
         _model.sources.where((p) => p.id == picked).firstOrNull);

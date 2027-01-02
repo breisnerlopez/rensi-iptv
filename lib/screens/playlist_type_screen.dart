@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -35,14 +36,20 @@ class _PlaylistTypeScreenState extends State<PlaylistTypeScreen> {
   @override
   Widget build(BuildContext context) {
     final tv = RensiFormFactor.of(context).isTv;
-    return RensiScreen(
-      appBar: tv
-          ? null
-          : AppBar(
-              title: Text(context.loc.create_new_playlist,
-                  style: RensiType.of(context).title),
-            ),
-      child: Builder(builder: _content),
+    // Dar de alta una lista (y sus claves) es cosa de quien está delante de
+    // la TV: desde el móvil solo se escribe en el campo que él enfoque.
+    return TvOnlyScreen(
+      reason: 'listas:alta',
+      allowsText: true,
+      child: RensiScreen(
+        appBar: tv
+            ? null
+            : AppBar(
+                title: Text(context.loc.create_new_playlist,
+                    style: RensiType.of(context).title),
+              ),
+        child: Builder(builder: _content),
+      ),
     );
   }
 

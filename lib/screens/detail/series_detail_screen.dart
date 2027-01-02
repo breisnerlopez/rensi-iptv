@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -892,7 +893,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           DetailMenuItem(
             id: 'enviar-aparato',
             icon: RensiIcons.cast,
-            label: loc.env_send_to,
+            label: handoffSendLabel(loc),
             onSelected: () => sendFromDetail(
               context,
               e.content,

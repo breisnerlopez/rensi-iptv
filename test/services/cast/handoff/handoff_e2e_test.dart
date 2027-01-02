@@ -210,6 +210,8 @@ class _Device {
         positionMs: playingHere ? () => 90000 : null,
         stopLocal: playingHere ? () async => stopped++ : null,
         ownId: id,
+        confirmEvery: const Duration(milliseconds: 20),
+        confirmFor: const Duration(seconds: 2),
       );
 
   Future<void> stop() async {
@@ -354,6 +356,7 @@ void main() {
     test('desde la ficha (nada sonando aquí) no hay nada que parar', () async {
       final c = dormitorio.controller([salon],
           draft: HandoffDraft(_movie()), playingHere: false);
+      expect(c.stopsHere, isFalse);
       await c.start();
       await c.choose(c.devices.single);
       await c.submitPin('111111');
@@ -472,7 +475,7 @@ void main() {
 
   group('traer aquí', () {
     test('lo que se ve en el otro sigue aquí en su posición, y el otro lo '
-        'suelta antes', () async {
+        'suelta cuando aquí ya se ve', () async {
       salon.host.playing = HandoffReply(HandoffCode.playing,
           ref: _movie('9'), posMs: 1234567);
       final c = dormitorio.controller([salon]);
@@ -640,8 +643,7 @@ void main() {
       c.dispose();
     });
 
-    test('una TV no se envía a sí misma',
-        () async {
+    test('una TV no se envía a sí misma', () async {
       final c = dormitorio.controller([], draft: HandoffDraft(_movie()));
       await c.choose(dormitorio.asDevice);
       expect(c.outcome!.code, HandoffCode.self);
@@ -773,11 +775,11 @@ void main() {
       await client.connect(salon.asDevice);
       await client.pair('111111');
       salon.host.stuck = true;
+      // Por debajo del freno del receptor (20 órdenes por segundo): a 20 ms
+      // la petición de soltar podía caer en el freno (`rate`) y no llegar.
       final r = await client.push(_movie(),
-          confirmWithin: const Duration(milliseconds: 200),
-          // Pocas preguntas: el aparato de la prueba frena a las 12 por minuto
-          // y el «suéltalo» del final tiene que caber.
-          every: const Duration(milliseconds: 60));
+          confirmWithin: const Duration(milliseconds: 400),
+          every: const Duration(milliseconds: 70));
       expect(r.code, HandoffCode.timeout);
       expect(salon.host.released, 1);
       await client.close();

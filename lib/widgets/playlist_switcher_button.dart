@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -34,7 +35,7 @@ class PlaylistSwitcherButton extends StatelessWidget {
     final playlists = await controller.loadPlaylists(forceRefresh: true);
     if (!context.mounted) return;
 
-    await showModalBottomSheet<void>(
+    await remoteNavigable(context, () => showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
@@ -65,7 +66,7 @@ class PlaylistSwitcherButton extends StatelessWidget {
           ),
         );
       },
-    );
+    ));
   }
 
   Future<void> _switchPlaylist(

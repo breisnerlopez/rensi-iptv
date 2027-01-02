@@ -295,7 +295,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
   }
 
   Future<void> _chooseSeason() async {
-    final n = await showRensiChoice<int>(
+    final n = await remoteNavigable(context, () => showRensiChoice<int>(
       context,
       title: host.name,
       current: host.season!,
@@ -303,7 +303,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
         for (final s in host.detail!.seasons)
           (s.number, host.seasonName(s.number)),
       ],
-    );
+    ));
     if (n != null && mounted) host.selectSeason(n);
   }
 }

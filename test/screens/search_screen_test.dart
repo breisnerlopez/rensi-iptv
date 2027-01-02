@@ -8,6 +8,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/services/commands/areas/text_commands.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -273,6 +274,30 @@ void main() {
   tearDown(tearDownHarness);
 
   group('TV', () {
+    testWidgets('el móvil escribe en Buscar solo mientras es la pantalla de '
+        'arriba: con otra encima se retira, y vuelve al regresar',
+        (tester) async {
+      addTearDown(RemoteTextTargets.reset);
+      await _start(tester);
+      final target = RemoteTextTargets.current;
+      expect(target, isNotNull);
+      expect(target!.kind, RemoteTextKind.search);
+      expect(target.echo, isTrue);
+      target.write('dune', from: '');
+      await settle(tester);
+      expect(target.read(), 'dune');
+      _navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('ENCIMA'))));
+      await settle(tester);
+      expect(find.text('ENCIMA'), findsOneWidget);
+      expect(RemoteTextTargets.current, isNull,
+          reason: 'lo del móvil no cae en una búsqueda que no se ve');
+      _navigator.currentState!.pop();
+      await settle(tester);
+      expect(RemoteTextTargets.current?.kind, RemoteTextKind.search);
+      expect(RemoteTextTargets.current!.read(), 'dune');
+    });
+
     testWidgets('J2: escribir con la cruceta, ir a resultados, abrir y volver',
         (tester) async {
       await _start(tester, seed: () async {

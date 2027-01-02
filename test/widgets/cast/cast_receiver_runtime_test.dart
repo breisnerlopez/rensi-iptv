@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart' show RensiListRow;
 import 'package:rensi_iptv/models/content_type.dart';
@@ -408,17 +409,42 @@ void main() {
     await down(t);
     await ok(t);
     await settle(t);
+    // La lista de teléfonos es una sola y está en «Conectar el móvil»: se
+    // baja hasta su fila, se entra y allí está el teléfono.
+    Future<void> downTo(String title) async {
+      for (var i = 0; i < 12; i++) {
+        final focused = FocusManager.instance.primaryFocus!.context!;
+        final tile = focused.findAncestorWidgetOfExactType<RensiListRow>();
+        if (tile?.title == title) return;
+        await down(t);
+      }
+      fail('no se llega con el mando a «$title»');
+    }
+
+    await downTo('Conectar el móvil');
+    await ok(t);
+    await settle(t);
     expect(find.text('Pixel'), findsOneWidget);
     expect(t.takeException(), isNull);
-    // Nombre · estado · abrirse sola · primer teléfono.
-    for (var i = 0; i < 4 && tv.trustedPhones.isNotEmpty; i++) {
-      await down(t);
-      final focused = FocusManager.instance.primaryFocus!.context!;
-      final tile = focused.findAncestorWidgetOfExactType<RensiListRow>();
-      if (tile?.title == 'Pixel') {
-        await ok(t);
-      }
-    }
+    // El teléfono → lo que puede hacer → «Olvidar este móvil» → confirmar
+    // (el foco nace en «Cancelar»).
+    await downTo('Pixel');
+    await ok(t);
+    await settle(t);
+    expect(find.text('Manejar esta tele'), findsOneWidget);
+    await downTo('Olvidar este móvil');
+    await ok(t);
+    await settle(t);
+    expect(find.textContaining('¿Olvidar'), findsOneWidget);
+    // El foco nace en «Cancelar»; «Olvidar este móvil» queda al lado o
+    // debajo según el ancho del diálogo.
+    final cancel = FocusManager.instance.primaryFocus;
+    await dpad(t, LogicalKeyboardKey.arrowRight);
+    if (identical(FocusManager.instance.primaryFocus, cancel)) await down(t);
+    expect(FocusManager.instance.primaryFocus, isNot(same(cancel)));
+    await ok(t);
+    await live(t, () => tv.trustedPhones.isEmpty, 'olvidado con OK');
+    await t.pump(const Duration(seconds: 6)); // el aviso «ya no puede…»
     expect(tv.trustedPhones, isEmpty);
     await live(t, () => gone, 'se desconecta');
     expect(tv.pin, isNot(code));

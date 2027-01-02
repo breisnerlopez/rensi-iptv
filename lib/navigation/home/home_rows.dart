@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 
@@ -254,7 +255,7 @@ Future<_WatchPick?> _askWatchMenu(
     BuildContext tile, WatchHistory h, ContentItem? item, String title) {
   final loc = tile.loc;
   final movie = h.contentType == ContentType.vod;
-  return showRensiMenu<_WatchPick>(tile, title: title, items: [
+  return remoteNavigable(tile, () => showRensiMenu<_WatchPick>(tile, title: title, items: [
     RensiMenuItem(
         label: loc.nav_resume,
         icon: RensiIcons.play,
@@ -278,7 +279,7 @@ Future<_WatchPick?> _askWatchMenu(
         label: loc.remove_from_history,
         icon: RensiIcons.close,
         value: _WatchPick.remove),
-  ]);
+  ]));
 }
 
 /// La película o la serie de [h] en la lista activa; null si ya no está.

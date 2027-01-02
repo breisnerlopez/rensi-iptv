@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -495,7 +496,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
       openEpgAssign(context, _playlist, channel);
 
   void _schedule(EpgChannelRef channel) {
-    showModalBottomSheet<void>(
+    remoteNavigable(context, () => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -523,7 +524,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
           _tuneTo(channel);
         },
       ),
-    );
+    ));
   }
 
   Future<void> _goToNumberPad() async {
@@ -554,12 +555,12 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
     final view =
         DateTime.fromMillisecondsSinceEpoch(_c.viewStart.value.round() * 1000);
     final today = (widget.clock ?? DateTime.now)();
-    final d = await showRensiChoice<DateTime>(
+    final d = await remoteNavigable(context, () => showRensiChoice<DateTime>(
       context,
       title: context.loc.epg_pick_day,
       options: [for (final d in days) (d, epgDay(context, d, today))],
       current: DateTime(view.year, view.month, view.day),
-    );
+    ));
     if (d == null || !mounted) return;
     if (d == DateTime(today.year, today.month, today.day)) {
       _c.goHome();
@@ -646,7 +647,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
 
   Future<void> _run(String title,
       List<(IconData, String, FutureOr<void> Function())> items) async {
-    final chosen = await showRensiPanel<int>(
+    final chosen = await remoteNavigable(context, () => showRensiPanel<int>(
       context,
       title: title,
       builder: (context) => ListView(
@@ -663,7 +664,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
             ),
         ],
       ),
-    );
+    ));
     if (chosen != null && mounted) await items[chosen].$3();
   }
 
@@ -708,7 +709,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
   }
 
   Future<void> _pickGroupTouch() async {
-    final g = await showRensiPanel<EpgGroup>(
+    final g = await remoteNavigable(context, () => showRensiPanel<EpgGroup>(
       context,
       title: context.loc.epg_groups,
       builder: (context) => ListView.builder(
@@ -718,7 +719,7 @@ class _EpgGuideScreenState extends State<EpgGuideScreen> {
         itemBuilder: (context, i) =>
             _groupRow(context, _c.groups[i], (g) => Navigator.pop(context, g)),
       ),
-    );
+    ));
     if (g != null && mounted) await _chooseGroup(g);
   }
 

@@ -17,6 +17,7 @@ import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
+import 'package:rensi_iptv/controllers/companion_tv_host.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -40,6 +41,7 @@ import 'package:rensi_iptv/services/assistant_search_service.dart';
 import 'package:rensi_iptv/widgets/tv_only_checks.dart';
 import 'widgets/cast/cast_flow.dart';
 import 'widgets/cast/cast_mini_controller.dart';
+import 'widgets/cast/handoff_notice.dart';
 import 'widgets/cast/tv_receiver_host.dart';
 import 'widgets/player/player_app_links.dart';
 import 'l10n/app_localizations.dart';
@@ -98,6 +100,10 @@ Future<void> main() async {
   KeyBindings.unavailable = assistantUnavailableActions;
   // Botón «Enviar a la TV» de la barra superior y del raíl de tableta.
   if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
+  // Avisos de «Enviar a…» / «Traer aquí» que no toman el foco.
+  AppHandoffNotices.install();
+  // «Conectar el móvil»: la TV atiende las órdenes de «Manejar la TV».
+  registerCompanionArea();
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.
   unawaited(OpenWithService.instance.start());
   SearchRepository.warmUpWhenIdle();

@@ -1,3 +1,4 @@
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
@@ -70,7 +71,7 @@ class SleepTimerWidget extends StatelessWidget {
     final alma = PlayerState.currentContent?.contentType != ContentType.liveStream
         ? Alma.of(context)
         : null;
-    showModalBottomSheet<void>(
+    remoteNavigable(context, () => showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
       shape: const RoundedRectangleBorder(
@@ -162,7 +163,7 @@ class SleepTimerWidget extends StatelessWidget {
       ),
         ),
       ),
-    );
+    ));
   }
 
   /// Formats a duration for the picker rows (e.g. "30 min", "1 h", "1 h 30 min").

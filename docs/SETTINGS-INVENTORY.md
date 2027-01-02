@@ -168,7 +168,7 @@ montado.
 | Ver en la TV sin el móvil | `tv_standalone_allowed` | no | sí | `tv_standalone_allowed` | `false` |
 | Pausar la TV en llamadas | `pause_cast_on_call` | no | sí | `pause_cast_on_call` | `true` |
 | Televisores con tus credenciales | `tv_standalone_grants` | no | sí | — | — |
-| Enviar y traer entre aparatos | `cast_handoff` | sí | sí | `cast_handoff` | `false` |
+| Enviar a otro aparato y traer aquí | `cast_handoff` | sí | sí | `cast_handoff` | `false` |
 
 ### Descargas
 
