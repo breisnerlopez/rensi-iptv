@@ -307,9 +307,14 @@ nombre neutro.
 El registro (`LiveEvents`) nunca lleva rutas: de los avisos del relevo se quitan `url`, `path` y `siguiente`.
 
 Salir del reproductor mientras la grabación ARRANCA (aún sin respuesta del relevo): al irse se cierra el canal y la
-grabación no llega a empezar; se dice sobre la pantalla que quede («No se pudo grabar este canal») y no queda archivo,
-ficha ni conexión (`player_live_record_leave_start_e2e_test`). «Parar la grabación y salir» enseña «Guardando…» a
-pantalla completa hasta que `stop()` termina (no es un aviso que se vaya solo).
+grabación no llega a empezar; se dice sobre la pantalla que quede, con su motivo («No se pudo grabar este canal», «No
+hay espacio para grabar.»), salvo que ya haya otro reproductor abierto (sería «este canal» de otro); no queda archivo,
+ficha ni conexión (`player_live_record_leave_start{,_space,_other}_e2e_test`).
+
+«Parar la grabación y salir» (`ConfirmExitScope`): «Guardando…» a pantalla completa hasta que `stop()` termina. La
+capa se queda con el foco y se traga OK, cruceta y toques; ATRÁS no hace nada mientras guarda (no vuelve a abrir la
+pregunta) y se sale UNA vez. Tope propio (`savingPatience`, 100 s): si no se cierra a tiempo NO se sale, la capa se
+quita, el mando vuelve a donde estaba y se dice («La grabación tarda en cerrarse y no se ha salido…»).
 
 ### Grabar desde hace N min (lo ya visto)
 

@@ -339,5 +339,6 @@
   "ret_rec_ring_off": "What you just watched is no longer being kept (low space or slow storage): “Record” will start from that moment.",
   "ret_rec_gap": "This recording is missing a piece of what had already been watched.",
   "ret_rec_partial": "There was not enough time to include everything already watched in the recording.",
-  "ret_rec_end_gap": "Missing a piece of what was already watched"
+  "ret_rec_end_gap": "Missing a piece of what was already watched",
+  "ret_rec_exit_slow": "The recording is taking long to close, so the app did not exit. Wait for it to finish and try again."
 }

@@ -117,5 +117,6 @@
   "ret_rec_ring_off": "Ce que vous venez de voir n'est plus conservé (peu d'espace ou stockage lent) : « Enregistrer » commencera à cet instant.",
   "ret_rec_gap": "Il manque à cet enregistrement un passage de ce qui avait déjà été vu.",
   "ret_rec_partial": "Il n'y a pas eu le temps d'inclure tout ce qui avait déjà été vu dans l'enregistrement.",
-  "ret_rec_end_gap": "Il manque un passage déjà vu"
+  "ret_rec_end_gap": "Il manque un passage déjà vu",
+  "ret_rec_exit_slow": "L'enregistrement met du temps à se fermer et l'application n'a pas été quittée. Attendez la fin et réessayez."
 }

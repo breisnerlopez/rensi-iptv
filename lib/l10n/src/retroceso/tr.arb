@@ -117,5 +117,6 @@
   "ret_rec_ring_off": "Az önce izlenen artık saklanmıyor (az alan veya yavaş depolama): “Kaydet” o andan başlar.",
   "ret_rec_gap": "Bu kayıtta daha önce izlenenin bir bölümü eksik.",
   "ret_rec_partial": "Daha önce izlenenin tamamını kayda eklemeye zaman yetmedi.",
-  "ret_rec_end_gap": "İzlenenin bir bölümü eksik"
+  "ret_rec_end_gap": "İzlenenin bir bölümü eksik",
+  "ret_rec_exit_slow": "Kaydın kapanması uzun sürüyor ve uygulamadan çıkılmadı. Bitmesini bekleyip yeniden deneyin."
 }

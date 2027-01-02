@@ -117,5 +117,6 @@
   "ret_rec_ring_off": "Gerade Gesehenes wird nicht mehr aufbewahrt (wenig Platz oder langsamer Speicher): „Aufnehmen“ beginnt ab diesem Moment.",
   "ret_rec_gap": "Dieser Aufnahme fehlt ein Stück des bereits Gesehenen.",
   "ret_rec_partial": "Es blieb nicht genug Zeit, alles bereits Gesehene in die Aufnahme aufzunehmen.",
-  "ret_rec_end_gap": "Ein Stück des Gesehenen fehlt"
+  "ret_rec_end_gap": "Ein Stück des Gesehenen fehlt",
+  "ret_rec_exit_slow": "Die Aufnahme braucht lange zum Schließen, die App wurde nicht beendet. Warte, bis sie fertig ist, und versuche es erneut."
 }

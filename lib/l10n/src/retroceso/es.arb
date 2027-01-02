@@ -117,5 +117,6 @@
   "ret_rec_ring_off": "Lo ya visto ha dejado de guardarse (poco espacio o almacenamiento lento): «Grabar» empezará desde ese momento.",
   "ret_rec_gap": "A esta grabación le falta un trozo de lo ya visto.",
   "ret_rec_partial": "No dio tiempo a incluir todo lo ya visto en la grabación.",
-  "ret_rec_end_gap": "Le falta un trozo de lo ya visto"
+  "ret_rec_end_gap": "Le falta un trozo de lo ya visto",
+  "ret_rec_exit_slow": "La grabación tarda en cerrarse y no se ha salido. Espera a que termine y vuelve a intentarlo."
 }

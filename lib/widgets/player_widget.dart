@@ -1891,6 +1891,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   @override
   void initState() {
+    _open++;
     WidgetsBinding.instance.addObserver(this);
     contentItem = widget.contentItem;
     // Una película va sola: ni «siguiente» ni salto a otra de su categoría al
@@ -2170,6 +2171,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   @override
   void dispose() {
+    _open--;
     PlayerState.isPlayerActive = false;
     _detachRemote?.call();
     _tvControls?.dispose();
@@ -6010,20 +6012,26 @@ class _PlayerWidgetState extends State<PlayerWidget>
           // Se salió mientras arrancaba. Al irse el reproductor se cierra el
           // canal y lo normal es que no llegue a empezar: se dice sobre la
           // pantalla que haya, que no se quede creyendo que graba. (Si llegó
-          // a empezar, sigue por detrás con la marca REC global.)
-          if (problem != null && problem != DvrProblem.saving) {
-            _tellRecordingClosed(null);
+          // a empezar, sigue por detrás con la marca REC global.) Pero no
+          // sobre OTRO canal: si ya hay otro reproductor abierto, «este
+          // canal» sería el que se ve ahora.
+          final overlay = appNavigatorKey.currentState?.overlay;
+          if (problem != null &&
+              problem != DvrProblem.saving &&
+              _open == 0 &&
+              overlay != null &&
+              overlay.mounted) {
+            RensiToast.show(overlay.context,
+                _recordProblemText(overlay.context.loc, problem),
+                isError: true);
           }
           return;
         }
         if (problem != null) {
-          _tellRecording(
-              switch (problem) {
-                DvrProblem.noSpace => loc.ret_rec_no_space,
-                DvrProblem.spaceUnknown => loc.ret_rec_no_storage,
-                DvrProblem.saving => loc.ret_rec_wait_saving,
-                _ => loc.dvr_failed,
-              },
+          // (El zapeo espera a que arranque; por si acaso, nunca se dice de
+          // un canal lo que le pasó a otro.)
+          if (!identical(item, contentItem)) return;
+          _tellRecording(_recordProblemText(loc, problem),
               isError: problem != DvrProblem.saving);
           return;
         }
@@ -6315,6 +6323,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (!mounted) return;
     RensiToast.show(context, text, isError: isError);
   }
+
+  /// Reproductores abiertos ahora mismo (para no decir de «este canal» algo
+  /// que le pasó a otro que ya se cerró).
+  static int _open = 0;
+
+  /// Por qué no se pudo empezar a grabar, con su texto.
+  static String _recordProblemText(AppLocalizations loc, DvrProblem problem) =>
+      switch (problem) {
+        DvrProblem.noSpace => loc.ret_rec_no_space,
+        DvrProblem.spaceUnknown => loc.ret_rec_no_storage,
+        DvrProblem.saving => loc.ret_rec_wait_saving,
+        _ => loc.dvr_failed,
+      };
 
   /// Zapear o salir cierra la grabación: se dice, aunque esta pantalla ya no
   /// esté (el aviso sale sobre la que quede).

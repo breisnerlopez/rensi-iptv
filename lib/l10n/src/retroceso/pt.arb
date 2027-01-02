@@ -117,5 +117,6 @@
   "ret_rec_ring_off": "O que você acabou de ver deixou de ser guardado (pouco espaço ou armazenamento lento): “Gravar” começará a partir desse momento.",
   "ret_rec_gap": "Falta a esta gravação um trecho do que já tinha sido visto.",
   "ret_rec_partial": "Não deu tempo de incluir na gravação tudo o que já tinha sido visto.",
-  "ret_rec_end_gap": "Falta um trecho do que já foi visto"
+  "ret_rec_end_gap": "Falta um trecho do que já foi visto",
+  "ret_rec_exit_slow": "A gravação está demorando para fechar e o app não foi encerrado. Espere terminar e tente de novo."
 }
