@@ -16,6 +16,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/groups/group_catalog.dart';
 import 'package:rensi_iptv/widgets/groups/group_parts.dart';
+import 'package:rensi_iptv/widgets/groups/group_pin_watch.dart';
 import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
@@ -118,8 +119,13 @@ class _GroupListViewState extends State<GroupListView> {
     _catalogueSub = EventBus()
         .on<dynamic>('catalogue_changed')
         .listen((_) => _crossNow(force: true));
+    // Si el PIN parental se cierra con la lista abierta, lo que no tengo deja
+    // de nombrarse y lo bloqueado deja de asomar.
+    _pin = GroupPinWatch(() => unawaited(_crossNow(force: true)));
     unawaited(_start());
   }
+
+  GroupPinWatch? _pin;
 
   @override
   void didUpdateWidget(GroupListView old) {
@@ -137,6 +143,7 @@ class _GroupListViewState extends State<GroupListView> {
   @override
   void dispose() {
     GroupScope.leave();
+    _pin?.dispose();
     _service.removeListener(_onService);
     _catalogueSub?.cancel();
     for (final n in _nodes.values) {

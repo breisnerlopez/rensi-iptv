@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart' show RensiToast;
 import 'package:rensi_iptv/screens/groups_content/group_activity_screen.dart';
 import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 import '../../navigation/nav_harness.dart';
@@ -156,6 +157,37 @@ void main() {
     await press(tester, kOk);
     expect(find.byKey(const ValueKey('f:grp:act:cerrar')), findsNothing);
     expect(focusedKey(), 'f:grp:act:m:4242');
+  });
+
+  groupTest('si el PIN se cierra con la lista abierta (vence la gracia o '
+      'alguien bloquea), lo que no tengo deja de nombrarse sin salir',
+      (tester) async {
+    await world(tester);
+    // PIN puesto y recién dado.
+    await tester.runAsync(() async {
+      await ParentalService.instance.setPin('4821');
+      expect(await ParentalService.instance.verifyPin('4821'), isTrue);
+    });
+    expect(ParentalService.instance.isUnlocked, isTrue);
+    await pumpAt(
+      tester,
+      GroupListScreen(service: beto.service, askPin: (_) async => true),
+      tv960,
+    );
+    await wait(tester);
+    await press(tester, kDown);
+    await press(tester, kOk);
+    expect(find.text('Forrest Gump'), findsOneWidget);
+    expect(find.text('Un título que no está en tu lista'), findsNothing);
+
+    ParentalService.instance.relock();
+    await tester.pump(const Duration(seconds: 6));
+    await wait(tester);
+    expect(find.text('Forrest Gump'), findsNothing);
+    expect(find.text('El club de la lucha'), findsNothing);
+    expect(find.text('Un título que no está en tu lista'), findsNWidgets(2));
+    expect(find.text('Matrix'), findsOneWidget);
+    expect(focusedKey(), isNotNull);
   });
 
   groupTest('sin PIN puesto, los títulos que no tengo se nombran como '

@@ -25,6 +25,9 @@ class GroupInviteOpener {
   static bool _started = false;
   static bool _opening = false;
 
+  /// El último código recibido mientras se abre. Solo en memoria.
+  static String? _code;
+
   @visibleForTesting
   static Future<GroupService> Function() service = GroupService.instance;
   @visibleForTesting
@@ -55,6 +58,7 @@ class GroupInviteOpener {
   static void stop() {
     _started = false;
     _opening = false;
+    _code = null;
     channel.setMethodCallHandler(null);
     service = GroupService.instance;
     navigator = _appNavigator;
@@ -71,7 +75,11 @@ class GroupInviteOpener {
       return;
     }
     final code = raw == null ? null : GroupCode.parse(raw);
-    if (code == null || _opening) return;
+    if (code == null) return;
+    // Si llega otro mientras el primero espera (al bloqueo de la app, al
+    // PIN), no se pierde: se abre el último.
+    _code = code;
+    if (_opening) return;
     _opening = true;
     try {
       final GroupService s;
@@ -99,11 +107,13 @@ class GroupInviteOpener {
       final state = navigator();
       if (state == null || !state.mounted) return;
       // Sin esperar a que se cierre: quien arranca la app no se queda aquí.
+      final latest = _code ?? code;
       unawaited(state.push<void>(MaterialPageRoute(
-        builder: (_) => GroupHomeScreen(service: s, initialCode: code),
+        builder: (_) => GroupHomeScreen(service: s, initialCode: latest),
       )));
     } finally {
       _opening = false;
+      _code = null;
     }
   }
 }

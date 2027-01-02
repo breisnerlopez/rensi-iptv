@@ -124,8 +124,10 @@ Rehacer un grupo en TV-A.
 3. **Lo que no tiene vuelta pide el PIN siempre**, aunque se acabe de dar (sin periodo de gracia). Recién dado el
    PIN, en TV-A: ficha de la persona de TV-B → «Quitar del grupo» → confirmar. *Pide el PIN otra vez.* Cancelar.
    *No se quita a nadie y el foco vuelve a la pantalla.* Repetir con «Traspasar el grupo», con quitar un aparato
-   (sección 4) y con «Borrar el grupo». *Los cuatro piden el PIN después de confirmar; cancelar el diálogo de
-   confirmación no llega a pedirlo.* «Salir del grupo» **no** lo pide.
+   (sección 4), con «Borrar el grupo» y con «Salir del grupo». *Todos piden el PIN después de confirmar; cancelar
+   el diálogo de confirmación no llega a pedirlo.* También lo piden, antes de enseñar ningún código: «Invitar»
+   cuando no hay código vivo, «Nuevo código» y «Anular código» dentro de «Invitar», y «Añadir otro aparato
+   mío». *Con un código ya vivo, abrir «Invitar» para enseñarlo no lo pide.*
 4. **«Lista del grupo» desde fuera de «Mi grupo».** Con el PIN sin dar en esta sesión (cerrar y abrir la app):
    Inicio → fila «De tu grupo» → «Ver la lista», y también desde la ficha de un título → «Recomendar al grupo» →
    «Ver la lista». *Las dos piden el PIN; sin darlo se lee «La lista del grupo está protegida por el PIN
@@ -203,11 +205,18 @@ Cada paso se comprueba **en TV-B**, en «Actividad del grupo» → la persona de
    ofreciéndola donde se quedó antes del incógnito.
 7. **Incógnito quitado antes de salir.** Como el 6, pero desactivando incógnito un minuto antes de salir.
    *Tampoco aparece en TV-B: el título entero de esa sesión queda fuera.*
-8. **Otro día, a la vista.** TV-A vuelve a ver ese título sin incógnito. *Vuelve a aparecer en TV-B, con el
+8. **Apagar la TV en plena sesión privada.** Como el 6, pero en vez de salir del reproductor, apagar la TV (o
+   forzar el cierre de la app) con la película puesta en incógnito. Encenderla y abrir la app. *En medio minuto,
+   sin tocar nada, desaparece de TV-B.*
+9. **Mi otro aparato.** Con el Teléfono como otro aparato de la persona de TV-A y la sincronización entre
+   aparatos activada: repetir el 6 en TV-A y esperar a que el Teléfono reciba el historial. *En el Teléfono el
+   título sale en «Seguir viendo»; en TV-B sigue sin aparecer.* Lo mismo recargando la lista en TV-A
+   (Ajustes → actualizar la lista) y restaurando una copia de TV-A en otro aparato: *sigue sin aparecer.*
+10. **Otro día, a la vista.** TV-A vuelve a ver ese título sin incógnito. *Vuelve a aparecer en TV-B, con el
    avance nuevo.*
-9. **«No compartir este título»** (sección 7, pasos 4 y 5) y **«Compartir lo que veo» apagado**: *en TV-B, «No
+11. **«No compartir este título»** (sección 7, pasos 4 y 5) y **«Compartir lo que veo» apagado**: *en TV-B, «No
    comparte lo que ve», sin un solo título.*
-10. **Lo que nunca viaja.** En TV-B, en ninguna pantalla del grupo: *ni el nombre del proveedor de TV-A, ni sus
+12. **Lo que nunca viaja.** En TV-B, en ninguna pantalla del grupo: *ni el nombre del proveedor de TV-A, ni sus
     categorías, ni carátulas de su proveedor, ni a qué hora se conectó.*
 
 ## 13. El enlace con la app bloqueada y con algo reproduciéndose (Teléfono y una TV)
@@ -228,6 +237,8 @@ Cada paso se comprueba **en TV-B**, en «Actividad del grupo» → la persona de
    «Unirme», ni reaparece tras cerrarla.*
 6. Abrir la app desde **Recientes** después de haber entrado por un enlace. *No vuelve a abrir «Unirme».*
 7. Un enlace con algo que no es un código (`rensi://grupo?c=hola`). *La app se abre y no pasa nada.*
+8. Con la app bloqueada, abrir un enlace y, sin desbloquear, abrir otro con **otro** código. Desbloquear.
+   *«Unirme» se abre una vez, con el segundo código.*
 
 ## 14. Me quitan con la pantalla abierta (TV-A lleva el grupo, TV-B mira)
 

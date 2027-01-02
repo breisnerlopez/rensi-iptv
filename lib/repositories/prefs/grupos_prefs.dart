@@ -33,6 +33,12 @@ final gruposPrefs = PrefsFragment(
     // copia porque el historial viaja: sin la marca, al restaurar en otro
     // aparato esas filas volverían a compartirse.
     PrefKey<String>('grupos_privado', defaultValue: ''),
+    PrefKey<bool>(
+      'grupos_por_subir',
+      defaultValue: false,
+      scope: PrefScope.device,
+      reason: 'hay un cambio de ESTE aparato esperando a subir al grupo',
+    ),
   ],
   secrets: const [groupMembership, groupIdentity, groupPerson],
 );

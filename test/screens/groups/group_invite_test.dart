@@ -175,6 +175,55 @@ void main() {
         await finish(tester);
       });
 
+      testWidgets('con PIN parental: código nuevo, anular y volver a crear lo '
+          'piden siempre; sin él, el código no cambia', (tester) async {
+        var asked = 0, allow = false;
+        await show(
+          tester,
+          GroupInviteScreen(
+            service: ana.service,
+            confirmPin: (_) async {
+              asked++;
+              return allow;
+            },
+          ),
+          surface,
+        );
+        // El primero lo pidió quien abrió la pantalla («Mi grupo»).
+        expect(asked, 0);
+        final old = ana.service.liveInvite!.code;
+        await tapKey(tester, 'f:grupo-invitar:nuevo');
+        await tapKey(tester, 'f:dialogo:0');
+        expect(asked, 0, reason: 'cancelar no llega a pedirlo');
+        await tapKey(tester, 'f:grupo-invitar:nuevo');
+        await tapKey(tester, 'f:dialogo:1');
+        expect(asked, 1);
+        expect(ana.service.liveInvite!.code, old);
+        await tapKey(tester, 'f:grupo-invitar:anular');
+        await tapKey(tester, 'f:dialogo:1');
+        expect(asked, 2);
+        expect(ana.service.liveInvite!.code, old);
+        if (tv) expect(hasLiveFocus(), isTrue);
+
+        allow = true;
+        await tapKey(tester, 'f:grupo-invitar:anular');
+        await tapKey(tester, 'f:dialogo:1');
+        expect(asked, 3);
+        expect(ana.service.liveInvite, isNull);
+        // Sin código: crear otro también lo pide.
+        allow = false;
+        await tester.tap(find.text('Nuevo código'));
+        await settle(tester);
+        expect(asked, 4);
+        expect(ana.service.liveInvite, isNull);
+        allow = true;
+        await tester.tap(find.text('Nuevo código'));
+        await settle(tester);
+        expect(asked, 5);
+        expect(ana.service.liveInvite, isNotNull);
+        await finish(tester);
+      });
+
       testWidgets('sin red: lo dice y «Reintentar» funciona al volver',
           (tester) async {
         ana.net.fail = GroupError.offline;

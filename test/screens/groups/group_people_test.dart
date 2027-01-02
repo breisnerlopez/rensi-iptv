@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/screens/groups/group_device_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_home_screen.dart';
+import 'package:rensi_iptv/screens/groups/group_invite_screen.dart';
 import 'package:rensi_iptv/screens/groups/group_sensitive.dart';
 import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
@@ -396,9 +397,8 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('salir del grupo no lo pide: siempre se puede volver a '
-        'entrar con una invitación', (tester) async {
-      var asked = 0;
+    testWidgets('salir del grupo también lo pide', (tester) async {
+      var asked = 0, allow = false;
       await world.together(ana, [beto]);
       await beto.device.use();
       await show(
@@ -409,15 +409,68 @@ void main() {
           askPin: (_) async => true,
           confirmPin: (_) async {
             asked++;
-            return false;
+            return allow;
           },
         ),
         phoneSurface,
       );
       await tapKey(tester, 'f:grupo:salir');
-      await tapKey(tester, 'f:dialogo:1');
+      await tapKey(tester, 'f:dialogo:0');
       expect(asked, 0);
+      await tapKey(tester, 'f:grupo:salir');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 1);
+      expect(beto.service.hasGroup, isTrue);
+      allow = true;
+      await tapKey(tester, 'f:grupo:salir');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 2);
       expect(beto.service.hasGroup, isFalse);
+      await finish(tester);
+    });
+
+    testWidgets('invitar (sin código vivo) y «Añadir otro aparato mío» lo '
+        'piden antes de sacar ningún código', (tester) async {
+      var asked = 0, allow = false;
+      await world.together(ana, [beto]);
+      await ana.device.use();
+      await ana.service.revokeInvite();
+      await show(
+        tester,
+        GroupHomeScreen(
+          service: ana.service,
+          now: () => ana.device.now,
+          askPin: (_) async => true,
+          confirmPin: (_) async {
+            asked++;
+            return allow;
+          },
+        ),
+        tvSurface,
+      );
+      await tapKey(tester, 'f:grupo:invitar');
+      expect(asked, 1);
+      expect(find.byType(GroupInviteScreen), findsNothing);
+      expect(ana.service.liveInvite, isNull);
+      expect(hasLiveFocus(), isTrue);
+      await tapKey(tester, 'f:grupo:aparato');
+      expect(asked, 2);
+      expect(find.byType(GroupDeviceScreen), findsNothing);
+      expect(world.server.invites, isEmpty);
+
+      allow = true;
+      await tapKey(tester, 'f:grupo:invitar');
+      expect(asked, 3);
+      expect(find.byType(GroupInviteScreen), findsOneWidget);
+      expect(ana.service.liveInvite, isNotNull);
+      await back(tester);
+      // Con un código ya vivo, enseñarlo no lo pide.
+      await tapKey(tester, 'f:grupo:invitar');
+      expect(asked, 3);
+      await back(tester);
+      await tapKey(tester, 'f:grupo:aparato');
+      expect(asked, 4);
+      expect(find.byType(GroupDeviceScreen), findsOneWidget);
       await finish(tester);
     });
   });

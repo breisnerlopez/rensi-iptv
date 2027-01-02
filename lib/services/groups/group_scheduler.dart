@@ -8,6 +8,7 @@ import 'package:rensi_iptv/services/groups/group_endpoints.dart';
 import 'package:rensi_iptv/services/groups/group_private.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Cuándo habla el grupo con el servicio por su cuenta. Todo son esperas:
 /// nada de esto bloquea el arranque ni la reproducción.
@@ -57,7 +58,9 @@ class GroupScheduler with WidgetsBindingObserver {
     this.timing = const GroupTiming(),
     bool Function()? isBusy,
     String? Function()? playlist,
-  })  : _isBusy = isBusy ?? (() => PlayerState.isPlayerActive),
+    DateTime Function()? now,
+  })  : _now = now,
+        _isBusy = isBusy ?? (() => PlayerState.isPlayerActive),
         _playlist = playlist ?? (() => AppState.currentPlaylist?.id);
 
   static GroupScheduler? _app;
@@ -87,6 +90,9 @@ class GroupScheduler with WidgetsBindingObserver {
   final bool Function() _isBusy;
   final String? Function() _playlist;
 
+  /// El reloj con el que se apuntan las sesiones privadas (el del historial).
+  final DateTime Function()? _now;
+
   /// Lo visto en una sesión que pasa a incógnito deja de compartirse.
   GroupPrivateWatch? _private;
 
@@ -100,6 +106,43 @@ class GroupScheduler with WidgetsBindingObserver {
 
   /// Hay un cambio mío esperando a subir.
   bool _wanted = false;
+
+  /// Lo mismo, recordado entre aperturas de la app: si se cierra (o se apaga
+  /// la TV) antes de subirlo, se sube al volver. Importa sobre todo para lo
+  /// que hay que RETIRAR: un título que pasó a incógnito no puede quedarse
+  /// a la vista de los demás hasta la siguiente consulta periódica.
+  static const prefWanted = 'grupos_por_subir';
+
+  Future<void> _remember(bool wanted) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (wanted) {
+        await prefs.setBool(prefWanted, true);
+      } else {
+        await prefs.remove(prefWanted);
+      }
+    } catch (_) {
+      // Sin poder apuntarlo, queda la consulta periódica.
+    }
+  }
+
+  Future<void> _recall() async {
+    bool wanted;
+    try {
+      wanted =
+          (await SharedPreferences.getInstance()).getBool(prefWanted) ?? false;
+    } catch (_) {
+      return;
+    }
+    if (!wanted || !_started || _wanted) return;
+    if (!service.hasGroup) {
+      // Ya no hay a quién subírselo.
+      unawaited(_remember(false));
+      return;
+    }
+    _wanted = true;
+    _schedule(_isBusy() ? timing.quietPlaying : timing.quiet);
+  }
   int _failures = 0;
 
   bool get isStarted => _started;
@@ -117,9 +160,11 @@ class GroupScheduler with WidgetsBindingObserver {
       playlist: _playlist,
       isPlaying: _isBusy,
       onMarked: changed,
+      now: _now,
     )..start();
     _first = Timer(timing.start, () => unawaited(_poll()));
     _rearm();
+    unawaited(_recall());
   }
 
   void stop() {
@@ -170,6 +215,7 @@ class GroupScheduler with WidgetsBindingObserver {
   /// Algo mío cambió: sube cuando pase la calma.
   void changed() {
     if (!_started || !service.hasGroup) return;
+    if (!_wanted) unawaited(_remember(true));
     _wanted = true;
     _schedule(_isBusy() ? timing.quietPlaying : timing.quiet);
   }
@@ -202,6 +248,7 @@ class GroupScheduler with WidgetsBindingObserver {
     if (ok) {
       _failures = 0;
       _wanted = service.hasPending;
+      if (!_wanted) unawaited(_remember(false));
       // El servicio no admite otra subida tan pronto: se vuelve cuando pueda.
       if (_wanted) {
         _schedule(service.backend!.minWriteGap + const Duration(seconds: 5));

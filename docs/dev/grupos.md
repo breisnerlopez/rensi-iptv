@@ -50,12 +50,22 @@ donde se iba), pero deja de compartirse: `GroupPrivateWatch` (lo arranca `GroupS
 
 - Vale para el título entero de esa sesión, aunque el incógnito se quite antes de cerrar (igual que Trakt).
 - **Lo que ya se había subido de ese título se retira** en la siguiente puesta al día: los demás dejan de verlo.
-  No queda rastro en el servicio (no hay lápida: mi parte se reescribe sin él).
+  No queda rastro en el servicio (no hay lápida: mi parte se reescribe sin él). Si la app se cierra antes de
+  subirlo, queda apuntado (`grupos_por_subir`) y sube al volver a abrirla.
+- **Retirar no deshace lo que otro ya hizo con ello.** Quien lo vio en mi actividad mientras estuvo subido lo
+  vio; y si pulsó «Seguir donde va…», ese avance quedó en SU historial y ahí sigue. Solo deja de verse en mi
+  actividad desde entonces.
 - Si otro día se vuelve a ver a la vista, la fila nueva es posterior a la marca: se comparte como cualquier
   otro y la marca se borra.
-- La marca guarda solo `lista|id del proveedor` y una fecha, en las preferencias (`grupos_privado`): lo mismo
-  que ya dice el historial, nunca el título, y nunca va al servicio de grupos. Viaja en la copia de seguridad
-  junto al historial: sin ella, al restaurar en otro aparato esas filas volverían a compartirse.
+- La marca guarda `lista|id del proveedor` y una fecha, en las preferencias (`grupos_privado`); nunca el
+  título, y nunca va al servicio de grupos. Dice algo que el historial no decía (que ese título se vio en parte
+  en incógnito), así que solo sale del aparato junto al historial y hacia aparatos míos:
+  - en la **copia de seguridad** (sin ella, al restaurar, esas filas volverían a compartirse);
+  - en la **sincronización entre mis aparatos**, como un campo `g` en la fila del historial (`HistorySync`): el
+    otro aparato recibe la fila, para seguir viendo, y la marca, para no compartirla;
+  - al **otro extremo del casting** esas filas no se le cuentan (`CastPrivacy.shareable`).
+- La marca solo se olvida cuando la fila del historial es posterior a ella. Nunca porque el catálogo no sepa
+  resolver la fila (lista recargándose, copia recién restaurada) ni porque la fila aún no esté.
 
 ### Identidad del contenido (independiente del proveedor)
 

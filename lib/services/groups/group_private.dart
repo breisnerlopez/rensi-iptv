@@ -11,9 +11,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// deja de guardar desde ese momento, pero la fila de historial de antes
 /// sigue ahí. Aquí se apunta hasta cuándo esa fila no se comparte.
 ///
-/// Solo se guarda qué fila (lista e identificador del proveedor) y una fecha,
-/// lo mismo que ya dice el historial: nada nuevo sobre lo que se vio. Viaja en
-/// la copia de seguridad, como el historial al que se refiere.
+/// Se guarda qué fila (lista e identificador del proveedor) y hasta cuándo.
+/// Eso sí dice algo que el historial no decía: que ese título se vio, en
+/// parte, en incógnito. Por eso no sale del aparato salvo junto al propio
+/// historial y hacia aparatos míos: en la copia de seguridad y, como una marca
+/// en su fila, en la sincronización entre mis aparatos ([HistorySync]). Sin
+/// ella, el otro aparato compartiría la fila con el grupo. Al otro extremo
+/// del casting esas filas no se le cuentan ([CastPrivacy.shareable]). Nunca
+/// va al servicio de grupos.
 abstract final class GroupPrivateSessions {
   static const prefKey = 'grupos_privado';
 

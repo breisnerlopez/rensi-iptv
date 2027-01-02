@@ -145,11 +145,27 @@ class GroupProgress {
           ..orderBy([(t) => OrderingTerm.asc(t.lastWatched)]))
         .get();
     final out = <String, GroupLocalRow>{};
-    // Lo de una sesión que pasó a incógnito no sale. Una fila posterior a su
-    // marca es de otra vez, a la vista, y la marca sobra; igual que la de una
-    // fila que ya no existe.
+    // Lo de una sesión que pasó a incógnito no sale. Su marca solo sobra
+    // cuando la fila del historial es posterior: se volvió a ver, a la vista.
+    // Se decide con el historial tal cual, NUNCA con lo que el catálogo sabe
+    // resolver: una lista que se está recargando (o una copia recién
+    // restaurada) deja filas sin resolver un rato, y olvidar entonces la marca
+    // sería compartirlas en cuanto el catálogo volviera. La de una fila que no
+    // está tampoco se olvida: puede estar llegando.
     final private = await GroupPrivateSessions.read();
-    final stale = {...private.keys};
+    final stale = <String>{};
+    if (private.isNotEmpty) {
+      final newest = <String, int>{};
+      for (final r in rows) {
+        final id = GroupPrivateSessions.idOf(r.playlistId, r.streamId);
+        if (!private.containsKey(id)) continue;
+        final at = r.lastWatched.millisecondsSinceEpoch;
+        if (at > (newest[id] ?? -1)) newest[id] = at;
+      }
+      for (final e in newest.entries) {
+        if (e.value > private[e.key]!) stale.add(e.key);
+      }
+    }
     // De la más antigua a la más reciente: si el mismo título está dos veces
     // (otra calidad, otra lista) queda lo último visto.
     for (final e in await (await _library)
@@ -158,7 +174,6 @@ class GroupProgress {
       final until = private[id];
       if (until != null &&
           e.row.lastWatched.millisecondsSinceEpoch <= until) {
-        stale.remove(id);
         continue;
       }
       final key = GroupContent.keyOf(e.id);

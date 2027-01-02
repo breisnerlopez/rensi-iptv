@@ -82,9 +82,10 @@ class GroupHomeScreen extends StatefulWidget {
   final Future<bool> Function(BuildContext context) askPin;
 
   /// El PIN parental, SIEMPRE (sin periodo de gracia), antes de lo que no
-  /// tiene vuelta: borrar el grupo, expulsar, traspasarlo o quitar un
-  /// aparato. Quien encuentra la tele desbloqueada no puede deshacer el grupo.
-  /// Cierto sin PIN puesto.
+  /// tiene vuelta o abre el grupo a alguien más: borrarlo, salir, expulsar,
+  /// traspasarlo, quitar un aparato, crear o anular una invitación y sacar
+  /// un código de aparato. Quien encuentra la tele desbloqueada no puede
+  /// deshacer el grupo ni meter a nadie. Cierto sin PIN puesto.
   final Future<bool> Function(BuildContext context) confirmPin;
   final DateTime Function()? now;
 
@@ -252,7 +253,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     if (created == true && mounted) {
       _known = _otherIds();
       // Un grupo de uno no sirve de nada: lo siguiente es invitar.
-      await _push<void>(GroupInviteScreen(service: _s));
+      await _invite();
     }
   }
 
@@ -262,8 +263,12 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     if (mounted) _known = _otherIds();
   }
 
+  /// Un código abre el grupo a quien lo tenga: con PIN parental, crearlo lo
+  /// pide siempre.
   Future<void> _invite() async {
-    await _push<void>(GroupInviteScreen(service: _s));
+    if (_s.liveInvite == null && !await _pinConfirmed()) return;
+    await _push<void>(
+        GroupInviteScreen(service: _s, confirmPin: widget.confirmPin));
     if (mounted) _syncOnce();
   }
 
@@ -376,6 +381,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       ],
     );
     if (ok != true || !mounted) return;
+    if (!await _pinConfirmed()) return;
     await _run(l.grupos_leaving, _s.leave,
         done: l.grupos_left_done(name), task: GroupTask.leave);
   }
@@ -408,6 +414,8 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
   }
 
   Future<void> _addDevice() async {
+    // El código de aparato es la llave de mi sitio en el grupo.
+    if (!await _pinConfirmed()) return;
     await _push<bool>(GroupDeviceScreen(service: _s, now: widget.now));
   }
 

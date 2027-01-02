@@ -148,6 +148,29 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('un segundo enlace que llega mientras el primero espera al '
+      'bloqueo no se pierde: se abre el último', (tester) async {
+    await ana.device.use();
+    final second = (await ana.service.invite()).code;
+    await beto.device.use();
+    expect(second, isNot(code));
+    final lock = Completer<bool>();
+    GroupInviteOpener.unlocked = () => lock.future;
+    await app(tester, phoneSurface);
+    unawaited(GroupInviteOpener.start());
+    await arrive(tester, code);
+    await arrive(tester, second);
+    expect(find.byType(GroupHomeScreen), findsNothing);
+    lock.complete(true);
+    await settle(tester);
+    expect(find.byType(GroupJoinScreen), findsOneWidget);
+    expect(pinAsked, 1);
+    expect(
+        tester.widget<GroupJoinScreen>(find.byType(GroupJoinScreen)).initialCode,
+        second);
+    await finish(tester);
+  });
+
   testWidgets('si se marcha sin desbloquear la app, el enlace se descarta y '
       'el siguiente vuelve a funcionar', (tester) async {
     var open = false;

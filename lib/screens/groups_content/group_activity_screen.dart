@@ -14,6 +14,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/groups/group_catalog.dart';
 import 'package:rensi_iptv/widgets/groups/group_parts.dart';
+import 'package:rensi_iptv/widgets/groups/group_pin_watch.dart';
 import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
@@ -446,11 +447,17 @@ class _GroupMemberActivityScreenState
     _service.addListener(_onService);
     GroupScope.enter();
     _name = groupNick(_member?.name ?? '');
+    _pin = GroupPinWatch(() => unawaited(_crossNow(force: true)));
     unawaited(_crossNow());
   }
 
+  /// Si el PIN parental se cierra con la pantalla abierta, se vuelve a
+  /// decidir qué se puede nombrar.
+  GroupPinWatch? _pin;
+
   @override
   void dispose() {
+    _pin?.dispose();
     GroupScope.leave();
     _service.removeListener(_onService);
     super.dispose();

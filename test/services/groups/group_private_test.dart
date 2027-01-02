@@ -1,15 +1,23 @@
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/cast/cast_privacy.dart';
 import 'package:rensi_iptv/services/groups/group_private.dart';
+import 'package:rensi_iptv/services/groups/group_scheduler.dart';
+import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/sync/merge_rules.dart';
+import 'package:rensi_iptv/services/sync/sync_collections.dart';
+import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../tool/fake_grupos/memory_group_backend.dart';
+import '../../fakes/trakt_harness.dart' show historyRow;
 import 'group_harness.dart';
 
 /// Incógnito activado A MITAD de un título: el reproductor deja de guardar,
@@ -75,6 +83,7 @@ void main() {
     playing = false;
     marked = 0;
     PlayerState.incognito.value = false;
+    FlutterSecureStorage.setMockInitialValues({});
     ana = await device('Ana');
     beto = await device('Beto');
     await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
@@ -197,6 +206,186 @@ void main() {
     await close();
     await settle([ana, beto]);
     expect(seenByBeto(), ['m:438631']);
+  });
+
+  test('la marca no se olvida porque el catálogo falte un rato (lista '
+      'recargándose, copia recién restaurada): al volver, sigue sin '
+      'compartirse', () async {
+    await ana.watch('a-17', 0.4);
+    await settle([ana, beto]);
+    expect(seenByBeto(), ['m:603']);
+    await open('a-17', 'Matrix (1999)');
+    clock.advance(const Duration(minutes: 10));
+    await ana.watch('a-17', 0.5);
+    await incognito(true);
+    await close();
+
+    // El catálogo desaparece: la fila del historial no se puede resolver.
+    await ana.use();
+    await ana.db.delete(ana.db.vodStreams).go();
+    await settle([ana, beto]);
+    await ana.use();
+    expect(await GroupPrivateSessions.read(), isNotEmpty,
+        reason: 'la fila sigue en el historial: la marca no sobra');
+    expect(seenByBeto(), isEmpty);
+
+    // Y vuelve.
+    await ana.movie('a-17', 'Matrix (1999)', tmdb: 603);
+    await ana.movie('a-18', 'Dune (2021)', tmdb: 438631);
+    await settle([ana, beto]);
+    await ana.use();
+    expect(await GroupPrivateSessions.read(), isNotEmpty);
+    expect(seenByBeto(), isEmpty);
+    expect('${await ana.plain(GroupPart.progress)}', isNot(contains('603')));
+  });
+
+  test('tampoco se olvida si la fila del historial aún no está (llega '
+      'después, con una copia)', () async {
+    await ana.use();
+    await GroupPrivateSessions.mark(ana.playlist, 'a-17', ana.now);
+    await settle([ana, beto]);
+    await ana.use();
+    expect(await GroupPrivateSessions.read(), isNotEmpty);
+    // La fila llega con la fecha de entonces.
+    await WatchHistoryService().saveWatchHistory(historyRow(
+        'a-17', 0.4, ana.now.subtract(const Duration(hours: 1)),
+        playlist: ana.playlist, title: 'Matrix (1999)'));
+    await settle([ana, beto]);
+    expect(seenByBeto(), isEmpty);
+  });
+
+  test('cerrar la app (o apagar la TV) en plena sesión privada: al reabrir '
+      'se retira lo que se había subido otro día', () async {
+    watch.stop();
+    await ana.watch('a-17', 0.4);
+    await settle([ana, beto]);
+    expect(seenByBeto(), ['m:603']);
+
+    const timing = GroupTiming(
+      start: Duration(hours: 1),
+      attentive: Duration(hours: 1),
+      idle: Duration(hours: 1),
+      quiet: Duration(milliseconds: 20),
+      quietPlaying: Duration(hours: 1),
+    );
+    await ana.use();
+    final before = GroupScheduler(ana.service,
+        timing: timing,
+        isBusy: () => playing,
+        playlist: () => ana.playlist,
+        now: () => ana.now)
+      ..start();
+    await open('a-17', 'Matrix (1999)');
+    clock.advance(const Duration(minutes: 10));
+    await ana.watch('a-17', 0.5);
+    PlayerState.incognito.value = true;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    // Se apaga la TV con la película puesta: nada ha subido todavía.
+    before.stop();
+    PlayerState.incognito.value = false;
+    playing = false;
+    await ana.use();
+    expect(
+        (await SharedPreferences.getInstance())
+            .getBool(GroupScheduler.prefWanted),
+        isTrue);
+    await beto.sync(full: true);
+    expect(seenByBeto(), ['m:603'], reason: 'aún no se ha retirado');
+
+    // Se vuelve a abrir la app: servicio y planificador nuevos.
+    await ana.use();
+    ana.create();
+    await ana.service.load();
+    clock.advance(const Duration(seconds: 61));
+    final after = GroupScheduler(ana.service,
+        timing: timing,
+        isBusy: () => false,
+        playlist: () => ana.playlist,
+        now: () => ana.now)
+      ..start();
+    addTearDown(after.stop);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(ana.service.hasPending, isFalse);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getBool(GroupScheduler.prefWanted),
+        isNull,
+        reason: 'ya subió');
+    clock.advance(const Duration(seconds: 61));
+    await beto.sync(full: true);
+    expect(seenByBeto(), isEmpty);
+  });
+
+  group('mis otros aparatos', () {
+    late GroupDevice movil;
+
+    setUp(() async {
+      // El móvil de Ana, con su mismo proveedor.
+      movil = GroupDevice('Ana', server, clock, deviceName: 'Móvil de Ana');
+      devices.add(movil);
+      await movil.setUp();
+      await movil.movie('a-17', 'Matrix (1999)', tmdb: 603);
+    });
+
+    Future<SyncSources> sources() async =>
+        SyncSources(await PlaylistService.getPlaylists());
+
+    test('la sincronización entre mis aparatos lleva la marca con la fila: '
+        'el otro aparato tampoco la comparte', () async {
+      await open('a-17', 'Matrix (1999)');
+      await ana.watch('a-17', 0.4);
+      await incognito(true);
+      await close();
+      await ana.use();
+      final sent = (await HistorySync().read(await sources())).items;
+      expect(sent, hasLength(1));
+      expect(sent.values.single.data['g'], 1);
+
+      await movil.use();
+      final applied = await HistorySync().apply({
+        sent.keys.single: SyncRecord(
+            at: ana.now.millisecondsSinceEpoch,
+            data: sent.values.single.data),
+      }, await sources());
+      expect(applied, hasLength(1));
+      expect(await movil.fractionOf('a-17'), closeTo(0.4, 0.01),
+          reason: 'el historial sí llega: se puede seguir viendo');
+      expect(await GroupPrivateSessions.read(), isNotEmpty);
+      expect(await movil.service.progress.read(), isEmpty);
+      // Y lo que el móvil cuenta de vuelta sigue marcado: no se corrigen sin
+      // fin.
+      final back = (await HistorySync().read(await sources())).items;
+      expect(back.values.single.data['g'], 1);
+      expect(
+          HistorySync().same(back.values.single.data, sent.values.single.data),
+          isTrue);
+    });
+
+    test('sin marca, la fila llega y se comparte como siempre', () async {
+      await ana.watch('a-17', 0.4);
+      await ana.use();
+      final sent = (await HistorySync().read(await sources())).items;
+      expect(sent.values.single.data.containsKey('g'), isFalse);
+      expect(sent.values.single.at, isNotNull);
+      await movil.use();
+      await HistorySync().apply({
+        sent.keys.single: SyncRecord(
+            at: sent.values.single.at!, data: sent.values.single.data),
+      }, await sources());
+      expect(await GroupPrivateSessions.read(), isEmpty);
+      expect((await movil.service.progress.read()).keys, ['m:603']);
+    });
+
+    test('al otro extremo del casting no se le cuenta esa fila', () async {
+      await ana.watch('a-17', 0.4);
+      await ana.watch('a-18', 0.3);
+      await ana.use();
+      final rows = await WatchHistoryService().getAllWatchHistory();
+      expect(await CastPrivacy.shareable(rows), hasLength(2));
+      await GroupPrivateSessions.mark(ana.playlist, 'a-17', ana.now);
+      expect([for (final h in await CastPrivacy.shareable(rows)) h.streamId],
+          ['a-18']);
+    });
   });
 
   test('incógnito sin nada abierto no apunta nada', () async {

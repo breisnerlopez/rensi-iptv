@@ -12,6 +12,7 @@ import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/groups/group_private.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -194,11 +195,18 @@ class HistorySync extends SyncCollection {
     });
     final out = <String, SyncLocalItem>{};
     final incomplete = <String>{};
+    // Lo de una sesión que pasó a incógnito a mitad: el historial viaja a mis
+    // otros aparatos, y con él la marca de que no se comparte con el grupo.
+    final private = await GroupPrivateSessions.read();
     // De la más antigua a la más reciente: si la misma fuente está dos veces,
     // queda lo último visto.
     for (final h in all) {
       final source = sources.keyOf(h.playlistId);
       if (source == null) continue;
+      final until =
+          private[GroupPrivateSessions.idOf(h.playlistId, h.streamId)];
+      final hidden = until != null &&
+          h.lastWatched.millisecondsSinceEpoch <= until;
       final id =
           m3u(h) ? urls[h.streamId] : SourcePrivacy.mark(h.streamId);
       if (id == null) {
@@ -207,8 +215,12 @@ class HistorySync extends SyncCollection {
         continue;
       }
       out['$source|${_encode(id)}'] = (
-        at: sources.toShared(h.lastWatched),
+        // Sin fecha propia: la marca puede ponerse sin que la fila cambie, y
+        // así llega igual a los demás (la primera vez cuenta como cambio de
+        // ahora; después ya no difiere).
+        at: hidden ? null : sources.toShared(h.lastWatched),
         data: {
+          if (hidden) 'g': 1,
           't': h.contentType.index,
           'n': SourcePrivacy.text(h.title) ?? '',
           if (SourcePrivacy.image(h.imagePath) case final i?) 'i': i,
@@ -290,6 +302,12 @@ class HistorySync extends SyncCollection {
             _ => null,
           },
         ));
+        // Vista en incógnito en otro aparato mío: aquí tampoco se comparte.
+        if (d['g'] == 1) {
+          for (final p in sources.idsOf(source)) {
+            await GroupPrivateSessions.mark(p, id, at);
+          }
+        }
       }
       done.add(k);
     }

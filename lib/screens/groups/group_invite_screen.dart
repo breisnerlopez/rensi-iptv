@@ -10,6 +10,7 @@ import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_crypto.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// «Invitar»: el código vivo, cuándo caduca y cómo pasarlo. En el teléfono se
@@ -24,7 +25,13 @@ class GroupInviteScreen extends StatefulWidget {
     this.links,
     this.share,
     this.now,
+    this.confirmPin = confirmParentalPin,
   });
+
+  /// El PIN parental, siempre, antes de crear un código nuevo o anular el que
+  /// hay: quien tenga un código entra en el grupo y ve lo que se comparte.
+  /// Quien abre esta pantalla ya lo ha pedido para el primer código.
+  final Future<bool> Function(BuildContext context) confirmPin;
 
   final GroupService service;
 
@@ -58,7 +65,7 @@ class _GroupInviteScreenState extends State<GroupInviteScreen> {
     _clock = Timer.periodic(const Duration(minutes: 1), (_) => _refresh());
     if ((_s.membership?.isOwner ?? false) && _s.liveInvite == null && !_full) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_newCode());
+        if (mounted) unawaited(_newCode(asked: true));
       });
     }
   }
@@ -102,9 +109,24 @@ class _GroupInviteScreenState extends State<GroupInviteScreen> {
     }
   }
 
-  Future<void> _newCode() => _run(() async {
-        await _s.invite();
-      });
+  Future<bool> _pinConfirmed() async {
+    if (!mounted) return false;
+    bool ok;
+    try {
+      ok = await widget.confirmPin(context);
+    } catch (_) {
+      ok = false; // sin poder comprobarlo, no se hace
+    }
+    return ok && mounted;
+  }
+
+  /// [asked]: quien abrió la pantalla ya pidió el PIN para este código.
+  Future<void> _newCode({bool asked = false}) async {
+    if (!asked && !await _pinConfirmed()) return;
+    await _run(() async {
+      await _s.invite();
+    });
+  }
 
   Future<void> _replace() async {
     final l = context.loc;
@@ -117,7 +139,7 @@ class _GroupInviteScreenState extends State<GroupInviteScreen> {
         RensiDialogAction(label: l.grupos_invite_new, value: true),
       ],
     );
-    if (ok == true && mounted) {
+    if (ok == true && await _pinConfirmed()) {
       await _run(() async {
         await _s.invite();
       }, done: l.grupos_invite_new_done);
@@ -139,7 +161,7 @@ class _GroupInviteScreenState extends State<GroupInviteScreen> {
         ),
       ],
     );
-    if (ok == true && mounted) {
+    if (ok == true && await _pinConfirmed()) {
       await _run(_s.revokeInvite, done: l.grupos_invite_revoked);
     }
   }
