@@ -324,6 +324,9 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
   prueba: sus entradas repetidas siguen hasta «Olvidar», y la pantalla las
   agrupa por `deviceId` SOLO al pintar. Tampoco se retira si el aparato ya no
   guarda el pase viejo (datos borrados).
+  Si el teléfono estaba enviando con el pase viejo y «Enviar a…» vuelve a
+  emparejarse con código, su conexión se cierra (el pase ya no vale) y al
+  reconectar usa el pase que haya en el almacén en ese momento.
 - El código de 6 cifras de la TV (canal cifrado) se frena por conexión y
   vale hasta el siguiente emparejado. El de la puerta HTTP: 5 fallos lo
   queman, 6 intentos por minuto y dirección y 20 por minuto entre todas.
@@ -383,10 +386,13 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
     su `stop` vale como el de cualquiera.
   - **«Parar» de quien tiene un envío esperando en la puerta** (quizá con la
     pregunta del PIN en pantalla) cancela ESE envío y retira su pregunta; no
-    para lo que suena de otro.
+    para lo que suena de otro. Y al revés: el «parar» de un pase solo cancela
+    la espera de ESE pase; si el teléfono 1 para lo suyo, la pregunta del
+    teléfono 2 sigue en pantalla.
   - **Un envío que espera y lo sustituye el de otro aparato** recibe
     `error {code: rejected}` + `ended` (o `state` si lo que suena es suyo):
-    no se queda esperando.
+    no se queda esperando. Si lo sustituye otro envío del MISMO pase no se le
+    dice nada: su «parar» de respuesta cancelaría el envío nuevo.
   - **Al añadir, elemento a elemento**: entra lo limpio de la tanda; si algo
     no entra, quien envía recibe el error y la cola que de verdad quedó
     (`queue`), con la que el emisor se vuelve a cuadrar. Las inserciones se

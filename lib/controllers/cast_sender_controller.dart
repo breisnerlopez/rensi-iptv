@@ -1534,7 +1534,16 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
           await _sender!.close();
           continue;
         }
-        if (await _sender!.pair(pin)) {
+        // El pase pudo cambiar mientras tanto: «Enviar a…» comparte almacén
+        // y, si volvió a emparejarse con código, el de antes ya está retirado.
+        var pass = pin;
+        if (tvId.isNotEmpty) {
+          try {
+            pass = await _trust.tokenFor(tvId) ?? pin;
+          } catch (_) {}
+        }
+        if (await _sender!.pair(pass)) {
+          _pin = pass;
           _device = at;
           unawaited(_rememberTv());
           _reconnecting = false;

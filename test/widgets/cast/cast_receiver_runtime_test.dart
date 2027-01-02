@@ -1331,6 +1331,103 @@ void main() {
       await shutdown(t, first);
     });
 
+    testWidgets('el MISMO teléfono envía A, la TV pregunta el PIN, y sin '
+        'esperar envía B: a A no se le dice nada (contestaría «parar» y se '
+        'llevaría B); al dar el PIN suena B', (t) async {
+      await tvList();
+      await boot(t);
+      var n = 0;
+      final holdB = Completer<void>();
+      final pins = <Completer<bool>>[];
+      tv.loadGate = CastLoadGate(
+          facts: (_, __) async {
+            if (++n == 2) await holdB.future; // B sigue clasificándose
+            return const LoadFacts(pinSet: true, classified: true, protected: true);
+          },
+          askPin: (_, __) {
+            pins.add(Completer<bool>());
+            return pins.last.future;
+          });
+      final ch = await phone(t);
+      var ended = 0;
+      final errors = <String>[];
+      ch.onRawError.listen(errors.add);
+      // Como la 2.24.1: al «se acabó» contesta con «parar».
+      ch.onEnded = () {
+        ended++;
+        ch.sendCommand(CmdType.stop);
+      };
+      await t.runAsync(() => ch.sendQueueLoad(spec()));
+      await live(t, () => pins.length == 1, 'pregunta por A');
+      final b = spec();
+      await t.runAsync(() => ch.sendQueueLoad(CastLoadSpec(
+          contentType: b.contentType,
+          url: b.url,
+          username: b.username,
+          password: b.password,
+          deviceId: b.deviceId,
+          seriesId: b.seriesId,
+          index: 1,
+          source: b.source,
+          queue: b.queue)));
+      await live(t, () => n == 2, 'B llegó y se está clasificando');
+      pins[0].complete(false); // la pregunta de A se retira
+      await idle(t);
+      expect(ended, 0, reason: 'a A no se le manda «se acabó»');
+      expect(errors, isEmpty);
+      holdB.complete();
+      await live(t, () => pins.length == 2, 'pregunta por B');
+      pins[1].complete(true);
+      await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'suena');
+      expect(tv.session!.current!.id, 'e2', reason: 'suena B');
+      expect(ended, 0);
+      await shutdown(t, ch);
+    });
+
+    testWidgets('el teléfono 1 para lo suyo mientras el 2 espera el PIN: lo '
+        'del 1 para, y la pregunta del 2 sigue en pantalla', (t) async {
+      await tvList();
+      await protect(t);
+      await boot(t);
+      final owner = await phone(t);
+      await t.runAsync(() => owner.sendQueueLoad(spec()));
+      await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+      var ended = 0;
+      final other = (await t.runAsync(() async {
+        final c = CastSenderChannel()
+          ..localHello = const CastHello(name: 'Otro', deviceId: 'otro')
+          ..onEnded = (() => ended++);
+        await c.connect('127.0.0.1', tv.port);
+        expect(await c.pair(tv.pin), isTrue);
+        await c.sendQueueLoad(CastLoadSpec(
+            contentType: 'series',
+            url: 'http://h:80',
+            username: 'u',
+            password: 'p',
+            deviceId: 'otro',
+            seriesId: 'X',
+            source: castSourceKey(url: 'http://h:80', username: 'u'),
+            queue: const [
+              CastQueueItem(id: 'x1', title: 'Protegido', ext: 'mkv')
+            ]));
+        return c;
+      }))!;
+      await live(t, () => AppHandoffHost.box.current != null, 'pregunta');
+      final asked = AppHandoffHost.box.current!.id;
+      owner.sendCommand(CmdType.stop);
+      await live(t, () => !tv.session!.isActive, 'lo del 1 para');
+      await idle(t);
+      expect(AppHandoffHost.box.current?.id, asked,
+          reason: 'la pregunta del 2 sigue');
+      expect(ended, 0);
+      // Y el 2 sí retira la suya.
+      other.sendCommand(CmdType.stop);
+      await live(t, () => AppHandoffHost.box.current == null, 'retirada');
+      await t.runAsync(other.close);
+      await t.runAsync(parental.clearPin);
+      await shutdown(t, owner);
+    });
+
     testWidgets('otro teléfono emparejado, sin envío rechazado, maneja lo que '
         'suena como un mando más: su «parar» SÍ se atiende', (t) async {
       await tvList();

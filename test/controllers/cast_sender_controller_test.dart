@@ -12,6 +12,7 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/cast/cast_trust_store.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
 import 'package:rensi_iptv/services/cast/phone_sender_service.dart';
 import 'package:rensi_iptv/services/cast/standalone_consent_store.dart';
@@ -21,6 +22,14 @@ import 'package:rensi_iptv/utils/connectivity_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
+
+class _MovingTrust extends CastTrustStore {
+  String? token;
+  @override
+  Future<String?> tokenFor(String tvId) async => token;
+  @override
+  Future<void> save(String tvId, String token, {String name = ''}) async {}
+}
 
 class _FakeSender extends PhoneSenderService {
   _FakeSender({
@@ -60,7 +69,15 @@ class _FakeSender extends PhoneSenderService {
     if (failConnect) throw Exception('connect failed');
   }
   @override
-  Future<bool> pair(String pin) async => pin == correctPin;
+  final List<String> pairPins = [];
+  @override
+  Future<bool> pair(String pin) async {
+    pairPins.add(pin);
+    return pin == correctPin || pin == alsoAccepts;
+  }
+
+  /// Un segundo pase que también vale (el que llegó al almacén después).
+  String? alsoAccepts;
   @override
   Future<void> sendLoad({
     required String channelId,
@@ -615,6 +632,26 @@ void main() {
     expect(fake.loads.length, before, reason: 'sin re-LOAD durante el backoff');
     expect(c.media?.channelId, 'e1', reason: 'el media no cambió');
 
+    await c.stopCasting();
+  });
+
+  test('al reconectar usa el pase que haya AHORA en el almacén: si «Enviar '
+      'a…» volvió a emparejarse, el de antes ya está retirado', () async {
+    final fake = _FakeSender(devices: [oneTv], tvId: 'tv-9')
+      ..alsoAccepts = 'pase-nuevo';
+    final trust = _MovingTrust();
+    final c = CastSenderController(
+        senderFactory: () => fake,
+        trustStore: trust,
+        reconnectBase: const Duration(milliseconds: 20));
+    await c.beginCast(media);
+    await c.submitPin('123456');
+    expect(c.isCasting, isTrue);
+    trust.token = 'pase-nuevo';
+    fake.onDisconnected?.call();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(fake.pairPins.last, 'pase-nuevo');
+    expect(c.isCasting, isTrue);
     await c.stopCasting();
   });
 
