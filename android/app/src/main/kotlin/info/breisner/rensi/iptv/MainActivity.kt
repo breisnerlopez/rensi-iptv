@@ -291,6 +291,13 @@ class MainActivity : AudioServiceActivity() {
                                                 .orEmpty().toSet(),
                                             everything = call.argument<Boolean>("everything")
                                                 ?: false,
+                                            channels = call.argument<String>("channelsOf")
+                                                ?.let { of ->
+                                                    mapOf(
+                                                        of to call.argument<List<String>>("channels")
+                                                            .orEmpty().toSet(),
+                                                    )
+                                                }.orEmpty(),
                                         ),
                                     )
                                     else -> tvHome.status()

@@ -5,6 +5,26 @@ import 'package:flutter/material.dart' show FontWeight, TextAlign;
 import '../../security/pin_hash.dart';
 import 'pref_key.dart';
 
+/// Lo último que Rensi supo de si la app entera está tras el PIN
+/// (`TvHomeService.homeScreenLocked`). Lo lee el lado nativo, que repone las
+/// tarjetas del Inicio de la TV sin Flutter y no puede leer el PIN
+/// (TvHomeRules.kt, `appLocked`).
+const tvHomeAppLocked = PrefKey<bool>(
+  'tv_home_app_locked',
+  defaultValue: false,
+  scope: PrefScope.device,
+  reason: 'reflejo del PIN de este aparato, que tampoco viaja; se recalcula',
+);
+
+/// Títulos que se pasaron a incógnito a mitad: no se publican en el Inicio de
+/// la TV hasta que se vuelvan a ver sin él. `[{p, ids, s, at}]`.
+const tvHomePrivateTitles = PrefKey<String>(
+  'tv_home_private_titles',
+  defaultValue: '[]',
+  scope: PrefScope.device,
+  reason: 'rastro de una sesión privada en este aparato: no debe salir de él',
+);
+
 /// Las claves que existían antes del registro. Se siguen leyendo y escribiendo
 /// con los métodos de `UserPreferences` o del servicio dueño; aquí se declara
 /// su tipo y qué hace con ellas la copia de seguridad.
@@ -62,6 +82,8 @@ final corePrefs = PrefsFragment(
     const PrefKey<bool>('tv_home_publish_series', defaultValue: true),
     const PrefKey<bool>('tv_home_publish_live', defaultValue: true),
     const PrefKey<bool>('tv_home_watch_next', defaultValue: true),
+    tvHomeAppLocked,
+    tvHomePrivateTitles,
     // Viaja la preferencia. El plano de hardware depende del chip: al llegar
     // de otro aparato la valida `DeviceFit` y, si aquí no vale, «Automático».
     PrefKey<String>(

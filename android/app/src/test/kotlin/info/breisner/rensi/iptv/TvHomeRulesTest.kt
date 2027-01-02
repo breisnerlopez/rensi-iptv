@@ -220,6 +220,67 @@ class TvHomeRulesTest {
     }
 
     @Test
+    fun `with the app behind its PIN nothing is put back`() {
+        val open = mapOf("flutter.last_playlist" to "a")
+        val scope = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![\"app\",\"settings\"]"
+        val other = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![\"settings\"]"
+        fun all(prefs: Map<String, Any?>) = TvHomeRules.forbidden(prefs).everything
+
+        assertFalse(all(open))
+        assertFalse(all(open + ("flutter.parental_scope" to other)))
+        // Just updated: Dart has not said yet whether there is a PIN.
+        assertTrue(all(open + ("flutter.parental_scope" to scope)))
+        assertTrue(all(open + ("flutter.parental_scope" to "?")))
+        // What Dart says counts for more: a scope without a PIN protects nothing.
+        assertFalse(
+            all(open + ("flutter.parental_scope" to scope) + ("flutter.tv_home_app_locked" to false)),
+        )
+        assertTrue(all(open + ("flutter.tv_home_app_locked" to true)))
+
+        val left = TvHomeSnapshot()
+            .withRow("rensi.home", TvHomeSnapshot.Row("n", "l", emptyList(), listOf(mapOf("id" to "movie:1"))))
+            .withWatchNext(listOf(mapOf("id" to "wn:a:1")))
+            .without(TvHomeRules.forbidden(open + ("flutter.tv_home_app_locked" to true)))
+        assertTrue(left.rows.isEmpty())
+        assertTrue(left.watchNext.isEmpty())
+    }
+
+    @Test
+    fun `a channel hidden or locked on its own leaves, in its playlist only`() {
+        val open = mapOf("flutter.last_playlist" to "a")
+        fun live(id: String, playlist: String, channel: String? = null): Map<String, Any?> =
+            mapOf("id" to "live:$id", "playlist" to playlist, "channel" to channel)
+        val cards = listOf(
+            live("1", "a"), // an older card: known by its id
+            live("2", "a", "2"),
+            live("uuid", "a", "tvg|Name"),
+            live("1", "b", "1"),
+            mapOf("id" to "movie:1", "playlist" to "a"),
+        )
+        fun left(prefs: Map<String, Any?>) = TvHomeSnapshot()
+            .withRow("rensi.home", TvHomeSnapshot.Row("n", "l", emptyList(), cards))
+            .without(TvHomeRules.forbidden(prefs)).rows["rensi.home"]?.programs.orEmpty()
+            .map { "${it["playlist"]}/${it["id"]}" }
+
+        assertEquals(5, left(open).size)
+        assertEquals(
+            listOf("a/live:2", "b/live:1", "a/movie:1"),
+            left(
+                open + ("flutter.live_hidden_channels" to "{\"a\":[\"1\"]}") +
+                    ("flutter.live_locked_channels" to "{\"a\":[\"tvg|Name\"],\"c\":[\"2\"]}"),
+            ),
+        )
+        // Can't be read: better nothing.
+        assertTrue(left(open + ("flutter.live_locked_channels" to "{")).isEmpty())
+
+        // The same, said by Dart at the moment (MainActivity "withdraw").
+        val now = TvHomeWithdrawal(channels = mapOf("a" to setOf("2")))
+        assertTrue(now.covers(cards[1]))
+        assertFalse(now.covers(cards[0]))
+        assertFalse(now.covers(cards[4]))
+    }
+
+    @Test
     fun `the row of what is being watched is one of ours`() {
         val rows = listOf(Row(1, "rensi.resume", true), Row(2, "rensi.movies", false))
         val movies = TvHomeRules.chooseRow(rows, "rensi.movies", listOf("rensi.home"))

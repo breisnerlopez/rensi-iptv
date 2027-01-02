@@ -48,12 +48,29 @@ estén en favoritos:
 - títulos y grupos que se declaran de adultos por su nombre;
 - lo visto en **incógnito**: esa sesión no escribe ni historial ni canales recientes, que es de
   donde sale la fila (`LiveRecents.add` lo rechaza además por su cuenta);
+- lo que se estaba viendo **al encender el incógnito a mitad** (solo se enciende desde el menú
+  del reproductor, así que siempre hay algo ya en marcha):
+  - un canal sale de «Recientes» y de la fila en el momento, llevara más o menos de 10 s;
+  - una película o una serie sale de la fila y de Watch Next en el momento. El historial local
+    guardado hasta entonces **se conserva** (sigue en «Continuar viendo» dentro de la app), pero
+    no se vuelve a publicar mientras ese reproductor siga abierto, aunque se apague el incógnito.
+    Vuelve a publicarse cuando, cerrado el reproductor, el historial tenga un avance posterior
+    guardado sin incógnito. Si se cerró en incógnito, sigue sin publicarse también tras reiniciar
+    la app (`tv_home_private_titles`, que no viaja en la copia);
 - lo que ya no está en la lista (su tarjeta no se podría abrir).
 
 **Con «pedir el PIN al abrir Rensi» activo no se publica nada**: ni tarjetas ni Watch Next, y se
 olvida lo que hubiera. No hay versión «sin título»: la carátula dice lo mismo que el título. Las
 filas se vacían, no se borran, para no perder su sitio; al quitar la protección vuelven en la
 siguiente publicación. Vale con la sesión desbloqueada: lo que protege es la app, no la sesión.
+
+El lado nativo, que repone las tarjetas sin Flutter (cada 6 h, cuando el Inicio lo pide, **al
+actualizar la app y al encender la TV**), también lo sabe (`TvHomeRules.forbidden`): lee
+`tv_home_app_locked`, que Dart deja escrito cada vez que lo comprueba. Una versión recién
+actualizada que aún no lo ha escrito se juzga por `parental_scope`: si incluye la app, no se
+repone nada hasta abrir Rensi (el PIN no se puede leer desde ahí; si resulta que no había PIN,
+la fila vuelve al abrir la app). Igual con los canales ocultos o con candado uno a uno
+(`live_hidden_channels`, `live_locked_channels`): cada tarjeta de canal lleva su clave.
 
 Las tarjetas llevan solo identificadores (`rensi://open?p=…&t=…&id=…`), nunca la dirección del
 canal, y las carátulas las sirve un proveedor propio.
@@ -62,11 +79,19 @@ canal, y las carátulas las sirve un proveedor propio.
 
 - Solo con **datos locales**: historial, recientes, favoritos y la copia del catálogo en la base
   de datos. Construir la fila no pide nada al proveedor de IPTV.
+- En una lista M3U los canales vistos se buscan por su clave estable, sin índice: se recorre la
+  lista una vez (50 000 canales: decenas de milisegundos en la prueba), con tope de 800 filas. Un
+  canal repetido en la lista sale una sola vez. En Xtream un canal siempre tiene categoría (la
+  columna no admite nulos), así que el filtro por categoría no deja fuera a ninguno por no tenerla.
 - Cada cambio espera 2 s y los que llegan juntos se escriben de una vez.
 - Con el reproductor abierto, como mucho una escritura cada 5 minutos (el avance se guarda cada
   pocos segundos y cada cambio de canal apunta un reciente); al salir del reproductor o de la
   app se escribe enseguida.
-- Ocultar, bloquear, borrar historial o borrar la lista retira las tarjetas en el momento.
+- **Retiradas, sin antirrebote y en el registro nativo** (sobreviven a cerrar la app acto
+  seguido): ocultar o bloquear una categoría o un canal, borrar historial (todo o un título),
+  borrar la lista, activar el PIN al abrir la app, y encender el incógnito con una película o
+  serie en marcha. El canal en incógnito sale con la republicación inmediata (sin esperar los 2 s
+  ni los 5 min). El hueco que dejan se rellena en la publicación siguiente (2 s).
 - Lo que deja de proceder desaparece en la siguiente publicación: la fila se reescribe entera y
   el lado nativo borra las tarjetas que ya no vienen.
 - Fuera de Android TV (móvil, tableta, aparatos sin proveedor de TV) no se hace nada: ni
@@ -82,23 +107,34 @@ nuevo: las tarjetas de canal llevan el mismo enlace que antes.
 
 ## Guion de validación en una TV con Google TV
 
-Con una lista con directo, películas y series, y la app instalada y abierta al menos una vez:
+Con una lista con directo, películas y series, la app instalada y abierta al menos una vez, y sin
+tocar nada más entre paso y paso. «Fila» es la de Rensi en el Inicio de Google.
 
 1. Ve 15 s de tres canales (A, B y C, en ese orden), marca como favorito un cuarto (D) y deja una
-   película a medias. Pulsa Inicio y busca la fila de Rensi: debe empezar por la película (con
-   su barra de avance), seguir con C, B, A y D, y después películas y luego series.
-2. Vuelve a Rensi, ve 15 s del canal D y sal: D pasa a ser el primer canal y sale una sola vez.
-3. En Ajustes › Pantalla de inicio de Google TV apaga «Incluir TV en vivo»: en el Inicio
-   desaparecen los canales y las películas suben. Enciéndelo: vuelven.
-4. Oculta el canal C y ponle candado al B: ninguno de los dos queda en el Inicio, aunque el PIN
-   se acabe de dar.
-5. Pon un canal en incógnito (menú del reproductor) durante 30 s y sal: ese canal no aparece.
-6. Pulsa en el Inicio la tarjeta de un canal: abre ese canal, no otro. Pulsa la de la película
-   a medias: sigue donde la dejaste.
-7. Activa «pedir el PIN al abrir Rensi»: la fila de Rensi desaparece del Inicio y de «Seguir
-   viendo». Desactívalo: vuelve con lo mismo.
-8. Borra el historial: desaparecen las tarjetas de «seguir viendo» y los canales vistos; quedan
-   los favoritos.
-9. Apaga y enciende la TV sin abrir Rensi: la fila sigue igual que la dejaste.
-10. Ajustes › Pantalla de inicio › Diagnóstico: en `lastRowsSync` debe verse `live` con cuántos
-    recientes y favoritos se publicaron, sin ningún título.
+   película a medias. Inicio: la fila empieza por la película (con su barra), sigue con C, B, A y
+   D, después películas y luego series. Vuelve, ve 15 s de D y sal: D es el primer canal, una vez.
+2. Zapea 10 canales seguidos, 15 s cada uno, sin salir del reproductor, y sal al Inicio: la fila
+   cambia una vez al salir (no parpadea diez veces) y empieza por los 3 últimos. En Diagnóstico,
+   `lastRowsSync.at` es de la salida.
+3. Apaga «Incluir TV en vivo»: desaparecen los canales y las películas suben. Enciéndelo: vuelven.
+4. Candado a un canal que esté en la fila y **mata la app antes de 2 s** (Inicio › forzar
+   detención o quitarla de recientes): el canal ya no está en la fila. Repite ocultando otro.
+5. Incógnito, dos variantes, mirando la fila nada más salir:
+   a) pon un canal nuevo y enciende incógnito **antes** de 10 s: no aparece;
+   b) pon otro, espera **20 s** (ya está en la fila si sales a mirar), vuelve, enciende incógnito
+      y sal: ha desaparecido, y sigue sin estar tras apagar y encender la TV.
+   Repite b) con una película ya empezada: desaparece de la fila y de «Seguir viendo» de Google,
+   pero dentro de Rensi sigue en «Continuar viendo».
+6. Pulsa en el Inicio la tarjeta de un canal: abre ese canal. Pulsa la de la película a medias:
+   sigue donde la dejaste. Ponle candado a un canal de la fila y pulsa su tarjeta enseguida, si
+   el Inicio aún la enseña (lo normal es que ya no esté): debe pedir el PIN antes de sonar.
+7. Activa «pedir el PIN al abrir Rensi»: la fila desaparece y en **«Seguir viendo» del sistema**
+   (la fila de Google, no la de Rensi) no queda ningún título de Rensi. Desactívalo: vuelven.
+8. Con ese PIN activo, **instala encima la versión nueva sin abrir Rensi** y reinicia la TV: la
+   fila sigue vacía tras la actualización, tras el reinicio y pasadas 6 h. (Viniendo de una
+   versión anterior a esta: la fila debe vaciarse sola al actualizar, sin abrir la app.)
+9. Borra el historial: se van las tarjetas de «seguir viendo» y los canales vistos; quedan los
+   favoritos. Apaga y enciende la TV sin abrir Rensi: la fila sigue igual.
+10. Con una lista M3U grande (decenas de miles de canales), ve un canal y sal: la fila se
+    actualiza en el tiempo de siempre y un canal repetido en la lista sale una sola vez. En
+    Diagnóstico, `lastRowsSync.live` cuenta recientes y favoritos, sin ningún título.

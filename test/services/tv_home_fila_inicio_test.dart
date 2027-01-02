@@ -349,6 +349,8 @@ void main() {
       messenger.setMockMethodCallHandler(TvHomeService.channel, null);
       AppState.currentPlaylist = null;
       PlayerState.incognito.value = false;
+      PlayerState.isPlayerActive = false;
+      PlayerState.currentContent = null;
       await db.close();
       await getIt.reset();
     });
@@ -573,7 +575,213 @@ void main() {
           calls.clear();
           await TvHomeService.instance.privacyChanged();
           expect(writes(), ['syncWatchNext', 'clearChannel']);
+          // Antes, en el registro nativo: es lo que se repone sin Flutter.
+          expect(calls.first.method, 'withdraw');
+          expect(calls.first.arguments, {'everything': true});
         });
+
+        test('sin Inicio en pantalla se retira igual, y el lado nativo lo sabe',
+            () async {
+          TvHomeService.instance.homeOwnerForTest = null;
+          await ParentalService.instance.setPin('1234');
+          await parentalScopePref.write([ParentalScope.app.name]);
+          calls.clear();
+          await TvHomeService.instance.privacyChanged();
+          expect([for (final c in calls) c.method], ['withdraw']);
+          expect(calls.single.arguments, {'everything': true});
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getBool('tv_home_app_locked'), isTrue);
+
+          // Al quitarla, el registro se vuelve a abrir antes de publicar.
+          await parentalScopePref.write(const []);
+          TvHomeService.instance.homeOwnerForTest = Object();
+          calls.clear();
+          await TvHomeService.instance.privacyChanged();
+          expect(prefs.getBool('tv_home_app_locked'), isFalse);
+          final sent = [for (final c in calls) c.method];
+          expect(sent.indexOf('playlistOpened'), greaterThanOrEqualTo(0));
+          expect(sent.indexOf('playlistOpened'),
+              lessThan(sent.indexOf('syncChannel')));
+        });
+      });
+
+      group('incógnito encendido a mitad', () {
+        Future<void> wait([int ms = 400]) =>
+            Future<void>.delayed(Duration(milliseconds: ms));
+        List<Object?> watchNext() => [
+              for (final i in (calls
+                      .lastWhere((c) => c.method == 'syncWatchNext')
+                      .arguments as Map)['items'] as List)
+                (i as Map)['id'],
+            ];
+
+        /// El reproductor abierto con [item] y una publicación reciente: lo
+        /// siguiente que se «vea» esperaría minutos.
+        Future<void> playing(ContentItem item) async {
+          await TvHomeService.instance.start();
+          PlayerState.isPlayerActive = true;
+          PlayerState.currentContent = item;
+          EventBus().emit('history_changed', null);
+          await wait(2500);
+        }
+
+        test('un canal que ya llevaba más de 10 s: sale del Inicio enseguida',
+            () async {
+          await watched(['c3']);
+          await playing(_channel('c4'));
+          await watched(['c4']); // vencieron los 10 s
+          await TvHomeService.instance.sync();
+          expect(row(), contains('live:c4'));
+
+          calls.clear();
+          PlayerState.incognito.value = true; // desde el menú del reproductor
+          await wait();
+          expect(await LiveRecents.read(_pl), ['c3']);
+          expect(row(), contains('live:c3'));
+          expect(row(), isNot(contains('live:c4')));
+          // Y no vuelve, tampoco al salir del incógnito o del reproductor.
+          PlayerState.incognito.value = false;
+          PlayerState.isPlayerActive = false;
+          expect(await published(), isNot(contains('live:c4')));
+        });
+
+        test('un canal con menos de 10 s: no llega a apuntarse', () async {
+          await watched(['c3']);
+          await playing(_channel('c5'));
+          PlayerState.incognito.value = true;
+          await wait();
+          // Vencen los 10 s con el incógnito puesto.
+          await LiveRecents.add(_pl, _channel('c5'));
+          expect(await LiveRecents.read(_pl), ['c3']);
+          PlayerState.incognito.value = false;
+          PlayerState.isPlayerActive = false;
+          expect(await published(), isNot(contains('live:c5')));
+        });
+
+        test('una película con avance ya guardado: sale de la fila y de Watch '
+            'Next, y el historial local se queda', () async {
+          final history = WatchHistoryService();
+          await history.saveWatchHistory(_wh('m1', minute: 1));
+          await history.saveWatchHistory(_wh('m2', minute: 2));
+          await playing(ContentItem('m1', 'Peli m1', '', ContentType.vod));
+          await TvHomeService.instance.sync();
+          expect(row(), contains('wn:$_pl:m1'));
+
+          calls.clear();
+          PlayerState.incognito.value = true;
+          await wait();
+          final withdrawn = calls.firstWhere((c) => c.method == 'withdraw');
+          expect((withdrawn.arguments as Map)['resume'],
+              contains('wn:$_pl:m1'));
+          expect(row(), contains('wn:$_pl:m2'));
+          expect(row(), isNot(contains('wn:$_pl:m1')));
+          expect(watchNext(), ['wn:$_pl:m2']);
+          expect(await history.getContinueWatching(_pl), hasLength(2));
+
+          // Quitar el incógnito sin cerrar no la devuelve, aunque se guarde más.
+          PlayerState.incognito.value = false;
+          await history.saveWatchHistory(WatchHistory(
+            playlistId: _pl,
+            contentType: ContentType.vod,
+            streamId: 'm1',
+            watchDuration: const Duration(minutes: 20),
+            totalDuration: const Duration(minutes: 100),
+            lastWatched: DateTime.now().add(const Duration(minutes: 1)),
+            title: 'Peli m1',
+          ));
+          expect(await published(), isNot(contains('wn:$_pl:m1')));
+          // Cerrado el reproductor, lo visto ya sin incógnito sí cuenta.
+          PlayerState.isPlayerActive = false;
+          expect(await published(), contains('wn:$_pl:m1'));
+        });
+
+        test('cerrada en incógnito, sigue sin publicarse al volver a abrir '
+            'la app', () async {
+          await WatchHistoryService().saveWatchHistory(_wh('m1', minute: 1));
+          await playing(ContentItem('m1', 'Peli m1', '', ContentType.vod));
+          PlayerState.incognito.value = true;
+          await wait();
+          // El reproductor se cierra y la app se reinicia.
+          PlayerState.incognito.value = false;
+          PlayerState.isPlayerActive = false;
+          PlayerState.currentContent = null;
+          TvHomeService.instance.resetForTest();
+          TvHomeService.instance.supportedForTest = true;
+          TvHomeService.instance.homeOwnerForTest = Object();
+          expect(await published(), isNot(contains('wn:$_pl:m1')));
+          expect(watchNext(), isEmpty);
+        });
+
+        test('una película sin nada guardado todavía: nada que publicar',
+            () async {
+          await playing(ContentItem('m1', 'Peli m1', '', ContentType.vod));
+          PlayerState.incognito.value = true;
+          await wait();
+          expect(row().where((id) => id.startsWith('wn:')), isEmpty);
+          expect(watchNext(), isEmpty);
+        });
+
+        test('un episodio: se retira la serie entera de «seguir viendo»',
+            () async {
+          await WatchHistoryService().saveWatchHistory(WatchHistory(
+            playlistId: _pl,
+            contentType: ContentType.series,
+            streamId: 'e1',
+            seriesId: 's1',
+            watchDuration: const Duration(minutes: 10),
+            totalDuration: const Duration(minutes: 40),
+            lastWatched: DateTime.utc(2026, 3, 4),
+            title: 'Episodio 1',
+          ));
+          await playing(ContentItem('e2', 'Episodio 2', '', ContentType.series,
+              seriesId: 's1'));
+          await TvHomeService.instance.sync();
+          expect(row().first, 'wn:$_pl:e1');
+          calls.clear();
+          PlayerState.incognito.value = true;
+          await wait();
+          expect(row().where((id) => id.startsWith('wn:')), isEmpty);
+          expect(watchNext(), isEmpty);
+        });
+      });
+
+      test('poner candado u ocultar UN canal lo retira sin esperar al '
+          'antirrebote', () async {
+        await TvHomeService.instance.start();
+        await watched(['c4', 'c3']);
+        await TvHomeService.instance.sync();
+        calls.clear();
+        await LiveRules.setLocked(_pl, ['c4'], true);
+        await LiveRules.setHidden(_pl, ['c3'], true);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final withdrawn = [
+          for (final c in calls)
+            if (c.method == 'withdraw') c.arguments as Map,
+        ];
+        expect(withdrawn.first, {'channelsOf': _pl, 'channels': ['c4']});
+        expect(withdrawn.last['channels'], unorderedEquals(['c3', 'c4']));
+        expect(writes(), isEmpty, reason: 'la fila se rehace después');
+        await Future<void>.delayed(const Duration(seconds: 3));
+        expect(row(), isNot(anyOf(contains('live:c3'), contains('live:c4'))));
+      });
+
+      test('cada tarjeta de canal dice su clave, para el lado nativo',
+          () async {
+        await watched(['c4']);
+        await TvHomeService.instance.sync();
+        final programs = (calls
+                .lastWhere((c) => c.method == 'syncChannel')
+                .arguments as Map)['programs'] as List;
+        expect(
+          {
+            for (final p in programs)
+              (p as Map)['id']: p[TvHomePayloads.channelKey],
+          },
+          containsPair('live:c4', 'c4'),
+        );
+        expect(
+            (programs.last as Map).containsKey(TvHomePayloads.channelKey),
+            isFalse);
       });
     });
 
@@ -697,6 +905,57 @@ void main() {
 
       test('sin recientes ni favoritos, los primeros del archivo', () async {
         expect(await published(), [for (var i = 1; i <= 6; i++) 'live:k$i']);
+      });
+
+      test('el mismo canal dos veces en la lista sale una sola vez', () async {
+        // Otra fila con el mismo tvg-id y nombre que k4, y otro id.
+        await db.insertM3uItems([
+          M3uItem(
+            id: 'k4-bis',
+            playlistId: _pl,
+            url: 'https://tv.example/k4-bis.ts',
+            contentType: ContentType.liveStream,
+            name: 'Canal k4',
+            tvgId: 'tvg-k4',
+            categoryId: 'g1',
+          ),
+        ]);
+        await seen('k4'); // reciente, por clave: la primera fila
+        await favourite('k4-bis', m3uItemId: 'k4-bis'); // favorito, la segunda
+        await favourite('k2', m3uItemId: 'k2');
+        expect(await published(), ['live:k4', 'live:k2']);
+      });
+
+      test('las tarjetas llevan la clave estable del canal', () async {
+        await seen('k4');
+        await TvHomeService.instance.sync();
+        final programs = (calls
+                .lastWhere((c) => c.method == 'syncChannel')
+                .arguments as Map)['programs'] as List;
+        expect((programs.single as Map)[TvHomePayloads.channelKey], key('k4'));
+      });
+
+      test('una lista de 50 000 canales no frena la publicación', () async {
+        const total = 50000;
+        for (var from = 0; from < total; from += 5000) {
+          await db.insertM3uItems(
+              [for (var i = from; i < from + 5000; i++) item('big$i')]);
+        }
+        for (var i = 0; i < 50; i++) {
+          await seen('big${total - 1 - i * 7}');
+        }
+        for (var i = 0; i < 60; i++) {
+          final id = 'big${i * 701}';
+          await favourite(id, m3uItemId: id);
+        }
+        final clock = Stopwatch()..start();
+        final ids = await published();
+        clock.stop();
+        // ignore: avoid_print
+        print('fila con $total canales M3U: ${clock.elapsedMilliseconds} ms');
+        expect(ids, hasLength(TvHomePayloads.maxCards));
+        expect(ids.first, 'live:big${total - 1 - 49 * 7}');
+        expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
       });
     });
   });

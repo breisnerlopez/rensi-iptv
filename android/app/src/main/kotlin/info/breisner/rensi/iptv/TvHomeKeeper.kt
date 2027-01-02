@@ -315,10 +315,14 @@ class TvHomeJobService : JobService() {
  * The launcher asks the app to fill in its rows: after installing it, or when
  * the launcher lost its data. With nothing on record yet (first installation)
  * there is nothing to show until a playlist is added.
+ *
+ * Also after the app is updated and when the TV starts, without waiting for the
+ * six hours: a new version may forbid what the old one published (the app
+ * behind its PIN, a locked channel), and [TvHomeKeeper.republish] takes it off.
  */
 class TvHomeInitReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION) return
+        if (intent.action !in ACTIONS) return
         val app = context.applicationContext
         val pending = goAsync()
         TvHomeThreads.provider.execute {
@@ -333,6 +337,10 @@ class TvHomeInitReceiver : BroadcastReceiver() {
     }
 
     private companion object {
-        const val ACTION = "android.media.tv.action.INITIALIZE_PROGRAMS"
+        val ACTIONS = setOf(
+            "android.media.tv.action.INITIALIZE_PROGRAMS",
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_BOOT_COMPLETED,
+        )
     }
 }

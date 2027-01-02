@@ -103,17 +103,57 @@ object TvHomeRules {
     }
 
     /**
+     * Whether the whole app is behind its PIN, when nothing at all may be on the
+     * home screen. Dart says so in `tv_home_app_locked` every time it looks
+     * (TvHomeService.homeScreenLocked). A version that did not write it yet,
+     * right after being updated, is judged by what the PIN also protects
+     * (`parental_scope`): the PIN itself can't be read from here, and showing
+     * nothing until the app is opened is the safe mistake.
+     */
+    fun appLocked(prefs: Map<String, Any?>): Boolean =
+        when (val said = prefs["flutter.tv_home_app_locked"]) {
+            is Boolean -> said
+            else -> stringList(prefs["flutter.parental_scope"])?.contains("app") ?: true
+        }
+
+    /**
+     * The channels hidden or locked one by one, by playlist: `{playlist: [key]}`
+     * in each of [raws] (LiveRules in Dart). Null if one can't be read.
+     */
+    fun channels(vararg raws: Any?): Map<String, Set<String>>? = try {
+        val out = HashMap<String, MutableSet<String>>()
+        for (raw in raws) {
+            if (raw == null) continue
+            val all = JSONObject(raw as String)
+            for (playlist in all.keys()) {
+                val keys = all.optJSONArray(playlist) ?: continue
+                val set = out.getOrPut(playlist) { HashSet() }
+                for (i in 0 until keys.length()) (keys.opt(i) as? String)?.let(set::add)
+            }
+        }
+        out
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
      * What Dart's preferences [prefs] forbid right now, for when it is not running
-     * to say it: hidden and locked categories, and all if no playlist is open or
-     * they can't be read.
+     * to say it: hidden and locked categories and channels, and all if the app is
+     * behind its PIN ([appLocked]), no playlist is open or they can't be read.
      */
     fun forbidden(prefs: Map<String, Any?>): TvHomeWithdrawal {
         val hidden = stringList(prefs["flutter.hidden_categories"])
         val locked = stringList(prefs["flutter.locked_categories"])
-        return if (hidden == null || locked == null || prefs["flutter.last_playlist"] == null) {
+        val channels = channels(
+            prefs["flutter.live_hidden_channels"],
+            prefs["flutter.live_locked_channels"],
+        )
+        return if (hidden == null || locked == null || channels == null ||
+            prefs["flutter.last_playlist"] == null || appLocked(prefs)
+        ) {
             TvHomeWithdrawal(everything = true)
         } else {
-            TvHomeWithdrawal(categories = (hidden + locked).toSet())
+            TvHomeWithdrawal(categories = (hidden + locked).toSet(), channels = channels)
         }
     }
 
@@ -126,9 +166,9 @@ object TvHomeRules {
 
 /**
  * What may no longer be on the home screen: the cards of some [categories]
- * (hidden, or behind the parental PIN), of a deleted [playlist], or of titles
- * whose history was deleted: all of them, or those with one of [resumeKeys] as
- * `id` or `about`. With [everything], all of it: no playlist is open. What the
+ * (hidden, or behind the parental PIN), some [channels] by playlist (the same,
+ * one by one), of a deleted [playlist], or of titles whose history was deleted:
+ * all of them, or those with one of [resumeKeys] as `id` or `about`. With [everything], all of it: no playlist is open. What the
  * user removed by hand stays so, for when it is opened again.
  */
 class TvHomeWithdrawal(
@@ -137,6 +177,7 @@ class TvHomeWithdrawal(
     val allResume: Boolean = false,
     private val resumeKeys: Set<String> = emptySet(),
     val everything: Boolean = false,
+    private val channels: Map<String, Set<String>> = emptyMap(),
 ) {
     /** The marks of what the user removed by hand that must go too, by the
      *  start of their id: they carry titles, and there is nothing left they
@@ -151,6 +192,7 @@ class TvHomeWithdrawal(
         if (everything) return true
         if (card["category"] in categories) return true
         if (playlist != null && card["playlist"] == playlist) return true
+        if (channelOf(card) in channels[card["playlist"]].orEmpty()) return true
         val isResume = (card["id"] as? String)?.startsWith(RESUME_PREFIX) == true
         return isResume &&
             (allResume || card["id"] in resumeKeys || card["about"] in resumeKeys)
@@ -158,6 +200,15 @@ class TvHomeWithdrawal(
 
     companion object {
         const val RESUME_PREFIX = "wn:"
+        private const val LIVE_PREFIX = "live:"
+
+        /** The key of the channel of [card] (`channel`), null if it is not one.
+         *  Cards of an older version do not say it: in an Xtream playlist it
+         *  is what follows in their id. */
+        fun channelOf(card: Map<String, Any?>): String? =
+            card["channel"] as? String
+                ?: (card["id"] as? String)?.takeIf { it.startsWith(LIVE_PREFIX) }
+                    ?.substring(LIVE_PREFIX.length)
     }
 }
 

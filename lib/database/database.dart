@@ -1596,6 +1596,9 @@ class AppDatabase extends _$AppDatabase {
   /// The channels [streamIds] of an Xtream playlist that may be shown, in no
   /// particular order: for the ones watched last and the favourites, which the
   /// caller knows by id and in its own order.
+  ///
+  /// `category_id` can't be null in this table, so the plain `NOT IN` leaves no
+  /// channel out for having none.
   Future<List<LiveStream>> getTvHomeLiveByIds(
       String playlistId, Iterable<String> streamIds,
       {List<String> excludedCategoryIds = const []}) async {
@@ -1620,32 +1623,35 @@ class AppDatabase extends _$AppDatabase {
       precedence: Precedence.stringConcatenation);
 
   /// The channels of an M3U playlist with one of those [ids] or [keys]
-  /// (see [_m3uChannelKey]) that may be shown, in the order of its file.
+  /// (see [_m3uChannelKey]) that may be shown, in the order of its file. No
+  /// more than [limit]: a list may repeat a channel hundreds of times, and
+  /// only the first ones are of any use.
+  ///
+  /// By key there is no index to go by: the channels of the playlist are read
+  /// through once (50,000 of them take some tens of milliseconds, see
+  /// test/services/tv_home_fila_inicio_test.dart).
   Future<List<M3uItem>> getTvHomeM3uLiveBy(String playlistId,
       {Iterable<String> ids = const [],
       Iterable<String> keys = const [],
+      int limit = 800,
       Set<String> excludedCategoryIds = const {}}) async {
-    final out = <M3uItem>[];
-    Future<void> read(Expression<bool> Function($M3uItemsTable i) which) async {
-      final rows = await (select(m3uItems)
-            ..where((i) =>
-                i.playlistId.equals(playlistId) &
-                i.contentType.equals(ContentType.liveStream.index) &
-                i.name.isNotNull() &
-                which(i) &
-                (i.categoryId.isNull() |
-                    i.categoryId.isNotIn(excludedCategoryIds)))
-            ..orderBy([(i) => OrderingTerm.asc(i.rowId)]))
-          .get();
-      out.addAll(rows.map(M3uItem.fromData));
-    }
-
-    for (final some in ids.toSet().slices(400)) {
-      await read((i) => i.id.isIn(some));
-    }
-    for (final some in keys.toSet().slices(400)) {
-      await read((_) => _m3uChannelKey.isIn(some));
-    }
+    final someIds = ids.toSet().take(400).toList();
+    final someKeys = keys.toSet().take(400).toList();
+    if (someIds.isEmpty && someKeys.isEmpty) return const [];
+    // In one go, so that of a channel that is there twice the first row comes
+    // first whichever way it was asked for.
+    final rows = await (select(m3uItems)
+          ..where((i) =>
+              i.playlistId.equals(playlistId) &
+              i.contentType.equals(ContentType.liveStream.index) &
+              i.name.isNotNull() &
+              (i.id.isIn(someIds) | _m3uChannelKey.isIn(someKeys)) &
+              (i.categoryId.isNull() |
+                  i.categoryId.isNotIn(excludedCategoryIds)))
+          ..orderBy([(i) => OrderingTerm.asc(i.rowId)])
+          ..limit(limit))
+        .get();
+    final out = rows.map(M3uItem.fromData).toList();
     return out;
   }
 
