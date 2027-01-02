@@ -277,7 +277,7 @@ class CastReceiverSession {
 
   /// Lo mismo para lo que se quiere AÑADIR a la cola de un envío admitido
   /// (`CastLoadGate.admitMore`): false = no se añade.
-  final Future<bool> Function(
+  final Future<List<CastQueueItem>> Function(
       CastLoadRequest load, List<CastQueueItem> items)? admitMore;
 
   /// El envío pasó la puerta (justo antes de abrirlo): guardar lo que haya
@@ -331,7 +331,12 @@ class CastReceiverSession {
         final token = load.peer?.token ?? '';
         final ownsCurrent =
             isActive && token.isNotEmpty && _load?.peer?.token == token;
-        if (!ownsCurrent) _tellSender(load, MsgType.ended, const {});
+        if (ownsCurrent) {
+          // Que vea lo que de verdad suena, no «cargando» lo rechazado.
+          _tellSender(load, MsgType.state, state.toJson());
+        } else {
+          _tellSender(load, MsgType.ended, const {});
+        }
         return;
       }
       // Admitido: ahora sí pasa a mandar él, y se guarda lo suyo.
@@ -851,7 +856,7 @@ class CastReceiverSession {
     } catch (_) {/* sin catálogo: la serie acaba aquí o la sigue el móvil */}
     if (gen != _loadGen || !isActive) return;
     _fetchingGen = -1;
-    unawaited(_insert(null, items));
+    _queueInsert(null, items);
   }
 
   // ── «¿Sigues ahí?» ────────────────────────────────────────────────────────
@@ -1004,6 +1009,16 @@ class CastReceiverSession {
       unawaited(_answer(from, m['c'] as String));
       return;
     }
+    // Lo que suena lo maneja quien lo envió (o quien tomó el control con
+    // otro envío admitido). Un emparejado cualquiera no lo para ni lo mueve:
+    // tampoco el «parar» con que un teléfono contesta a su envío rechazado.
+    final owner = _load;
+    if (admit != null &&
+        from != null &&
+        owner != null &&
+        !_server.owns(from, owner.deviceId)) {
+      return;
+    }
     _commandPeer = from;
     if (_asking && m['c'] != CmdType.stop && m['c'] != CmdType.stillThere) {
       // Reproducir u otra orden también contesta que sí.
@@ -1111,9 +1126,9 @@ class CastReceiverSession {
           _notice(CastNoticeKind.jumped, detail: current?.title ?? '');
         }
       case CmdType.queueAppend:
-        unawaited(_insert(null, m['items']));
+        _queueInsert(null, m['items']);
       case CmdType.queueInsert:
-        unawaited(_insert(wireInt(m['at'], _index + 1), m['items']));
+        _queueInsert(wireInt(m['at'], _index + 1), m['items']);
       case CmdType.queueRemove:
         final i = _queue.indexWhere((it) => it.id == m['id']);
         // Lo que está sonando no se quita de la cola: se salta o se detiene.
@@ -1177,25 +1192,36 @@ class CastReceiverSession {
     _sendState();
   }
 
-  /// [at] null = al final. Lo añadido pasa por la misma puerta que el envío.
+  /// Las inserciones se aplican de una en una y en el orden en que llegan:
+  /// clasificar tarda, y dos tandas seguidas no pueden adelantarse.
+  Future<void> _inserting = Future.value();
+
+  void _queueInsert(int? at, dynamic raw) {
+    _inserting = _inserting.then((_) => _insert(at, raw)).catchError((_) {});
+  }
+
+  /// [at] null = al final. Lo añadido pasa por la misma puerta que el envío,
+  /// elemento a elemento: entra lo limpio.
   Future<void> _insert(int? at, dynamic raw) async {
     if (raw is! List<CastQueueItem> || raw.isEmpty) return;
     final gate = admitMore, load = _load;
     if (admit != null && load != null) {
       final gen = _loadGen;
       final wanted = raw.take(kCastMaxQueueTotal).toList();
-      var ok = false;
+      var clean = const <CastQueueItem>[];
       try {
-        ok = gate != null && await gate(load, wanted);
+        if (gate != null) clean = await gate(load, wanted);
       } catch (_) {}
       // Mientras se miraba llegó otro envío o se paró: ya no es de esta cola.
-      if (gen != _loadGen || !isActive) return;
-      if (!ok) {
+      if (gen != _loadGen || !isActive || !identical(load, _load)) return;
+      if (clean.length < wanted.length) {
         _send(MsgType.error, {'e': 'queue', 'code': CastErrorCode.parental});
-        return;
+        // Y la cola que de verdad queda, para que quien envía no cuente con
+        // lo que no entró.
+        if (clean.isEmpty) return _sendQueue();
       }
-      _cleared.addAll([for (final it in wanted) it.id]);
-      raw = wanted;
+      _cleared.addAll([for (final it in clean) it.id]);
+      raw = clean;
     }
     at ??= _queue.length;
     final known = {for (final it in _queue) it.id};

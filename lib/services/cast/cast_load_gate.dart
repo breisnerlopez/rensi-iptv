@@ -133,7 +133,9 @@ class CastLoadGate {
           ok = await askPin(load, f);
         } catch (_) {}
         if (ok) return null;
-        _refused[what] = now();
+        // Solo un «no» de verdad (o dejarla caducar) frena el reintento: si
+        // se retiró por un «parar» u otro envío, volver a enviar pregunta.
+        if (current?.call() ?? true) _refused[what] = now();
         return CastErrorCode.parental;
     }
   }
@@ -142,12 +144,25 @@ class CastLoadGate {
   /// la MISMA clasificación. Aquí no se pregunta nada: una pregunta en mitad
   /// de la reproducción, provocada desde fuera, sería una molestia a
   /// distancia. Lo que pediría PIN, sencillamente no se añade.
-  Future<bool> admitMore(
+  ///
+  /// Elemento a elemento: devuelve los que entran, en su orden. Uno con
+  /// candado no se lleva por delante a los demás de su tanda.
+  Future<List<CastQueueItem>> admitMore(
       CastLoadRequest load, List<CastQueueItem> items) async {
-    try {
-      return decideLoad(await facts(load, items)) == LoadDecision.play;
-    } catch (_) {
-      return false;
+    Future<bool> clean(List<CastQueueItem> some) async {
+      try {
+        return decideLoad(await facts(load, some)) == LoadDecision.play;
+      } catch (_) {
+        return false;
+      }
     }
+
+    // Lo normal: todo entra, y se mira de una vez.
+    if (await clean(items)) return items;
+    if (items.length == 1) return const [];
+    return [
+      for (final item in items)
+        if (await clean([item])) item
+    ];
   }
 }

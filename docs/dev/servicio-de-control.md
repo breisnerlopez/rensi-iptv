@@ -367,11 +367,26 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
     pediría PIN no se añade y quien lo pidió recibe
     `error {e: queue, code: parental}`. Red de seguridad: solo se salta a
     elementos que pasaron la puerta.
+  - **Las órdenes sobre lo que suena** (parar, pausa, saltar, cola…) se
+    atienden solo si vienen de quien lo envió o tomó el control con un envío
+    admitido (`CastReceiverServer.owns`). Un teléfono al que se le rechaza un
+    envío recibe `ended` y contesta `stop` (así lo hace la 2.24.1): ese
+    `stop` no para lo de otro. Consecuencia: un segundo teléfono emparejado
+    ya no puede pausar lo que envió el primero; para mandar, envía él.
+  - **Al añadir, elemento a elemento**: entra lo limpio de la tanda; si algo
+    no entra, quien envía recibe el error y la cola que de verdad quedó
+    (`queue`), con la que el emisor se vuelve a cuadrar. Las inserciones se
+    aplican en orden de llegada.
+  - **Series que la TV nunca abrió**: no guarda sus episodios, así que los
+    pide a SU proveedor (una consulta por serie, con el tope de
+    `ProviderGate`) y clasifica cada episodio por la serie a la que de verdad
+    pertenece. Si el proveedor no contesta, queda sin clasificar (pide PIN).
   - **Frenos**: tres preguntas por aparato (por su pase) y minuto; tras un
     «no» o caducar, el mismo envío se rechaza sin preguntar durante 30 s (la
     2.24.1 reenvía sola el LOAD 7 s después de reconectar: no pone la pregunta
-    en bucle); un envío que deja de ser el último mientras se mira no llega a
-    preguntar.
+    en bucle; si la pregunta se retiró por un «parar» u otro envío, reenviar
+    sí vuelve a preguntar); un envío que deja de ser el último mientras se
+    mira no llega a preguntar.
   - **La pregunta dice desde qué aparato y qué**: el título solo si no es
     algo que la TV protege (entonces, «contenido protegido»). Mismo dato en
     `AppHandoffHost.pending` (`from`, `title`).

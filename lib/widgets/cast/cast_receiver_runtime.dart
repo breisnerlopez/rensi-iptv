@@ -30,6 +30,7 @@ import '../../services/cast/cast_device_name.dart';
 import '../../services/cast/cast_events.dart';
 import '../../services/cast/cast_handoff.dart';
 import '../../services/commands/app_commands.dart';
+import '../../services/commands/provider_gate.dart';
 import '../../services/commands/areas/event_commands.dart';
 import '../../services/local_hub/hub_events.dart';
 import '../../services/local_hub/hub_pages.dart';
@@ -1205,7 +1206,18 @@ class CastReceiverRuntime extends ChangeNotifier {
         if (item.url.isNotEmpty) {
           classified = false;
         } else if (load.contentType == 'series') {
-          final episode = await db.findEpisodesById(item.id, source.id);
+          var episode = await db.findEpisodesById(item.id, source.id);
+          // La TV no guarda los episodios de una serie que nunca abrió. Se
+          // los pide a SU proveedor (una vez por serie, con tope) y vuelve a
+          // mirar: así el episodio se clasifica por la serie a la que de
+          // verdad pertenece, no por la que diga quien envía.
+          if (episode == null &&
+              load.seriesId.isNotEmpty &&
+              await db.findSeriesById(load.seriesId, source.id) != null &&
+              await _episodesOf(source, load.seriesId,
+                  session: load.peer?.token ?? load.deviceId)) {
+            episode = await db.findEpisodesById(item.id, source.id);
+          }
           if (episode == null) {
             classified = false;
             continue;
@@ -1251,6 +1263,37 @@ class CastReceiverRuntime extends ChangeNotifier {
       maxConnections: max,
       connectionsInUse: inUse,
     );
+  }
+
+  /// Solo pruebas: cómo se piden al proveedor los episodios de una serie.
+  @visibleForTesting
+  Future<bool> Function(Playlist source, String seriesId)? fetchEpisodes;
+
+  final _episodeGates = <String, ProviderGate>{};
+
+  /// Los episodios de [seriesId] están (ya, o tras pedirlos) en la base.
+  Future<bool> _episodesOf(Playlist source, String seriesId,
+      {required String session}) {
+    final gate = _episodeGates.putIfAbsent(
+        source.id,
+        () => ProviderGate((id) async {
+              try {
+                final custom = fetchEpisodes;
+                if (custom != null) return await custom(source, id);
+                final info = await IptvRepository(
+                  ApiConfig(
+                    baseUrl: source.url ?? '',
+                    username: source.username ?? '',
+                    password: source.password ?? '',
+                  ),
+                  source.id,
+                ).getSeriesInfo(id).timeout(const Duration(seconds: 8));
+                return info != null;
+              } catch (_) {
+                return false;
+              }
+            }));
+    return gate.ask(seriesId, session: session);
   }
 
   /// La pregunta de PIN que puso el último envío (para retirar SOLO esa).

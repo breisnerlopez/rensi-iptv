@@ -202,34 +202,54 @@ void main() {
       expect(asked, 5);
     });
 
-    test('añadir a la cola pasa por la misma clasificación y nunca pregunta: '
-        'lo que pediría PIN no se añade', () async {
+    test('si la pregunta se retiró (un «parar» u otro envío), reenviar a los '
+        'pocos segundos vuelve a preguntar', () async {
       var asked = 0;
-      final seen = <int>[];
-      LoadFacts facts = const LoadFacts(pinSet: true, classified: true);
+      var current = true;
       final gate = CastLoadGate(
-          facts: (_, items) async {
-            seen.add(items.length);
-            return facts;
-          },
+          facts: (_, __) async => asks,
+          askPin: (_, __) async {
+            asked++;
+            current = false; // la retiran mientras está en pantalla
+            return false;
+          });
+      expect(await gate.admit(load('a'), current: () => current),
+          CastErrorCode.parental);
+      current = true;
+      await gate.admit(load('a'), current: () => current);
+      expect(asked, 2);
+    });
+
+    test('añadir a la cola pasa por la misma clasificación, elemento a '
+        'elemento, y nunca pregunta: entra lo limpio, lo demás no', () async {
+      var asked = 0;
+      const pin = LoadFacts(pinSet: true, classified: true);
+      final gate = CastLoadGate(
+          facts: (_, items) async => LoadFacts(
+              pinSet: true,
+              classified: !items.any((i) => i.id == 'desconocido'),
+              protected: items.any((i) => i.id.startsWith('x'))),
           askPin: (_, __) async {
             asked++;
             return true;
           });
-      const items = [
-        CastQueueItem(id: 'x', title: 'X'),
-        CastQueueItem(id: 'y', title: 'Y'),
-      ];
-      expect(await gate.admitMore(load('a'), items), isTrue);
-      expect(seen, [2], reason: 'se clasifica lo añadido, no lo ya admitido');
-      facts =
-          const LoadFacts(pinSet: true, classified: true, protected: true);
-      expect(await gate.admitMore(load('a'), items), isFalse);
-      facts = const LoadFacts(pinSet: true); // la TV no lo sabe clasificar
-      expect(await gate.admitMore(load('a'), items), isFalse);
-      facts = const LoadFacts(appLocked: true);
-      expect(await gate.admitMore(load('a'), items), isFalse);
+      List<String> ids(List<CastQueueItem> l) => [for (final i in l) i.id];
+      CastQueueItem it(String id) => CastQueueItem(id: id, title: id);
+      expect(ids(await gate.admitMore(load('a'), [it('a'), it('b')])),
+          ['a', 'b']);
+      expect(
+          ids(await gate.admitMore(load('a'),
+              [it('a'), it('x1'), it('b'), it('desconocido'), it('c')])),
+          ['a', 'b', 'c'],
+          reason: 'uno con candado no descarta la tanda entera');
+      expect(await gate.admitMore(load('a'), [it('x1')]), isEmpty);
       expect(asked, 0);
+      expect(pin.pinSet, isTrue);
+
+      final locked = CastLoadGate(
+          facts: (_, __) async => const LoadFacts(appLocked: true),
+          askPin: (_, __) async => true);
+      expect(await locked.admitMore(load('a'), [it('a'), it('b')]), isEmpty);
     });
   });
 }

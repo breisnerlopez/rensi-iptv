@@ -208,6 +208,15 @@ Acepta cualquier usuario y clave. Películas desde el id 1001, series desde el
 1002 → `c2`…). El emulador llega por `10.0.2.2`; en un dispositivo real,
 `adb reverse tcp:8799 tcp:8799` y `http://127.0.0.1:8799`.
 
+Los servidores que la app abre hacia la red (emparejar por QR, copia por
+enlace, relé de Trakt, permiso de Drive, informe por enlace, archivos del
+teléfono para la TV) escuchan solo en las direcciones privadas del aparato
+(`LanListener`), ya no en todas las interfaces: **`adb forward` entra por
+loopback y ya no llega a ellos**. En el emulador se llega por su dirección
+(10.0.2.15) desde dentro; desde el equipo, con una redirección del propio
+emulador (`adb emu redir` / `hostfwd`), no con `adb forward`. Sin dirección
+privada (CGNAT 100.64/10, IP pública, solo IPv6, Wi-Fi Direct) no abren.
+
 ## Límites
 
 - Los desbordes de diseño no se pueden detectar aquí: Flutter solo los comprueba
