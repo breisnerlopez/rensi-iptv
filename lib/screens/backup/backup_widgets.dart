@@ -7,6 +7,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_local_store.dart';
 import 'package:rensi_iptv/services/backup/old_backups.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Columna de grupos de las pantallas de copia: centrada, con el margen de
 /// seguridad de la TV y el ancho de lectura del móvil. Sin [children], espera.
@@ -17,7 +18,10 @@ class BackupPage extends StatelessWidget {
   final List<Widget>? children;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'copia y restaurar', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final m = RensiMetrics.of(context);
     final children = this.children;
     return RensiScreen(

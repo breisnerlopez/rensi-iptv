@@ -10,6 +10,7 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/dispose_with_dialog.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
 
 /// Shortest PIN accepted when creating one.
 const int parentalPinMinLength = 4;
@@ -26,12 +27,19 @@ Future<bool> showParentalPinDialog(BuildContext context,
   if (svc.isUnlocked && !always) return true;
   if (!await svc.hasPin()) return true; // can't gate without a PIN set
   if (!context.mounted) return false;
-  final ok = await showDialog<bool>(
-    context: context,
-    // Se abre sobre el Inicio y las listas, que se rehacen: el foco es suyo.
-    builder: (_) => const RensiModalFocus(child: _ParentalPinDialog()),
-  );
-  return ok ?? false;
+  // El PIN solo se teclea delante de la TV: el mando del móvil no lo escribe,
+  // no lo acepta ni cierra la pregunta.
+  final prompt = TvOnlyPrompts.enter('PIN parental');
+  try {
+    final ok = await showDialog<bool>(
+      context: context,
+      // Se abre sobre el Inicio y las listas, que se rehacen: el foco es suyo.
+      builder: (_) => const RensiModalFocus(child: _ParentalPinDialog()),
+    );
+    return ok ?? false;
+  } finally {
+    TvOnlyPrompts.leave(prompt);
+  }
 }
 
 /// Asks for the CURRENT PIN even within the grace period: changing or removing
@@ -225,7 +233,18 @@ mixin ParentalPinEntry<T extends StatefulWidget> on State<T> {
 }
 
 /// Asks for a new PIN twice. Returns it, or null when cancelled.
-Future<String?> showNewParentalPinDialog(BuildContext context) {
+Future<String?> showNewParentalPinDialog(BuildContext context) async {
+  // Solo delante de la TV: quien maneja la pantalla desde fuera no pone ni
+  // cambia el PIN (dejaría fuera al dueño).
+  final prompt = TvOnlyPrompts.enter('PIN parental nuevo');
+  try {
+    return await _askNewParentalPin(context);
+  } finally {
+    TvOnlyPrompts.leave(prompt);
+  }
+}
+
+Future<String?> _askNewParentalPin(BuildContext context) {
   if (ResponsiveHelper.isTenFoot(context)) {
     return showDialog<String>(
       context: context,

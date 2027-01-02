@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol.dart';
+import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_tls.dart';
 import 'package:rensi_iptv/services/cast/phone_sender_service.dart';
 import 'package:rensi_iptv/services/cast/tv_receiver_service.dart';
@@ -135,6 +136,67 @@ void main() {
   // point the sender at it (the debug host/port path), and CAPTURE the proof
   // the phone sends. Proving the phone emits the proof to the attacker IS the
   // vuln — we do not need to actually crack the PIN.
+  // ── Tope global y rotación ───────────────────────────────────────────────
+  // El freno por dirección no basta: repartiendo los intentos entre muchas
+  // direcciones se probaban todos los códigos. Aquí el freno por dirección
+  // se apaga (pinMaxAttempts enorme) para que cada intento cuente como venido
+  // de una dirección distinta.
+  Future<int> failFrom(int port, int sockets, {String avoid = ''}) async {
+    var fails = 0;
+    for (var s = 0; s < sockets; s++) {
+      final sender = PhoneSenderService();
+      await sender.connect('127.0.0.1', port);
+      for (var i = 0; i < 3; i++) {
+        var guess = (100000 + s * 3 + i).toString();
+        if (guess == avoid) guess = '999999';
+        expect(await sender.pair(guess), isFalse);
+        fails++;
+      }
+      await sender.close();
+    }
+    return fails;
+  }
+
+  test('muchos intentos desde muchas direcciones: pasado el tope global el '
+      'código deja de probarse, aunque sea el bueno', () async {
+    final receiver = TvReceiverService(
+        deviceName: 'TV', pin: '123456', pinMaxAttempts: 1 << 30);
+    final port = await receiver.start(advertise: false);
+    final fails = await failFrom(port, 7);
+    expect(fails, greaterThanOrEqualTo(CastReceiverServer.maxPinFailsPerMinute));
+    final sender = PhoneSenderService();
+    await sender.connect('127.0.0.1', port);
+    expect(await sender.pair('123456'), isFalse,
+        reason: 'ni acertando: en este minuto ya no se prueba el código');
+    await sender.close();
+    await receiver.stop();
+    receiver.dispose();
+  }, timeout: const Timeout(Duration(seconds: 40)));
+
+  test('tras N fallos en total el código cambia: lo adivinado hasta ahí no '
+      'sirve', () async {
+    var changes = 0;
+    final receiver = TvReceiverService(
+        deviceName: 'TV',
+        pinMaxAttempts: 1 << 30,
+        onPinChanged: () => changes++);
+    final port = await receiver.start(advertise: false);
+    final first = receiver.pin;
+    await failFrom(port, 3, avoid: first); // 9 fallos: aún el mismo
+    expect(receiver.pin, first);
+    await failFrom(port, 1, avoid: first); // el décimo lo cambia
+    expect(changes, 1, reason: 'a los '
+        '${CastReceiverServer.pinFailsBeforeRenew} fallos, código nuevo');
+    expect(receiver.pin, isNot(first));
+    // Con el código nuevo se sigue pudiendo emparejar.
+    final sender = PhoneSenderService();
+    await sender.connect('127.0.0.1', port);
+    expect(await sender.pair(receiver.pin), isTrue);
+    await sender.close();
+    await receiver.stop();
+    receiver.dispose();
+  }, timeout: const Timeout(Duration(seconds: 40)));
+
   test('AC5b — rogue wss terminator receives the pairing proof (offline-dictionary vector)',
       () async {
     // Attacker's OWN TLS identity (unrelated to any legit TV).

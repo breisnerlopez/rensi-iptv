@@ -26,6 +26,7 @@ import 'package:rensi_iptv/widgets/tv/tv_page_focus.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/redesign/rensi_widgets.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
+import '../../widgets/tv_only_guard.dart';
 
 class NewM3uPlaylistScreen extends StatefulWidget {
   const NewM3uPlaylistScreen({
@@ -188,7 +189,10 @@ class NewM3uPlaylistScreenState extends State<NewM3uPlaylistScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'cuenta del proveedor', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     // Con el mando, los cuatro campos y Guardar se ven casi a la vez.

@@ -7,6 +7,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import '../../design/design.dart';
+import '../../services/app_lock.dart';
+import '../../services/commands/tv_only_prompts.dart';
 
 class CastRemoteInput {
   CastRemoteInput._();
@@ -28,6 +31,7 @@ class CastRemoteInput {
   /// Aplica la orden. Devuelve false si la tecla no se conoce o no había campo
   /// de texto con el foco.
   static bool handle(String key, {String? text}) {
+    if (refuses(key)) return false;
     if (key == 'text') return _type(text ?? '');
     if (key == 'enter') return _submit();
     if (key == 'back') {
@@ -43,6 +47,19 @@ class CastRemoteInput {
     _send(k, ui.KeyEventType.down);
     _send(k, ui.KeyEventType.up);
     return true;
+  }
+
+  /// En una zona delicada el móvil puede subir, bajar y salir; nada más.
+  static const _moves = {'up', 'down', 'back'};
+
+  /// ¿Cede esta tecla ante lo que hay en la TV? Con la app cerrada con PIN o
+  /// con una confirmación destructiva o el PIN en pantalla, todas; en una
+  /// zona delicada (listas y cuentas, aparatos, copia), todas menos moverse y
+  /// salir. La guarda está aquí para que valga por cualquier camino.
+  static bool refuses(String key) {
+    if (AppLock.locked.value || RensiDestructivePrompts.open) return true;
+    if (!TvOnlyPrompts.active) return false;
+    return !(TvOnlyPrompts.navigable && _moves.contains(key));
   }
 
   static void _send(

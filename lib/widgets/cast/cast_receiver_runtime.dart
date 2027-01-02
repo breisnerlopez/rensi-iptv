@@ -706,9 +706,30 @@ class CastReceiverRuntime extends ChangeNotifier {
       case MsgType.remoteKey:
         // La pregunta de la configuración se contesta delante de la TV.
         if (_askingConfig) return;
-        CastRemoteInput.handle(wireString(m['k']),
-            text: m['text'] is String ? m['text'] as String : null);
+        // De una en una, y con la app abierta: cerrada con PIN, ninguna
+        // tecla de fuera (también si se cerró en segundo plano).
+        _keyTail = _keyTail.then((_) async {
+          if (await _appLocked()) return;
+          if (_askingConfig) return;
+          CastRemoteInput.handle(wireString(m['k']),
+              text: m['text'] is String ? m['text'] as String : null);
+          // El foco que mueve una tecla se aplica al acabar esta vuelta.
+          await Future<void>.delayed(Duration.zero);
+        }).catchError((_) {});
     }
+  }
+
+  Future<void> _keyTail = Future.value();
+
+  /// ¿App cerrada con PIN? Lo ya sabido vale al momento; si se cerró en
+  /// segundo plano se vuelve a comprobar, como mucho cada dos segundos.
+  static DateTime _lockAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static Future<bool> _appLocked() async {
+    if (AppLock.locked.value) return true;
+    final now = DateTime.now();
+    if (now.difference(_lockAt) < const Duration(seconds: 2)) return false;
+    _lockAt = now;
+    return AppLock.blocksPlayback();
   }
 
   Future<void> _onConfig(CastConfigTransfer transfer) async {

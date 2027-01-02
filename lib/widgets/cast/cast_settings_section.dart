@@ -12,6 +12,7 @@ import '../../utils/responsive_helper.dart';
 import '../tv/tv_field_traversal.dart';
 import 'cast_flow.dart';
 import 'cast_receiver_runtime.dart';
+import '../tv_only_guard.dart';
 
 class CastSettingsSection extends StatelessWidget {
   const CastSettingsSection({super.key, this.runtime});
@@ -27,7 +28,9 @@ class CastSettingsSection extends StatelessWidget {
 /// emparejados. Se abre desde el código de emparejamiento, sin pasar por Ajustes.
 void openCastReceiverScreen(NavigatorState nav, CastReceiverRuntime runtime) {
   nav.push(MaterialPageRoute<void>(
-    builder: (context) => RensiScreen(
+    builder: (context) => TvOnlyGuard(
+      reason: 'aparatos emparejados',
+      child: RensiScreen(
       child: SingleChildScrollView(
         padding: RensiMetrics.of(context).screenPadding,
         child: Column(
@@ -46,6 +49,7 @@ void openCastReceiverScreen(NavigatorState nav, CastReceiverRuntime runtime) {
           ],
         ),
       ),
+    ),
     ),
   ));
 }
