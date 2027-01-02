@@ -69,6 +69,12 @@ donde se iba), pero deja de compartirse: `GroupPrivateWatch` (lo arranca `GroupS
     arreglo desde aquí, hay que actualizarlo. La app no sabe qué versión llevan los demás aparatos, así que no
     puede avisarlo en pantalla; queda dicho aquí y en el guion de validación;
   - al **otro extremo del casting** esas filas no se le cuentan (`CastPrivacy.shareable`).
+- **Límite conocido: la retirada en mi otro aparato puede tardar.** Si la fila ya había llegado a otro aparato
+  mío ANTES de activar el incógnito, ese aparato la tiene sin marca hasta su siguiente pasada de sincronización
+  (hasta 45 s con la app en primer plano, 5 min en segundo plano; más si está apagado o reproduciendo, que
+  entonces solo sube). Mientras tanto puede seguir compartiéndola. No es algo nuevo que se filtre: es la fila de
+  antes del incógnito, que ya era compartible; al llegar la marca, ese aparato la retira igual que este.
+  Cerrarlo sería retrasar en grupos el compartir de filas recién recibidas de otro aparato (no está hecho).
 - La marca solo se olvida cuando la fila del historial es posterior a ella. Nunca porque el catálogo no sepa
   resolver la fila (lista recargándose, copia recién restaurada) ni porque la fila aún no esté.
 

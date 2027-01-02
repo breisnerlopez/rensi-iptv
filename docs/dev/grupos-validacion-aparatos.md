@@ -210,7 +210,9 @@ Cada paso se comprueba **en TV-B**, en «Actividad del grupo» → la persona de
    sin tocar nada, desaparece de TV-B.*
 9. **Mi otro aparato.** Con el Teléfono como otro aparato de la persona de TV-A y la sincronización entre
    aparatos activada: repetir el 6 en TV-A y esperar a que el Teléfono reciba el historial. *En el Teléfono el
-   título sale en «Seguir viendo»; en TV-B sigue sin aparecer.* Lo mismo recargando la lista en TV-A
+   título sale en «Seguir viendo»; en TV-B sigue sin aparecer.* Límite conocido: si el Teléfono ya tenía la fila
+   de antes del incógnito, puede tardar en retirarla hasta su siguiente pasada (45 s en primer plano, 5 min en
+   segundo plano, más si está apagado); se anota cuánto tarda, no es un fallo. Lo mismo recargando la lista en TV-A
    (Ajustes → actualizar la lista) y restaurando una copia de TV-A en otro aparato: *sigue sin aparecer.*
 10. **Otro día, a la vista.** TV-A vuelve a ver ese título sin incógnito. *Vuelve a aparecer en TV-B, con el
    avance nuevo.*
