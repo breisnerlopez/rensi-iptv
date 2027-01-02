@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' show MediaKit, NativePlayer;
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import 'harness.dart';
 import 'player_e2e_support.dart';
@@ -46,7 +47,6 @@ void main() {
         } finally {
           suelta?.call(); // si no, tampoco este podría cerrarse
           suelta = null;
-          PlayerState.closing = 0;
           await disposePlayerCleanly(t);
         }
       }, timeout: const Timeout(Duration(seconds: 180)));
@@ -75,8 +75,8 @@ void main() {
   prueba('tarda 15 s: lo dice, no da error, y abre sola al liberarse',
       (t) async {
     final p = PeliculaDePrueba(t);
-    PlayerState.closing = 1; // hay un reproductor anterior cerrándose
     await ocupado(p);
+    PlayerState.closeStarted(); // hay un reproductor anterior cerrándose
     var error = false;
     bool mira() {
       error |= p.error();
@@ -164,5 +164,43 @@ void main() {
     // Lo que estaba en cola no sale en ráfaga al liberarse.
     expect(p.peticiones - pedidas, lessThanOrEqualTo(4));
     expect(p.simultaneas, 1);
+  });
+
+  prueba(
+      'pantalla de error con el motor ocupado: «Intentar de nuevo» no queda '
+      'muerto; lo dice, deja reiniciar y reintenta al liberarse', (t) async {
+    final p = PeliculaDePrueba(t, pausaMs: 90);
+    await p.abre();
+    await p.hasta(() => p.posicion.inSeconds >= 4, 30);
+    final corte = p.posicion;
+    final libre = Completer<void>();
+    unawaited(NativePlayer.lock.synchronized(() => libre.future));
+    suelta = () {
+      if (!libre.isCompleted) libre.complete();
+    };
+    p.guion.addAll([500, 500, 500]);
+    p.corta = true;
+    await p.hasta(() => p.abiertas == 0, 10);
+    p.corta = false;
+    // La reapertura ya espera al motor; y, encima, una pantalla de error.
+    await p.hasta(() => false, 7);
+    expect(aviso(), isFalse, reason: 'aún dentro del plazo');
+    final estado = t.state(find.byType(PlayerWidget)) as dynamic;
+    // ignore: avoid_dynamic_calls
+    estado.setState(() => estado.hasError = true);
+    await t.pump();
+    expect(find.text('Intentar de nuevo'), findsOneWidget);
+    final pedidas = p.peticiones;
+    await t.tap(find.text('Intentar de nuevo'));
+    await t.pump();
+    expect(aviso(), isTrue, reason: 'dice por qué no reintenta');
+    expect(hay(reiniciar), isTrue);
+    await p.hasta(() => false, 5);
+    expect(p.peticiones, pedidas, reason: 'sin reintentos contra el motor');
+    suelta!();
+    await p.hasta(() => p.posicion >= corte + const Duration(seconds: 6), 60);
+    expect(p.posicion, greaterThanOrEqualTo(corte + const Duration(seconds: 6)));
+    expect(p.error(), isFalse, reason: 'el reintento pedido se hizo');
+    expect(aviso(), isFalse);
   });
 }

@@ -610,6 +610,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
   int _engineWaits = 0;
   int _engineLate = 0;
 
+  /// Se pulsó «Reintentar» con el motor sin atender: se dice por qué no pasa
+  /// nada (con «Reiniciar la app») y se reintenta en cuanto atienda.
+  bool _engineAsked = false;
+
   /// Lo que ocupaba el motor al avisar era el cierre del reproductor anterior.
   bool _lateIsClose = false;
   static const _closeLimit = Duration(seconds: 10);
@@ -626,7 +630,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final clock = Stopwatch()..start();
     // Sin un cierre pendiente, quien ocupa la cola es este mismo (se está
     // creando) u otra orden: ni se dice ni se apunta como cierre.
-    final closing = PlayerState.closing > 0;
+    var closing = PlayerState.closingPrevious;
     void trace(String state) {
       final what = closing ? 'cierre lento' : 'motor ocupado';
       debugPrint('RENSI_CIERRE $what ms=${clock.elapsedMilliseconds}'
@@ -642,6 +646,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
           .then((_) => true)
           .timeout(_closeLimit, onTimeout: () => false);
       if (!inTime) {
+        // El anterior pudo empezar a cerrarse con este ya esperando.
+        closing = closing || PlayerState.closingPrevious;
         trace('esperando');
         _engineLate++;
         _lateIsClose = closing;
@@ -655,6 +661,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       }
     } finally {
       _engineWaits--;
+      if (_engineWaits == 0 && _engineAsked) {
+        // Pidieron reintentar mientras tanto: ahora sí hay a quién pedírselo.
+        _engineAsked = false;
+        if (mounted && !_playerDisposed && hasError) {
+          scheduleMicrotask(() {
+            if (mounted && !_playerDisposed && hasError) _retryPlayback();
+          });
+        }
+      }
     }
     if (clock.elapsedMilliseconds >= 1000) trace('libre');
     return mounted && !_playerDisposed;
@@ -2257,9 +2272,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     unawaited(WakelockPlus.disable());
     CastPlayerBridge.detach(_player);
-    PlayerState.closing++;
-    PlayerState.released =
-        _disposePlayer().whenComplete(() => PlayerState.closing--);
+    PlayerState.closeStarted();
+    PlayerState.released = _disposePlayer().whenComplete(PlayerState.closeEnded);
     _audioHandler.setPlayer(null);
     _audioHandler.stop();
     videoTrackSubscription.cancel();
@@ -3841,8 +3855,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
       unawaited(_restartApp());
       return;
     }
-    // El motor aún no atiende: otro intento se pondría a la misma cola.
-    if (_engineWaits > 0) return;
+    // El motor aún no atiende: otro intento se pondría a la misma cola. Que
+    // el botón no quede muerto: se dice, y se reintenta al liberarse.
+    if (_engineWaits > 0) {
+      if (mounted) setState(() => _engineAsked = true);
+      return;
+    }
     _newTries();
     _forgetResponse();
     _cutAt = null;
@@ -7460,7 +7478,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
             if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
-            if (_engineLate > 0 && !hasError)
+            // También sobre la pantalla de error: su «Reintentar» no puede
+            // hacer nada hasta que el motor atienda.
+            if (_engineLate > 0 || (_engineAsked && _engineWaits > 0))
               Positioned.fill(child: _buildEngineLate(context)),
           ],
         ),
@@ -7486,7 +7506,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
             if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
-            if (_engineLate > 0 && !hasError)
+            // También sobre la pantalla de error: su «Reintentar» no puede
+            // hacer nada hasta que el motor atienda.
+            if (_engineLate > 0 || (_engineAsked && _engineWaits > 0))
               Positioned.fill(child: _buildEngineLate(context)),
           ],
         ),

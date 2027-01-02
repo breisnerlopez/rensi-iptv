@@ -73,6 +73,25 @@ abstract class PlayerState {
 
   /// Reproductores que se están cerrando y aún no han soltado el motor.
   static int closing = 0;
+  static DateTime _closeStarted = DateTime(0);
+
+  /// Empieza a cerrarse uno; [closeEnded] cuando ha soltado el motor.
+  static void closeStarted() {
+    closing++;
+    _closeStarted = DateTime.now();
+  }
+
+  static void closeEnded() {
+    if (closing > 0) closing--;
+  }
+
+  /// ¿Lo que ocupa el motor puede ser «el vídeo anterior, que se cierra»? Solo
+  /// si el último cierre es reciente: uno colgado hace rato ya no es el
+  /// anterior de nadie, y rotularía así cualquier lentitud posterior.
+  static bool get closingPrevious =>
+      closing > 0 &&
+      DateTime.now().difference(_closeStarted) < closingIsRecent;
+  static const closingIsRecent = Duration(minutes: 1);
 
   /// ¿Espera cada reproductor a que el motor quede libre antes de abrir
   /// (`_engineFree` en `PlayerWidget`)? En los tests de pantalla, con reloj

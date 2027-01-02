@@ -37,6 +37,8 @@ void installPlayerPluginFakes(WidgetTester tester) {
 
   // Aquí el motor es de verdad y contesta: se le espera como en el aparato.
   PlayerState.waitForEngineInTests = true;
+  // Un cierre que quedó en el reloj de una prueba anterior no es de esta.
+  PlayerState.closing = 0;
   addTearDown(() => PlayerState.waitForEngineInTests = false);
 
   // media_kit_video's controls read MaterialVideoControlsTheme.of() inside their
