@@ -18,6 +18,7 @@ import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
 import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Una fila que otra parte de la app añade a «Mi grupo» (la lista del grupo,
 /// la actividad…), sin tocar esta pantalla.
@@ -635,7 +636,10 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
   // ── Lo que se ve ──────────────────────────────────────────────────────────
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'mi grupo', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final working = _working;
     final Widget body;

@@ -13,6 +13,7 @@ import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
 import 'package:rensi_iptv/services/assistant/assistant_key_relay.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import '../../widgets/tv_only_guard.dart';
 
 typedef KeyRelayStarter = Future<AssistantKeyRelay?> Function({
   required KeyRelayTexts texts,
@@ -315,7 +316,10 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'clave del asistente', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final loc = context.loc;
     final c = RensiColors.of(context);
     final t = RensiType.of(context);

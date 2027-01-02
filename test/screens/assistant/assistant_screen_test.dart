@@ -3,6 +3,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
+import 'package:rensi_iptv/screens/settings/registry/tv_only_settings.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
+import 'package:rensi_iptv/widgets/cast/cast_remote_input.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -560,6 +565,55 @@ void main() {
       expect(find.textContaining('sk-prueba'), findsNothing);
       expect(checked, ['deepseek:sk-mala-000000000', 'deepseek:$_key']);
       await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('el mando del móvil no pone SU clave (desviaría las preguntas '
+        'a otra cuenta): ni abre «Escribir la clave», ni teclea, ni enciende '
+        'el asistente en Ajustes', (tester) async {
+      start([]);
+      TvOnlyPrompts.reset();
+      addTearDown(TvOnlyPrompts.reset);
+      final checked = <String>[];
+      await pumpScreen(
+        tester,
+        AssistantKeyScreen(
+          preset: AssistantPreset.deepseek,
+          tv: true,
+          startRelay: ({required texts, required onKey}) async => null,
+          check: (id, key) async {
+            checked.add('$id:$key');
+            return KeyCheck.saved;
+          },
+        ),
+      );
+      expect(focusedLabel(), contains('Escribir la clave'));
+      expect(TvOnlyPrompts.navigable, isTrue, reason: 'es una zona delicada');
+      for (final k in ['ok', 'enter', 'left', 'right', 'menu']) {
+        expect(CastRemoteInput.handle(k), isFalse, reason: k);
+      }
+      expect(CastRemoteInput.handle('text', text: 'sk-la-del-atacante-0001'),
+          isFalse);
+      await settle(tester);
+      expect(find.byType(EditableText), findsNothing,
+          reason: 'no llegó a abrir el campo');
+      expect(checked, isEmpty);
+      // Con el campo ya abierto por quien está delante, tampoco escribe.
+      await dpad(tester, LogicalKeyboardKey.select);
+      expect(find.byType(EditableText), findsOneWidget);
+      expect(CastRemoteInput.handle('text', text: 'sk-la-del-atacante-0001'),
+          isFalse);
+      expect(CastRemoteInput.handle('enter'), isFalse);
+      await settle(tester);
+      expect(
+          tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+          isEmpty);
+      expect(checked, isEmpty);
+
+      // El interruptor y la tarjeta del asistente en Ajustes: filas solo-TV.
+      final rows = {for (final e in SettingsRegistry.entries) e.id: e};
+      for (final id in [assistantOn.name, 'assistant']) {
+        expect(settingIsTvOnly(rows[id]!), isTrue, reason: id);
+      }
     });
 
     testWidgets('Ajustes: servicio, cómo termina la clave y quitarla',

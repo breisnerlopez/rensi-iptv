@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../database/database.dart' show AppDatabase;
+import '../../design/design.dart';
 import '../../models/api_configuration_model.dart';
 import '../../models/playlist_model.dart';
 import '../../models/watch_history.dart';
@@ -846,12 +847,22 @@ class CastReceiverRuntime extends ChangeNotifier {
       for (final e in list.whereType<Map>())
         if (HubSession.fromJson(Map<String, dynamic>.from(e))
             case final HubSession p)
-          p
+          // Un pase sin lista lo emitió la versión publicada, donde el móvil
+          // ya hacía de mando: lo conserva. Se guarda ya con su lista, así
+          // que solo pasa una vez; después manda lo que decida el dueño.
+          e['can'] == null && p.role == CommandRole.device
+              ? p.copyWith(allowed: HubPermission.all)
+              : p
     ];
     // Versiones anteriores daban siete días de confianza. Lo que ya había
     // caducado no debe revivir ahora que dura hasta «Olvidar».
+    final inherited = list
+        .whereType<Map>()
+        .any((e) => e['can'] == null && wireString(e['t']).isNotEmpty);
     if (await _store.read(key: _trustVersionKey) != null) {
-      return _sessions.load(saved);
+      _sessions.load(saved);
+      if (inherited) _saveTrusted();
+      return;
     }
     final limit = DateTime.now().subtract(const Duration(days: 7));
     _sessions.load(saved.where((p) => !p.pairedAt.isBefore(limit)));
@@ -969,17 +980,70 @@ class CastReceiverRuntime extends ChangeNotifier {
         final pid = wireString(m['pid']);
         if (pid.isNotEmpty) unawaited(TvStandaloneCredsService.delete(pid));
       case MsgType.remoteKey:
-        // Una pregunta solo-TV (la configuración, las del asistente) se
-        // contesta delante de la TV: la tecla no se aplica y al móvil se le
-        // dice, en vez de callar.
-        final applied = !_askingConfig &&
-            CastRemoteInput.handle(wireString(m['k']),
-                text: m['text'] is String ? m['text'] as String : null);
-        final from = m[kCastFrom];
-        if (!applied && from is CastPeer && CastRemoteInput.owesBusyNotice()) {
-          _service?.sendMessageTo(from.socket, MsgType.remoteBusy, const {});
-        }
+        // De una en una, y cada una cuando la anterior ya movió el foco: así
+        // la segunda de una ráfaga se juzga con lo que la primera dejó en
+        // pantalla, no con lo que había antes.
+        if (_keysWaiting >= _maxKeysWaiting) return;
+        _keysWaiting++;
+        _keyTail = _keyTail
+            .then((_) => _onRemoteKey(m))
+            .catchError((_) {})
+            .whenComplete(() => _keysWaiting--);
     }
+  }
+
+  Future<void> _keyTail = Future.value();
+  int _keysWaiting = 0;
+  static const _maxKeysWaiting = 32;
+
+  /// El mando del móvil, como se publicó, no tenía interruptor: mientras el
+  /// dueño no apague «Conectar el móvil» a propósito, sigue encendido.
+  bool get remoteKeysOn => _prefs?.getBool('companion_control') ?? true;
+
+  /// ¿Puede este aparato manejar la pantalla con teclas? Tiene que tener un
+  /// pase vivo de aparato con permiso de manejar, con el mando del móvil sin
+  /// apagar y con la app abierta: cerrada con PIN, ninguna tecla de fuera.
+  Future<bool> _mayPressKeys(Object? from) async {
+    if (from is! CastPeer || !remoteKeysOn) return false;
+    final session = _sessions.find(from.token);
+    if (session == null || session.role != CommandRole.device) return false;
+    if (!(session.allowed?.contains(HubPermission.control) ?? true)) {
+      return false;
+    }
+    return !await _locked();
+  }
+
+  Future<void> _onRemoteKey(Map<String, dynamic> m) async {
+    final from = m[kCastFrom];
+    void busy({required bool refused}) {
+      if (from is! CastPeer ||
+          !CastRemoteInput.owesBusyNotice(refused: refused)) {
+        return;
+      }
+      _service?.sendMessageTo(from.socket, MsgType.remoteBusy, const {});
+      // En la TV, solo cuando hay algo que confirmar con su mando: ni sobre
+      // la pantalla de bloqueo ni por un pase sin permiso.
+      if (!refused) _sayUseTvRemote();
+    }
+
+    if (!await _mayPressKeys(from)) return busy(refused: true);
+    // Una pregunta solo-TV (la configuración, las del asistente, borrar, el
+    // PIN) se contesta delante de la TV: la tecla no se aplica y al móvil se
+    // le dice, en vez de callar.
+    final applied = !_askingConfig &&
+        CastRemoteInput.handle(wireString(m['k']),
+            text: m['text'] is String ? m['text'] as String : null);
+    if (!applied) return busy(refused: false);
+    // El foco que mueve una tecla se aplica al acabar esta vuelta.
+    await Future<void>.delayed(Duration.zero);
+  }
+
+  void _sayUseTvRemote() {
+    final overlay = _navigator()?.overlay;
+    final loc = overlay == null ? null : AppLocalizations.of(overlay.context);
+    if (overlay == null || loc == null || !overlay.mounted) return;
+    RensiToast.show(overlay.context, loc.seg_confirm_with_tv_remote,
+        icon: RensiIcons.remote);
   }
 
   Future<void> _onConfig(CastConfigTransfer transfer) async {

@@ -12,6 +12,7 @@ import 'package:rensi_iptv/services/groups/group_crypto.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// «Invitar»: el código vivo, cuándo caduca y cómo pasarlo. En el teléfono se
 /// comparte por la hoja del sistema (enlace, código y caducidad); en la TV se
@@ -213,7 +214,10 @@ class _GroupInviteScreenState extends State<GroupInviteScreen> {
       groupExpiry(context.loc, invite.expires.difference(_now));
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'invitar al grupo', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final invite = _s.liveInvite;
     final error = _error;

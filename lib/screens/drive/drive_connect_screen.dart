@@ -11,6 +11,7 @@ import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Conectar la cuenta para la copia de seguridad: código en pantalla y QR,
 /// igual en TV y en móvil. Devuelve `true` al conectar.
@@ -75,7 +76,10 @@ class _DriveConnectScreenState extends State<DriveConnectScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'cuenta de Drive', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final error = _error, code = _code;
     return DrivePage(

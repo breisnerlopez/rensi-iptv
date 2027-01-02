@@ -4,23 +4,30 @@
 // pantalla desde fuera (`yieldsToPrompts`) pulsan o escriben, y el móvil
 // recibe «Contesta en la TV».
 //
-// Son solo-TV las preguntas que ORIGINA el asistente: su confirmación y el
-// PIN o la confirmación destructiva que la app abra como consecuencia de una
-// orden suya (`TvOnlyPrompts.originate`), además del código de emparejar y
-// «¿Recibir la configuración?». El PIN y las confirmaciones que abre la
-// persona con su mando —también con el del móvil— se contestan como siempre.
+// Son solo-TV, las abra quien las abra: el código de emparejar, «¿Recibir la
+// configuración?», las preguntas del asistente, toda confirmación con botón
+// destructivo (`showRensiDialog`), todo teclado del PIN parental (pedirlo,
+// ponerlo o cambiarlo) y la app cerrada con su PIN. Las zonas delicadas
+// (`TvOnlyGuard`: listas y cuentas, PIN y parental, aparatos, copia y
+// restaurar) dejan al móvil moverse y salir, nada más. La lista la fija
+// test/security/tv_only_structure_test.dart.
 //
 // También lo delicado de «Mi grupo» (`GroupSensitive`): el código para otro
 // aparato mío y las confirmaciones de traspasar, quitar un aparato, expulsar
 // y borrar el grupo, las abra quien las abra.
 import '../design/design.dart';
 import '../screens/groups/group_sensitive.dart';
+import '../services/app_lock.dart';
 import '../services/commands/tv_only_prompts.dart';
 
-/// Una confirmación con botón destructivo abierta por una orden del asistente.
+/// Una confirmación con botón destructivo, la abra quien la abra.
 bool _destructive() => RensiDestructivePrompts.open;
 
-const _checks = <bool Function()>[_destructive];
+/// La app cerrada con su PIN: la pantalla de bloqueo solo la abre quien está
+/// delante.
+bool _appLocked() => AppLock.locked.value;
+
+const _checks = <bool Function()>[_destructive, _appLocked];
 
 /// El asa de la pregunta solo-TV abierta por «Mi grupo» (el código para otro
 /// aparato mío y las confirmaciones de traspasar, quitar, expulsar y borrar el
@@ -42,7 +49,6 @@ void _groupLeave() {
 
 /// Se llama al arrancar (main.dart). Repetirla no las duplica.
 void installTvOnlyChecks() {
-  RensiDestructivePrompts.tvOnly = () => TvOnlyPrompts.originating;
   // Lo delicado de «Mi grupo» solo se contesta delante de este aparato: ni el
   // mando del móvil ni ninguna orden de fuera lo pulsan mientras esté abierto.
   GroupSensitive.onEnter = _groupEnter;

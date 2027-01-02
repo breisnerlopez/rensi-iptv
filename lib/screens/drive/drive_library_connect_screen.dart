@@ -13,6 +13,7 @@ import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Permiso para leer los vídeos del Drive del usuario. En TV se da desde el
 /// navegador de cualquier teléfono (QR); en el móvil, en su propio navegador.
@@ -133,7 +134,10 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'cuenta de Drive', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final tv = ResponsiveHelper.isTenFoot(context);
     final error = _error, server = _server;

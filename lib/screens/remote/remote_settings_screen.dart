@@ -11,6 +11,7 @@ import 'package:rensi_iptv/screens/remote/remote_guide_screen.dart';
 import 'package:rensi_iptv/screens/remote/remote_labels.dart';
 import 'package:rensi_iptv/screens/remote/remote_test_screen.dart';
 import 'package:rensi_iptv/screens/remote/remote_widgets.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Ajustes → Mando a distancia.
 class RemoteSettingsScreen extends StatefulWidget {
@@ -105,7 +106,8 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
 
   Future<void> _removeButton(RemoteKey key) async {
     final loc = context.loc;
-    final ok = await showDialog<bool>(
+    // Quitar un botón del mando: solo con el mando de este aparato.
+    final ok = await TvOnlyGuard.during('quitar un botón del mando', () => showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(loc.remoteKey(_store.bindings.canonical(key))),
@@ -122,7 +124,7 @@ class _RemoteSettingsScreenState extends State<RemoteSettingsScreen> {
           ),
         ],
       ),
-    );
+    ));
     if (ok ?? false) await _store.forget(key);
   }
 

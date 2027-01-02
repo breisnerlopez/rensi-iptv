@@ -6,6 +6,8 @@ import 'parental_visit_scope.dart';
 import 'registry/settings_category.dart';
 import 'registry/settings_entry.dart';
 import 'settings_store.dart';
+import 'registry/tv_only_settings.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Pinta entradas de Ajustes, con sus títulos de grupo, en una columna sin
 /// desplazamiento propio.
@@ -99,6 +101,12 @@ class SettingsEntryList extends StatelessWidget {
             ),
           ],
         );
+      }
+      // Las secciones delicadas solo se tocan con el mando de este aparato:
+      // con el foco en una de sus filas, el móvil puede seguir de largo o
+      // salir, no pulsarla.
+      if (settingIsTvOnly(e)) {
+        row = TvOnlyGuard.whenFocused(reason: 'ajuste: ${e.id}', child: row);
       }
       children.add(slot?.call(e, row) ?? row);
     }

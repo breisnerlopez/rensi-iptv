@@ -11,6 +11,7 @@ import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Copias de todos los aparatos; elegir una enseña lo que trae.
 class DriveRestoreScreen extends StatefulWidget {
@@ -106,7 +107,10 @@ class _DriveRestoreScreenState extends State<DriveRestoreScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'restaurar de Drive', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final m = RensiMetrics.of(context);
     final entries = _entries, error = _error;

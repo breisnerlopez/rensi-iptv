@@ -7,7 +7,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/design/design.dart' show RensiListRow;
+import 'package:flutter/services.dart';
+import 'package:rensi_iptv/design/design.dart'
+    show RensiButtonStyle, RensiDialogAction, RensiListRow, showRensiDialog;
+import 'package:rensi_iptv/l10n/app_localizations_es.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/widgets/tv_only_checks.dart';
+import 'package:rensi_iptv/widgets/tv_only_guard.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -112,6 +118,8 @@ class _Hidden extends CastReceiverBackground {
     return front = front || allowed;
   }
 }
+
+final _es = AppLocalizationsEs();
 
 void main() {
   late CastReceiverRuntime tv;
@@ -701,6 +709,176 @@ void main() {
     expect((pressed, notices), ('A', 1));
     unawaited(sub.cancel());
     await shutdown(t, ch);
+  });
+
+  // ── Ataque: un aparato emparejado usa el Modo Mando para saltarse lo que
+  // solo decide quien está delante de la TV (emisor real por 127.0.0.1). ──
+
+  group('el mando del móvil no se salta las protecciones:', () {
+    late String pressed;
+    late int notices;
+    late CastSenderChannel ch;
+    StreamSubscription<void>? sub;
+
+    Future<void> arrange(WidgetTester t) async {
+      pressed = '';
+      notices = 0;
+      TvOnlyPrompts.reset();
+      installTvOnlyChecks(); // lo que hace main.dart
+      CastRemoteInput.debugForgetNotice();
+      addTearDown(() {
+        TvOnlyPrompts.reset();
+        AppLock.set(false);
+      });
+      await boot(t,
+          home: FilledButton(
+              autofocus: true,
+              onPressed: () => pressed += 'A',
+              child: const Text('A')));
+      ch = await phone(t);
+      sub = ch.onRemoteBusy.listen((_) => notices++);
+      // Testigo: emparejado y sin nada delante, el móvil SÍ maneja la TV.
+      ch.sendRemoteKey('ok');
+      await live(t, () => pressed == 'A', 'el Modo Mando publicado sigue vivo');
+    }
+
+    /// Manda [keys] y espera al aviso «Contesta en la TV»: la prueba de que
+    /// la TV las recibió y las negó.
+    Future<void> refused(WidgetTester t, List<String> keys, String why) async {
+      CastRemoteInput.debugForgetNotice();
+      final before = notices;
+      for (final k in keys) {
+        ch.sendRemoteKey(k, text: k == 'text' ? '1234' : null);
+      }
+      await live(t, () => notices > before, 'aviso al móvil: $why');
+      // Margen para las que vinieran detrás en la misma ráfaga.
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await t.pump(const Duration(milliseconds: 50));
+      expect(pressed, 'A', reason: why);
+    }
+
+    Future<void> finish(WidgetTester t) async {
+      unawaited(sub?.cancel());
+      await shutdown(t, ch);
+    }
+
+    testWidgets('app cerrada con PIN → ninguna tecla', (t) async {
+      await arrange(t);
+      AppLock.set(true);
+      await refused(t, ['ok', 'down', 'ok', 'enter', 'back', 'text'],
+          'la app está cerrada');
+      expect(find.text(_es.seg_confirm_with_tv_remote), findsNothing,
+          reason: 'sobre la pantalla de bloqueo no se pinta nada');
+      AppLock.set(false);
+      ch.sendRemoteKey('ok');
+      await live(t, () => pressed == 'AA', 'abierta, vuelve a mandar');
+      pressed = 'A';
+      await finish(t);
+    });
+
+    testWidgets('pase sin permiso de manejar, o mando apagado por el dueño → '
+        'ninguna tecla', (t) async {
+      await arrange(t);
+      final pass = tv.sessions.all.single;
+      expect(tv.sessions.setAllowed(pass.id, {}), isTrue);
+      await refused(t, ['ok', 'ok'], 'su pase no puede manejar');
+      expect(tv.sessions.setAllowed(pass.id, {HubPermission.control}), isTrue);
+      ch.sendRemoteKey('ok');
+      await live(t, () => pressed == 'AA', 'con permiso, manda');
+      pressed = 'A';
+      final prefs = await t.runAsync(SharedPreferences.getInstance);
+      await t.runAsync(() => prefs!.setBool('companion_control', false));
+      expect(tv.remoteKeysOn, isFalse);
+      await refused(t, ['ok', 'ok'], '«Conectar el móvil» apagado a propósito');
+      await t.runAsync(() => prefs!.remove('companion_control'));
+      await finish(t);
+    });
+
+    testWidgets('confirmación destructiva abierta con el foco en «Borrar» → el '
+        'OK del móvil no borra; la TV lo dice y el mando de la TV sí',
+        (t) async {
+      await arrange(t);
+      bool? erased;
+      unawaited(showRensiDialog<bool>(nav.currentContext!,
+          title: '¿Borrar todos los datos?',
+          actions: const [
+            RensiDialogAction(label: 'Cancelar', value: false),
+            RensiDialogAction(
+                label: 'Borrar',
+                value: true,
+                autofocus: true,
+                style: RensiButtonStyle.destructive),
+          ]).then((v) => erased = v));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('Borrar'), findsOneWidget);
+      await refused(t, ['ok', 'enter', 'back'], 'es una confirmación destructiva');
+      expect(erased, isNull, reason: 'ni aceptada ni cerrada desde el móvil');
+      expect(find.text(_es.seg_confirm_with_tv_remote), findsOneWidget,
+          reason: 'aviso breve en la TV');
+      await t.sendKeyEvent(LogicalKeyboardKey.select);
+      await t.pump(const Duration(milliseconds: 400));
+      expect(erased, isTrue, reason: 'el mando de la TV sí');
+      await t.pump(const Duration(seconds: 6)); // se va el aviso
+      await finish(t);
+    });
+
+    testWidgets('una ráfaga «bajar, OK» hacia una fila delicada: el OK se juzga '
+        'con el foco ya en la fila y no la pulsa', (t) async {
+      pressed = '';
+      notices = 0;
+      TvOnlyPrompts.reset();
+      installTvOnlyChecks();
+      CastRemoteInput.debugForgetNotice();
+      addTearDown(TvOnlyPrompts.reset);
+      await boot(t,
+          home: Column(children: [
+            FilledButton(
+                autofocus: true,
+                onPressed: () => pressed += 'A',
+                child: const Text('A')),
+            TvOnlyGuard.whenFocused(
+              reason: 'quitar el PIN',
+              child: FilledButton(
+                  onPressed: () => pressed += 'PIN',
+                  child: const Text('Quitar el PIN')),
+            ),
+          ]));
+      ch = await phone(t);
+      sub = ch.onRemoteBusy.listen((_) => notices++);
+      for (var i = 0; i < 5; i++) {
+        ch.sendRemoteKey('down');
+        ch.sendRemoteKey('ok');
+        ch.sendRemoteKey('up');
+      }
+      await live(t, () => notices > 0, 'la TV negó el OK');
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await t.pump(const Duration(milliseconds: 50));
+      expect(pressed, isNot(contains('PIN')));
+      await finish(t);
+    });
+  });
+
+  testWidgets('los pases de la versión publicada conservan el Modo Mando; los '
+      'que el dueño ya recortó, no lo recuperan', (t) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    FlutterSecureStorage.setMockInitialValues({
+      'cast.tv.tokens.version': '2',
+      'cast.tv.tokens': '[{"t":"publicado","iat":$now},'
+          '{"t":"recortado","iat":$now,"can":["send"]}]'
+    });
+    await t.runAsync(tv.start);
+    Set<String>? can(String token) => tv.sessions.find(token)?.allowed;
+    expect(can('publicado'), HubPermission.all);
+    expect(can('recortado'), {HubPermission.send});
+    // Queda guardado con su lista: la próxima vez ya manda lo que haya.
+    await live(t, () => true, '');
+    final raw = await t.runAsync<String?>(
+        () => const FlutterSecureStorage().read(key: 'cast.tv.tokens'));
+    final saved = jsonDecode(raw!) as List;
+    expect(saved.every((e) => (e as Map)['can'] is List), isTrue);
+    await shutdown(t);
   });
 
   testWidgets('avisos y Ajustes caben en 960×540 en alemán y árabe', (t) async {

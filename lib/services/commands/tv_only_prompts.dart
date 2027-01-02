@@ -19,7 +19,30 @@ abstract final class TvOnlyPrompts {
     return handle;
   }
 
-  static void leave(Object handle) => _open.remove(handle);
+  static void leave(Object handle) {
+    _open.remove(handle);
+    _guards.remove(handle);
+  }
+
+  static final Map<Object, String> _guards = {};
+
+  /// Empieza una ZONA delicada ([reason], para el registro): una pantalla o
+  /// una fila donde se borran datos, se cambian el PIN, las cuentas del
+  /// proveedor, los aparatos o la copia. No es una pregunta: desde fuera se
+  /// puede pasar por ella (flechas y ATRÁS, ver [navigable]), pero nadie de
+  /// fuera pulsa, acepta ni escribe. Se cierra con [leave].
+  static Object guard(String reason) {
+    final handle = Object();
+    _guards[handle] = reason;
+    return handle;
+  }
+
+  /// Hay una zona delicada abierta ahora.
+  static bool get guarded => _guards.isNotEmpty;
+
+  /// Lo único que hay es una zona delicada, sin pregunta abierta: quien
+  /// maneja la pantalla desde fuera puede moverse y salir, nada más.
+  static bool get navigable => _guards.isNotEmpty && !_asking;
 
   static int _originating = 0;
 
@@ -40,8 +63,10 @@ abstract final class TvOnlyPrompts {
     }
   }
 
-  /// Hay una pregunta abierta ahora.
-  static bool get active {
+  /// Hay una pregunta o una zona delicada abierta ahora: lo de fuera cede.
+  static bool get active => _guards.isNotEmpty || _asking;
+
+  static bool get _asking {
     if (_open.isNotEmpty) return true;
     for (final check in checks.toList()) {
       try {
@@ -57,6 +82,7 @@ abstract final class TvOnlyPrompts {
   /// Solo para pruebas.
   static void reset() {
     _open.clear();
+    _guards.clear();
     checks.clear();
     _originating = 0;
   }

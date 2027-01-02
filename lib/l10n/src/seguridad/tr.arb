@@ -1,4 +1,5 @@
 {
   "@@locale": "tr",
-  "seg_pin_checking": "PIN kontrol ediliyor…"
+  "seg_pin_checking": "PIN kontrol ediliyor…",
+  "seg_confirm_with_tv_remote": "TV kumandasıyla onaylayın"
 }

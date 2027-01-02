@@ -6,6 +6,7 @@ import 'package:rensi_iptv/design/copia_parts.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/backup/backup_lan_link.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Enseña el código QR con el que un teléfono descarga la copia [bytes].
 Future<void> showSendToPhone(
@@ -92,7 +93,10 @@ class _LanLinkDialogState extends State<LanLinkDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'copia por la red local', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final loc = context.loc;
     final link = _link;
     final t = RensiType.of(context);

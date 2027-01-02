@@ -22,6 +22,7 @@ import '../../widgets/playlist_states.dart';
 import 'playlist_access_gate.dart';
 import 'playlist_form_support.dart';
 import 'playlist_type_screen.dart';
+import '../widgets/tv_only_guard.dart';
 
 class PlaylistScreen extends StatefulWidget {
   const PlaylistScreen({super.key, this.fromSettings = false});
@@ -35,7 +36,10 @@ class PlaylistScreen extends StatefulWidget {
 
 class PlaylistScreenState extends State<PlaylistScreen> {
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'listas y cuentas del proveedor', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => PlaylistController(),
       child: _PlaylistScreenBody(fromSettings: widget.fromSettings),

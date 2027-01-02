@@ -27,11 +27,9 @@ Future<bool> showParentalPinDialog(BuildContext context,
   if (svc.isUnlocked && !always) return true;
   if (!await svc.hasPin()) return true; // can't gate without a PIN set
   if (!context.mounted) return false;
-  // Pedido por una orden del asistente, solo se teclea delante de la TV. El
-  // PIN que pide la app por su cuenta acepta el mando del móvil, como siempre.
-  final prompt = TvOnlyPrompts.originating
-      ? TvOnlyPrompts.enter('PIN parental (asistente)')
-      : null;
+  // El PIN solo se teclea delante de la TV, lo pida quien lo pida: el mando
+  // del móvil no lo escribe, no lo acepta ni cierra la pregunta.
+  final prompt = TvOnlyPrompts.enter('PIN parental');
   try {
     final ok = await showDialog<bool>(
       context: context,
@@ -40,7 +38,7 @@ Future<bool> showParentalPinDialog(BuildContext context,
     );
     return ok ?? false;
   } finally {
-    if (prompt != null) TvOnlyPrompts.leave(prompt);
+    TvOnlyPrompts.leave(prompt);
   }
 }
 
@@ -235,7 +233,19 @@ mixin ParentalPinEntry<T extends StatefulWidget> on State<T> {
 }
 
 /// Asks for a new PIN twice. Returns it, or null when cancelled.
-Future<String?> showNewParentalPinDialog(BuildContext context) {
+///
+/// Solo delante de la TV: quien maneja la pantalla desde fuera no pone ni
+/// cambia el PIN (dejaría fuera al dueño).
+Future<String?> showNewParentalPinDialog(BuildContext context) async {
+  final prompt = TvOnlyPrompts.enter('PIN parental nuevo');
+  try {
+    return await _askNewParentalPin(context);
+  } finally {
+    TvOnlyPrompts.leave(prompt);
+  }
+}
+
+Future<String?> _askNewParentalPin(BuildContext context) {
   if (ResponsiveHelper.isTenFoot(context)) {
     return showDialog<String>(
       context: context,

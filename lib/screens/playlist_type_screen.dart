@@ -8,6 +8,7 @@ import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
 import 'package:rensi_iptv/screens/m3u/new_m3u_playlist_screen.dart';
 import 'package:rensi_iptv/screens/xtream-codes/new_xtream_code_playlist_screen.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
+import '../widgets/tv_only_guard.dart';
 
 /// Primer paso del alta: ¿Xtream Codes o M3U? Lado a lado donde cabe, apiladas
 /// en el teléfono.
@@ -33,7 +34,10 @@ class _PlaylistTypeScreenState extends State<PlaylistTypeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'lista nueva', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final tv = RensiFormFactor.of(context).isTv;
     return RensiScreen(
       appBar: tv

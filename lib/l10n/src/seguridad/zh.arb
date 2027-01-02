@@ -1,4 +1,5 @@
 {
   "@@locale": "zh",
-  "seg_pin_checking": "正在验证 PIN 码…"
+  "seg_pin_checking": "正在验证 PIN 码…",
+  "seg_confirm_with_tv_remote": "请用电视遥控器确认"
 }

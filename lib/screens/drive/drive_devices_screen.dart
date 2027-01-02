@@ -16,6 +16,7 @@ import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Una línea para Ajustes y para la cabecera: apagado, al día o qué falla.
 String driveSyncSummary(
@@ -180,7 +181,10 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
       };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'mis aparatos', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);

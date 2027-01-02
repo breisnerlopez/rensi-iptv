@@ -14,6 +14,7 @@ import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Copia de seguridad en Drive: estado, copiar ahora, restaurar, automática y
 /// contraseña.
@@ -166,7 +167,10 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'copia en Drive', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);

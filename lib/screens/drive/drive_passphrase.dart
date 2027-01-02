@@ -3,6 +3,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Pide una contraseña nueva para las copias, dos veces: si se teclea mal, la
 /// copia no se podría abrir.
@@ -74,7 +75,10 @@ class _PassphraseScreenState extends State<_PassphraseScreen> {
       );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'clave de la copia', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);

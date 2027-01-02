@@ -1,4 +1,5 @@
 {
   "@@locale": "pt",
-  "seg_pin_checking": "Verificando o PIN…"
+  "seg_pin_checking": "Verificando o PIN…",
+  "seg_confirm_with_tv_remote": "Confirme com o controle da TV"
 }

@@ -7,6 +7,7 @@ import 'package:rensi_iptv/screens/trakt/trakt_review_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_unmatched_screen.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_widgets.dart';
 import 'package:rensi_iptv/services/trakt/trakt_service.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Ajustes → Trakt: cuenta, estado y qué se sincroniza.
 class TraktSettingsCard extends StatefulWidget {
@@ -52,7 +53,8 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
 
   Future<void> _disconnect() async {
     final loc = context.loc;
-    final ok = await showDialog<bool>(
+    // Desconectar la cuenta: solo con el mando de este aparato.
+    final ok = await TvOnlyGuard.during('desconectar Trakt', () => showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(loc.trk_disconnect_q),
@@ -72,7 +74,7 @@ class _TraktSettingsCardState extends State<TraktSettingsCard> {
           ),
         ],
       ),
-    );
+    ));
     if (ok == true) await _service.disconnect();
   }
 

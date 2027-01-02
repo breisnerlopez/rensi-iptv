@@ -11,6 +11,7 @@ import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
+import '../../widgets/tv_only_guard.dart';
 
 /// Añadir una carpeta compartida «con cualquiera que tenga el enlace», sin
 /// cuenta. En TV el enlace se pega desde el teléfono. Devuelve `true` al añadir.
@@ -126,7 +127,10 @@ class _DriveLinkScreenState extends State<DriveLinkScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'cuenta de Drive', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final m = RensiMetrics.of(context);
     final t = RensiType.of(context);
@@ -262,7 +266,10 @@ class _DriveOwnClientScreenState extends State<DriveOwnClientScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyGuard(reason: 'cuenta de Drive', child: _guarded(context));
+
+  Widget _guarded(BuildContext context) {
     final l = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
