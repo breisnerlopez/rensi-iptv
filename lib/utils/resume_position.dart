@@ -25,7 +25,20 @@ int resumeStartMs(int watchedMs, int totalMs) =>
 const int kUnknownDurationCatalogMs = 60000;
 const Duration kUnknownDurationDetail = Duration(hours: 1);
 
+/// La de un episodio marcado desde la ficha de serie, cuando la serie no da
+/// su duración habitual (`episodeRunTime`).
+const Duration kUnknownEpisodeDuration = Duration(minutes: 45);
+
 /// [total] es exactamente una de las simbólicas: no vale para calcular horas.
-bool isSymbolicDuration(Duration total) =>
-    total.inMilliseconds == kUnknownDurationCatalogMs ||
-    total == kUnknownDurationDetail;
+/// Para un episodio, [episode] es true y [runTimeMinutes] la duración
+/// habitual de su serie, que es la que se escribe al marcarlo si se conoce.
+bool isSymbolicDuration(
+  Duration total, {
+  bool episode = false,
+  int? runTimeMinutes,
+}) {
+  if (total.inMilliseconds == kUnknownDurationCatalogMs) return true;
+  if (!episode) return total == kUnknownDurationDetail;
+  return total == kUnknownEpisodeDuration ||
+      (runTimeMinutes != null && total == Duration(minutes: runTimeMinutes));
+}

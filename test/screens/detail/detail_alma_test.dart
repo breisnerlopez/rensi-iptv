@@ -526,6 +526,49 @@ void main() {
       await shot(tester, 'fichas/alma_serie_tv_terminada.png');
     });
 
+    testWidgets('episodio sin duración propia y con un total clavado en la '
+        'simbólica de «Marcar vista» (45 min, o la habitual de la serie): sin '
+        'hora', (tester) async {
+      debugDetailAlmaNow = () => DateTime(2027, 1, 5, 19, 34);
+      SeriesDetail bare(int? runTime) => SeriesDetail(
+        id: 'serie1',
+        name: 'La costa',
+        episodeRunTime: runTime,
+        seasons: buildSeasons([
+          for (var n = 1; n <= 8; n++)
+            EpisodeView(
+              id: 's1e$n',
+              historyKey: 's1e$n',
+              season: 1,
+              number: n,
+              title: 'Capítulo $n',
+              plot: 'Algo pasa.',
+              image: 'http://example.test/$n.jpg',
+              content: episode(1, n).content,
+            ),
+        ]),
+      );
+      // Marcado a mano y reabierto diez minutos, hace un rato.
+      WatchHistory half(int total) =>
+          seen('s1e1', 10, total, at: DateTime(2027, 1, 5, 19));
+
+      for (final (runTime, total) in const [(null, 45), (50, 50)]) {
+        final s = _series(bare(runTime))..rows['s1e1'] = half(total);
+        await _openSeries(tester, s);
+        expect(find.text('Continuar T1 E1'), findsOneWidget);
+        expect(
+          find.byKey(_line),
+          findsNothing,
+          reason: 'total $total min, habitual $runTime',
+        );
+        await tearDownDetail();
+      }
+      // Un total que no es el simbólico sí vale: 44 − 10 min.
+      final s = _series(bare(50))..rows['s1e1'] = half(44);
+      await _openSeries(tester, s);
+      expect(_text(tester), 'Si sigues ahora, termina a las 20:08');
+    });
+
     testWidgets('1000 episodios: el recorrido se hace una vez, no en cada '
         'pintado', (tester) async {
       final s = _series(seriesDetail({for (var n = 1; n <= 10; n++) n: 100}));
