@@ -191,6 +191,91 @@ void main() {
     expect(c.notice, isFalse);
   });
 
+  group('bufer_bajo sin parpadeo', () {
+    LiveBufferController nuevo() => LiveBufferController(
+          limit: 60,
+          maxBytes: 96 << 20,
+          log: (e, d) => _Canal.lineas.add(
+              [e, for (final x in d.entries) '${x.key}=${x.value}'].join(' ')),
+        );
+    const noticeNow = LiveBufferController.noticeNow;
+    int encendidos() =>
+        _con('aviso_conexion').where((l) => l.contains('estado=si')).length;
+
+    /// Un canal a ráfagas como el medido en TV: calla [calla] s de cada 10 y
+    /// manda de golpe lo atrasado; el colchón sube hasta [pico] y baja hasta
+    /// pico − calla. Se mira cada 2 s, como el de verdad. [s] segundos.
+    void rafagas(LiveBufferController c, int s,
+        {required double Function(int ciclo) pico, double calla = 8.5}) {
+      var posicion = 100.0;
+      for (var t = 0.0; t < s; t += 0.5) {
+        posicion += 0.5;
+        if (t % 2 != 0) continue;
+        final enCiclo = t % 10;
+        final p = pico(t ~/ 10);
+        final bufer = enCiclo < calla ? p - enCiclo : p - calla + (enCiclo - calla) * 5;
+        c.update(LiveBufferSample(
+            buffer: bufer, position: posicion, input: enCiclo < calla ? 0 : 5e6));
+      }
+    }
+
+    test('canal a ráfagas que baja a 1,6–2,9 s en cada pausa y se repone '
+        '(7 min, sin pararse nunca): antes 23 encendidos en TV y 42 en esta '
+        'traza; ahora ninguno', () {
+      final c = nuevo();
+      rafagas(c, 420, pico: (n) => 10.1 + (n * 7 % 14) / 10);
+      expect(encendidos(), 0, reason: '${_con('aviso_conexion')}');
+      expect(c.covers, isTrue);
+    });
+
+    test('a ráfagas que apuran más (una de cada tres pausas baja de 1,5 s): se '
+        'dice, pero a los dos encendidos ya no se quita y se pone con cada '
+        'ráfaga (antes 42 encendidos en esta traza)', () {
+      final c = nuevo();
+      rafagas(c, 420, pico: (n) => n % 3 == 0 ? 9.3 : 10.5);
+      expect(encendidos(), inInclusiveRange(1, 2),
+          reason: '${_con('aviso_conexion')}');
+      expect(c.notice, isTrue, reason: 'sigue apurando: sigue dicho');
+      // Deja de apurar: al minuto del último bache se quita.
+      rafagas(c, 80, pico: (_) => 16);
+      expect(c.notice, isFalse);
+    });
+
+    test('un bache aislado en un canal que va bien: se quita en cuanto hay '
+        'colchón, no se queda pegado un minuto', () {
+      final canal = _Canal(objetivo: 60, bufer: 12)..pasa(60);
+      canal.entrega = 0;
+      canal.pasa(12); // se gasta: 12 → 0
+      expect(canal.c.notice, isTrue);
+      canal
+        ..bufer = 9 // vuelve con lo atrasado
+        ..entrega = 1
+        ..pasa(2);
+      expect(canal.c.notice, isFalse, reason: 'a la primera mirada con colchón');
+      canal.pasa(120);
+      expect(encendidos(), 1);
+    });
+
+    test('un corte de verdad (no llega nada): el aviso sale, como tarde, al '
+        'acabarse el colchón; como mucho una mirada (2 s) después que antes', () {
+      for (final inicial in [10.0, 10.5, 11.0, 11.5, 11.9]) {
+        _Canal.lineas.clear();
+        final canal = _Canal(objetivo: 60, bufer: inicial)..pasa(20);
+        canal.entrega = 0;
+        double? alAvisar;
+        for (var i = 0; i < 8 && alAvisar == null; i++) {
+          canal.pasa(2);
+          if (canal.c.notice) alAvisar = canal.bufer;
+        }
+        expect(alAvisar, isNotNull);
+        expect(alAvisar, greaterThanOrEqualTo(0),
+            reason: 'con $inicial s: no más tarde que la parada');
+        expect(alAvisar, lessThan(noticeNow));
+        expect(canal.c.covers, isFalse);
+      }
+    });
+  });
+
   test('al abrir, con el colchón aún bajo, no avisa; en pausa tampoco', () {
     final canal = _Canal(objetivo: 30, bufer: 0)
       ..pausa = true
