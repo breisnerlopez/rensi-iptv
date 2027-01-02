@@ -53,8 +53,9 @@ donde se iba), pero deja de compartirse: `GroupPrivateWatch` (lo arranca `GroupS
   No queda rastro en el servicio (no hay lápida: mi parte se reescribe sin él).
 - Si otro día se vuelve a ver a la vista, la fila nueva es posterior a la marca: se comparte como cualquier
   otro y la marca se borra.
-- La marca guarda solo `lista|id del proveedor` y una fecha, en las preferencias del aparato: lo mismo que ya
-  dice el historial, nunca el título, y nunca sale del aparato.
+- La marca guarda solo `lista|id del proveedor` y una fecha, en las preferencias (`grupos_privado`): lo mismo
+  que ya dice el historial, nunca el título, y nunca va al servicio de grupos. Viaja en la copia de seguridad
+  junto al historial: sin ella, al restaurar en otro aparato esas filas volverían a compartirse.
 
 ### Identidad del contenido (independiente del proveedor)
 

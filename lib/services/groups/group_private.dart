@@ -11,8 +11,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// deja de guardar desde ese momento, pero la fila de historial de antes
 /// sigue ahí. Aquí se apunta hasta cuándo esa fila no se comparte.
 ///
-/// Solo se guarda qué fila (lista y título del proveedor) y una fecha, lo
-/// mismo que ya dice el historial: nada nuevo sobre lo que se vio.
+/// Solo se guarda qué fila (lista e identificador del proveedor) y una fecha,
+/// lo mismo que ya dice el historial: nada nuevo sobre lo que se vio. Viaja en
+/// la copia de seguridad, como el historial al que se refiere.
 abstract final class GroupPrivateSessions {
   static const prefKey = 'grupos_privado';
 

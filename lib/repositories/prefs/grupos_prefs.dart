@@ -27,5 +27,12 @@ const groupPerson = SecretPref('groups.person', isAccount: true);
 
 final gruposPrefs = PrefsFragment(
   'grupos',
+  keys: [
+    // Filas del historial de una sesión que pasó a incógnito a mitad
+    // (`GroupPrivateSessions`): no se comparten con el grupo. Viaja en la
+    // copia porque el historial viaja: sin la marca, al restaurar en otro
+    // aparato esas filas volverían a compartirse.
+    PrefKey<String>('grupos_privado', defaultValue: ''),
+  ],
   secrets: const [groupMembership, groupIdentity, groupPerson],
 );
