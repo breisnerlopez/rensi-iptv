@@ -398,6 +398,13 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Quien guarda algo más de un aparato (el pase de la red de casa) se
   /// apunta aquí: «Olvidar este aparato» es uno solo. Recibe su id.
+  ///
+  /// Hoy no se apunta nadie en la app, a propósito: es un enganche para quien
+  /// llegue a guardar algo por aparato fuera de Drive. Los pases de la red de
+  /// casa (`HubSessions`) se olvidan en su propia pantalla y no se borran
+  /// desde aquí. Vacía, «Olvidar este aparato» hace solo lo de Drive
+  /// (`test/services/drive/drive_sync_devices_test.dart` prueba el aviso y
+  /// `test/screens/groups/group_sensitive_tv_only_test.dart`, que sigue vacía).
   static final List<Future<void> Function(String deviceId)> onForget = [];
 
   /// Marcas del archivo de cada aparato, además de las de las copias.

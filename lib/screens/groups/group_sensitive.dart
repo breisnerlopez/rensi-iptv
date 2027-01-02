@@ -7,14 +7,11 @@ import 'package:flutter/widgets.dart';
 /// desde fuera (mando a distancia por la red, pantalla enviada, etc.).
 ///
 /// Es la puerta hacia `TvOnlyPrompts.enter/leave` del servicio de control
-/// (`lib/services/commands/tv_only_prompts.dart`, rama
-/// `feat/servicio-control-migracion`), que esta rama no lleva. Al integrar
-/// las dos, una vez al arrancar:
-///
-/// ```dart
-/// GroupSensitive.onEnter = TvOnlyPrompts.enter;
-/// GroupSensitive.onLeave = TvOnlyPrompts.leave;
-/// ```
+/// (`lib/services/commands/tv_only_prompts.dart`). La enchufa, una vez al
+/// arrancar, `installTvOnlyChecks()` (`lib/widgets/tv_only_checks.dart`, que
+/// `main` llama): un adaptador que guarda el asa que `TvOnlyPrompts.enter`
+/// devuelve y `leave` pide. Lo demuestra
+/// `test/screens/groups/group_sensitive_tv_only_test.dart`.
 ///
 /// Sin nadie enchufado no hace nada. Cada [enter] lleva su [leave]; se avisa
 /// fuera solo al pasar de cero a una y de una a cero.
