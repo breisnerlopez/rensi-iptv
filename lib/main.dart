@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:rensi_iptv/playback/live_relay/hls_switch.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
@@ -89,6 +90,8 @@ Future<void> main() async {
   startEpgBackground();
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
+  // Relevo HLS: apagado; solo la app de pruebas lo enciende (`qa_relevo_hls`).
+  if (kRensiQa) await HlsRelaySwitch.load();
   // Una grabación que quedó a medias por un cierre a la fuerza: se cierra bien.
   await RecordingGate.load();
   if (RecordingGate.on) unawaited(DvrService.instance.recover());

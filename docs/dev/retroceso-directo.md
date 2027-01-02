@@ -852,7 +852,9 @@ lleva `canal` además de `motivo`: el identificador `LiveRelay.channelKey(url)`,
 
 ## Relevo R4: canales HLS por el relevo — APAGADO de fábrica
 
-`LiveRelay.hls` (falso de fábrica; nadie lo enciende aún: es para el tren 3). Apagado, nada cambia: una
+`LiveRelay.hls` (falso de fábrica; es para el tren 3). Solo lo enciende la app de pruebas, con la preferencia
+de aparato `qa_relevo_hls=1` (`HlsRelaySwitch`, leída al arrancar: cambiarla exige reiniciar; docs/QA.md); en
+la app publicada no hay por dónde. Apagado, nada cambia: una
 dirección `.m3u8` ni pasa por el relevo, y una sin extensión que contesta una lista se manda al reproductor con
 el 302 y el `directo` de siempre (`test/playback/live_relay_hls_test.dart`, grupo «con el interruptor apagado
 nada cambia»: también compara byte a byte un flujo continuo con el interruptor apagado y encendido).
