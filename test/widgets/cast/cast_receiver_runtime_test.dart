@@ -545,6 +545,36 @@ void main() {
     await shutdown(t, second);
   });
 
+  testWidgets('volver a emparejarse DEMOSTRANDO el pase viejo lo retira: queda '
+      'una entrada, y el viejo ya no entra; el de otro aparato sigue',
+      (t) async {
+    await boot(t);
+    final first = await phone(t);
+    final old = first.issuedToken!;
+    final other = await phone(t);
+    await t.runAsync(first.close);
+    final again = await phone(t);
+    await live(t, () => tv.trustedPhones.length == 3, 'tres pases');
+    // Con la prueba de OTRO pase viejo que no tiene, no retira nada.
+    await t.runAsync(() => again.call(kPassRetireOrder,
+        {'p': passRetireProof('inventado', again.issuedToken!)}));
+    expect(tv.trustedPhones, hasLength(3));
+    await t.runAsync(() => again.retireOldPass(old));
+    await live(t, () => tv.trustedPhones.length == 2, 'retirado');
+    expect([for (final p in tv.trustedPhones) p.token],
+        unorderedEquals([other.issuedToken, again.issuedToken]));
+    final accepted = await t.runAsync(() async {
+      final ch = CastSenderChannel();
+      await ch.connect('127.0.0.1', tv.port);
+      final ok = await ch.resume(old);
+      await ch.close();
+      return ok;
+    });
+    expect(accepted, isFalse, reason: 'el pase viejo ya no vale');
+    await t.runAsync(other.close);
+    await shutdown(t, again);
+  });
+
   testWidgets('al actualizar no reviven los emparejamientos ya caducados',
       (t) async {
     int ago(int days) => DateTime.now()

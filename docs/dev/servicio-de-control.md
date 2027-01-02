@@ -241,7 +241,8 @@ emisión de avisos.
   `timeout`. Quien use `call('item.open')` a mano tiene que hacer lo mismo.
 - **El `deviceId` no da derecho a nada**: lo declara quien llega. Ya no retira
   el pase de otro aparato que diga el mismo; un aparato que vuelve a
-  emparejarse deja su pase viejo en la lista hasta «Olvidar».
+  emparejarse retira su pase viejo solo si DEMUESTRA que lo tenía
+  (`pass.retire`, abajo); si no, se queda en la lista hasta «Olvidar».
 - **Cada puerta, sus pases**: el de un navegador no vale por el canal cifrado
   (ni al reiniciar) y el de un aparato no vale por HTTP. Dos pestañas por pase.
 - **Guarda de puertos**: cuenta cada mención de una clase que abre puertos
@@ -313,10 +314,16 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
   `/api/v1/pair` deja que cualquiera de la red local impida emparejar un
   navegador mientras insista (no da acceso; el QR nuevo vuelve a valer al
   minuto).
-- Pases repetidos: un aparato que vuelve a emparejarse deja dos entradas
-  hasta «Olvidar». La pantalla las agrupa por `deviceId` SOLO al pintar.
-  Retirar el viejo con una prueba de posesión dentro de la conexión ya
-  autenticada queda pendiente; la 2.24.1 no podría darla.
+- Pases repetidos: al emparejarse con código, la app nueva pide
+  `pass.retire {p}` por la conexión ya autenticada, con
+  `p = HMAC-SHA256(pase viejo, pase nuevo)`. El receptor lo compara con sus
+  pases vivos del mismo papel (todos, en tiempo constante), retira el que
+  coincida y contesta siempre `ok`; tres intentos por pase. Lo anuncia con la
+  capacidad `pass_retire` y vale también con el relevo apagado. Solo retira: el
+  pase nuevo no hereda los permisos del viejo. La 2.24.1 no puede dar la
+  prueba: sus entradas repetidas siguen hasta «Olvidar», y la pantalla las
+  agrupa por `deviceId` SOLO al pintar. Tampoco se retira si el aparato ya no
+  guarda el pase viejo (datos borrados).
 - El código de 6 cifras de la TV (canal cifrado) se frena por conexión y
   vale hasta el siguiente emparejado. El de la puerta HTTP: 5 fallos lo
   queman, 6 intentos por minuto y dirección y 20 por minuto entre todas.

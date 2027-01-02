@@ -1,5 +1,6 @@
 // Pases del servicio de control: papel, cara, caducidad y «Olvidar».
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/local_hub/hub_sessions.dart';
 
@@ -175,5 +176,47 @@ void main() {
     expect(seen.single.kind, HubNotice.forgotten);
     expect(seen.single.name, 'Cocina');
     expect(revoked, ['a']);
+  });
+
+  group('retirar el pase viejo al volver a emparejarse', () {
+    test('con la prueba de que lo tenía se retira ESE y solo ese', () {
+      s.add('viejo');
+      s.add('ajeno');
+      s.add('nuevo');
+      expect(s.retireOld('nuevo', passRetireProof('viejo', 'nuevo')), isTrue);
+      expect(s.tokens, ['ajeno', 'nuevo']);
+      expect(revoked, ['viejo']);
+    });
+
+    test('hostil: sin el pase viejo no se retira nada', () {
+      s.add('viejo');
+      s.add('nuevo');
+      s.add('otro');
+      // La prueba de otro pase nuevo no vale para este.
+      expect(s.retireOld('nuevo', passRetireProof('viejo', 'otro')), isFalse);
+      // Ni el propio, ni basura, ni un pase que no existe.
+      expect(s.retireOld('nuevo', passRetireProof('nuevo', 'nuevo')), isFalse);
+      expect(s.retireOld('nuevo', 'x' * 500), isFalse);
+      expect(s.retireOld('nadie', passRetireProof('viejo', 'nadie')), isFalse);
+      expect(s.tokens, ['viejo', 'nuevo', 'otro']);
+      expect(revoked, isEmpty);
+    });
+
+    test('tres intentos por pase: después ni la prueba buena', () {
+      s.add('viejo');
+      s.add('nuevo');
+      for (var i = 0; i < HubSessions.maxRetireTries; i++) {
+        expect(s.retireOld('nuevo', 'mal$i'), isFalse);
+      }
+      expect(s.retireOld('nuevo', passRetireProof('viejo', 'nuevo')), isFalse);
+      expect(s.tokens, ['viejo', 'nuevo']);
+    });
+
+    test('un aparato no retira el pase de un navegador', () {
+      s.add('web', role: CommandRole.web, face: CommandFace.web);
+      s.add('nuevo');
+      expect(s.retireOld('nuevo', passRetireProof('web', 'nuevo')), isFalse);
+      expect(s.tokens, ['web', 'nuevo']);
+    });
   });
 }

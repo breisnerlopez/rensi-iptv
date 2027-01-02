@@ -265,13 +265,46 @@ class HubSessions {
 
   /// El otro aparato dijo quién es. El id lo declara él, así que no da
   /// derecho a nada: NO retira el pase de otro que diga el mismo (cualquier
-  /// recién emparejado podría echar así a un aparato ajeno). Si un aparato
-  /// vuelve a emparejarse, su pase viejo se queda hasta «Olvidar».
+  /// recién emparejado podría echar así a un aparato ajeno). El pase viejo de
+  /// un aparato que vuelve a emparejarse solo se retira si demuestra que lo
+  /// tenía ([retireOld]); si no (una app anterior), se queda hasta «Olvidar».
   void identify(String token, {required String name, required String deviceId}) {
     final i = _all.indexWhere((s) => s.token == token);
     if (i < 0) return;
     _all[i] = _all[i].copyWith(name: name, deviceId: deviceId, lastSeen: _now());
     onChanged?.call();
+  }
+
+  /// Intentos de [retireOld] por pase: la prueba no se puede probar a ciegas.
+  static const maxRetireTries = 3;
+  final _retireTries = <String, int>{};
+
+  /// Quien entró con el pase [current] demuestra con [proof]
+  /// (`passRetireProof`) que tenía otro pase de esta lista: ese se retira.
+  /// Así un aparato que vuelve a emparejarse no deja dos entradas. Solo entre
+  /// pases del mismo papel, y nunca el propio. true si retiró alguno.
+  bool retireOld(String current, String proof) {
+    final mine = find(current);
+    if (mine == null || proof.isEmpty || proof.length > 64) return false;
+    final tries = (_retireTries[current] ?? 0) + 1;
+    if (tries > maxRetireTries) return false;
+    _retireTries[current] = tries;
+    final given = utf8.encode(proof);
+    HubSession? old;
+    // Todos, sin cortar al acertar: el tiempo no dice cuál era.
+    for (final s in _all) {
+      if (s.token == current || s.role != mine.role) continue;
+      final want = utf8.encode(passRetireProof(s.token, current));
+      var diff = want.length ^ given.length;
+      for (var i = 0; i < want.length && i < given.length; i++) {
+        diff |= want[i] ^ given[i];
+      }
+      if (diff == 0) old ??= s;
+    }
+    if (old == null) return false;
+    _drop(old);
+    onChanged?.call();
+    return true;
   }
 
   /// El pase se acaba de usar. false si ya no vale (caducó o se olvidó).
@@ -320,6 +353,7 @@ class HubSessions {
 
   void _drop(HubSession s) {
     _all.remove(s);
+    _retireTries.remove(s.token);
     notify(HubNotice(HubNotice.forgotten, id: s.id, name: s.name));
     onRevoked?.call(s.token);
   }

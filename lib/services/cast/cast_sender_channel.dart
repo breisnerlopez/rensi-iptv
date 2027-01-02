@@ -531,6 +531,20 @@ class CastSenderChannel {
   /// Lo mismo sin esperar; solo tras una primera llamada a [handoffUrlKeyOf].
   String handoffUrlKeySync(String url) => handoffUrlKey(_keyBytes!, url);
 
+  /// Recién emparejado con código: pide al otro que retire el pase [old] que
+  /// este aparato tenía con él, demostrando que lo tenía. Sin él, cada
+  /// emparejado dejaba una entrada más en su lista hasta «Olvidar». Nunca
+  /// lanza; un receptor anterior no conoce la orden y no pasa nada.
+  Future<void> retireOldPass(String? old) async {
+    final fresh = issuedToken;
+    if (old == null || old.isEmpty || fresh == null || old == fresh) return;
+    if (!(_peerHello?.caps.contains(CastCap.passRetire) ?? false)) return;
+    try {
+      await call(kPassRetireOrder, {'p': passRetireProof(old, fresh)},
+          const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
   /// Pide la orden [name] y espera su respuesta autenticada: `{ok, e?, r?}`.
   /// Sin respuesta a tiempo, `{ok: false, e: timeout}`; no lanza por eso.
   Future<Map<String, dynamic>> call(

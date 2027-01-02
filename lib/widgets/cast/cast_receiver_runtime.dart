@@ -512,6 +512,7 @@ class CastReceiverRuntime extends ChangeNotifier {
             ...port.caps,
             if (handoffOn || companionOn) CastCap.commands,
             CastCap.loadProof,
+            CastCap.passRetire,
           },
           trakt: CastTrakt.connected,
           session: session.info,
@@ -1049,6 +1050,14 @@ class CastReceiverRuntime extends ChangeNotifier {
     final current = context();
     if (current == null || !_sessions.touch(e.peer.token)) {
       return e.reply(const CommandResult.error(CommandError.forbidden).toJson());
+    }
+    // Retirar su pase anterior no es una orden de la app: es del propio
+    // emparejado, y necesita el pase con el que entró. Contesta siempre lo
+    // mismo: no dice si la prueba valía.
+    if (e.name == kPassRetireOrder) {
+      final proof = e.args['p'];
+      if (proof is String) _sessions.retireOld(e.peer.token, proof);
+      return e.reply(const CommandResult.ok().toJson());
     }
     // De una en una las que abren: dos a la vez dejarían dos reproductores.
     final opens = e.name == HandoffCommands.open;

@@ -147,6 +147,11 @@ class HubClient {
     if (!ok) return null;
     final id = channel.tvId ?? '', token = channel.issuedToken;
     if (id.isNotEmpty && token != null) {
+      // El pase que ya tenía con él (caducado allí, o se pidió código por
+      // otra razón): que lo retire, para no dejar dos entradas en su lista.
+      try {
+        unawaited(channel.retireOldPass(await trust.tokenFor(id)));
+      } catch (_) {}
       try {
         await trust.save(id, token,
             name: peerName.isNotEmpty ? peerName : (_device?.name ?? ''));

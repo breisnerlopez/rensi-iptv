@@ -52,6 +52,10 @@ class CastCap {
 
   /// Atiende órdenes del servicio de control (lib/services/commands/).
   static const commands = 'cmd';
+
+  /// Retira el pase anterior de quien se lo demuestre ([kPassRetireOrder]).
+  /// Es del emparejado: vale también con el relevo apagado.
+  static const passRetire = 'pass_retire';
 }
 
 /// Código de error del receptor (campo `err.code` de `state`).
@@ -601,6 +605,20 @@ String castSourceKey({String? url, String? username}) {
   }
   final digest = crypto.sha256.convert(utf8.encode('$u|${username ?? ''}'));
   return digest.toString().substring(0, 32);
+}
+
+/// Orden con la que un aparato recién emparejado pide retirar SU pase
+/// anterior: `{p: passRetireProof(viejo, nuevo)}`. Siempre contesta `ok`.
+const kPassRetireOrder = 'pass.retire';
+
+/// Prueba de que quien tiene el pase [fresh] tenía también [old], sin
+/// enseñarlo: HMAC-SHA256 con el pase viejo como clave sobre el nuevo. El
+/// nuevo lo genera el receptor en cada emparejado, así que la prueba no sirve
+/// para ningún otro pase.
+String passRetireProof(String old, String fresh) {
+  final mac = crypto.Hmac(crypto.sha256, utf8.encode(old))
+      .convert(utf8.encode('rensi-pass-retire\n$fresh'));
+  return base64Url.encode(mac.bytes).replaceAll('=', '');
 }
 
 /// Prueba de que quien envía tiene la lista entera —dirección, usuario Y

@@ -701,6 +701,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       final tvId = _sender!.tvId;
       final token = _sender!.issuedToken;
       if (tvId != null && tvId.isNotEmpty && token != null) {
+        // El pase que ya tenía con esa TV: que lo retire de su lista.
+        try {
+          unawaited(_sender!.retireOldPass(await _trust.tokenFor(tvId)));
+        } catch (_) {}
         await _trust.save(tvId, token, name: _device?.name ?? '');
         _pin = token; // futuras reconexiones/sesiones reautentican con el token
       }
