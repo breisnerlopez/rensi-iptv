@@ -762,6 +762,7 @@ class TvHomeService {
           .on<dynamic>('history_changed')
           .listen((_) {
         _historyEvents++;
+        unawaited(_PrivateTitles.savedByPlayer());
         _onWatched(watchNext: true);
       }),
     );
@@ -820,15 +821,21 @@ class TvHomeService {
   /// the playlist [playlistId]: they leave at once and natively, on record, so
   /// that closing the app right away does not leave them there. The sync that
   /// follows fills their places, or brings back the one that was given back.
+  ///
+  /// The same event follows a category locked from En vivo, so those go too;
+  /// and whoever sends it without saying which playlist means the active one.
   Future<void> _channelsChanged(Object? playlistId) async {
     if (_supported != true) return;
-    if (playlistId is String) {
-      final rules = await LiveRules.load(playlistId);
+    final id = playlistId is String ? playlistId : AppState.currentPlaylist?.id;
+    if (id != null) {
+      final rules = await LiveRules.load(id);
       final private = {...rules.hidden, ...rules.locked};
       if (private.isNotEmpty) {
-        await _withdraw({'channelsOf': playlistId, 'channels': [...private]});
+        await _withdraw({'channelsOf': id, 'channels': [...private]});
       }
     }
+    final excluded = await _excludedCategories();
+    if (excluded.isNotEmpty) await _withdraw({'categories': [...excluded]});
     scheduleSync(watchNext: false);
   }
 
@@ -843,8 +850,8 @@ class TvHomeService {
   ///  - a channel leaves «Recientes», which is where its card comes from (the
   ///    ten seconds that put it there may have passed already);
   ///  - a film or a show leaves the rows and Watch Next at once, and is not
-  ///    published again until it is watched without incognito in another
-  ///    sitting ([_PrivateTitles]).
+  ///    published again until the player saves some of it without incognito
+  ///    and is closed ([_PrivateTitles]).
   ///
   /// Not through [_onWatched]: with the player open that could wait minutes.
   @visibleForTesting
@@ -853,7 +860,10 @@ class TvHomeService {
     final playlist = AppState.currentPlaylist;
     if (_supported != true || item == null || playlist == null) return;
     if (item.contentType == ContentType.liveStream) {
-      await LiveRecents.remove(playlist.id, LiveRules.keyOf(item));
+      // Under its own playlist, as it was saved: with every source together the
+      // channel may not be of the active one.
+      final own = item.liveStream?.playlistId ?? item.m3uItem?.playlistId;
+      await LiveRecents.remove(own ?? playlist.id, LiveRules.keyOf(item));
       scheduleSync(watchNext: false, delay: Duration.zero);
       return;
     }
@@ -1181,6 +1191,10 @@ class TvHomeService {
     required bool watchNext,
   }) async {
     if (!await isSupported()) return const {};
+    // First of all, and also when nothing is published below: it leaves the
+    // answer where the native side reads it (a backup restored with no home
+    // on screen may have put the app behind its PIN).
+    final locked = await homeScreenLocked();
     final playlist = AppState.currentPlaylist;
     // Without a home on screen, or under a throw-away playlist, there is no
     // statement about what the launcher should hold: leave it exactly as is.
@@ -1193,7 +1207,6 @@ class TvHomeService {
     // Hidden, PIN-locked and adult categories never reach the launcher.
     final withdrawals = _withdrawals;
     final excluded = await _excludedCategories();
-    final locked = await homeScreenLocked();
     if (!locked && _closedByLock) {
       _closedByLock = false;
       await _playlistOpened();
@@ -2087,11 +2100,12 @@ class TvHomeService {
 }
 
 /// Titles that went private in the middle ([TvHomeService.incognitoStarted]):
-/// what the history knew of them before that moment is not published. Each is
-/// forgotten when it is watched again openly, in another sitting: then the
-/// history has something newer to say, and the user did not hide it.
+/// nothing the history knows of them is published. Each is forgotten by rule
+/// only, never for lack of room: when the player itself saves some of it
+/// without incognito ([savedByPlayer]) and is then closed. History that comes
+/// from elsewhere (Trakt, a backup, another device) does not count, however
+/// new it says it is: nobody chose here to show that title again.
 abstract final class _PrivateTitles {
-  static const _max = 50;
 
   static List<Map<String, Object?>> _decode(String json) {
     try {
@@ -2122,7 +2136,7 @@ abstract final class _PrivateTitles {
         entry,
         for (final e in all)
           if (!_same(e, entry)) e,
-      ].take(_max).toList()),
+      ]),
     );
   }
 
@@ -2150,18 +2164,30 @@ abstract final class _PrivateTitles {
         (entry['s'] != null && entry['s'] == seriesId);
   }
 
+  /// The player has just saved how far it got. If that is one of these titles
+  /// and it is not in incognito now, the user is watching it openly again:
+  /// marked, to be forgotten once the player is closed ([without]).
+  static Future<void> savedByPlayer() async {
+    if (!PlayerState.isPlayerActive || PlayerState.incognito.value) return;
+    final all = _decode(await tvHomePrivateTitles.read());
+    var changed = false;
+    for (final entry in all) {
+      if (entry['open'] != true && _playing(entry)) {
+        entry['open'] = true;
+        changed = true;
+      }
+    }
+    if (changed) await tvHomePrivateTitles.write(jsonEncode(all));
+  }
+
   /// [history] without the rows that may not be published.
   static Future<List<WatchHistory>> without(List<WatchHistory> history) async {
     final all = _decode(await tvHomePrivateTitles.read());
     if (all.isEmpty) return history;
-    final kept = <Map<String, Object?>>[];
-    for (final entry in all) {
-      final at = entry['at']! as int;
-      final seenLater = history.any(
-        (h) => _about(entry, h) && h.lastWatched.millisecondsSinceEpoch > at,
-      );
-      if (!seenLater || _playing(entry)) kept.add(entry);
-    }
+    final kept = [
+      for (final entry in all)
+        if (entry['open'] != true || _playing(entry)) entry,
+    ];
     if (kept.length != all.length) {
       await tvHomePrivateTitles.write(jsonEncode(kept));
     }

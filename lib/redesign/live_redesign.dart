@@ -615,7 +615,7 @@ class LiveRedesignState extends State<LiveRedesign> {
           return;
         }
         await LiveRules.setLocked(playlist.id, [key], !locked);
-        _afterLock(!locked);
+        _afterLock(!locked, playlist.id);
       case LiveChannelAction.hide:
         await LiveRules.setHidden(playlist.id, [key], true);
         if (mounted) {
@@ -625,10 +625,10 @@ class LiveRedesignState extends State<LiveRedesign> {
     }
   }
 
-  void _afterLock(bool locked) {
+  void _afterLock(bool locked, String playlistId) {
     // Un candado recién puesto cierra ya, no en el próximo arranque.
     if (locked) ParentalService.instance.relock();
-    EventBus().emit(LiveRules.changedEvent, null);
+    EventBus().emit(LiveRules.changedEvent, playlistId);
     if (!mounted) return;
     RensiToast.show(
         context,
@@ -748,7 +748,7 @@ class LiveRedesignState extends State<LiveRedesign> {
             if (id != category) id,
           if (!locked) category!,
         ]);
-        _afterLock(!locked);
+        _afterLock(!locked, playlist.id);
       case LiveGroupAction.hide:
         await UserPreferences.setHiddenCategories(
             {...await UserPreferences.getHiddenCategories(), category!}

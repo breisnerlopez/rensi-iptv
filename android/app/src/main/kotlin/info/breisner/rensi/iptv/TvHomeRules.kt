@@ -178,6 +178,11 @@ class TvHomeWithdrawal(
     private val resumeKeys: Set<String> = emptySet(),
     val everything: Boolean = false,
     private val channels: Map<String, Set<String>> = emptyMap(),
+    /** The channel cards that do not say which channel they are (`channel`):
+     *  those of a version older than the locks by channel. Nobody can tell
+     *  whether one of them is locked, so after an update they all go until the
+     *  app publishes them again. */
+    private val unkeyedChannels: Boolean = false,
 ) {
     /** The marks of what the user removed by hand that must go too, by the
      *  start of their id: they carry titles, and there is nothing left they
@@ -193,6 +198,11 @@ class TvHomeWithdrawal(
         if (card["category"] in categories) return true
         if (playlist != null && card["playlist"] == playlist) return true
         if (channelOf(card) in channels[card["playlist"]].orEmpty()) return true
+        if (unkeyedChannels && card["channel"] == null &&
+            (card["id"] as? String)?.startsWith(LIVE_PREFIX) == true
+        ) {
+            return true
+        }
         val isResume = (card["id"] as? String)?.startsWith(RESUME_PREFIX) == true
         return isResume &&
             (allResume || card["id"] in resumeKeys || card["about"] in resumeKeys)

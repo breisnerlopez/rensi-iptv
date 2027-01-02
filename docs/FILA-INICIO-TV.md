@@ -50,13 +50,22 @@ estén en favoritos:
   donde sale la fila (`LiveRecents.add` lo rechaza además por su cuenta);
 - lo que se estaba viendo **al encender el incógnito a mitad** (solo se enciende desde el menú
   del reproductor, así que siempre hay algo ya en marcha):
-  - un canal sale de «Recientes» y de la fila en el momento, llevara más o menos de 10 s;
+  - un canal sale de «Recientes» y de la fila en el momento, llevara más o menos de 10 s. Sale
+    de «Recientes» aunque ya estuviera de otro día, y si era el «último canal» de este aparato
+    esa marca se vacía (el arranque en «último canal» cae al siguiente reciente). Con todas las
+    fuentes juntas se quita de la lista del canal, no de la activa;
   - una película o una serie sale de la fila y de Watch Next en el momento. El historial local
     guardado hasta entonces **se conserva** (sigue en «Continuar viendo» dentro de la app), pero
     no se vuelve a publicar mientras ese reproductor siga abierto, aunque se apague el incógnito.
-    Vuelve a publicarse cuando, cerrado el reproductor, el historial tenga un avance posterior
-    guardado sin incógnito. Si se cerró en incógnito, sigue sin publicarse también tras reiniciar
-    la app (`tv_home_private_titles`, que no viaja en la copia);
+    La supresión caduca por una sola regla: el reproductor guarda avance de ese título **sin
+    incógnito** y después se cierra. Por tanto:
+    - incógnito encendido y luego **apagado** en la misma sesión, seguir viendo y cerrar → al
+      cerrar se publica con el avance nuevo (lo apagó el usuario);
+    - cerrado en incógnito → sigue sin publicarse, también tras reiniciar la app, hasta que se
+      vuelva a ver sin incógnito;
+    - historial que llega de fuera (Trakt, una copia, otro aparato) no la levanta, por nuevo que
+      sea; tampoco hay tope que la haga caducar por desborde.
+    La lista vive en `tv_home_private_titles`, que no viaja en la copia;
 - lo que ya no está en la lista (su tarjeta no se podría abrir).
 
 **Con «pedir el PIN al abrir Rensi» activo no se publica nada**: ni tarjetas ni Watch Next, y se
@@ -71,6 +80,8 @@ actualizada que aún no lo ha escrito se juzga por `parental_scope`: si incluye 
 repone nada hasta abrir Rensi (el PIN no se puede leer desde ahí; si resulta que no había PIN,
 la fila vuelve al abrir la app). Igual con los canales ocultos o con candado uno a uno
 (`live_hidden_channels`, `live_locked_channels`): cada tarjeta de canal lleva su clave.
+Las tarjetas de canal publicadas por una versión anterior no llevan clave: al actualizar
+(`MY_PACKAGE_REPLACED`) se retiran todas una vez y vuelven, ya con clave, al abrir Rensi.
 
 Las tarjetas llevan solo identificadores (`rensi://open?p=…&t=…&id=…`), nunca la dirección del
 canal, y las carátulas las sirve un proveedor propio.

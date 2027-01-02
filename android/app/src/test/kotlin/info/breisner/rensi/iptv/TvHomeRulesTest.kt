@@ -273,6 +273,14 @@ class TvHomeRulesTest {
         // Can't be read: better nothing.
         assertTrue(left(open + ("flutter.live_locked_channels" to "{")).isEmpty())
 
+        // After an update: the channel cards that name no channel all go, since
+        // an M3U one can't be matched with a lock. The rest stay.
+        val updated = TvHomeSnapshot()
+            .withRow("rensi.home", TvHomeSnapshot.Row("n", "l", emptyList(), cards))
+            .without(TvHomeWithdrawal(unkeyedChannels = true))
+            .rows["rensi.home"]?.programs.orEmpty().map { "${it["playlist"]}/${it["id"]}" }
+        assertEquals(listOf("a/live:2", "a/live:uuid", "b/live:1", "a/movie:1"), updated)
+
         // The same, said by Dart at the moment (MainActivity "withdraw").
         val now = TvHomeWithdrawal(channels = mapOf("a" to setOf("2")))
         assertTrue(now.covers(cards[1]))

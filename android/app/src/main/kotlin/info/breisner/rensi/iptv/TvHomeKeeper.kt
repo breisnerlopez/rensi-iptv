@@ -119,13 +119,17 @@ class TvHomeKeeper(private val context: Context) {
 
     /**
      * Puts back what should be published, except what Dart's preferences say by
-     * now that should not. False if nothing is known.
+     * now that should not. False if nothing is known. [updated]: the app has
+     * just been replaced by another version, whose rules the cards of the old
+     * one may not be ready for (TvHomeWithdrawal.unkeyedChannels).
      */
-    fun republish(): Boolean {
+    fun republish(updated: Boolean = false): Boolean {
         if (!publisher.isSupported()) return false
         val recorded = load() ?: return false
         // Not marked as closed: only what is opened next could undo it.
         val snapshot = recorded.without(TvHomeRules.forbidden(dartPreferences(context))).let {
+            if (updated) it.without(TvHomeWithdrawal(unkeyedChannels = true)) else it
+        }.let {
             TvHomeSnapshot(it.rows, it.watchNext, it.deleted, recorded.closed)
         }
         val cards = snapshot.rows.values.flatMap { it.programs } + snapshot.watchNext
@@ -327,7 +331,9 @@ class TvHomeInitReceiver : BroadcastReceiver() {
         val pending = goAsync()
         TvHomeThreads.provider.execute {
             try {
-                TvHomeKeeper(app).republish()
+                TvHomeKeeper(app).republish(
+                    updated = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED,
+                )
             } catch (t: Throwable) {
                 TvHomePublisher.recordError("initialize", t)
             } finally {

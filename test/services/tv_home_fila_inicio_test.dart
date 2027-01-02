@@ -608,6 +608,15 @@ void main() {
       group('incógnito encendido a mitad', () {
         Future<void> wait([int ms = 400]) =>
             Future<void>.delayed(Duration(milliseconds: ms));
+        WatchHistory later(String id) => WatchHistory(
+              playlistId: _pl,
+              contentType: ContentType.vod,
+              streamId: id,
+              watchDuration: const Duration(minutes: 20),
+              totalDuration: const Duration(minutes: 100),
+              lastWatched: DateTime.now().add(const Duration(minutes: 1)),
+              title: 'Peli $id',
+            );
         List<Object?> watchNext() => [
               for (final i in (calls
                       .lastWhere((c) => c.method == 'syncWatchNext')
@@ -645,6 +654,34 @@ void main() {
           expect(await published(), isNot(contains('live:c4')));
         });
 
+        test('con todas las fuentes, el canal se quita de SU lista', () async {
+          const other = 'pl-otra';
+          final item = ContentItem('c4', 'Canal c4', '', ContentType.liveStream,
+              liveStream: LiveStream(
+                streamId: 'c4',
+                name: 'Canal c4',
+                streamIcon: '',
+                categoryId: '1',
+                epgChannelId: '',
+                playlistId: other,
+              ));
+          await LiveRecents.add(other, item);
+          await playing(item);
+          PlayerState.incognito.value = true;
+          await wait();
+          expect(await LiveRecents.readAll(), isEmpty);
+        });
+
+        test('sin Inicio en pantalla el reflejo para el lado nativo se pone '
+            'al día igual', () async {
+          await ParentalService.instance.setPin('1234');
+          await parentalScopePref.write([ParentalScope.app.name]);
+          TvHomeService.instance.homeOwnerForTest = null;
+          await TvHomeService.instance.sync();
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getBool('tv_home_app_locked'), isTrue);
+        });
+
         test('un canal con menos de 10 s: no llega a apuntarse', () async {
           await watched(['c3']);
           await playing(_channel('c5'));
@@ -680,19 +717,53 @@ void main() {
 
           // Quitar el incógnito sin cerrar no la devuelve, aunque se guarde más.
           PlayerState.incognito.value = false;
-          await history.saveWatchHistory(WatchHistory(
-            playlistId: _pl,
-            contentType: ContentType.vod,
-            streamId: 'm1',
-            watchDuration: const Duration(minutes: 20),
-            totalDuration: const Duration(minutes: 100),
-            lastWatched: DateTime.now().add(const Duration(minutes: 1)),
-            title: 'Peli m1',
-          ));
+          await history.saveWatchHistory(later('m1'));
+          EventBus().emit('history_changed', null); // lo guarda el reproductor
+          await wait();
           expect(await published(), isNot(contains('wn:$_pl:m1')));
           // Cerrado el reproductor, lo visto ya sin incógnito sí cuenta.
           PlayerState.isPlayerActive = false;
           expect(await published(), contains('wn:$_pl:m1'));
+        });
+
+        test('historial que llega de fuera (Trakt, una copia) no la devuelve',
+            () async {
+          final history = WatchHistoryService();
+          await history.saveWatchHistory(_wh('m1', minute: 1));
+          await playing(ContentItem('m1', 'Peli m1', '', ContentType.vod));
+          PlayerState.incognito.value = true;
+          await wait();
+          PlayerState.incognito.value = false;
+          PlayerState.isPlayerActive = false;
+          // Una fila más nueva, y el aviso de que el historial cambió, sin
+          // reproductor: o con otro título en el reproductor.
+          await history.saveWatchHistory(later('m1'));
+          EventBus().emit('history_changed', null);
+          await wait();
+          expect(await published(), isNot(contains('wn:$_pl:m1')));
+          PlayerState.isPlayerActive = true;
+          PlayerState.currentContent =
+              ContentItem('m2', 'Peli m2', '', ContentType.vod);
+          EventBus().emit('history_changed', null);
+          await wait();
+          PlayerState.isPlayerActive = false;
+          expect(await published(), isNot(contains('wn:$_pl:m1')));
+        });
+
+        test('no caduca por desborde: 80 títulos después sigue privada',
+            () async {
+          await WatchHistoryService().saveWatchHistory(_wh('m1', minute: 1));
+          await playing(ContentItem('m1', 'Peli m1', '', ContentType.vod));
+          PlayerState.incognito.value = true;
+          await wait();
+          for (var i = 0; i < 80; i++) {
+            PlayerState.currentContent =
+                ContentItem('otra$i', 'Otra', '', ContentType.vod);
+            await TvHomeService.instance.incognitoStarted();
+          }
+          PlayerState.incognito.value = false;
+          PlayerState.isPlayerActive = false;
+          expect(await published(), isNot(contains('wn:$_pl:m1')));
         });
 
         test('cerrada en incógnito, sigue sin publicarse al volver a abrir '
@@ -763,6 +834,36 @@ void main() {
         expect(writes(), isEmpty, reason: 'la fila se rehace después');
         await Future<void>.delayed(const Duration(seconds: 3));
         expect(row(), isNot(anyOf(contains('live:c3'), contains('live:c4'))));
+      });
+
+      test('un cambio de reglas sin id de lista, o un candado a una categoría '
+          'desde En vivo, también retira en el momento', () async {
+        await TvHomeService.instance.start();
+        await LiveRules.setLocked(_pl, ['c4'], true);
+        await UserPreferences.setLockedCategories(['K']);
+        await Future<void>.delayed(const Duration(seconds: 3));
+        calls.clear();
+        EventBus().emit(LiveRules.changedEvent, null);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect([
+          for (final c in calls)
+            if (c.method == 'withdraw') c.arguments,
+        ], [
+          {'channelsOf': _pl, 'channels': ['c4']},
+          {'categories': ['K']},
+        ]);
+      });
+
+      test('restaurar una copia sin Inicio en pantalla pone al día el reflejo '
+          'del bloqueo', () async {
+        await TvHomeService.instance.start();
+        TvHomeService.instance.homeOwnerForTest = null;
+        await ParentalService.instance.setPin('1234');
+        await parentalScopePref.write([ParentalScope.app.name]);
+        EventBus().emit('backup_restored', null);
+        await Future<void>.delayed(const Duration(seconds: 3));
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool('tv_home_app_locked'), isTrue);
       });
 
       test('cada tarjeta de canal dice su clave, para el lado nativo',
