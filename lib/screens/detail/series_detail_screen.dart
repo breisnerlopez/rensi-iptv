@@ -9,6 +9,7 @@ import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -522,14 +523,24 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           );
       // La duración de una fila de «Marcar vista» es simbólica: no vale
       // para dar una hora.
-      final whole =
-          view(e).duration ??
-          (s.total > Duration.zero && !byHand ? s.total : null);
+      // Tampoco un total clavado en la simbólica cuando el episodio no trae
+      // duración propia (marcado y reabierto unos segundos).
+      final own = view(e).duration;
+      final trusted =
+          s.total > Duration.zero &&
+          !byHand &&
+          (own != null ||
+              !isSymbolicDuration(
+                s.total,
+                episode: true,
+                runTimeMinutes: d.episodeRunTime,
+              ));
+      final whole = own ?? (trusted ? s.total : null);
       return AlmaEp(
         season: e.season,
         number: e.number,
         watched: s.isWatched,
-        left: s.canResume ? s.remaining : whole,
+        left: s.canResume ? (trusted ? s.remaining : null) : whole,
         byHand: byHand,
       );
     }
@@ -824,7 +835,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         : e.duration ??
               (d.episodeRunTime != null
                   ? Duration(minutes: d.episodeRunTime!)
-                  : const Duration(minutes: 45));
+                  : kUnknownEpisodeDuration);
     return WatchHistory(
       playlistId: AppState.currentPlaylist!.id,
       contentType: ContentType.series,
