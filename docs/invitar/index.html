@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<!-- Solo se carga código de esta página. Nada de terceros, ninguna petición:
+     el código de la invitación va en el fragmento (#…) y no sale del
+     navegador. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Rensi IPTV</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+  <p class="marca">Rensi IPTV</p>
+  <h1 id="titulo" data-t="titulo">Invitación a un grupo de Rensi</h1>
+
+  <noscript>
+    <p class="aviso">Esta página necesita JavaScript. El código de la invitación es lo que va detrás de # en la dirección. · This page needs JavaScript. The invitation code is what follows # in the address.</p>
+  </noscript>
+
+  <div id="con-codigo" hidden>
+    <p class="intro" data-t="intro"></p>
+    <section aria-labelledby="etiqueta-codigo">
+      <p id="etiqueta-codigo" class="etiqueta" data-t="codigo">Código de invitación</p>
+      <p id="codigo" class="codigo" translate="no"></p>
+      <p class="alerta" role="note" data-t="aviso"></p>
+      <a id="abrir" class="boton principal" rel="noopener noreferrer" data-t="abrir">Abrir en Rensi</a>
+      <p class="nota" data-t="abrirNota"></p>
+      <button id="copiar" class="boton" type="button" data-t="copiar">Copiar el código</button>
+      <p id="estado" class="estado" role="status" aria-live="polite"></p>
+    </section>
+    <section aria-labelledby="a-mano">
+      <h2 id="a-mano" data-t="aMano"></h2>
+      <p data-t="pasos"></p>
+      <p class="nota" data-t="caduca"></p>
+    </section>
+  </div>
+
+  <div id="sin-codigo" hidden>
+    <section>
+      <h2 id="problema"></h2>
+      <p data-t="pideOtro"></p>
+    </section>
+  </div>
+
+  <footer>
+    <p data-t="privado"></p>
+  </footer>
+</main>
+<script src="textos.js"></script>
+<script src="logica.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

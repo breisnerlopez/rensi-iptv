@@ -33,17 +33,76 @@ class SyncRecord {
         if (rev > 0 && isAlive) 'r': rev,
       };
 
-  static SyncRecord? tryParse(Object? j) {
+  /// Límites de lo que se acepta de fuera (el archivo de otro aparato, de
+  /// otra versión o tocado a mano). Lo que no cabe no es un registro: se
+  /// descarta ese, y solo ese.
+  ///
+  /// Fechas hasta el año 2100: una mayor ganaría a todos para siempre.
+  static const maxTime = 4102444800000;
+  static const maxKeyLength = 1024;
+  static const maxDepth = 6;
+  static const maxNodes = 2000;
+  static const maxTextLength = 64 * 1024;
+
+  /// Enteros que cualquier plataforma representa sin perder.
+  static const _maxInt = 9007199254740991;
+
+  /// Si [key] puede ser la clave de un registro.
+  static bool validKey(Object? key) =>
+      key is String && key.isNotEmpty && key.length <= maxKeyLength;
+
+  /// El contenido, si cabe en los límites. Recorre sin recursión: un JSON
+  /// anidado cientos de miles de niveles no puede agotar la pila.
+  static bool _bounded(Map<String, dynamic> data) {
+    var nodes = 0, text = 0;
+    final pending = <(Object?, int)>[(data, 1)];
+    while (pending.isNotEmpty) {
+      final (value, depth) = pending.removeLast();
+      if (++nodes > maxNodes) return false;
+      switch (value) {
+        case null || bool():
+          break;
+        case final int v:
+          if (v.abs() > _maxInt) return false;
+        case final double v:
+          if (!v.isFinite) return false;
+        case final String v:
+          if ((text += v.length) > maxTextLength) return false;
+        case final List<dynamic> v:
+          if (depth >= maxDepth) return false;
+          for (final e in v) {
+            pending.add((e, depth + 1));
+          }
+        case final Map<dynamic, dynamic> v:
+          if (depth > maxDepth) return false;
+          for (final e in v.entries) {
+            final k = e.key;
+            if (k is! String) return false;
+            if ((text += k.length) > maxTextLength) return false;
+            pending.add((e.value, depth + 1));
+          }
+        default:
+          return false;
+      }
+    }
+    return true;
+  }
+
+  /// [latest]: la fecha más tardía creíble (ahora más un margen). Lo de otro
+  /// aparato fechado después no es un registro: ganaría a todo para siempre.
+  static SyncRecord? tryParse(Object? j, {int? latest}) {
     if (j is! Map) return null;
+    final limit = latest == null ? maxTime : min(latest, maxTime);
     int? time(String k) {
       final v = j[k] ?? 0;
-      return v is int && v >= 0 ? v : null;
+      return v is int && v >= 0 && v <= limit ? v : null;
     }
 
     final at = time('a'), del = time('x'), rev = time('r'), d = j['d'];
     if (at == null || del == null || rev == null) return null;
     if (d != null && d is! Map<String, dynamic>) return null;
     if (d == null && del == 0) return null;
+    if (d != null && !_bounded(d as Map<String, dynamic>)) return null;
     return SyncRecord(
         at: at, data: d as Map<String, dynamic>?, del: del, rev: rev);
   }
@@ -154,12 +213,23 @@ SyncObservation observeLocal({
     final was = previous.records[key];
     // Un reloj adelantado no puede ganar a todos durante un año.
     final own = item.at == null ? null : min(item.at!, now);
-    if (was == null || was.data == null) {
+    // Al sumarse (o ampliarse lo que la colección abarca), lo que aquí aún
+    // no estaba y solo se conocía por otro aparato también se ve por primera
+    // vez: no es un cambio del usuario sobre lo del otro.
+    final joining = firstSeenAt != null &&
+        own == null &&
+        previous.pending.contains(key);
+    if (was == null || was.data == null || joining) {
       final record = SyncRecord(
         at: own ?? firstSeenAt ?? now,
         data: item.data,
         del: was?.del ?? 0,
-        rev: firstSeenAt == null ? max(now, (was?.del ?? 0) + 1) : 0,
+        // Con fecha propia (lo visto, un favorito) cuenta cuándo se hizo, no
+        // cuándo se supo: lo que otro aparato quitó DESPUÉS sigue quitado
+        // aunque este se sume más tarde con su copia antigua.
+        rev: firstSeenAt == null
+            ? max(was == null ? own ?? now : now, (was?.del ?? 0) + 1)
+            : 0,
       );
       out[key] = record;
       localAt[key] = record.at;
@@ -193,7 +263,13 @@ SyncObservation observeLocal({
   previous.records.forEach((key, r) {
     if (current.containsKey(key)) return;
     if (!r.isAlive) {
-      out[key] = r;
+      // Se volvió a añadir y se volvió a quitar sin sincronizar entre medias:
+      // el borrado es posterior al que constaba, y otro aparato puede tener
+      // una vuelta intermedia que este nunca vio.
+      final again = removed?.call(key);
+      out[key] = again == null || min(again, now) <= r.del
+          ? r
+          : r.copyWith(del: min(again, now));
       return;
     }
     final at = removed?.call(key);
@@ -239,6 +315,8 @@ SyncRecords changesToApply({
   required Map<String, SyncLocalItem> current,
   bool returns = true,
   SyncSame same = _identical,
+  int? firstSeenAt,
+  Set<String>? kept,
 }) {
   final out = <String, SyncRecord>{};
   merged.forEach((key, r) {
@@ -252,6 +330,14 @@ SyncRecords changesToApply({
       out[key] = r;
     } else if (!same(r.data!, here.data)) {
       final at = local.localAt[key]!;
+      // Ninguno de los dos lo ha cambiado desde que se juntaron ([firstSeenAt]
+      // en ambos): no hay a quién dar la razón, y mezclarlos a suertes le
+      // cambiaría a cada uno la mitad de lo suyo. Cada cual conserva lo suyo
+      // hasta un cambio de verdad.
+      if (firstSeenAt != null && r.at == firstSeenAt && at == firstSeenAt) {
+        kept?.add(key);
+        return;
+      }
       // A igual fecha solo manda el otro si ganó el desempate.
       if (r.at > at ||
           (r.at == at && !same(r.data!, local.records[key]!.data!))) {

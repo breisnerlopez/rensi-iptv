@@ -1056,6 +1056,17 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
                     widget.contentItem.seriesStream?.tmdbId ??
                     tmdb?.id,
         ),
+        ...groupItem(
+          series: true,
+          tmdbId: _match == 0
+              ? null
+              : _match ??
+                    d?.tmdbId ??
+                    widget.contentItem.seriesStream?.tmdbId ??
+                    tmdb?.id,
+          year: _year,
+          tmdb: tmdb,
+        ),
         if (undo != null)
           DetailMenuItem(
             id: 'deshacer',

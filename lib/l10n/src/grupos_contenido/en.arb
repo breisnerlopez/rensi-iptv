@@ -1,0 +1,281 @@
+{
+  "@@locale": "en",
+  "grp_undo": "Undo",
+  "grp_done": "Done",
+  "grp_back": "Go back",
+  "grp_rec_action": "Recommend to the group",
+  "grp_rec_remove": "Remove from the group",
+  "grp_rec_done": "Recommended to the group",
+  "grp_rec_pending": "It will be sent when the connection to the group is back",
+  "grp_rec_removed": "Recommendation withdrawn",
+  "grp_rec_failed": "The recommendation could not be saved. Try again.",
+  "grp_rec_full": "The group list is full ({max}). Remove a title to add another.",
+  "@grp_rec_full": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_rec_no_id": "This title can’t be recommended yet: it isn’t known which film or series it is. Use “Fix match” on this page.",
+  "grp_rec_panel_sub": "Everyone in “{group}” will see it in the group list.",
+  "@grp_rec_panel_sub": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_rec_see_list": "See the group list",
+  "grp_fila_title": "From your group",
+  "grp_fila_by": "Recommended by {name}",
+  "@grp_fila_by": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_fila_missing": "Not on your provider ({n})",
+  "@grp_fila_missing": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_fila_see_all": "See the whole group list",
+  "grp_lista_title": "Group list",
+  "grp_lista_empty_title": "No recommendations yet",
+  "grp_lista_empty_body": "Open a film or a series, go to “More” and choose “Recommend to the group”.",
+  "grp_lista_solo_title": "It’s just you for now",
+  "grp_lista_solo_body": "Invite someone so they can see what you recommend. Whatever you add now will be waiting for them.",
+  "grp_lista_solo_action": "Invite someone",
+  "grp_lista_none_title": "Nothing on the list is on your provider",
+  "grp_lista_none_body": "{n, plural, =1{Your group has recommended 1 title that your provider doesn’t have.} other{Your group has recommended {n} titles that your provider doesn’t have.}}",
+  "@grp_lista_none_body": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_lista_none_action": "See what they recommended",
+  "grp_lista_seen": "Seen it",
+  "grp_lista_joining": "Count me in",
+  "grp_lista_open": "Open",
+  "grp_lista_remove": "Remove from the list",
+  "grp_lista_remove_q": "Remove “{title}” from the list?",
+  "@grp_lista_remove_q": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_lista_remove_body": "It will be removed for the whole group. What each person has watched doesn’t change.",
+  "grp_lista_seen_by": "{n, plural, =1{Seen by {names}} other{Seen by {names}}}",
+  "@grp_lista_seen_by": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_lista_joining_by": "{n, plural, =1{{names} is in} other{{names} are in}}",
+  "@grp_lista_joining_by": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_lista_mine_seen": "You’ve seen it",
+  "grp_lista_mine_joining": "You’re in",
+  "grp_lista_not_here": "Not on your provider",
+  "grp_lista_not_here_body": "Your provider doesn’t have this title. You can still mark it, or look for something similar in your catalogue.",
+  "grp_lista_search": "Search my catalogue",
+  "grp_lista_movie": "Film",
+  "grp_lista_series": "Series",
+  "grp_lista_gone_playlist": "That title was in a playlist you no longer have.",
+  "grp_lista_mark_failed": "Your mark could not be saved. Try again.",
+  "grp_estado_offline": "Offline · data from {when}",
+  "@grp_estado_offline": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_estado_offline_never": "Offline. No data from the group has arrived yet.",
+  "grp_estado_quota": "Today’s limit was reached. Your group will catch up around {hora}; nothing is lost.",
+  "@grp_estado_quota": {
+    "placeholders": {
+      "hora": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_estado_server": "The group service isn’t responding. It will retry by itself; nothing is lost.",
+  "grp_estado_updating": "Updating the group…",
+  "grp_hace_ahora": "a moment ago",
+  "grp_hace_min": "{n, plural, =1{1 min ago} other{{n} min ago}}",
+  "@grp_hace_min": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_hace_h": "{n, plural, =1{1 h ago} other{{n} h ago}}",
+  "@grp_hace_h": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_hace_d": "{n, plural, =1{1 day ago} other{{n} days ago}}",
+  "@grp_hace_d": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_fin_expelled": "You’re no longer in this group.",
+  "grp_fin_gone": "This group has been deleted.",
+  "grp_sin_grupo_title": "You’re not in a group",
+  "grp_sin_grupo_body": "Create a group or join one with a code to recommend titles and see what the others recommend.",
+  "grp_act_title": "Group activity",
+  "grp_act_of": "{name}’s activity",
+  "@grp_act_of": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_me": "You",
+  "grp_act_devices": "{n, plural, =1{{name} · 1 device} other{{name} · {n} devices}}",
+  "@grp_act_devices": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_follow": "Continue where {name} left off",
+  "@grp_act_follow": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_followed": "“{title}” is now where {name} left off",
+  "@grp_act_followed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_follow_undone": "Your progress is back to how it was",
+  "grp_act_follow_failed": "Your progress could not be changed. Try again.",
+  "grp_act_from": "Your progress comes from {name}",
+  "@grp_act_from": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_undo_follow": "Undo: back to my earlier progress",
+  "grp_act_percent": "{percent}% watched",
+  "@grp_act_percent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_act_watched": "Finished it",
+  "grp_act_open": "Open its page",
+  "grp_act_empty_title": "{name} hasn’t shared anything yet",
+  "@grp_act_empty_title": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_empty_body": "When they watch a film or a series, it will show up here. Live TV is never shared.",
+  "grp_act_mine_empty_title": "You haven’t watched anything that gets shared yet",
+  "grp_act_paused": "{name} has paused what they share",
+  "@grp_act_paused": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_paused_me": "You’ve paused what you share",
+  "grp_act_paused_body": "While it’s paused, the group gets nothing new.",
+  "grp_act_nobody_title": "Nobody is sharing their activity",
+  "grp_act_nobody_body": "Each person decides whether to tell the group what they watch. The group list works all the same.",
+  "grp_act_left_title": "That person is no longer in the group",
+  "grp_act_left_body": "Their activity is no longer shown. What you already continued from them stays in your history.",
+  "grp_act_newer": "{name} uses a newer version of the app. Update to see their activity.",
+  "@grp_act_newer": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_damaged": "{name}’s activity can’t be read right now. It will retry by itself.",
+  "@grp_act_damaged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_act_not_here_body": "Your provider doesn’t have this title, so it can’t be continued here.",
+  "grp_act_pin_body": "Group activity is protected by the parental PIN.",
+  "grp_act_pin_action": "Enter the PIN",
+  "grp_act_count": "{n, plural, =1{1 shared title} other{{n} shared titles}}",
+  "@grp_act_count": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "grp_lista_new": "{name} recommends “{title}”",
+  "@grp_lista_new": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "grp_rec_blocked": "This title can’t be recommended from this device.",
+  "grp_lista_checking": "There are no movies or series from your provider on this device yet, so it isn’t known what you can open here."
+}

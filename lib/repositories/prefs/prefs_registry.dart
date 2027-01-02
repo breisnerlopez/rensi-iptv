@@ -23,6 +23,7 @@ import 'diseno_prefs.dart';
 import 'drive_prefs.dart';
 import 'fichas_prefs.dart';
 import 'filas_prefs.dart';
+import 'grupos_prefs.dart';
 import 'foco_prefs.dart';
 import 'guia_prefs.dart';
 import 'movil_prefs.dart';
@@ -68,6 +69,7 @@ abstract final class PrefsRegistry {
     fichasPrefs,
     filasPrefs,
     focoPrefs,
+    gruposPrefs,
     guiaPrefs,
     movilPrefs,
     navPrefs,

@@ -100,8 +100,14 @@ const _clavesQueNoViajan = <String, String>{
   'dl_cooldowns': 'freno temporal, caduca en una hora',
   // Drive: el estado de la subida y la sincronización son de cada aparato.
   'drive_backup_state': 'última subida de este aparato',
+  'drive_device_name': 'cómo se llama ESTE aparato: dos iguales no se distinguen',
   'drive_sync_enabled': 'una copia no enciende la sincronización en otro',
   'drive_sync_journal': 'bajas aún sin sincronizar de aquí',
+  'drive_sync_origins': 'qué recibió ESTE aparato de los demás',
+  'drive_sync_state': 'cómo le fue a ESTE aparato la última vez',
+  'drive_sync_settings_ask': 'una pregunta pendiente en ESTE aparato',
+  'drive_sync_settings_basic': 'qué comparte ESTE aparato se decide en él',
+  'drive_sync_settings_seen': 'lo que ESTE aparato ya vio de sus ajustes',
   // Se reconstruye solo.
   'lastSync_': 'fecha del catálogo de aquí',
   'empty_answer:': 'respuesta vacía del servidor, se aclara sola',
@@ -124,6 +130,7 @@ const _clavesQueNoViajan = <String, String>{
   'qa_relevo_hls': 'app de pruebas: enciende una función aún oculta',
   'qa_seed_file_done': 'app de pruebas',
   'qa_base_trakt': 'app de pruebas',
+  'grupos_por_subir': 'hay un cambio de ESTE aparato esperando a subir al grupo',
 };
 
 /// Secretos que se quedan en el aparato.
@@ -134,6 +141,9 @@ const _secretosQueNoViajan = <String, String>{
   'drive.tokens.': 'el permiso de Drive se da en cada aparato',
   'drive.own_client': 'solo sirve con el permiso de ese aparato',
   'drive.backup.passphrase': 'abriría las demás copias',
+  'groups.membership': 'la clave del grupo: con ella se entra en el sitio de '
+      'otro aparato',
+  'groups.identity': 'la identidad anónima de esta instalación en el servicio',
 };
 
 /// Tablas que no viajan (o solo para las listas cargadas de un archivo).
@@ -243,6 +253,9 @@ const _filasSinClave = <String, _Fila>{
   'google_drive': _Fila(
     k: ['drive_backup_auto', 'drive_account_label', 'drive_folders'],
   ),
+  // «Mi grupo»: quién soy (para recuperar mi sitio) y lo que no se comparte
+  // por haberse visto en incógnito. El sitio en el grupo es de cada aparato.
+  'grupos': _Fila(k: ['grupos_privado'], s: ['groups.person']),
   'tmdb_key': _Fila(s: ['tmdb.credential']),
   'tmdb_key_remove': _Fila.nada('acción: borra la clave'),
   'opensubtitles_key': _Fila(s: ['opensubtitles.api_key']),
@@ -1228,6 +1241,7 @@ void main() {
           'tmdb.credential',
           'parental.pin',
           'opensubtitles.api_key',
+          'groups.person',
           'trakt.tokens',
         },
       );

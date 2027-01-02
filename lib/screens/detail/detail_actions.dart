@@ -22,6 +22,7 @@ import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/get_playlist_type.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/widgets/download_button.dart';
+import 'package:rensi_iptv/widgets/groups/group_detail_hook.dart';
 
 /// Acciones que comparten la ficha de película y la de serie: Mi lista,
 /// tráiler, reproductor externo, descargas, reparto y deshacer.
@@ -48,8 +49,20 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
   /// ya no es de aquel cambio.
   HistoryUndo? undo;
 
+  /// «Mi grupo»: este título puede recomendarse (hay grupo y no es privado).
+  bool _groupAllowed = false;
+  VoidCallback? _groupWatch;
+
+  Future<bool> _refreshGroup() async {
+    final ok = await groupAllows(detailItem);
+    if (mounted && ok != _groupAllowed) setState(() => _groupAllowed = ok);
+    return ok;
+  }
+
   void initDetailActions() {
     _refreshFavorite();
+    unawaited(_refreshGroup());
+    _groupWatch = watchGroupAllows(_refreshGroup);
     _favoritesSub = EventBus()
         .on<dynamic>('favorites_changed')
         .listen((_) => _refreshFavorite());
@@ -57,6 +70,7 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
 
   void disposeDetailActions() {
     _favoritesSub?.cancel();
+    _groupWatch?.call();
     RensiToast.hide();
   }
 
@@ -195,6 +209,28 @@ mixin DetailActions<T extends StatefulWidget> on State<T> {
         ),
       ),
   ];
+
+  /// «Recomendar al grupo» del menú Más. Vacío sin grupo o con la función
+  /// apagada: ver `lib/widgets/groups/group_detail_hook.dart`.
+  List<DetailMenuItem> groupItem({
+    required bool series,
+    required int? tmdbId,
+    required int? year,
+    TmdbDetailResult? tmdb,
+  }) {
+    // Para la próxima vez que se abra el menú: un bloqueo pudo cambiar.
+    unawaited(_refreshGroup());
+    return groupMenuItems(
+    context,
+    recheck: _refreshGroup,
+    allowed: _groupAllowed,
+    series: series,
+    tmdbId: tmdbId,
+    year: year,
+    fallbackTitle: detailTitle,
+    tmdb: tmdb,
+  );
+  }
 
   void openActor(TmdbCredit c) => Navigator.of(context).push(
     MaterialPageRoute(

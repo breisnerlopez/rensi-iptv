@@ -23,6 +23,7 @@ import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
+import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/services/tmdb_wishlist_service.dart';
 import 'package:rensi_iptv/services/trakt/trakt_library.dart';
@@ -140,10 +141,13 @@ void main() {
         title: 'Película $id',
       ));
 
-  Future<int?> minutes(String playlist, String id) async =>
-      (await WatchHistoryService().getWatchHistory(playlist, id))
-          ?.watchDuration
-          ?.inMinutes;
+  /// Al minuto más cercano: lo que llega de otro aparato se guarda diez
+  /// segundos antes, para retomar sin perder la última frase.
+  Future<int?> minutes(String playlist, String id) async {
+    final d = (await WatchHistoryService().getWatchHistory(playlist, id))
+        ?.watchDuration;
+    return d == null ? null : (d.inSeconds + 30) ~/ 60;
+  }
 
   Future<void> favorite(AppDatabase db, String playlist, String id) =>
       db.insertFavorite(Favorite(
@@ -716,10 +720,11 @@ void main() {
         for (final f in await db.getAllFavorites())
           'f ${f.streamId} ${f.name} ${f.imagePath} ${f.updatedAt}',
         for (final h in await WatchHistoryService().getAllWatchHistory())
-          'h ${h.streamId} ${h.title} ${h.watchDuration} ${h.lastWatched}',
+          'h ${h.streamId} ${h.title} ${((h.watchDuration?.inSeconds ?? 0) + 30) ~/ 60} ${h.lastWatched}',
         for (final l in await PlaylistService.getPlaylists())
           'l ${l.name} ${l.url}',
-        for (final k in UserPreferences.driveSyncedKeys) 'a $k ${p.get(k)}',
+        for (final k in p.getKeys().toList()..sort())
+          if (SettingsSync.crosses(k)) 'a $k ${p.get(k)}',
         'w ${await wished()}',
       ]..sort();
       return rows.join('\n');
@@ -834,6 +839,9 @@ void main() {
           if ((await PlaylistService.getPlaylists()).isEmpty) {
             await source('l-${d.id}');
           }
+          // Ya se conocen: lo que cambie un ajuste a partir de aquí es un
+          // cambio de verdad (lo que traían de antes no se mezcla).
+          await d.run();
         }
         for (var i = 0; i < 25; i++) {
           final d = all[random.nextInt(3)];
@@ -873,7 +881,7 @@ void main() {
           seen.add([
             for (final f in await favorites()) 'f${f.streamId}',
             for (final h in await WatchHistoryService().getAllWatchHistory())
-              'h${h.streamId}${h.watchDuration}',
+              'h${h.streamId}${((h.watchDuration?.inSeconds ?? 0) + 30) ~/ 60}',
             '${await wished()}',
             '${p.get('subtitle_track')}',
           ].sorted((a, b) => a.compareTo(b)).join());

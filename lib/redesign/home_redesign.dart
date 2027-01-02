@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/screens/groups_content/group_list_screen.dart';
+import 'package:rensi_iptv/widgets/groups/group_shelf.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
@@ -95,6 +97,9 @@ class _RedesignHomeState extends State<RedesignHome>
   final PopularController _popular = PopularController();
   final HomeShelves _shelves = HomeShelves();
 
+  /// «De tu grupo». Sin servicio inyectado (`GroupScope`) no pinta nada.
+  final GroupShelf _group = GroupShelf();
+
   /// Lo enviado por los teléfonos: se pide ya, y basta para tener Inicio aunque
   /// el catálogo de una lista recién añadida no haya llegado.
   final CastHistoryStore _sent = CastHistoryStore();
@@ -117,6 +122,8 @@ class _RedesignHomeState extends State<RedesignHome>
     _popular.addListener(_onPopular);
     _shelves.addListener(_onPopular);
     unawaited(_shelves.load());
+    _group.addListener(_onPopular);
+    unawaited(_group.load());
     _sent.addListener(_onPopular);
     unawaited(_sent.load());
     _discovery.addListener(_onDiscovery);
@@ -135,6 +142,7 @@ class _RedesignHomeState extends State<RedesignHome>
       unawaited(_loadLayout());
       if (_visible != null) unawaited(_discovery.refreshIfStale());
       unawaited(_shelves.refreshIfFiltered());
+      if (_visible != null) unawaited(_group.refresh());
     }
     _visible = visible;
   }
@@ -213,6 +221,14 @@ class _RedesignHomeState extends State<RedesignHome>
   void _openMine(MyListCard card) =>
       unawaited(MyList.open(card, widget.onOpen));
 
+  Future<void> _openGroupList() async {
+    final service = _group.service;
+    if (service == null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => GroupListScreen(service: service)));
+    if (mounted) unawaited(_group.refresh());
+  }
+
   @override
   void didUpdateWidget(RedesignHome old) {
     super.didUpdateWidget(old);
@@ -231,6 +247,9 @@ class _RedesignHomeState extends State<RedesignHome>
       ..removeListener(_onPopular)
       ..dispose();
     _shelves
+      ..removeListener(_onPopular)
+      ..dispose();
+    _group
       ..removeListener(_onPopular)
       ..dispose();
     CatalogSync.instance.pending.removeListener(_onPopular);
@@ -347,6 +366,7 @@ class _RedesignHomeState extends State<RedesignHome>
             _sent.items.isNotEmpty &&
             !_layout.hidden.contains(HomeBlock.fromPhone)) &&
         _shelves.myList.isEmpty &&
+        !(_group.visible && !_layout.hidden.contains(HomeBlock.group)) &&
         _discovery.upNext.isEmpty &&
         _discovery.because.isEmpty &&
         _popular.results.isEmpty) {
@@ -387,6 +407,8 @@ class _RedesignHomeState extends State<RedesignHome>
         categories: categories,
         popular: _popular,
         shelves: _shelves,
+        group: _group,
+        onOpenGroupList: _openGroupList,
         sent: _sent,
         discovery: _discovery,
         layout: _layout,
@@ -414,6 +436,8 @@ class _RedesignHomeState extends State<RedesignHome>
       categories: categories,
       popular: _popular,
       shelves: _shelves,
+      group: _group,
+      onOpenGroupList: _openGroupList,
       discovery: _discovery,
       layout: _layout,
       hello: _hello,

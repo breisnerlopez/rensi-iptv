@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/widgets/groups/group_shelf.dart';
 import 'package:rensi_iptv/design/design.dart' as ds show RensiColors;
 import 'package:rensi_iptv/design/design.dart' hide RensiColors;
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -36,6 +37,8 @@ class HomeTouch extends StatelessWidget {
     required this.categories,
     required this.popular,
     required this.shelves,
+    this.group,
+    this.onOpenGroupList,
     required this.discovery,
     this.layout = const HomeLayout(),
     this.hello,
@@ -57,6 +60,10 @@ class HomeTouch extends StatelessWidget {
   final List<CategoryViewModel> categories;
   final PopularController popular;
   final HomeShelves shelves;
+
+  /// «De tu grupo». Null o sin grupo: la fila no existe.
+  final GroupShelf? group;
+  final VoidCallback? onOpenGroupList;
   final DiscoveryService discovery;
   final HomeLayout layout;
 
@@ -147,6 +154,10 @@ class HomeTouch extends StatelessWidget {
           HomeBlock.myList => [
               if (shelves.myList.isNotEmpty)
                 ('mylist', (_) => _mine(context, m)),
+            ],
+          HomeBlock.group => [
+              if ((group?.visible ?? false) && onOpenGroupList != null)
+                ('group', (_) => _group(context, m, group!)),
             ],
           HomeBlock.recentMovies => [
               if (shelves.movies.isNotEmpty)
@@ -292,6 +303,36 @@ class HomeTouch extends StatelessWidget {
                   onTap: () => onOpenMine(c),
                 ),
               ),
+          ],
+        ),
+      );
+
+  /// «De tu grupo»: lo recomendado que está en MI proveedor y, al final, la
+  /// tarjeta que abre la lista («No está en tu proveedor (3)»).
+  Widget _group(BuildContext context, RensiMetrics m, GroupShelf shelf) =>
+      _section(
+        context,
+        title: context.loc.grp_fila_title,
+        onSeeAll: shelf.cards.isEmpty ? null : onOpenGroupList,
+        child: RensiRail(
+          sidePadding: m.marginH,
+          posterWidth: m.posterWidth,
+          children: [
+            for (final c in shelf.cards)
+              RensiPoster(
+                key: ValueKey('group:${c.key}'),
+                item: c.content,
+                width: m.posterWidth,
+                badge: c.by.isEmpty ? null : context.loc.grp_fila_by(c.by),
+                badgeTone: RensiBadgeTone.neutral,
+                onTap: () => shelf.open(context, c, onOpen),
+              ),
+            GroupShelfTile(
+              width: m.posterWidth,
+              height: m.posterHeight,
+              label: shelf.tileLabel(context),
+              onTap: onOpenGroupList!,
+            ),
           ],
         ),
       );

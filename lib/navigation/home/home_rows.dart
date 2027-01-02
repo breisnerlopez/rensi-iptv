@@ -22,10 +22,12 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/home/home_layout.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart'
     show CatalogEntry;
+import 'package:rensi_iptv/screens/drive/drive_ago.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:rensi_iptv/services/sync/history_origin.dart';
 import 'package:rensi_iptv/services/tmdb_service.dart';
 import 'package:rensi_iptv/services/trakt/watched_mark.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
@@ -343,9 +345,18 @@ double watchProgress(WatchHistory h) {
 String watchTitle(WatchHistory h, EpisodeLabel? episode) =>
     cleanProviderTitle(episode?.series ?? h.title);
 
-/// «T1 E3 · Quedan 34 min». Sin duración conocida no se dice cuánto queda.
+/// «T1 E3 · Quedan 34 min», o «T1 E3 · Desde Salón · hace 5 min». Sin duración
+/// conocida no se dice cuánto queda.
 String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
   final loc = context.loc;
+  // Lo que llegó de otro aparato dice de cuál y cuándo; cuánto queda ya lo
+  // enseña la barra.
+  if (HistoryOrigin.of(h) case final origin?) {
+    return [
+      if (e != null) loc.nav_season_episode(e.season, e.episode),
+      loc.drv_from_device(origin.device, driveAgo(loc, origin.at)),
+    ].join(' · ');
+  }
   final left = remainingCaption(loc, h.watchDuration, h.totalDuration);
   return [
     if (e != null) loc.nav_season_episode(e.season, e.episode),

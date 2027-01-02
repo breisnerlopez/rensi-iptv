@@ -22,8 +22,8 @@ La pregunta es **de quién es el dato**, no en qué archivo está:
 | Algo que el aparato aprendió, midió o es: identidad, último canal, foco, avisos ya vistos | `device`, con `reason` | `video_decoder_auto_memory`, `cast_device_id` |
 | Algo que se vuelve a obtener solo | `cache`, con `reason` | respuestas de TMDb |
 
-- Todo ajuste que el usuario puede cambiar viaja. La única excepción es una vista previa que pueda borrar datos
-  (`drive_sync_enabled`), y lo dice en su `reason`.
+- Todo ajuste que el usuario puede cambiar viaja. La única excepción es la sincronización entre aparatos
+  (`drive_sync_enabled`): se enciende en cada uno, y lo dice en su `reason`.
 - Los ajustes son de la aplicación, no del aparato: `backupPerModel` es la excepción y hay que justificarla
   (`docs/AJUSTES-ENTRE-APARATOS.md`). Con él, de una TV a un teléfono (o a otra TV) el valor viaja guardado e
   inactivo, y vuelve a aplicarse al restaurar en el modelo de origen. **Lo aprendido o medido no cruza nunca**,

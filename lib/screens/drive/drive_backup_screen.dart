@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
-import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
-import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/backup/backup_widgets.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
@@ -38,8 +36,6 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
   bool _auto = false;
   bool _encrypted = false;
   bool _working = false;
-  bool _sync = false;
-  bool _preview = false;
   bool _loaded = false;
   String _device = '';
 
@@ -49,30 +45,24 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
   void initState() {
     super.initState();
     _service.addListener(_load);
-    _service.sync.addListener(_load);
     unawaited(_load());
   }
 
   @override
   void dispose() {
     _service.removeListener(_load);
-    _service.sync.removeListener(_load);
     super.dispose();
   }
 
   Future<void> _load() async {
     final state = await _service.backup.state();
     final auto = await UserPreferences.getDriveBackupAuto();
-    final sync = await UserPreferences.getDriveSyncEnabled();
-    final preview = sync || await drivePreview.read();
     final pass = await _service.auth.store.readPassphrase();
     final device = await DriveDevice.current();
     if (!mounted) return;
     setState(() {
       _state = state;
       _auto = auto;
-      _sync = sync;
-      _preview = preview;
       _encrypted = pass != null;
       _device = device.name;
       _loaded = true;
@@ -165,18 +155,6 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
       ),
     ));
     await _load();
-  }
-
-  Future<void> _syncNow() async {
-    final run = _service.sync.run();
-    setState(() {});
-    await run;
-  }
-
-  String? _syncStatus(BuildContext context) {
-    final sync = _service.sync, at = sync.lastAt;
-    if (sync.error != null) return driveErrorText(context.loc, sync.error!);
-    return at == null ? null : driveDate(context, at);
   }
 
   String _status(BuildContext context) {
@@ -283,43 +261,6 @@ class _DriveBackupScreenState extends State<DriveBackupScreen> {
             onChanged: _toggleEncryption,
           ),
         ]),
-        const SizedBox(height: RensiSpace.s4),
-        RensiRowGroup(children: [
-          RensiListRow.toggle(
-            key: const ValueKey('f:drive-copia:vista-previa'),
-            title: l.drv_preview,
-            subtitle: l.aju_drive_preview_help,
-            icon: RensiIcons.warning,
-            on: _preview,
-            onChanged: _service.setPreview,
-          ),
-          if (_preview)
-            RensiListRow.toggle(
-              key: const ValueKey('f:drive-copia:sincronizar'),
-              title: l.drv_sync,
-              subtitle: _encrypted ? l.drv_sync_help : l.aju_drive_sync_locked,
-              icon: DriveIcons.sync,
-              on: _sync && _encrypted,
-              onChanged: _encrypted ? _service.setSyncEnabled : null,
-            ),
-          if (_sync && _encrypted)
-            RensiListRow(
-              key: const ValueKey('f:drive-copia:sincronizar-ahora'),
-              title: l.drv_sync_now,
-              subtitle: _syncStatus(context),
-              icon: RensiIcons.refresh,
-              trailing: _service.sync.isRunning
-                  ? const RensiLoadingDots()
-                  : null,
-              onPressed: _syncNow,
-            ),
-        ]),
-        // El mando no se detiene en un interruptor apagado: el motivo, entero.
-        if (_preview && !_encrypted)
-          Padding(
-            padding: const EdgeInsets.only(top: RensiSpace.s2),
-            child: Text(l.aju_drive_sync_locked, style: t.label),
-          ),
         const SizedBox(height: RensiSpace.s3),
         Text(l.drv_backup_where, style: t.label.copyWith(color: c.text2)),
       ]);

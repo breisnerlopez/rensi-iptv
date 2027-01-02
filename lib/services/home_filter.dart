@@ -81,6 +81,10 @@ class HomeFilter {
   /// El PIN esconde algo ahora mismo.
   bool get _closed => _hasPin && !ParentalService.instance.isUnlocked;
 
+  /// Lo mismo, para lo que llega de fuera y no está en el catálogo: sin
+  /// categoría por la que clasificarlo, con el PIN cerrado no se nombra.
+  bool get pinClosed => _closed;
+
   bool sameAs(HomeFilter other) =>
       _hasPin == other._hasPin &&
       _unlocked == other._unlocked &&

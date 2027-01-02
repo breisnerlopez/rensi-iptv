@@ -542,53 +542,6 @@ void main() {
       expect(auth.config.desktopClient.id, 'desk');
       await finish(tester);
     });
-
-    testWidgets('$name · sincronización: apagada, se enciende y se ejecuta',
-        (tester) async {
-      await grantBackup();
-      await show(tester, DriveBackupScreen(service: service), surface);
-      final preview =
-          find.byKey(const ValueKey('f:drive-copia:vista-previa'));
-      final toggle = find.byKey(const ValueKey('f:drive-copia:sincronizar'));
-      await tester.scrollUntilVisible(preview, 100,
-          scrollable: find.byType(Scrollable).first);
-      expect(toggle, findsNothing, reason: 'solo con la vista previa');
-      expect(find.textContaining('Funciones a prueba'), findsOneWidget);
-      await tester.tap(preview);
-      await settle(tester);
-      await tester.scrollUntilVisible(toggle, 100,
-          scrollable: find.byType(Scrollable).first);
-      expect(await UserPreferences.getDriveSyncEnabled(), isFalse);
-      expect(find.text('Sincronizar ahora'), findsNothing);
-      await tester.tap(toggle);
-      await settle(tester);
-      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
-          reason: 'sin contraseña no se puede');
-      expect(find.textContaining('protege antes las copias'), findsWidgets);
-      await service.setSyncEnabled(true);
-      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
-          reason: 'tampoco sin pasar por el interruptor');
-      await service.setPassphrase('abcd');
-      await settle(tester);
-      await tester.scrollUntilVisible(toggle, 100,
-          scrollable: find.byType(Scrollable).first);
-      await tester.tap(toggle);
-      await settle(tester);
-      expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
-      final now =
-          find.byKey(const ValueKey('f:drive-copia:sincronizar-ahora'));
-      await tester.scrollUntilVisible(now, 100,
-          scrollable: find.byType(Scrollable).first);
-      expect(now, findsOneWidget);
-      await tester.ensureVisible(preview);
-      await settle(tester);
-      await tester.tap(preview);
-      await settle(tester);
-      expect(await UserPreferences.getDriveSyncEnabled(), isFalse,
-          reason: 'quitar la vista previa la apaga');
-      expect(toggle, findsNothing);
-      await finish(tester);
-    });
   }
 
   testWidgets('TV · enlace compartido: QR y dirección, sin pedir cuenta',

@@ -6,6 +6,7 @@ import '../../models/watch_history.dart';
 import '../../repositories/user_preferences.dart';
 import '../../utils/adult_content.dart';
 import '../app_lock.dart';
+import '../groups/group_private.dart';
 import '../service_locator.dart';
 import '../trakt/trakt_library.dart';
 import '../trakt/trakt_store.dart';
@@ -25,9 +26,19 @@ abstract final class CastPrivacy {
     final known = {
       for (final e in await _library.resolve(rows)) e.row.streamId: e.id.private,
     };
+    // Lo de una sesión que pasó a incógnito a mitad no se cuenta al otro
+    // extremo: allí llegaría sin la marca y acabaría compartido con el grupo.
+    final private = await GroupPrivateSessions.read();
+    bool marked(WatchHistory h) {
+      final until =
+          private[GroupPrivateSessions.idOf(h.playlistId, h.streamId)];
+      return until != null && h.lastWatched.millisecondsSinceEpoch <= until;
+    }
+
     return [
       for (final h in rows)
-        if (!isAdultTitle(h.title) &&
+        if (!marked(h) &&
+            !isAdultTitle(h.title) &&
             // Lo que envió el propio teléfono de una lista que la TV no tiene:
             // no hay categoría que mirar, y él ya lo conoce.
             !(known[h.streamId] ?? !h.playlistId.startsWith('__cast__')))

@@ -1,0 +1,399 @@
+rules_version = '2';
+
+// Reglas de Firestore para los grupos de Rensi IPTV.
+// Se pegan enteras en Firestore > Rules (Reglas) y se publican.
+//
+// El servicio solo guarda bloques cifrados: estas reglas deciden QUIÉN puede
+// leer o escribir cada documento y CUÁNTO, nunca qué hay dentro.
+//
+// Límites: 8 personas y 16 aparatos por grupo, 4 aparatos por persona, un
+// grupo creado por identidad, 200 kB por documento, una escritura por minuto
+// en cada documento (cada 5 segundos en «Ver a la vez») —borrarlo para
+// volver a crearlo espera lo mismo—, invitaciones de 7 días como mucho (10
+// minutos las que sirven para añadir un aparato propio).
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function groupDoc(g) { return /databases/$(db)/documents/groups/$(g); }
+    function memberDoc(g, u) {
+      return /databases/$(db)/documents/groups/$(g)/members/$(u);
+    }
+    function personDoc(g, p) {
+      return /databases/$(db)/documents/groups/$(g)/persons/$(p);
+    }
+    function inviteDoc(i) { return /databases/$(db)/documents/invites/$(i); }
+    function ownerDoc(u) { return /databases/$(db)/documents/owners/$(u); }
+    function isMember(g) { return signedIn() && exists(memberDoc(g, me())); }
+    function isOwner(g) {
+      return signedIn() && get(groupDoc(g)).data.owner == me();
+    }
+    // Mi persona en el grupo: la etiqueta de mi cabecera.
+    function myPerson(g) { return get(memberDoc(g, me())).data.p; }
+    // Entro en esta misma escritura: no estaba y quedo dentro.
+    function entering(g) {
+      return !exists(memberDoc(g, me())) && existsAfter(memberDoc(g, me()));
+    }
+    // Los contadores del grupo se mueven justo así en esta misma escritura, y
+    // su número de cambios avanza: nadie entra ni sale sin que conste.
+    function countMoves(g, devices, persons) {
+      return getAfter(groupDoc(g)).data.n == get(groupDoc(g)).data.n + devices
+        && getAfter(groupDoc(g)).data.pn == get(groupDoc(g)).data.pn + persons
+        && getAfter(groupDoc(g)).data.gen == get(groupDoc(g)).data.gen + 1;
+    }
+    function validHead(d) {
+      return d.keys().hasOnly(['blob', 'at', 'inv', 'v', 'p'])
+        && d.blob is bytes && d.blob.size() <= 4096
+        && d.at == request.time
+        && d.inv is string && d.inv.size() <= 64
+        && d.p is string && d.p.size() >= 16 && d.p.size() <= 64
+        && d.v is int;
+    }
+    function validPart(d) {
+      return d.keys().hasOnly(['blob', 'at', 'v'])
+        && d.blob is bytes && d.blob.size() <= 200000
+        && d.at == request.time
+        && d.v is int;
+    }
+    function validWatch(d) {
+      return d.keys().hasOnly(['blob', 'at', 'v'])
+        && d.blob is bytes && d.blob.size() <= 2048
+        && d.at == request.time
+        && d.v is int;
+    }
+    function validPerson(d) {
+      return d.keys().hasOnly(['n', 'h', 'i', 'proof'])
+        && d.n is int && d.h is string && d.h.size() == 64 && d.i is int;
+    }
+    // No más de una escritura por minuto en el mismo documento.
+    function notTooSoon() {
+      return request.time >= resource.data.at + duration.value(1, 'm');
+    }
+    // Las partes de cada aparato: avances (.p), lista (.l) y claves (.k).
+    function isMyPart(d) {
+      return d == me() + '.p' || d == me() + '.l' || d == me() + '.k';
+    }
+    function isPart(d) { return d.matches('.*[.][plk]'); }
+    // El aparato que sale en esta misma escritura: el grupo lo apunta, su
+    // cabecera existía y deja de existir.
+    function leavingNow(g) {
+      return getAfter(groupDoc(g)).data.gen == get(groupDoc(g)).data.gen + 1
+        && exists(memberDoc(g, getAfter(groupDoc(g)).data.out))
+        && !existsAfter(memberDoc(g, getAfter(groupDoc(g)).data.out));
+    }
+    // Al salir un aparato, su persona pierde uno; si era el último, la persona
+    // desaparece y el grupo cuenta una menos.
+    function personShrinks(g, p) {
+      return (get(personDoc(g, p)).data.n > 1
+          && getAfter(personDoc(g, p)).data.n == get(personDoc(g, p)).data.n - 1
+          && countMoves(g, -1, 0))
+        || (get(personDoc(g, p)).data.n <= 1
+          && !existsAfter(personDoc(g, p))
+          && countMoves(g, -1, -1));
+    }
+
+    // Qué grupo creó cada identidad: uno a la vez.
+    match /owners/{u} {
+      allow get: if signedIn() && u == me();
+      // Al crear el grupo, al recibirlo de quien lo creó o al recoger uno que
+      // se quedó sin dueño: siempre quien queda como dueño.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['g'])
+        && request.resource.data.g is string
+        && getAfter(groupDoc(request.resource.data.g)).data.owner == u
+        && (u == me() || get(groupDoc(request.resource.data.g)).data.owner == me());
+      // Se libera al borrar el grupo o al dejar de ser su dueño; y quien
+      // recoge un grupo sin dueño retira el apunte del anterior.
+      allow delete: if signedIn() && (
+        (u == me()
+          && (!existsAfter(groupDoc(resource.data.g))
+            || getAfter(groupDoc(resource.data.g)).data.owner != me()))
+        || (u != me()
+          && getAfter(groupDoc(resource.data.g)).data.owner == me())
+      );
+    }
+
+    // Invitaciones. Su identificador sale del código y no se puede adivinar:
+    // se leen de una en una y nunca se listan.
+    match /invites/{i} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['g', 'k', 'exp', 'by', 'p'])
+        && request.resource.data.by == me()
+        && request.resource.data.g is string
+        && request.resource.data.k is bytes
+        && request.resource.data.k.size() <= 160
+        && request.resource.data.exp is timestamp
+        && request.resource.data.exp > request.time
+        && (
+          // Para gente nueva: solo quien creó el grupo.
+          (!('p' in request.resource.data)
+            && isOwner(request.resource.data.g)
+            && request.resource.data.exp <= request.time + duration.value(7, 'd'))
+          // Para otro aparato mío: cualquier miembro, atada a su persona y
+          // de vida corta.
+          || (request.resource.data.p == myPerson(request.resource.data.g)
+            && request.resource.data.exp <= request.time + duration.value(10, 'm'))
+        );
+      allow delete: if signedIn() && (
+        resource.data.by == me()
+        // La general de quien llevaba antes el grupo: la anula quien lo
+        // lleva ahora.
+        || (!('p' in resource.data) && isOwner(resource.data.g))
+        // La de aparato se gasta al usarla: la borra quien entra con ella.
+        || ('p' in resource.data && entering(resource.data.g)
+          && getAfter(memberDoc(resource.data.g, me())).data.inv == i)
+      );
+    }
+
+    match /groups/{g} {
+      // El identificador es aleatorio de 128 bits y el nombre va cifrado:
+      // quien lo lee ya conoce el grupo. Nunca se listan.
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['owner', 'meta', 'n', 'pn', 'gen', 'created'])
+        && request.resource.data.owner == me()
+        && request.resource.data.n == 1
+        && request.resource.data.pn == 1
+        && request.resource.data.gen == 1
+        && request.resource.data.meta is bytes
+        && request.resource.data.meta.size() <= 2048
+        && request.resource.data.created == request.time
+        && getAfter(ownerDoc(me())).data.g == g
+        // Entro con él: si aún tuviera aquí una cabecera, no es un grupo nuevo.
+        && entering(g);
+      allow update: if signedIn()
+        && request.resource.data.gen == resource.data.gen + 1
+        && (
+          // Entra o sale un aparato: solo cambian los contadores.
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'pn', 'gen', 'out'])
+            && request.resource.data.n is int && request.resource.data.pn is int
+            && request.resource.data.n <= 16 && request.resource.data.pn <= 8
+            && request.resource.data.pn >= 1 && request.resource.data.n >= request.resource.data.pn
+            && (
+              // Entro: nada más que los contadores.
+              (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n', 'pn', 'gen'])
+                && request.resource.data.n == resource.data.n + 1
+                && request.resource.data.pn >= resource.data.pn
+                && request.resource.data.pn <= resource.data.pn + 1
+                && entering(g))
+              // Sale un aparato, y se dice cuál: quién puede quitarlo lo
+              // comprueba el borrado de su cabecera.
+              || (request.resource.data.n == resource.data.n - 1
+                && request.resource.data.pn <= resource.data.pn
+                && request.resource.data.pn >= resource.data.pn - 1
+                && request.resource.data.out is string
+                && request.resource.data.out.size() <= 128
+                && exists(memberDoc(g, request.resource.data.out))
+                && !existsAfter(memberDoc(g, request.resource.data.out)))
+            ))
+          // Cambia de manos: solo cambia el dueño, que tiene que ser miembro y
+          // quedar apuntado como dueño de este grupo y de ningún otro. Se
+          // apunta cuándo (`since`): quien lo recibe tiene 45 días para dar
+          // señal antes de que nadie pueda recogerlo.
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'gen', 'since'])
+            && request.resource.data.since == request.time
+            && exists(memberDoc(g, request.resource.data.owner))
+            && getAfter(ownerDoc(request.resource.data.owner)).data.g == g
+            && (
+              // Lo traspasa quien lo tiene.
+              (resource.data.owner == me() && request.resource.data.owner != me()
+                && !existsAfter(ownerDoc(me())))
+              // O lo recoge un miembro porque se quedó sin dueño: su cabecera
+              // ya no está, o lleva 45 días sin dar señal y hace al menos
+              // otros tantos que el grupo es suyo.
+              || (request.resource.data.owner == me()
+                && (!exists(memberDoc(g, resource.data.owner))
+                  || (get(memberDoc(g, resource.data.owner)).data.at
+                        < request.time - duration.value(45, 'd')
+                    && (!('since' in resource.data)
+                      || resource.data.since
+                          < request.time - duration.value(45, 'd')))))
+            ))
+          // Quien lo lleva vuelve a cifrar el nombre (tras cambiar la clave),
+          // no más de una vez por minuto.
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meta', 'gen', 'mt'])
+            && resource.data.owner == me()
+            && request.resource.data.meta is bytes
+            && request.resource.data.meta.size() <= 2048
+            && request.resource.data.mt == request.time
+            && (!('mt' in resource.data)
+              || request.time >= resource.data.mt + duration.value(1, 'm')))
+        );
+      // Solo cuando ya no queda nadie más, y llevándose su cabecera: un grupo
+      // borrado no deja dentro aparatos que luego no se contarían, ni a quien
+      // lo borra como miembro de uno nuevo con ese identificador.
+      allow delete: if signedIn() && resource.data.owner == me()
+        && resource.data.n == 1
+        // Ese único aparato soy yo (no otro, con quien lo lleva ya fuera)…
+        && exists(memberDoc(g, me()))
+        && !existsAfter(memberDoc(g, me()));
+
+      // Cada persona del grupo y cuántos aparatos tiene. `h` es el candado de
+      // su sitio: quien restaura una copia lo abre una vez (`proof`) y deja
+      // otro puesto.
+      match /persons/{p} {
+        // La etiqueta la conocen los miembros (va en cada cabecera). Lo que
+        // hay aquí no es secreto: cuántos aparatos tiene y un candado que
+        // solo abre quien tiene su semilla.
+        allow get: if signedIn();
+        // Persona nueva: con quien crea el grupo o con quien entra.
+        allow create: if signedIn()
+          && validPerson(request.resource.data)
+          && request.resource.data.n == 1
+          && !('proof' in request.resource.data)
+          && entering(g)
+          && getAfter(memberDoc(g, me())).data.p == p;
+        allow update: if signedIn()
+          && validPerson(request.resource.data)
+          && (
+            // Otro aparato suyo entra con una invitación de aparato.
+            (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
+              && request.resource.data.n == resource.data.n + 1
+              && request.resource.data.n <= 4
+              && entering(g)
+              && getAfter(memberDoc(g, me())).data.p == p
+              && get(inviteDoc(getAfter(memberDoc(g, me())).data.inv)).data.p == p)
+            // Recupera su sitio: abre el candado y pone el siguiente.
+            || (request.resource.data.n == resource.data.n + 1
+              && request.resource.data.n <= 4
+              && request.resource.data.i == resource.data.i + 1
+              && request.resource.data.proof is string
+              && hashing.sha256(request.resource.data.proof).toHexString().lower() == resource.data.h
+              && entering(g)
+              && getAfter(memberDoc(g, me())).data.p == p)
+            // Sale uno de sus aparatos.
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['n'])
+              && request.resource.data.n == resource.data.n - 1
+              && request.resource.data.n >= 1
+              && leavingNow(g)
+              && get(memberDoc(g, getAfter(groupDoc(g)).data.out)).data.p == p)
+          );
+        // Se va su último aparato, o el grupo ya no existe (o se borra en
+        // esta misma escritura).
+        allow delete: if signedIn() && (
+          (resource.data.n <= 1 && leavingNow(g)
+            && get(memberDoc(g, getAfter(groupDoc(g)).data.out)).data.p == p)
+          || !exists(groupDoc(g))
+          || !existsAfter(groupDoc(g))
+        );
+      }
+
+      // Los documentos de cada aparato: {uid} es su cabecera (existe mientras
+      // es miembro), {uid}.p sus avances, {uid}.l su lista y {uid}.k las
+      // claves que reparte. Solo los escribe su dueño; los leen los miembros.
+      match /members/{d} {
+        allow read: if isMember(g);
+
+        // Cabecera.
+        allow create: if signedIn() && d == me()
+          && validHead(request.resource.data)
+          && (
+            // Quien crea el grupo entra con él, como su primera persona.
+            (!exists(groupDoc(g)) && getAfter(groupDoc(g)).data.owner == me()
+              && getAfter(personDoc(g, request.resource.data.p)).data.n == 1)
+            // Los demás, con una invitación viva de ESTE grupo, de alguien
+            // que sigue dentro, y sin veto.
+            || (get(inviteDoc(request.resource.data.inv)).data.g == g
+              && get(inviteDoc(request.resource.data.inv)).data.exp > request.time
+              && exists(memberDoc(g, get(inviteDoc(request.resource.data.inv)).data.by))
+              && !exists(/databases/$(db)/documents/groups/$(g)/banned/$(me()))
+              && (
+                // Invitación de aparato: entro como esa persona y la gasto.
+                ('p' in get(inviteDoc(request.resource.data.inv)).data
+                  && get(inviteDoc(request.resource.data.inv)).data.p == request.resource.data.p
+                  && !existsAfter(inviteDoc(request.resource.data.inv))
+                  && getAfter(personDoc(g, request.resource.data.p)).data.n
+                      == get(personDoc(g, request.resource.data.p)).data.n + 1
+                  && countMoves(g, 1, 0))
+                // Invitación general (vale la de quien lleva el grupo AHORA;
+                // la de quien lo llevó antes, no): persona nueva…
+                || (!('p' in get(inviteDoc(request.resource.data.inv)).data)
+                  && get(inviteDoc(request.resource.data.inv)).data.by == get(groupDoc(g)).data.owner
+                  && !exists(personDoc(g, request.resource.data.p))
+                  && getAfter(personDoc(g, request.resource.data.p)).data.n == 1
+                  && countMoves(g, 1, 1))
+                // …o una que vuelve a su sitio (lo prueba en su documento).
+                || (!('p' in get(inviteDoc(request.resource.data.inv)).data)
+                  && get(inviteDoc(request.resource.data.inv)).data.by == get(groupDoc(g)).data.owner
+                  && exists(personDoc(g, request.resource.data.p))
+                  && getAfter(personDoc(g, request.resource.data.p)).data.i
+                      == get(personDoc(g, request.resource.data.p)).data.i + 1
+                  && countMoves(g, 1, 0))
+              ))
+          );
+        allow update: if signedIn() && d == me()
+          && validHead(request.resource.data)
+          && request.resource.data.inv == resource.data.inv
+          && request.resource.data.p == resource.data.p
+          && notTooSoon();
+
+        // Avances, lista y claves: solo mientras soy miembro.
+        allow create: if signedIn() && isMyPart(d) && isMember(g)
+          && validPart(request.resource.data);
+        allow update: if signedIn() && isMyPart(d) && isMember(g)
+          && validPart(request.resource.data)
+          && notTooSoon();
+
+        allow delete: if signedIn() && (
+          // Mis partes: al salir (mi cabecera se va en esta misma escritura)
+          // o respetando el ritmo, para que borrar y volver a crear no sea
+          // una forma de escribir sin espera.
+          (isMyPart(d)
+            && (!existsAfter(memberDoc(g, me())) || notTooSoon()))
+          // El grupo ya se borró: cada cual retira lo que quede.
+          || (!exists(groupDoc(g)) && (d == me() || exists(memberDoc(g, me()))))
+          // Borro el grupo (solo quedo yo) y, con él, mi cabecera.
+          || (d == me() && !existsAfter(groupDoc(g)))
+          // Las partes de otro: quien creó el grupo, o quien retira un
+          // aparato que ya no está.
+          || (isPart(d) && !isMyPart(d)
+            && (get(groupDoc(g)).data.owner == me()
+              || (isMember(g) && !existsAfter(memberDoc(g, d.split('[.]')[0])))))
+          // Una cabecera: salgo yo, quito otro aparato mío, o lo quita quien
+          // creó el grupo; consta en los contadores, y es la única que sale
+          // en esta escritura.
+          || (!isPart(d)
+            && getAfter(groupDoc(g)).data.out == d
+            && (d == me()
+              || get(groupDoc(g)).data.owner == me()
+              || myPerson(g) == resource.data.p)
+            && personShrinks(g, resource.data.p))
+        );
+      }
+
+      // «Ver a la vez»: por dónde va cada aparato mientras ve algo. Aparte de
+      // lo demás para que solo lo lea quien lo pide.
+      match /watch/{u} {
+        allow read: if isMember(g);
+        allow create: if signedIn() && u == me() && isMember(g)
+          && validWatch(request.resource.data);
+        allow update: if signedIn() && u == me() && isMember(g)
+          && validWatch(request.resource.data)
+          && request.time >= resource.data.at + duration.value(5, 's');
+        // El mío; el de un aparato que sale o ya no está; o lo que quede de
+        // un grupo borrado.
+        allow delete: if signedIn() && (
+          (u == me()
+            && (resource == null
+              || !existsAfter(memberDoc(g, me()))
+              || request.time >= resource.data.at + duration.value(5, 's')))
+          || !exists(groupDoc(g))
+          || (isMember(g) && !existsAfter(memberDoc(g, u)))
+        );
+      }
+
+      // Quitados: no vuelven a entrar con esa identidad.
+      match /banned/{u} {
+        // Cada cual puede saber si está vetado: así se le dice por qué no
+        // entra.
+        allow get: if signedIn() && u == me();
+        allow read, delete: if isOwner(g);
+        allow create: if isOwner(g)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+      }
+    }
+  }
+}

@@ -39,7 +39,8 @@ class MainActivity : AudioServiceActivity() {
     private var pendingTvLink: String? = null
     // Set when the system is re-creating the activity: its intent is then the
     // one that originally launched it, not a new selection of a card.
-    private var restoredFromState = false
+    internal var restoredFromState = false
+        private set
     // "Add this row to the home screen?" is a system dialog started for result;
     // same single-pending-Result discipline as the voice overlay below.
     private val tvBrowsableRequestCode = 0x5442 // 'TB'
@@ -130,6 +131,8 @@ class MainActivity : AudioServiceActivity() {
         )
         // Diagnostics and self-update channel (no-op if the cached engine has it).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.update.RensiSystemPlugin())
+        // rensi://grupo?c=… de la página de invitación (no-op si ya está).
+        flutterEngine.plugins.add(GroupInviteLinkPlugin())
         // Cast receiver: reachable from the background (no-op if already added).
         flutterEngine.plugins.add(info.breisner.rensi.iptv.cast.CastReceiverPlugin())
         // Grabar con otra app delante: servicio que mantiene vivo el proceso.

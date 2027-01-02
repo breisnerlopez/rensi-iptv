@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/widgets/groups/group_shelf.dart';
 import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -91,6 +92,8 @@ class HomeTv extends StatefulWidget {
     required this.categories,
     required this.popular,
     required this.shelves,
+    this.group,
+    this.onOpenGroupList,
     required this.sent,
     required this.discovery,
     this.layout = const HomeLayout(),
@@ -112,6 +115,10 @@ class HomeTv extends StatefulWidget {
   final List<CategoryViewModel> categories;
   final PopularController popular;
   final HomeShelves shelves;
+
+  /// «De tu grupo». Null o sin grupo: la fila no existe.
+  final GroupShelf? group;
+  final VoidCallback? onOpenGroupList;
   final CastHistoryStore sent;
   final DiscoveryService discovery;
   final HomeLayout layout;
@@ -401,6 +408,7 @@ class _HomeTvState extends State<HomeTv> {
             HomeBlock.newEpisodes => _newEpisodesRow(),
             HomeBlock.because => _becauseRows(),
             HomeBlock.myList => _myListRow(),
+            HomeBlock.group => _groupRow(),
             HomeBlock.recentMovies => _itemsRow('recent_movies',
                 block.title(context), widget.shelves.movies,
                 onMore: _seeAll(rows.allMovies)),
@@ -604,6 +612,44 @@ class _HomeTvState extends State<HomeTv> {
           onMenu: (tile) => TitleMenu.show(tile, mine[i].content,
               origin: mine[i].origin, favoriteIds: mine[i].favIds),
         ),
+      ),
+    ];
+  }
+
+  /// «De tu grupo»: lo recomendado que está en MI proveedor y, al final, la
+  /// tarjeta que abre la lista («No está en tu proveedor (3)»).
+  List<_HomeRow> _groupRow() {
+    final shelf = widget.group;
+    final openList = widget.onOpenGroupList;
+    if (shelf == null || !shelf.visible || openList == null) return const [];
+    final cards = _unique(shelf.cards, (c) => c.key);
+    return [
+      _HomeRow(
+        id: 'group',
+        title: context.loc.grp_fila_title,
+        cards: _posterRow,
+        keys: [for (final c in cards) c.key, 'grupo:lista'],
+        spotlight: (i) => i >= cards.length
+            ? null
+            : _itemSpotlight(cards[i].content, cards[i].target.playlistId),
+        build: (context, node, i) => i >= cards.length
+            ? GroupShelfTile(
+                node: node,
+                width: RensiMetrics.tv.posterWidth,
+                height: RensiMetrics.tv.posterHeight,
+                reveal: const RensiReveal.none(),
+                label: shelf.tileLabel(context),
+                onTap: openList,
+              )
+            : _PosterCard(
+                node: node,
+                item: cards[i].content,
+                badge: cards[i].by.isEmpty
+                    ? null
+                    : context.loc.grp_fila_by(cards[i].by),
+                onTap: () => shelf.open(context, cards[i], widget.onOpen),
+                onMenu: (_) => openList(),
+              ),
       ),
     ];
   }

@@ -527,6 +527,9 @@ const _files = {
       'índice de vídeos de Drive: se vuelve a crear',
   'lib/services/drive/drive_sync.dart':
       'qué se sincronizó desde este aparato; se olvida al restaurar',
+  'lib/services/groups/group_store.dart':
+      'lo último que se supo del grupo en este aparato: se vuelve a leer del '
+      'servicio',
   'lib/services/discovery/discovery_storage.dart':
       'respuestas de TMDb y qué episodios se conocían aquí: se rehace solo',
   'lib/services/trakt/trakt_store.dart':
