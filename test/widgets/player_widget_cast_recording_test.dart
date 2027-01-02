@@ -174,6 +174,10 @@ void main() {
   Future<void> toGate(WidgetTester t) async {
     await open(t);
     for (var i = 0; i < 10; i++) {
+      // El reproductor espera a que el motor (de verdad) quede libre antes de
+      // abrir: necesita tiempo real, no solo el del reloj de la prueba.
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
       await t.pump(const Duration(milliseconds: 150));
       if (t.any(find.text('¿Enviar esto a tu TV?'))) break;
     }
