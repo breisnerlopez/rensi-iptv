@@ -74,6 +74,5 @@
   "nav_voice_system_denied": "माइक्रोफ़ोन की अनुमति नहीं है: Google की स्क्रीन इस्तेमाल होगी।",
   "nav_voice_system_fix": "Rensi के अंदर बोलकर लिखने के लिए Android सेटिंग में माइक्रोफ़ोन चालू करें।",
   "nav_voice_system_failed": "वॉइस सेवा जवाब नहीं दे रही: Google की स्क्रीन इस्तेमाल होगी।",
-  "nav_home_hello": "{kind, select, t1{{greeting}। {time} से पहले आप {title} पूरा देख सकते हैं} t2{{greeting}। {time} से पहले आप {title} का एपिसोड पूरा देख सकते हैं} p1{{greeting}। {time} से पहले आप अपनी फ़िल्म पूरी देख सकते हैं} other{{greeting}। {time} से पहले आप अपना एपिसोड पूरा देख सकते हैं}}",
-  "nav_home_hello_one": "{kind, select, t1{{greeting}। {time} से पहले आप {title} पूरा देख सकते हैं} t2{{greeting}। {time} से पहले आप {title} का एपिसोड पूरा देख सकते हैं} p1{{greeting}। {time} से पहले आप अपनी फ़िल्म पूरी देख सकते हैं} other{{greeting}। {time} से पहले आप अपना एपिसोड पूरा देख सकते हैं}}"
+  "nav_home_hello": "{kind, select, t1{{greeting}। आपके पास {title} पूरा देखने का समय है} t2{{greeting}। आपके पास {title} का एपिसोड पूरा देखने का समय है} p1{{greeting}। आपके पास अपनी फ़िल्म पूरी देखने का समय है} other{{greeting}। आपके पास अपना एपिसोड पूरा देखने का समय है}}"
 }

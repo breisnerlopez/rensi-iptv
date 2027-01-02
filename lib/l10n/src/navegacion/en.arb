@@ -149,14 +149,11 @@
   "nav_voice_system_denied": "No microphone permission: using Google’s screen.",
   "nav_voice_system_fix": "To dictate inside Rensi, turn on the microphone in Android settings.",
   "nav_voice_system_failed": "The speech service is not responding: using Google’s screen.",
-  "nav_home_hello": "{kind, select, t1{{greeting}. Before {time} you have time to finish {title}} t2{{greeting}. Before {time} you have time to finish your episode of {title}} p1{{greeting}. Before {time} you have time to finish your movie} other{{greeting}. Before {time} you have time to finish your episode}}",
-  "nav_home_hello_one": "{kind, select, t1{{greeting}. Before {time} you have time to finish {title}} t2{{greeting}. Before {time} you have time to finish your episode of {title}} p1{{greeting}. Before {time} you have time to finish your movie} other{{greeting}. Before {time} you have time to finish your episode}}",
+  "nav_home_hello": "{kind, select, t1{{greeting}. You have time to finish {title}} t2{{greeting}. You have time to finish your episode of {title}} p1{{greeting}. You have time to finish your movie} other{{greeting}. You have time to finish your episode}}",
   "@nav_home_hello": {
+    "description": "Home greeting, one line next to Continue watching. Shown only at night if the first unfinished title ends before 1:00, or any time with 45 min or less left. {greeting} is greeting_morning/afternoon/evening. {kind}: t1 = movie that may be named ({title}); t2 = episode of the series {title}; p1 = movie, not named; other = episode, not named.",
     "placeholders": {
       "greeting": {
-        "type": "String"
-      },
-      "time": {
         "type": "String"
       },
       "kind": {
@@ -165,24 +162,6 @@
       "title": {
         "type": "String"
       }
-    },
-    "description": "Home greeting line next to Continue watching. {greeting} is greeting_morning/afternoon/evening; {time} is a round clock time the first unfinished title would end before. One line. {kind}: t1 = movie that may be named ({title}); t2 = episode of the series {title}; p1 = movie, not named; other = episode, not named."
-  },
-  "@nav_home_hello_one": {
-    "placeholders": {
-      "greeting": {
-        "type": "String"
-      },
-      "time": {
-        "type": "String"
-      },
-      "kind": {
-        "type": "String"
-      },
-      "title": {
-        "type": "String"
-      }
-    },
-    "description": "Same as nav_home_hello when {time} is one o'clock (languages whose article changes, e.g. Spanish 'la 1:00')."
+    }
   }
 }

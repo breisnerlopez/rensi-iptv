@@ -74,6 +74,5 @@
   "nav_voice_system_denied": "Pas d’accès au micro : l’écran de Google est utilisé.",
   "nav_voice_system_fix": "Pour dicter dans Rensi, autorise le micro dans les réglages Android.",
   "nav_voice_system_failed": "Le service vocal ne répond pas : l’écran de Google est utilisé.",
-  "nav_home_hello": "{kind, select, t1{{greeting}. Avant {time}, vous avez le temps de finir {title}} t2{{greeting}. Avant {time}, vous avez le temps de finir l’épisode de {title}} p1{{greeting}. Avant {time}, vous avez le temps de finir votre film} other{{greeting}. Avant {time}, vous avez le temps de finir votre épisode}}",
-  "nav_home_hello_one": "{kind, select, t1{{greeting}. Avant {time}, vous avez le temps de finir {title}} t2{{greeting}. Avant {time}, vous avez le temps de finir l’épisode de {title}} p1{{greeting}. Avant {time}, vous avez le temps de finir votre film} other{{greeting}. Avant {time}, vous avez le temps de finir votre épisode}}"
+  "nav_home_hello": "{kind, select, t1{{greeting}. Vous avez le temps de finir {title}} t2{{greeting}. Vous avez le temps de finir l’épisode de {title}} p1{{greeting}. Vous avez le temps de finir votre film} other{{greeting}. Vous avez le temps de finir votre épisode}}"
 }

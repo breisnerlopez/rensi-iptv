@@ -366,59 +366,94 @@ Duration? watchRemaining(WatchHistory h) {
 /// encendido y cuando también se dice cuánto queda. Se calcula al enfocar la
 /// tarjeta o al rehacer la fila, nunca por fotograma.
 String? watchEnds(Alma alma, WatchHistory h) {
-  if (!AlmaSwitches.now.detalles) return null;
+  if (!AlmaDetalle.shows(AlmaPieza.detalles)) return null;
   final left = watchRemaining(h);
   return left == null ? null : alma.endsAt(left);
 }
 
-/// Lo que se averiguó del primer «Seguir viendo» para poder saludar: su
-/// categoría (una consulta de una fila, hecha por la pantalla después de
-/// pintar) y la regla de privacidad con el filtro que Inicio ya tenía.
+/// Lo que se averiguó del primer «Seguir viendo» para poder saludar: de qué
+/// fila se habla, su categoría (una consulta de una fila, hecha por la
+/// pantalla después de pintar y solo en la TV) y la regla de privacidad con el
+/// filtro que Inicio ya tenía.
 @immutable
 class HomeHello {
-  const HomeHello(this.streamId, this.categoryId, this.privacy);
+  const HomeHello(this.playlistId, this.type, this.streamId, this.categoryId,
+      this.privacy);
+
+  HomeHello.of(WatchHistory h, this.categoryId, this.privacy)
+      : playlistId = h.playlistId,
+        type = h.contentType,
+        streamId = h.streamId;
+
+  final String playlistId;
+  final ContentType type;
   final String streamId;
 
-  /// Null: la fila ya no está en el catálogo, y entonces no se nombra.
+  /// Null: la fila ya no está en el catálogo (o no se preguntó), y entonces
+  /// no se nombra.
   final String? categoryId;
   final AlmaPrivacy privacy;
+
+  /// El veredicto es de ESTA fila: la película 123 de otra lista, o el
+  /// episodio 123, son otra cosa.
+  bool isFor(WatchHistory h) =>
+      h.playlistId == playlistId &&
+      h.contentType == type &&
+      h.streamId == streamId;
 }
 
-/// El saludo útil de Inicio, una sola línea: «Buenas noches. Antes de las
-/// 0:00 te da tiempo a acabar Dune». Función pura del reloj de [alma]: una
-/// frase por franja horaria, sin azar.
+/// Por donde llega [HomeHello] a la cabecera de «Seguir viendo» y al
+/// destacado sin repintar Inicio entero. [tick] avisa de que ha corrido el
+/// reloj (se volvió de segundo plano, cambió el minuto al mover el foco): las
+/// frases con hora se rehacen.
+class HomeHelloNotifier extends ValueNotifier<HomeHello?> {
+  HomeHelloNotifier() : super(null);
+  void tick() => notifyListeners();
+}
+
+/// El saludo útil de Inicio: «Buenas noches. Te da tiempo a acabar Dune».
+/// Función pura del reloj de [alma], sin azar, con el saludo de su franja.
 ///
-/// Calla (null) si los detalles están apagados, si aún no se sabe de quién se
-/// puede hablar ([hello] es de otra fila), con la app bloqueada o una sesión en
-/// incógnito, y si no hay un dato seguro que dar: sin duración, o con más de
-/// cuatro horas por delante. El saludo solo, sin dato, sería relleno.
+/// Regla sobria: solo habla cuando decirlo sirve de algo.
+///  - De noche (de 20:00 a 0:30), si lo que queda acaba antes de la 1:00.
+///  - A cualquier hora, si quedan 45 minutos o menos.
+/// El resto del día calla. También calla con los detalles apagados, mientras
+/// no se sabe de quién se puede hablar ([hello] es de otra fila), con la app
+/// bloqueada o una sesión en incógnito, y sin duración fiable. El saludo solo,
+/// sin dato, sería relleno.
 ///
-/// El título sale solo si pasa por [AlmaPrivacy]; si no, «tu película» o «tu
-/// episodio», que es lo que ya se ve en la tarjeta de debajo.
+/// No da hora: la exacta ya está en la franja del enfocado («Termina a las
+/// 22:34»), y dos horas para lo mismo confunden.
+///
+/// El título sale solo con [named] y si pasa por [AlmaPrivacy]; si no, «tu
+/// película» o «tu episodio». En el teléfono va sin título: está justo debajo.
 String? homeHello(Alma alma, WatchHistory first, EpisodeLabel? episode,
-    HomeHello? hello) {
-  if (!AlmaSwitches.now.detalles ||
+    HomeHello? hello,
+    {bool named = true}) {
+  if (!AlmaDetalle.shows(AlmaPieza.detalles) ||
       hello == null ||
-      hello.streamId != first.streamId ||
+      !hello.isFor(first) ||
       hello.privacy.silent) {
     return null;
   }
   final left = watchRemaining(first);
-  if (left == null || left > const Duration(hours: 4)) return null;
+  if (left == null) return null;
   final end = alma.end(left);
   if (end == null) return null;
-  // La siguiente hora en punto o y media, con un minuto de margen al menos:
-  // «antes de las 0:00» tiene que ser verdad.
-  final at = end.at;
-  final minute = DateTime(at.year, at.month, at.day, at.hour, at.minute + 1);
-  final by = minute.add(Duration(minutes: (30 - minute.minute % 30) % 30));
-  final time = alma.hora(by);
+  final now = alma.now();
+  if (left > const Duration(minutes: 45)) {
+    final night = now.hour >= 20 || now.hour == 0 && now.minute <= 30;
+    // La 1:00 de esta noche: de mañana si aún no son las doce.
+    final one = DateTime(now.year, now.month, now.day + (now.hour >= 20 ? 1 : 0), 1);
+    if (!night || !end.at.isBefore(one)) return null;
+  }
 
   final series = first.contentType == ContentType.series;
   // De una serie solo se nombra la serie: el título suelto de un episodio no
   // dice nada, y «acabar la serie» sería mentira.
   final shown = series ? episode?.series : first.title;
-  final named = shown != null &&
+  final names = named &&
+      shown != null &&
       hello.privacy.canMention(
         playlistId: first.playlistId,
         type: first.contentType,
@@ -433,22 +468,17 @@ String? homeHello(Alma alma, WatchHistory first, EpisodeLabel? episode,
         categoryId: hello.categoryId,
         title: first.title,
       );
-  final kind = named
-      ? (series ? 't2' : 't1')
-      : (series ? 'episode' : 'p1');
-  final title = named ? cleanProviderTitle(shown) : '';
+  final kind =
+      names ? (series ? 't2' : 't1') : (series ? 'episode' : 'p1');
 
   final loc = alma.loc;
-  final hour = alma.now().hour;
-  final greeting = hour >= 5 && hour < 12
+  final greeting = now.hour >= 5 && now.hour < 12
       ? loc.greeting_morning
-      : hour >= 12 && hour < 20
+      : now.hour >= 12 && now.hour < 20
           ? loc.greeting_afternoon
           : loc.greeting_evening;
-  // «Antes de la 1:00», no «de las 1:00».
-  return RegExp(r'^0?1\D').hasMatch(time)
-      ? loc.nav_home_hello_one(greeting, time, kind, title)
-      : loc.nav_home_hello(greeting, time, kind, title);
+  return loc.nav_home_hello(
+      greeting, kind, names ? cleanProviderTitle(shown) : '');
 }
 
 /// Un año de cuatro cifras dentro de una fecha del proveedor.

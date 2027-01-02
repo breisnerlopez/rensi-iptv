@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -44,7 +45,7 @@ class _HomeRow {
     required this.keys,
     required this.build,
     required this.spotlight,
-    this.note,
+    this.greets,
     this.lead = 0,
     this.gap = true,
   });
@@ -63,9 +64,9 @@ class _HomeRow {
   int get count => keys.length;
   final Widget Function(BuildContext context, FocusNode node, int index) build;
 
-  /// Una línea junto al título (el saludo de «Seguir viendo»). No cambia el
-  /// alto de la fila.
-  final String? note;
+  /// De quién puede hablar la línea que va junto al título (el saludo de
+  /// «Seguir viendo»). No cambia el alto de la fila.
+  final WatchHistory? greets;
   final HomeSpotlight? Function(int index) spotlight;
 
   /// Lo que queda a la vista por encima al anclarla (los chips de Populares).
@@ -119,8 +120,9 @@ class HomeTv extends StatefulWidget {
   final bool filling;
   final String playlistId;
 
-  /// De quién puede hablar el saludo de «Seguir viendo» ([homeHello]).
-  final HomeHello? hello;
+  /// De quién puede hablar el saludo de «Seguir viendo» ([homeHello]). Solo
+  /// lo escuchan la cabecera de esa fila y la franja.
+  final HomeHelloNotifier? hello;
   final VoidCallback onCustomize;
   final void Function(MyListCard) onOpenMine;
   final void Function(WatchHistory) onResume;
@@ -190,6 +192,21 @@ class _HomeTvState extends State<HomeTv> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
     _sent.addListener(_onSent);
+    widget.hello?.addListener(_onClock);
+    _minute = _clockMinute();
+  }
+
+  /// Ha corrido el reloj (o llegó el veredicto del saludo): la hora de fin de
+  /// la franja, a la de ahora. No repinta nada más.
+  void _onClock() {
+    if (mounted) _refreshSpotlight();
+  }
+
+  /// Minuto en que se miró el reloj por última vez.
+  int _minute = 0;
+  static int _clockMinute() {
+    final now = clock.now();
+    return now.hour * 60 + now.minute;
   }
 
   late final CastHistoryStore _sent = widget.sent;
@@ -221,6 +238,10 @@ class _HomeTvState extends State<HomeTv> {
   @override
   void didUpdateWidget(HomeTv old) {
     super.didUpdateWidget(old);
+    if (old.hello != widget.hello) {
+      old.hello?.removeListener(_onClock);
+      widget.hello?.addListener(_onClock);
+    }
     _update();
     if (!listEquals(old.continueWatching, widget.continueWatching)) {
       _sent.load(); // quizá se acaba de quitar uno
@@ -231,6 +252,7 @@ class _HomeTvState extends State<HomeTv> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _sent.removeListener(_onSent);
+    widget.hello?.removeListener(_onClock);
     _spotTimer?.cancel();
     _scroll.dispose();
     _spotlight.dispose();
@@ -426,8 +448,7 @@ class _HomeTvState extends State<HomeTv> {
       _HomeRow(
         id: 'continue',
         title: context.loc.continue_watching,
-        note: homeHello(
-            alma, cw.first, widget.episodes[cw.first.streamId], widget.hello),
+        greets: cw.first,
         cards: m.landscapeHeight + 2 * _ring + _caption,
         keys: [
           for (final h in cw) _watchKey(h),
@@ -780,6 +801,13 @@ class _HomeTvState extends State<HomeTv> {
     final focused = _rows.where((r) => r.id == row).firstOrNull;
     if (focused == null || index >= focused.count) return;
     _remembered[row] = focused.keys[index];
+    // Sin temporizador: el reloj se mira al mover el foco, y si cambió el
+    // minuto se rehacen el saludo y la hora de fin (o callan).
+    final minute = _clockMinute();
+    if (minute != _minute) {
+      _minute = minute;
+      if (AlmaDetalle.shows(AlmaPieza.detalles)) widget.hello?.tick();
+    }
     ResumePoint.rememberFocus(
         widget.playlistId, AppSection.home, '$row\n${focused.keys[index]}');
     if (_focusedRow != row) {
@@ -890,6 +918,50 @@ class _HomeTvState extends State<HomeTv> {
     );
   }
 
+  static Widget _rowTitle(String title, RensiType t, RensiColors c) =>
+      Semantics(
+        header: true,
+        child: Text(title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.heading.copyWith(color: c.text)),
+      );
+
+  /// El título de «Seguir viendo» con el saludo en la misma línea, si hay algo
+  /// que decir ahora. La frase se hace aquí: cuando llega el veredicto o corre
+  /// el reloj ([HomeHelloNotifier]), no en cada fotograma.
+  Widget _greetedTitle(BuildContext context, _HomeRow r, HomeHello? hello,
+      RensiType t, RensiColors c) {
+    final first = r.greets!;
+    final note = homeHello(
+        Alma.of(context), first, widget.episodes[first.streamId], hello);
+    if (note == null) return _rowTitle(r.title!, t, c);
+    // Se lee con el título, no suelto.
+    return MergeSemantics(
+      child: Semantics(
+        header: true,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(r.title!,
+                maxLines: 1, style: t.heading.copyWith(color: c.text)),
+            const SizedBox(width: RensiSpace.s3),
+            Expanded(
+              child: AlmaDetalle(
+                builder: (_) => Text(note,
+                    key: const ValueKey('home_hello'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.body.copyWith(color: c.text2)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// El sitio de una carátula que aún no se ha montado.
   static Widget _block(_HomeRow r, RensiColors c) => Padding(
         padding: const EdgeInsets.all(_ring),
@@ -921,44 +993,12 @@ class _HomeTvState extends State<HomeTv> {
               height: _HomeRow.header,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: r.note == null
-                    ? Semantics(
-                        header: true,
-                        child: Text(r.title!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.heading.copyWith(color: c.text)),
-                      )
-                    // El saludo va en la misma línea y se lee con el título.
-                    : MergeSemantics(
-                        child: Semantics(
-                          header: true,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Flexible(
-                                flex: 0,
-                                child: Text(r.title!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style:
-                                        t.heading.copyWith(color: c.text)),
-                              ),
-                              const SizedBox(width: RensiSpace.s3),
-                              Expanded(
-                                child: AlmaDetalle(
-                                  builder: (_) => Text(r.note!,
-                                      key: const ValueKey('home_hello'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style:
-                                          t.body.copyWith(color: c.text2)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                child: r.greets == null || widget.hello == null
+                    ? _rowTitle(r.title!, t, c)
+                    : ValueListenableBuilder(
+                        valueListenable: widget.hello!,
+                        builder: (context, hello, _) =>
+                            _greetedTitle(context, r, hello, t, c),
                       ),
               ),
             ),
@@ -1262,18 +1302,18 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
     void apply() {
       if (!mounted) return;
       final next = widget.spotlight.value, was = _shown;
-      // Solo ha corrido el reloj: lo ya completado (sinopsis, fondo) vale.
+      // Solo ha corrido el reloj: lo ya completado (sinopsis, fondo) vale, y
+      // lo que se esté completando sigue su curso. La hora se lee al pintar.
       if (was != null &&
           next != null &&
           next.ends != was.ends &&
           next.id == was.id &&
           next.title == was.title &&
           listEquals(next.meta, was.meta)) {
-        setState(() => _shown = was.withEnds(next.ends));
-        if (_isComplete(_shown!)) return;
-      } else {
-        setState(() => _shown = next);
+        setState(() {});
+        return;
       }
+      setState(() => _shown = next);
       _complete();
     }
 
@@ -1328,7 +1368,15 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _shown);
+  Widget build(BuildContext context) {
+    final s = _shown, live = widget.spotlight.value;
+    // La hora de fin, la del último vistazo al reloj.
+    return widget.builder(
+        context,
+        s != null && live != null && live.id == s.id && live.ends != s.ends
+            ? s.withEnds(live.ends)
+            : s);
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -104,8 +104,9 @@ class _RedesignHomeState extends State<RedesignHome>
   Map<String, EpisodeLabel> _episodes = const {};
 
   /// Con qué se puede saludar sobre el primer «Seguir viendo»; null mientras
-  /// no se sabe (o con los detalles apagados): entonces no hay saludo.
-  HomeHello? _hello;
+  /// no se sabe (o con los detalles apagados): entonces no hay saludo. Llega a
+  /// la cabecera de la fila y al destacado sin repintar Inicio.
+  final HomeHelloNotifier _hello = HomeHelloNotifier();
   String? _helloAsked;
 
   @override
@@ -143,7 +144,8 @@ class _RedesignHomeState extends State<RedesignHome>
     if (state == AppLifecycleState.resumed) {
       unawaited(_shelves.refreshIfFiltered());
       // Las horas de fin son de cuando se pintaron: al volver, las de ahora.
-      if (AlmaSwitches.now.detalles && mounted) setState(() {});
+      // Solo se rehacen esas frases; Inicio no se repinta.
+      if (AlmaDetalle.shows(AlmaPieza.detalles) && mounted) _hello.tick();
     }
   }
 
@@ -155,21 +157,19 @@ class _RedesignHomeState extends State<RedesignHome>
 
   Future<void> _loadLayout() async {
     try {
+      // Antes del único `setState` de esta carga: con las preferencias que ya
+      // están en memoria (Ajustes los cambia), y sin repintar por ellos.
+      await AlmaSwitches.read();
+    } catch (_) {
+      // Sin leerlos cuentan como estaban.
+    }
+    try {
       final next = await HomeLayout.load();
       if (mounted) setState(() => _layout = next);
     } catch (_) {
       // Se queda el orden de fábrica.
     }
-    try {
-      // Con las preferencias que ya están en memoria; Ajustes los cambia.
-      final before = AlmaSwitches.now;
-      final now = await AlmaSwitches.read();
-      if (!mounted) return;
-      if (now != before) setState(() {});
-      unawaited(_loadHello());
-    } catch (_) {
-      // Sin leerlos cuentan como apagados.
-    }
+    if (mounted) unawaited(_loadHello());
   }
 
   /// Averigua si el primer «Seguir viendo» se puede nombrar en el saludo: la
@@ -178,22 +178,30 @@ class _RedesignHomeState extends State<RedesignHome>
   Future<void> _loadHello() async {
     final first = widget.continueWatching.firstOrNull;
     final filter = _shelves.filter;
-    if (!AlmaSwitches.now.detalles ||
+    if (!AlmaDetalle.shows(AlmaPieza.detalles) ||
         first == null ||
         filter == null ||
         watchRemaining(first) == null) {
       _helloAsked = null;
-      if (_hello != null && mounted) setState(() => _hello = null);
+      _hello.value = null;
       return;
     }
-    final key = '${first.playlistId} ${first.streamId} ${identityHashCode(filter)}';
+    final tv = ResponsiveHelper.isTenFoot(context);
+    final key = '$tv ${first.playlistId} ${first.contentType.name} '
+        '${first.streamId} ${identityHashCode(filter)}';
     if (_helloAsked == key) return;
     _helloAsked = key;
+    // En el teléfono el saludo no nombra nada (el título está justo debajo):
+    // no hace falta preguntar.
+    if (!tv) {
+      _hello.value = HomeHello.of(first, null, AlmaPrivacy(filter));
+      return;
+    }
     try {
       final of = await filter.categoriesOf(first.playlistId, [first]);
       if (!mounted || _helloAsked != key) return;
-      setState(() => _hello =
-          HomeHello(first.streamId, of[first.streamId], AlmaPrivacy(filter)));
+      _hello.value =
+          HomeHello.of(first, of[first.streamId], AlmaPrivacy(filter));
     } catch (_) {
       // Sin saber de quién es, no se saluda.
       if (_helloAsked == key) _helloAsked = null;
@@ -216,12 +224,13 @@ class _RedesignHomeState extends State<RedesignHome>
         [for (final h in widget.continueWatching) h.streamId])) {
       _loadEpisodes();
     }
-    if (AlmaSwitches.now.detalles) unawaited(_loadHello());
+    if (AlmaDetalle.shows(AlmaPieza.detalles)) unawaited(_loadHello());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _hello.dispose();
     _popular
       ..removeListener(_onPopular)
       ..dispose();
@@ -250,7 +259,7 @@ class _RedesignHomeState extends State<RedesignHome>
     if (!mounted) return;
     setState(() {});
     // El filtro de privacidad llega con las estanterías.
-    if (AlmaSwitches.now.detalles) unawaited(_loadHello());
+    if (AlmaDetalle.shows(AlmaPieza.detalles)) unawaited(_loadHello());
   }
 
   Future<void> _loadEpisodes() async {

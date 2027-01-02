@@ -60,8 +60,9 @@ class HomeTouch extends StatelessWidget {
   final DiscoveryService discovery;
   final HomeLayout layout;
 
-  /// De quién puede hablar el saludo del destacado ([homeHello]).
-  final HomeHello? hello;
+  /// De quién puede hablar el saludo del destacado ([homeHello]). Solo lo
+  /// escucha el destacado.
+  final HomeHelloNotifier? hello;
   final VoidCallback onCustomize;
   final void Function(MyListCard) onOpenMine;
   final void Function(WatchHistory) onResume;
@@ -439,7 +440,7 @@ class _Hero extends StatefulWidget {
   final EpisodeLabel? episode;
 
   /// De quién puede hablar el saludo ([homeHello]).
-  final HomeHello? hello;
+  final HomeHelloNotifier? hello;
   final List<ContentItem> items;
   final void Function(WatchHistory) onResume;
   final void Function(ContentItem) onOpen, onPlay;
@@ -513,7 +514,16 @@ class _HeroState extends State<_Hero> {
               child: AnimatedSwitcher(
                 duration: RensiMotion.resolve(
                     context, const Duration(milliseconds: 400)),
-                child: _slide(context, resume, item),
+                // El veredicto del saludo y el paso del reloj solo rehacen
+                // el destacado, no Inicio.
+                child: resume == null || widget.hello == null
+                    ? _slide(context, resume, item)
+                    : ValueListenableBuilder(
+                        key: ValueKey(resume.streamId),
+                        valueListenable: widget.hello!,
+                        builder: (context, verdict, _) =>
+                            _slide(context, resume, item, verdict),
+                      ),
               ),
             ),
           ),
@@ -522,7 +532,8 @@ class _HeroState extends State<_Hero> {
     });
   }
 
-  Widget _slide(BuildContext context, WatchHistory? resume, ContentItem? item) {
+  Widget _slide(BuildContext context, WatchHistory? resume, ContentItem? item,
+      [HomeHello? verdict]) {
     final t = RensiType.of(context);
     // Sobre una imagen mandan siempre los tonos oscuros, también en tema claro.
     final d = ds.RensiColors.dark();
@@ -533,9 +544,10 @@ class _HeroState extends State<_Hero> {
     // Lo de «alma» se calcula aquí, al construir la portada: sin reloj propio.
     final alma = resume == null ? null : Alma.of(context);
     final ends = resume == null ? null : watchEnds(alma!, resume);
+    // Sin título: es el que va justo debajo, y así cabe entero.
     final hello = resume == null
         ? null
-        : homeHello(alma!, resume, widget.episode, widget.hello);
+        : homeHello(alma!, resume, widget.episode, verdict, named: false);
     final caption = resume != null
         ? [
             watchCaption(context, resume, widget.episode),
@@ -582,7 +594,7 @@ class _HeroState extends State<_Hero> {
                     padding: const EdgeInsets.only(bottom: 2),
                     child: Text(hello,
                         key: const ValueKey('home_hello'),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: t.label.copyWith(color: d.text2)),
                   ),

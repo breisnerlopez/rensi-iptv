@@ -7,9 +7,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
+import 'package:rensi_iptv/navigation/home/home_rows.dart' show MovieDetail;
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
+import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/player_state.dart';
@@ -19,6 +23,9 @@ import 'cero_impacto.dart';
 
 // ignore: invalid_use_of_protected_member
 bool _oyentes(ChangeNotifier n) => n.hasListeners;
+
+/// Para mirar el árbol con Inicio ya pintado y antes de desmontarlo.
+VoidCallback? reconstruido;
 
 /// Lo que queda tras arrancar hasta Inicio.
 class _Foto {
@@ -34,7 +41,7 @@ class _Foto {
   int get periodicos => timers.where((t) => t.periodico).length;
 }
 
-Widget _inicio() => HomeShell(
+Widget _inicio([List<WatchHistory> historial = const []]) => HomeShell(
       playlist: fakePlaylist,
       sections: AppSection.values,
       onSearch: () {},
@@ -44,7 +51,7 @@ Widget _inicio() => HomeShell(
           : RedesignHome(
               movieCategories: const [],
               seriesCategories: const [],
-              continueWatching: const [], // sin historial
+              continueWatching: historial,
               onOpen: (_) {},
               onPlay: (_) {},
               onResume: (_) {},
@@ -54,12 +61,28 @@ Widget _inicio() => HomeShell(
             ),
     );
 
-Future<_Foto> _arranca(WidgetTester tester, AlmaSwitches interruptores) async {
+Future<_Foto> _arranca(WidgetTester tester, AlmaSwitches interruptores,
+    {List<WatchHistory> historial = const []}) async {
+  // Lo que la franja ya averiguó en otra pasada no se vuelve a preguntar.
+  MovieDetail.forget();
   AlmaSwitches.debugSet(interruptores);
+  // Inicio los relee de las preferencias en su carga: que digan lo mismo.
+  await almaDetalles.write(interruptores.detalles);
+  await almaHuevos.write(interruptores.sorpresas);
+  await almaJuegos.write(interruptores.juegos);
   final foto = _Foto();
   await runZoned(
     () async {
-      await pumpAt(tester, _inicio(), tv960);
+      await pumpAt(tester, _inicio(historial), tv960);
+      if (historial.isNotEmpty) {
+        // La base contesta en tiempo real (el veredicto del saludo).
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        reconstruido?.call();
+      }
       await tester.pump(const Duration(seconds: 30)); // Inicio en reposo
     },
     zoneSpecification: ZoneSpecification(
@@ -124,6 +147,59 @@ void main() {
         reason: 'oyentes de AppLock.locked');
     expect(encendido.oyeIncognito, apagado.oyeIncognito,
         reason: 'oyentes de PlayerState.incognito');
+  });
+
+  testWidgets(
+      'hasta Inicio CON algo a medias: el saludo y la hora de fin no crean '
+      'temporizadores, motores ni oyentes, ni repintan Inicio de más',
+      (tester) async {
+    await harnessDb.insertPlaylist(fakePlaylist);
+    final historial = [
+      WatchHistory(
+        playlistId: fakePlaylist.id,
+        contentType: ContentType.vod,
+        streamId: 'm',
+        title: 'Faros del norte',
+        imagePath: 'http://img/c.jpg',
+        watchDuration: const Duration(minutes: 30),
+        totalDuration: const Duration(minutes: 64),
+        lastWatched: DateTime(2026),
+      ),
+    ];
+    var inicios = 0;
+    debugOnRebuildDirtyWidget = (e, _) {
+      if (e.widget is RedesignHome) inicios++;
+    };
+    addTearDown(() {
+      debugOnRebuildDirtyWidget = null;
+      reconstruido = null;
+    });
+
+    var detalles = -1;
+    reconstruido = () => detalles = find.byType(AlmaVisible).evaluate().length;
+    // Una pasada en balde: el descubrimiento solo programa su arranque la
+    // primera vez que se abre Inicio en el proceso, con o sin detalles.
+    await _arranca(tester, AlmaSwitches.off, historial: historial);
+    inicios = 0;
+    final apagado =
+        await _arranca(tester, AlmaSwitches.off, historial: historial);
+    final sinAlma = inicios;
+    expect(detalles, 0, reason: 'apagado no se monta ningún detalle');
+
+    inicios = 0;
+    final encendido = await _arranca(tester, todo, historial: historial);
+    expect(detalles, 1, reason: 'encendido, el saludo sí sale (34 min)');
+    expect(inicios, sinAlma,
+        reason: 'reconstrucciones de RedesignHome hasta Inicio en reposo');
+
+    expect(encendido.deAlma, isEmpty);
+    expect(encendido.periodicos, apagado.periodicos);
+    expect(encendido.timers.length, apagado.timers.length,
+        reason: 'temporizadores creados hasta Inicio');
+    expect(encendido.motores, apagado.motores);
+    expect(encendido.imagenes, apagado.imagenes);
+    expect(encendido.oyeBloqueo, apagado.oyeBloqueo);
+    expect(encendido.oyeIncognito, apagado.oyeIncognito);
   });
 
   testWidgets('sin historial no hay ningún detalle que decir', (tester) async {
