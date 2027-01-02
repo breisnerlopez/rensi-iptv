@@ -1,16 +1,18 @@
 /// «Detalles con alma»: la única puerta. Desde fuera de `lib/alma/` solo se
 /// importa este archivo (lo vigila `test/alma/estructura_test.dart`).
 ///
-/// Aquí no hay widgets, temporizadores, oyentes ni E/S: funciones puras que
-/// devuelven una frase, o null cuando no toca decir nada («mejor un hueco que
-/// una frase falsa»). Los juegos viven en `lib/alma/juegos/` y nada de este
-/// archivo los alcanza.
+/// [Alma] no tiene widgets, temporizadores, oyentes ni E/S: funciones puras
+/// que devuelven una frase, o null cuando no toca decir nada («mejor un hueco
+/// que una frase falsa»). El único widget de los cimientos es la compuerta
+/// [AlmaDetalle], sin estado. Los juegos viven en `lib/alma/juegos/` y nada de
+/// este archivo los alcanza: solo los nombra `lib/alma/sala.dart`.
 library;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 
+export 'detalle.dart' show AlmaDetalle, AlmaPieza, AlmaVisible;
 export 'fondo_seguro.dart' show AlmaPrivacy;
 export 'interruptores.dart' show AlmaSwitches;
 export 'hechos.dart';
