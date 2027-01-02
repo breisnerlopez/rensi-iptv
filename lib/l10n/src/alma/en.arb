@@ -5,7 +5,7 @@
   "alma_set_eggs": "Hidden surprises",
   "alma_set_eggs_help": "Small finds for the curious. Never over the video.",
   "alma_set_games": "Back room games",
-  "alma_set_games_help": "Hidden games. They use no memory until opened.",
+  "alma_set_games_help": "Hidden games. They use no memory until opened. Hint: the app version keeps a secret.",
   "alma_ends_tomorrow": "{hour, select, other{Ends tomorrow at {time}}}",
   "@alma_ends_tomorrow": {
     "placeholders": {

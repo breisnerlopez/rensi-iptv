@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../registry/settings_category.dart';
 import '../registry/settings_entry.dart';
 import '../settings_actions.dart';
+import '../version_entry.dart';
 
 const _category = SettingsCategory.advanced;
 const _repository = 'https://github.com/breisnerlopez/rensi-iptv';
@@ -33,7 +34,7 @@ final advancedEntries = <SettingsEntry>[
     onPressed: (context, _) =>
         pushSettingsPage<void>(context, const DeveloperScreen()),
   ),
-  InfoEntry(
+  VersionEntry(
     id: 'app_version',
     category: _category,
     order: 90,

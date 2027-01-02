@@ -1,0 +1,18 @@
+{
+  "jue_name": "Karanlıkta",
+  "jue_tagline": "Salon karanlık. Bir Spoilerci'ye yakalanmadan biletleri topla: seri uzadıkça her bilet daha değerli olur.",
+  "jue_rules": "Yön tuşları: hareket. OK: “Sessizlik!”, Spoilerciler susar ve durur. Geri: duraklat.",
+  "jue_rules_touch": "Kaydır: hareket. Dokun: “Sessizlik!”, Spoilerciler susar ve durur.",
+  "jue_play": "Oyna",
+  "jue_paused": "Duraklatıldı",
+  "jue_over": "Fenerin pili bitti",
+  "jue_score": "Puan",
+  "jue_best": "En iyi skor",
+  "jue_level": "Seans {n}",
+  "jue_level_done": "Herkes yerinde!",
+  "jue_clean": "Tek bir spoiler yok: +{n}",
+  "jue_cut": "Spoiler!",
+  "jue_signal": "Piller",
+  "jue_buffers": "Sessizlikler",
+  "jue_hint": "Arkada bir kapı var"
+}

@@ -1,0 +1,18 @@
+{
+  "jue_name": "Às escuras",
+  "jue_tagline": "A sala está às escuras. Recolhe os bilhetes sem que um Spoiler te apanhe: quantos mais seguidos, mais valem.",
+  "jue_rules": "Setas: mover. OK: «Silêncio!», os Spoilers calam-se e ficam quietos. Voltar: pausa.",
+  "jue_rules_touch": "Desliza: mover. Toca: «Silêncio!», os Spoilers calam-se e ficam quietos.",
+  "jue_play": "Jogar",
+  "jue_paused": "Em pausa",
+  "jue_over": "A lanterna ficou sem pilhas",
+  "jue_score": "Pontos",
+  "jue_best": "Melhor marca",
+  "jue_level": "Sessão {n}",
+  "jue_level_done": "Sala arrumada!",
+  "jue_clean": "Sem um único spoiler: +{n}",
+  "jue_cut": "Spoiler!",
+  "jue_signal": "Pilhas",
+  "jue_buffers": "Silêncios",
+  "jue_hint": "Ao fundo há uma porta"
+}

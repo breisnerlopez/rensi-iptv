@@ -1,0 +1,18 @@
+{
+  "jue_name": "Im Dunkeln",
+  "jue_tagline": "Im Saal ist es dunkel. Sammle die Karten ein, ohne dass dich ein Spoiler erwischt: Je länger die Serie, desto mehr zählt jede.",
+  "jue_rules": "Steuerkreuz: bewegen. OK: „Ruhe!“, die Spoiler verstummen und bleiben stehen. Zurück: Pause.",
+  "jue_rules_touch": "Wischen: bewegen. Tippen: „Ruhe!“, die Spoiler verstummen und bleiben stehen.",
+  "jue_play": "Spielen",
+  "jue_paused": "Pausiert",
+  "jue_over": "Die Taschenlampe ist leer",
+  "jue_score": "Punkte",
+  "jue_best": "Bestleistung",
+  "jue_level": "Vorstellung {n}",
+  "jue_level_done": "Alle sitzen!",
+  "jue_clean": "Kein einziger Spoiler: +{n}",
+  "jue_cut": "Spoiler!",
+  "jue_signal": "Batterien",
+  "jue_buffers": "Ruhe-Rufe",
+  "jue_hint": "Hinten ist eine Tür"
+}

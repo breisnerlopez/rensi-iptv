@@ -5,7 +5,7 @@
   "alma_set_eggs": "隐藏的惊喜",
   "alma_set_eggs_help": "留给好奇者的小发现。绝不会出现在视频上。",
   "alma_set_games": "后厅小游戏",
-  "alma_set_games_help": "隐藏的小游戏。打开之前不占用内存。",
+  "alma_set_games_help": "隐藏的游戏。打开前不占用内存。提示：应用版本里藏着一个秘密。",
   "alma_ends_tomorrow": "{hour, select, other{明天 {time} 结束}}",
   "alma_dur_hm": "{hours} 小时 {minutes} 分钟",
   "alma_dur_h": "{hours} 小时",

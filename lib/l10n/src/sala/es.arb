@@ -1,0 +1,18 @@
+{
+  "jue_name": "A oscuras",
+  "jue_tagline": "La sala está a oscuras. Recoge las entradas sin que te alcance un Destripe: cuantas más seguidas, más valen.",
+  "jue_rules": "Cruceta: moverte. OK: «¡silencio!», los Destripes se quedan callados y quietos. Atrás: pausa.",
+  "jue_rules_touch": "Desliza: moverte. Toca: «¡silencio!», los Destripes se quedan callados y quietos.",
+  "jue_play": "Jugar",
+  "jue_paused": "En pausa",
+  "jue_over": "La linterna se quedó sin pilas",
+  "jue_score": "Puntos",
+  "jue_best": "Mejor marca",
+  "jue_level": "Sesión {n}",
+  "jue_level_done": "¡Sala acomodada!",
+  "jue_clean": "Sin un solo destripe: +{n}",
+  "jue_cut": "¡Destripe!",
+  "jue_signal": "Pilas",
+  "jue_buffers": "Silencios",
+  "jue_hint": "Al fondo hay una puerta"
+}

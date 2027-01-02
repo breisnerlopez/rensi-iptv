@@ -1,0 +1,23 @@
+{
+  "anio_title": "Ton année",
+  "anio_empty_title": "C'est encore tôt",
+  "anio_empty": "Ton résumé apparaîtra quand tu auras terminé {n} films ou épisodes.",
+  "anio_private": "Ce qui est masqué, protégé par PIN, marqué à la main ou vu en navigation privée n'y entre pas.",
+  "anio_figures": "Ce que tu as terminé",
+  "anio_episodes": "Épisodes",
+  "anio_time": "Leur durée, additionnée",
+  "anio_top": "Séries avec le plus d'épisodes terminés",
+  "anio_moments": "Moments",
+  "anio_last": "La dernière chose que tu as terminée",
+  "anio_marathon": "Le plus d'épisodes d'une série terminés en un jour",
+  "anio_best_month": "Le mois où tu as le plus terminé",
+  "anio_note": "Chaque film et chaque épisode compte une fois, le jour où tu l'as terminé ; si tu le termines à nouveau, il change de date.",
+  "anio_local": "Calculé ici, avec ton historique : rien ne quitte l'appareil.",
+  "anio_months": "Films et épisodes terminés, mois par mois",
+  "sor_title": "Surprises",
+  "sor_first": "Le plus ancien de ton historique",
+  "sor_milestone": "Déjà plus de {n} titres dans ton historique",
+  "sor_owl": "La séance de couche-tard la plus récente de ton historique",
+  "sor_owl_session": "Séance de couche-tard",
+  "sor_anniversary": "Ce jour-là en {year}, tu l'as terminé"
+}

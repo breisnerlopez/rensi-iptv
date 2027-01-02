@@ -51,6 +51,8 @@ const _clavesQueNoViajan = <String, String>{
   'update_seen_version': 'novedades ya enseñadas aquí',
   'crash_notice_seen': 'cierre inesperado ya avisado aquí',
   'drive_preview': 'el aviso de «a prueba» se acepta en cada aparato',
+  // «Detalles con alma»: la mejor marca del juego escondido.
+  'alma_laberinto_record': 'se gana jugando en cada aparato; no es un ajuste',
   // Dónde se quedó este aparato: posición, no elección.
   'settings_last_section': 'foco en Ajustes',
   'catalog_focus_memory': 'foco en el catálogo',
@@ -316,6 +318,9 @@ const _filasSinClave = <String, _Fila>{
   'updates': _Fila(k: ['update_check', 'update_channel']),
   'diagnostics': _Fila.nada('registro de diagnóstico de este aparato'),
   'app_version': _Fila.nada('información'),
+  'alma_tu_anio': _Fila.nada(
+    'abre «Tu año»: se calcula con el historial (que ya viaja) y no guarda nada',
+  ),
   'licences': _Fila.nada('información'),
   'github': _Fila.nada('enlace'),
 };

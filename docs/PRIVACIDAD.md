@@ -21,7 +21,8 @@ Reproduce las listas que tú añades; no incluye contenido.
 - **Tus listas**: direcciones, usuarios y contraseñas, el catálogo descargado y la guía
   de TV.
 - **Tu actividad**: historial y por dónde vas, favoritos, Mi lista, recordatorios,
-  búsquedas recientes y ajustes.
+  búsquedas recientes y ajustes. «Tu año» y las sorpresas se calculan en el aparato
+  con ese historial cada vez que los abres: no guardan nada más y nada sale de él.
 - **Las cuentas y claves que añades**: sesiones de Trakt y de Google, y tu propia clave
   de TMDB o de OpenSubtitles.
 - **Archivos**: vídeos y subtítulos descargados, imágenes, copias de seguridad y un

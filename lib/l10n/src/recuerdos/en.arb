@@ -1,0 +1,44 @@
+{
+  "anio_title": "Your year",
+  "anio_empty_title": "It's early days",
+  "anio_empty": "Your summary will show up once you have finished {n} movies or episodes.",
+  "@anio_empty": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "anio_private": "Hidden, PIN-protected, manually marked and incognito viewing are left out.",
+  "anio_figures": "What you finished",
+  "anio_episodes": "Episodes",
+  "anio_time": "Their running time, added up",
+  "anio_top": "Series with the most finished episodes",
+  "anio_moments": "Moments",
+  "anio_last": "The last thing you finished",
+  "anio_marathon": "Most episodes of one series finished in a day",
+  "anio_best_month": "The month you finished the most",
+  "anio_note": "Each movie and episode counts once, on the day you finished it; finish it again and it moves to the new date.",
+  "anio_local": "Worked out here, from your history: nothing leaves the device.",
+  "anio_months": "Finished movies and episodes, month by month",
+  "sor_title": "Surprises",
+  "sor_first": "The oldest thing in your history",
+  "sor_milestone": "More than {n} titles in your history already",
+  "@sor_milestone": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "sor_owl": "The most recent night owl session in your history",
+  "sor_owl_session": "Night owl session",
+  "sor_anniversary": "On this day in {year} you finished it",
+  "@sor_anniversary": {
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  }
+}

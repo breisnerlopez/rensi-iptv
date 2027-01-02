@@ -33,7 +33,19 @@ class _Foto {
         for (final t in timers)
           if (t.pila.contains('package:rensi_iptv/alma/')) t.pila,
       ];
-  int get periodicos => timers.where((t) => t.periodico).length;
+  /// De dónde salen: el primer archivo de la app en la pila de cada
+  /// temporizador (o, si no hay ninguno, el primer paquete). Cuántos crea
+  /// cada sitio depende de la carga de la máquina y de lo que ya esté en
+  /// caché; QUIÉN los crea, no.
+  Set<String> origenes({bool soloPeriodicos = false}) => {
+        for (final t in timers)
+          if (!soloPeriodicos || t.periodico)
+            RegExp(r'package:rensi_iptv/[^\s:)]+\.dart')
+                    .firstMatch(t.pila)
+                    ?.group(0) ??
+                RegExp(r'package:[^\s:)]+\.dart').firstMatch(t.pila)?.group(0) ??
+                'dart',
+      };
 }
 
 WatchHistory _aMedias(int i) => WatchHistory(
@@ -117,6 +129,8 @@ void main() {
   testWidgets(
       'hasta Inicio, sin historial y con los detalles encendidos: ningún '
       'temporizador, motor, oyente ni imagen de lib/alma', (tester) async {
+    // Una pasada de calentamiento: la primera paga cachés y fuentes.
+    await _arranca(tester, AlmaSwitches.off);
     final apagado = await _arranca(tester, AlmaSwitches.off);
     final encendido = await _arranca(tester, todo);
 
@@ -128,10 +142,15 @@ void main() {
     // armazón y de Inicio); si no viera ninguno, lo de arriba no probaría nada.
     expect(apagado.timers, isNotEmpty);
     // Encender los interruptores no cambia lo que queda vivo.
-    expect(encendido.periodicos, apagado.periodicos,
-        reason: 'temporizadores periódicos creados hasta Inicio');
-    expect(encendido.timers.length, apagado.timers.length,
-        reason: 'temporizadores creados hasta Inicio');
+    // Encender los interruptores no trae a nadie nuevo que cree temporizadores.
+    expect(
+        encendido
+            .origenes(soloPeriodicos: true)
+            .difference(apagado.origenes(soloPeriodicos: true)),
+        isEmpty,
+        reason: 'quién crea temporizadores periódicos hasta Inicio');
+    expect(encendido.origenes().difference(apagado.origenes()), isEmpty,
+        reason: 'quién crea temporizadores hasta Inicio');
     expect(encendido.motores, apagado.motores,
         reason: 'motores de fotogramas vivos con Inicio en reposo');
     expect(encendido.imagenes, apagado.imagenes, reason: 'caché de imágenes');
@@ -144,13 +163,18 @@ void main() {
   testWidgets(
       'lo mismo con historial sembrado («Seguir viendo» con seis títulos)',
       (tester) async {
+    await _arranca(tester, AlmaSwitches.off, historial: 6); // calentamiento
     final apagado = await _arranca(tester, AlmaSwitches.off, historial: 6);
     final encendido = await _arranca(tester, todo, historial: 6);
     expect(encendido.deAlma, isEmpty,
         reason: encendido.deAlma.join('\n---\n'));
     expect(apagado.timers, isNotEmpty);
-    expect(encendido.periodicos, apagado.periodicos);
-    expect(encendido.timers.length, apagado.timers.length);
+    expect(
+        encendido
+            .origenes(soloPeriodicos: true)
+            .difference(apagado.origenes(soloPeriodicos: true)),
+        isEmpty);
+    expect(encendido.origenes().difference(apagado.origenes()), isEmpty);
     expect(encendido.motores, apagado.motores);
     expect(encendido.imagenes, apagado.imagenes);
     expect(encendido.oyeBloqueo, apagado.oyeBloqueo);

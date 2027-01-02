@@ -1,0 +1,23 @@
+{
+  "anio_title": "Dein Jahr",
+  "anio_empty_title": "Noch etwas früh",
+  "anio_empty": "Deine Übersicht erscheint, sobald du {n} Filme oder Folgen zu Ende gesehen hast.",
+  "anio_private": "Ausgeblendetes, PIN-Geschütztes, von Hand Markiertes und Inkognito-Wiedergaben bleiben außen vor.",
+  "anio_figures": "Was du zu Ende gesehen hast",
+  "anio_episodes": "Folgen",
+  "anio_time": "Ihre Laufzeit, zusammengezählt",
+  "anio_top": "Serien mit den meisten beendeten Folgen",
+  "anio_moments": "Momente",
+  "anio_last": "Zuletzt beendet",
+  "anio_marathon": "Meiste Folgen einer Serie an einem Tag",
+  "anio_best_month": "Der Monat, in dem du am meisten beendet hast",
+  "anio_note": "Jeder Film und jede Folge zählt einmal, am Tag, an dem du sie beendet hast; beendest du sie erneut, wandert sie auf das neue Datum.",
+  "anio_local": "Wird hier aus deinem Verlauf berechnet: Nichts verlässt das Gerät.",
+  "anio_months": "Beendete Filme und Folgen, Monat für Monat",
+  "sor_title": "Überraschungen",
+  "sor_first": "Das Älteste in deinem Verlauf",
+  "sor_milestone": "Schon mehr als {n} Titel in deinem Verlauf",
+  "sor_owl": "Die jüngste Nachteulen-Runde in deinem Verlauf",
+  "sor_owl_session": "Nachteulen-Runde",
+  "sor_anniversary": "An diesem Tag {year} hast du ihn zu Ende gesehen"
+}

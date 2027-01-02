@@ -76,6 +76,17 @@ bool ligero(String f) =>
 /// la sala de atrás.
 const sala = 'lib/alma/sala.dart';
 
+/// Quién puede abrir la sala: solo Ajustes (la fila de la versión). Ni
+/// `alma.dart` la exporta: quien importa la fachada no arrastra la sala.
+bool abreLaSala(String f) => f.startsWith('lib/screens/settings/');
+
+/// «Tu año» y la lectura del historial que comparten con el juego: solo se
+/// abren desde Ajustes y desde la sala. Nada del arranque, de Inicio ni del
+/// reproductor los nombra.
+bool esRecuerdo(String f) =>
+    f.startsWith('lib/screens/alma/') ||
+    f == 'lib/services/alma_recuerdos.dart';
+
 bool esDeAlma(String f) => f.startsWith('lib/alma/');
 bool esJuego(String f) =>
     f.startsWith('lib/alma/juegos/') || f.startsWith('lib/alma/games/');
@@ -111,9 +122,22 @@ List<String> faltas(Grafo g) {
     final f = e.key;
     for (final d in e.value) {
       // 1. Una sola puerta.
-      if (!esDeAlma(f) && esDeAlma(d) && d != puerta && d != puertaArranque) {
+      if (!esDeAlma(f) &&
+          esDeAlma(d) &&
+          d != puerta &&
+          d != puertaArranque &&
+          d != sala) {
         out.add('$f importa $d: desde fuera de lib/alma/ solo se importa '
             '$puerta');
+      }
+      // 1a. La sala solo se abre desde Ajustes.
+      if (d == sala && !abreLaSala(f)) {
+        out.add('$f importa $d: la sala solo se abre desde Ajustes');
+      }
+      // 1d. «Tu año» y su lectura del historial: solo desde Ajustes o la sala.
+      if (esRecuerdo(d) && !esRecuerdo(f) && f != sala && !abreLaSala(f)) {
+        out.add('$f importa $d: «Tu año» y su historial solo se abren desde '
+            'Ajustes o la sala');
       }
       // 1b. Lo que corre antes del primer fotograma no arrastra la fachada.
       if (leeAlArrancar(f) && d == puerta) {
@@ -149,6 +173,27 @@ List<String> faltas(Grafo g) {
   for (final f in g.alcance(raices, sinCruzar: {sala}).where(esJuego)) {
     out.add('$f se alcanza desde el arranque, el reproductor o Inicio sin '
         'pasar por $sala');
+  }
+  // 3b. El reproductor, Inicio y la fachada no llegan a la sala ni a «Tu año»
+  //     de ninguna manera: ni siquiera a través de otra pantalla que importen.
+  final quietas = [
+    puerta,
+    for (final f in g.fuentes.keys)
+      if (f == 'lib/widgets/player_widget.dart' ||
+          f.startsWith('lib/widgets/player/') ||
+          f.startsWith('lib/playback/') ||
+          f.startsWith('lib/navigation/home/'))
+        f,
+  ].where(g.fuentes.containsKey);
+  final entradas = {
+    for (final f in g.fuentes.keys)
+      if (abreLaSala(f)) f,
+  };
+  for (final f in g
+      .alcance(quietas, sinCruzar: entradas)
+      .where((f) => f == sala || esRecuerdo(f) || esJuego(f))) {
+    out.add('$f se alcanza desde el reproductor, Inicio o la fachada sin '
+        'pasar por Ajustes');
   }
   // 4. El arranque no sabe que esto existe.
   for (final f in arranque) {

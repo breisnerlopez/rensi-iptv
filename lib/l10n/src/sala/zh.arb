@@ -1,0 +1,18 @@
+{
+  "jue_name": "摸黑",
+  "jue_tagline": "影厅一片漆黑。收齐影票，别被剧透怪追上：连续收得越多，每张越值钱。",
+  "jue_rules": "方向键：移动。OK：“安静！”，剧透怪闭嘴并停住。返回：暂停。",
+  "jue_rules_touch": "滑动：移动。点按：“安静！”，剧透怪闭嘴并停住。",
+  "jue_play": "开始游戏",
+  "jue_paused": "已暂停",
+  "jue_over": "手电筒没电了",
+  "jue_score": "得分",
+  "jue_best": "最高分",
+  "jue_level": "第 {n} 场",
+  "jue_level_done": "全场就座！",
+  "jue_clean": "全程零剧透：+{n}",
+  "jue_cut": "被剧透了！",
+  "jue_signal": "电池",
+  "jue_buffers": "“安静”次数",
+  "jue_hint": "最里面有一扇门"
+}

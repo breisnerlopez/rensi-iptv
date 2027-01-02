@@ -11,6 +11,8 @@ const properNames = {
   // Secciones y pantallas que el texto nombra.
   'Ajustes', 'Inicio', 'Películas', 'Series', 'Guía', 'Descargas',
   'Diagnóstico', 'Subtítulos', 'Mi lista', 'Recientes', 'Seguir viendo', 'Control parental', 'Buscar',
+  // El juego de la sala de atrás y sus personajes.
+  'Destripe', 'Destripes',
   // Teclas y botones.
   'Atrás', 'Enviar',
 };

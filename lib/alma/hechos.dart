@@ -283,11 +283,27 @@ extension AlmaFichas on Alma {
   }) {
     if (resume) return _resume(lastWatched, left);
     final ends = startEnds(left);
-    if (!watched) return [?ends];
+    final e = _end(left);
+    final wink = Alma.permite(AlmaPieza.sorpresa);
+    if (!watched) {
+      // Sorpresa: de madrugada, la hora de fin llega con un guiño delante.
+      final owl =
+          wink && e != null && !e.tomorrow && AlmaSorpresas.owlHour(now());
+      return [
+        if (owl)
+          loc.fic_alma_seen_ends(loc.sor_owl_session, _day(e), e.form, e.time),
+        ?ends,
+      ];
+    }
+    // Sorpresa: el día en que se cumplen años de haberla visto.
+    final years = watchedAt == null || byHand || !wink
+        ? 0
+        : AlmaSorpresas.anniversary(watchedAt.toLocal(), now());
     final seen = watchedAt == null || byHand || !_titulos
         ? null
-        : markedAgo(watchedAt);
-    final e = _end(left);
+        : years > 0
+            ? loc.sor_anniversary('${watchedAt.toLocal().year}')
+            : markedAgo(watchedAt);
     return [
       if (seen != null && e != null)
         loc.fic_alma_seen_ends(seen, _day(e), e.form, e.time),

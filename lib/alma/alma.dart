@@ -14,12 +14,14 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 import 'detalle.dart';
 
+export 'anio.dart';
 export 'detalle.dart' show AlmaDetalle, AlmaPieza, AlmaVisible;
 export 'fresca.dart' show AlmaFresca;
 export 'fondo_seguro.dart' show AlmaPrivacy;
 export 'interruptores.dart' show AlmaSwitches;
 export 'hechos.dart';
 export 'reloj.dart' show AlmaReloj;
+export 'sorpresas.dart';
 
 /// Cuándo acaba algo que se empieza (o se sigue) ahora.
 @immutable
