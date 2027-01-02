@@ -74,7 +74,7 @@ import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show Tv
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
 import 'package:rensi_iptv/design/components/overlays.dart'
     show RensiToast, showRensiDialog, RensiDialogAction;
-import 'package:rensi_iptv/utils/adult_content.dart';
+import 'package:rensi_iptv/widgets/player/private_content.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
@@ -2307,6 +2307,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _okHoldTimer?.cancel();
     _okHintTimer?.cancel();
     unawaited(_quickOpenSubscription?.cancel());
+    if (_quietListening) {
+      PlayerState.incognito.removeListener(_onIncognito);
+      // Lo abierto sigue sin dejar rastro hasta que se cierre; lo siguiente
+      // que se abra, según lo que sea. Si ya hay otro reproductor, es cosa suya.
+      if (_open == 0) QuickOpen.setPrivate(false);
+    }
     if (_pendingWatchDuration != null) {
       // Use unawaited to save without blocking dispose. ignoreMounted lets the
       // final position flush even though the State is already unmounted here.
@@ -2720,6 +2726,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (contentItem.contentType == ContentType.liveStream) return;
     await QuickOpen.ready();
     if (!QuickOpen.running) return;
+    // Lo que este reproductor escriba es lo que se borra si pasa a incógnito.
+    if (!_quietListening) QuickOpen.newSession();
+    await _quietQuickOpen();
+    if (!_quietListening) {
+      _quietListening = true;
+      PlayerState.incognito.addListener(_onIncognito);
+    }
     await _setQuickTimeout(true);
     _quickOpenSubscription ??= QuickOpen.failures.listen((failure) {
       if (!mounted || _playerDisposed) return;
@@ -2738,6 +2751,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   StreamSubscription<QuickOpenFailure>? _quickOpenSubscription;
+
+  bool _quietListening = false;
+
+  /// En incógnito, o con un título de los que no se enseñan sin más, el
+  /// intermediario no deja nada en el disco (índices, fechas, notas).
+  Future<void> _quietQuickOpen() async {
+    final quiet = _incognitoNow || await _isPrivate(contentItem);
+    if (_playerDisposed) return;
+    QuickOpen.setPrivate(quiet || _incognitoNow);
+  }
+
+  void _onIncognito() {
+    if (_playerDisposed) return;
+    // Al entrar, ya: lo que esta apertura hubiera escrito se borra.
+    if (_incognitoNow) return QuickOpen.setPrivate(true);
+    unawaited(_quietQuickOpen());
+  }
 
   final Set<String> _failedAhead = {};
 
@@ -3377,9 +3407,34 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Donde se pidió abrir, mientras no haya imagen.
   Duration? _openingStart;
 
+  /// La apertura retoma en la imagen clave anterior (`qa_vod_resume_key`).
+  bool _keyResume = false;
+  Duration? _keyTarget;
+
+  /// Con la primera imagen de una apertura en imagen clave, los saltos vuelven
+  /// a ser exactos. Mientras salta, mpv da como posición la pedida: esa no cuenta.
+  void _exactSeeksAgain(Duration position) {
+    if (!_keyResume) return;
+    final target = _keyTarget ??= _openingStart ?? Duration.zero;
+    if (position.inMilliseconds == target.inMilliseconds) return;
+    _keyResume = false;
+    unawaited(MpvProperties.write(_player, 'hr-seek', 'yes'));
+    debugPrint('RENSI_CINE retomar imagen=${position.inSeconds}');
+  }
+
+  /// La apertura no llegó a dar imagen. Si mientras tanto se apagó el
+  /// interruptor, los saltos vuelven a ser exactos ya, sin esperar a otro título.
+  Future<void> _recheckKeyResume() async {
+    if (!_keyResume || await qaVodResumeKey.read() == 1) return;
+    if (_playerDisposed) return;
+    _keyResume = false;
+    await MpvProperties.write(_player, 'hr-seek', 'yes');
+  }
+
   /// Agotados los reintentos. Un canal que se estaba viendo sigue esperando a un
   /// servidor caído; a uno que rechaza, no.
   Future<void> _giveUp(String message) async {
+    unawaited(_recheckKeyResume());
     final key = PlayerLinks.recallKey(contentItem);
     if (contentItem.contentType == ContentType.liveStream &&
         message.contains('Failed to open') &&
@@ -5579,6 +5634,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Ancla de resume que sobrevive al vaciado de _pendingWatchDuration (ver
       // el campo): solo avanza con posiciones reales (>0), nunca se anula.
       if (position > Duration.zero) {
+        _exactSeeksAgain(position);
         _lastGoodPosition = position;
         _openFailed = false;
         _openingStart = null;
@@ -5859,6 +5915,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _jumpRequested = false;
         _openingStart = playlist.medias[playlist.index].start;
         _forgetRetry();
+        // El que entra puede ser de los que no dejan rastro.
+        if (_quietListening) {
+          final next = _queue?[playlist.index] ?? widget.contentItem;
+          unawaited(_isPrivate(next).then((private) {
+            if (!_playerDisposed && private) QuickOpen.setPrivate(true);
+          }));
+        }
       }
       _openFailed = false;
 
@@ -6681,22 +6744,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// ¿Es [item] de los que no se enseñan sin más? Categoría oculta o con PIN,
   /// canal con candado o contenido para adultos (aunque la sesión esté
   /// desbloqueada ahora: lo grabado se queda cuando vuelva a cerrarse).
-  Future<bool> _isPrivate(ContentItem item) async {
-    final category = PlayerCategoryGate.categoryOf(item);
-    if (category != null &&
-        (PlayerCategoryGate.protectedOf?.call(category) ?? false)) {
-      return true;
-    }
-    if (isAdultTitle(item.name) ||
-        isAdultCategory(item.m3uItem?.groupTitle)) {
-      return true;
-    }
-    try {
-      return await LiveRules.hasLock(AppState.currentPlaylist?.id, item);
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> _isPrivate(ContentItem item) => isPrivateContent(item);
 
   /// Con qué cuentas se contestó «Seguir grabando» la última vez.
   RecordingSwitchPlan? _keptPlan;
@@ -7125,6 +7173,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
             qaSeconds = await qaVodCacheSecs.read();
             hold = await qaVodHold.read() == 1;
             donate = await qaVodDonate.read() == 1;
+            // Retomar en la imagen clave anterior (solo para medirlo): llegar
+            // al punto exacto obliga a bajar y descodificar todo lo que hay
+            // desde ella, hasta 10 s de película antes de la primera imagen.
+            // Con el interruptor apagado se repone: una apertura anterior
+            // que no llegó a dar imagen pudo dejarlo en «no».
+            _keyResume = await qaVodResumeKey.read() == 1;
+            _keyTarget = null;
+            set('hr-seek', _keyResume ? 'no' : 'yes');
+            debugPrint('RENSI_CINE retomar=${_keyResume ? 'clave' : 'exacto'}');
           }
           VodCache.options(qaSeconds: qaSeconds, hold: hold, donate: donate)
               .forEach(set);
@@ -7155,6 +7212,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
         await Future.wait(sent);
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
+      }
+      // Cine y series no guardan nada de mpv en el disco. Si esa orden no
+      // llegó a aplicarse (aquí arriba un fallo se calla), que al menos conste.
+      if (!isLive) {
+        unawaited(MpvProperties.read(_player, 'cache-on-disk').then((value) {
+          if (value.isNotEmpty && value != 'no') {
+            debugPrint('RENSI_CINE cache_disco=1');
+          }
+        }).catchError((Object _) {}));
       }
     }
   }

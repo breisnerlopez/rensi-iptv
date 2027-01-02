@@ -89,6 +89,18 @@ const qaVodDonate = PrefKey<int>(
   reason: 'solo la app de pruebas: opciones que se están midiendo',
 );
 
+/// Cine y series (`qa_pref qa_vod_resume_key=1`): al abrir retomando, la imagen
+/// sale desde la imagen clave anterior al punto guardado (hasta unos 10 s antes)
+/// en vez de en el punto exacto, que obliga a bajar y descodificar todo ese
+/// tramo antes de pintar. Para medir en una TV cuánto se gana. Solo la app de
+/// pruebas.
+const qaVodResumeKey = PrefKey<int>(
+  'qa_vod_resume_key',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
 /// Enciende «Grabar» (1) en la app de pruebas, para validarla en aparatos: la
 /// función sale apagada de fábrica (`RecordingGate`).
 const qaGrabar = PrefKey<int>(
@@ -122,6 +134,7 @@ const qaPrefs = PrefsFragment(
     qaVodCacheSecs,
     qaVodHold,
     qaVodDonate,
+    qaVodResumeKey,
     qaGrabar,
     qaRelevoHls,
     PrefKey<String>(

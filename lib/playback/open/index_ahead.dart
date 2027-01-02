@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/decoder_prefs.dart';
@@ -13,6 +14,7 @@ import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/connectivity_helper.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/player/private_content.dart';
 
 /// Con el foco quieto en «Reproducir» de una ficha, va bajando el índice de la
 /// película: en un MP4 está al final y puede pesar más de 15 MB, segundos en negro
@@ -22,7 +24,7 @@ import 'package:rensi_iptv/utils/responsive_helper.dart';
 /// otro aparato la está usando: solo se pide si el panel declara dos o más, y si
 /// esta app no usa ninguna. Al primer corte se deja para dentro de un rato.
 class IndexAhead with WidgetsBindingObserver {
-  IndexAhead(this.focus, this.url) {
+  IndexAhead(this.focus, this.url, {this.item}) {
     focus.addListener(_moved);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -41,6 +43,10 @@ class IndexAhead with WidgetsBindingObserver {
   /// Lo que se reproduciría ahora, o null si aún no se sabe.
   final String? Function() url;
 
+  /// El título de [url]: el índice queda en el disco, así que de uno oculto,
+  /// con PIN, con candado o para adultos no se adelanta.
+  final ContentItem? Function()? item;
+
   Timer? _timer;
   bool _asked = false, _closed = false;
 
@@ -57,7 +63,9 @@ class IndexAhead with WidgetsBindingObserver {
       return;
     }
     _asked = true;
-    if (!await allowed(target) || !_asked || _closed) return;
+    if (!await allowed(target, item: item?.call()) || !_asked || _closed) {
+      return;
+    }
     // Que las descargas sepan que la conexión está cogida.
     sideConnections[this] = target;
     await fetch(target);
@@ -86,8 +94,9 @@ class IndexAhead with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
   }
 
-  static Future<bool> allowed(String url) async {
+  static Future<bool> allowed(String url, {ContentItem? item}) async {
     bool free() =>
+        !PlayerState.incognito.value &&
         !PlayerState.isPlayerActive &&
         !PlayerState.replacing &&
         !CastEvents.sessionActive &&
@@ -95,6 +104,7 @@ class IndexAhead with WidgetsBindingObserver {
         !QuickOpen.aheadPaused &&
         readActivePlayback().isEmpty;
     if (!isTv() || !free()) return false;
+    if (item != null && await isPrivateContent(item)) return false;
     if (!await indexAheadEnabled.read()) return false;
     if (await externalPlayerDefault.read()) return false;
     if (await ConnectivityHelper.isCellularOnly()) return false;

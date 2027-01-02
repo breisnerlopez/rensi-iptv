@@ -22,6 +22,11 @@ class QuickOpenFailure {
 /// —la vuelta al principio no se vuelve a pedir— y guarda en disco el índice de
 /// lo último que se abrió, para que reanudar sea una sola conexión.
 ///
+/// En incógnito, y con títulos de categorías ocultas, con PIN o para adultos
+/// ([setPrivate]), no deja nada en el disco: lo guardado de otra vez se lee sin
+/// tocarlo, y lo nuevo vive en memoria mientras se ve. Retomar cuesta entonces
+/// lo que la primera vez.
+///
 /// Es una ayuda: si no arranca, [urlFor] devuelve la dirección de siempre.
 abstract final class QuickOpen {
   static Future<void>? _starting;
@@ -98,11 +103,13 @@ abstract final class QuickOpen {
               final int from,
               final int status,
               final int ms,
-              final int open
+              final int open,
+              final int trips
             ):
-            // Una línea por petición al proveedor, sin direcciones.
+            // Una línea por petición al proveedor, sin direcciones. `viajes`: 1,
+            // o más si el proveedor redirige.
             debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms'
-                ' abiertas=$open');
+                ' abiertas=$open viajes=$trips');
             _status[url] = status;
             if (status >= 300) _refusedAt = DateTime.now();
           case (
@@ -118,6 +125,10 @@ abstract final class QuickOpen {
                 ' reproductor=$player caja=$box pieza=$size');
           case ('ahead', final int bytes, final int ms, final bool whole):
             debugPrint('RENSI_ARRANQUE adelanta bytes=$bytes ms=$ms entero=$whole');
+          case ('pass', final int status, final int ms, final bool oneUse):
+            // La dirección a la que redirige el proveedor no valió otra vez.
+            debugPrint('RENSI_ARRANQUE pase estado=$status ms=$ms'
+                ' un_uso=${oneUse ? 1 : 0}');
           case 'dropped':
             debugPrint('RENSI_ARRANQUE adelanta: cortado, se deja');
             _droppedAt = DateTime.now();
@@ -139,10 +150,25 @@ abstract final class QuickOpen {
       final (commands, number) = await started.future;
       _base = 'http://127.0.0.1:$number/$secret';
       _server = mine = commands;
+      if (_private) commands.send(('private', true));
     } catch (e) {
       debugPrint('intermediario de arranque: ${e.runtimeType}');
     }
   }
+
+  /// Lo que se abra y lo que ya esté abierto no deja rastro en el disco
+  /// mientras [on]. Antes de [urlFor]: cada título lo toma al darse de alta.
+  static void setPrivate(bool on) {
+    if (_private == on) return;
+    _private = on;
+    _server?.send(('private', on));
+  }
+
+  static bool _private = false;
+
+  /// Empieza un reproductor: lo que se borra al pasar a incógnito es lo que se
+  /// escriba desde aquí.
+  static void newSession() => _server?.send('session');
 
   /// Dirección con la que abrir [url]. [resume]: no se empieza por el principio.
   static String urlFor(String url, {required bool resume}) {
@@ -218,6 +244,7 @@ abstract final class QuickOpen {
     _starting = null;
     _refusedAt = _droppedAt = DateTime(0);
     _aheadRunning = 0;
+    _private = false;
     _ids.clear();
     _urls.clear();
   }

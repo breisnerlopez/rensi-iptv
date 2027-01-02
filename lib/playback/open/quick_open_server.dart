@@ -31,6 +31,7 @@ Future<void> quickOpenMain((SendPort, String, String) args) async {
   final (main, secret, cachePath) = args;
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final proxy = _Proxy(main, secret, IndexCache(Directory(cachePath)));
+  _Route.oneUse.addAll(await proxy.cache.oneUse());
   final commands = ReceivePort();
   commands.listen((message) async {
     if (message case (final int id, final String url, final bool resume)) {
@@ -45,6 +46,14 @@ Future<void> quickOpenMain((SendPort, String, String) args) async {
       final SendPort done
     )) {
       unawaited(proxy.ahead(id, url, agent).then((_) => done.send(null)));
+      return;
+    }
+    if (message == 'session') {
+      proxy.newSession();
+      return;
+    }
+    if (message case ('private', final bool on)) {
+      await proxy.setPrivate(on);
       return;
     }
     if (message case ('stop', final SendPort done)) {
@@ -75,6 +84,85 @@ class _Title {
 
   /// Ya se intentó adelantar su índice: no se insiste.
   bool tried = false;
+
+  /// A dónde manda el proveedor al pedirlo, si redirige.
+  final route = _Route();
+
+  /// Se ve en incógnito, o es de los que no se enseñan sin más: de él no se
+  /// escribe nada en el disco. Vale hasta que se vuelva a dar de alta.
+  bool private = false;
+
+  /// Piezas (`true`, el índice) que este reproductor ha escrito sin que hubiera
+  /// ya un archivo: si pasa a incógnito, se borran. No depende de que en ese
+  /// momento haya alguien leyendo: entre una petición y otra puede no haberlo.
+  final created = <bool>{};
+  bool hadHead = false, hadTail = false;
+}
+
+/// Muchos paneles contestan a la dirección de la lista con un 302 a otra, con un
+/// pase: cada petición son dos viajes. Mientras se abre un título hay varias
+/// seguidas (principio, índice, el punto donde se quedó), así que la dirección a
+/// la que mandó la primera se vuelve a usar durante [life]. Si el proveedor no la
+/// admite una segunda vez, se pide como siempre y con ese servidor no se vuelve
+/// a intentar: se recuerda también entre arranques, sin su nombre.
+class _Route {
+  static const life = Duration(seconds: 60);
+
+  /// Lo que se espera a un pase ya usado antes de pedir como siempre.
+  static const patience = Duration(seconds: 4);
+
+  /// Servidores (los de la lista) cuyos pases valen una sola vez: el resumen de
+  /// `servidor:puerto`, nunca el nombre.
+  static final oneUse = <String>{};
+
+  /// Veces que un pase ya usado no ha contestado, por servidor. Una puede ser
+  /// la red; a la segunda se deja de intentar.
+  static final _silent = <String, int>{};
+  static const silences = 2;
+
+  static String keyOf(Uri origin) =>
+      '${sha1.convert(utf8.encode(origin.authority.toLowerCase()))}';
+
+  Uri? _pass;
+  DateTime _since = DateTime(0);
+  String? _key;
+
+  /// Lo que medía el archivo cuando se dio el pase; -1 si no lo dijo.
+  int total = -1;
+
+  /// Avisa de un pase que no sirvió: qué contestó (504 si calló), cuánto tardó y
+  /// si con eso el servidor queda como de un solo uso.
+  void Function(int status, int ms, bool oneUse)? onFailed;
+
+  /// El servidor queda como de un solo uso.
+  void Function(String key)? onOneUse;
+
+  /// El pase, si aún sirve para [origin].
+  Uri? passFor(Uri origin) =>
+      _pass != null &&
+              !oneUse.contains(_key ??= keyOf(origin)) &&
+              DateTime.now().difference(_since) < life
+          ? _pass
+          : null;
+
+  void learn(Uri? pass) {
+    _pass = pass;
+    _since = DateTime.now();
+  }
+
+  /// El pase ya usado no sirvió para [origin]. [refused]: contestó otra cosa y
+  /// acto seguido el proveedor dio uno nuevo que sí vale. [silent]: lo mismo,
+  /// pero no contestó a tiempo.
+  void failed(Uri origin, int status, int ms,
+      {required bool refused, required bool silent}) {
+    _pass = null;
+    final key = _key ??= keyOf(origin);
+    if (silent) _silent[key] = (_silent[key] ?? 0) + 1;
+    if ((refused || (_silent[key] ?? 0) >= silences) && oneUse.add(key)) {
+      onOneUse?.call(key);
+    }
+    onFailed?.call(status, ms, oneUse.contains(key));
+  }
 }
 
 /// La conexión del reproductor, sin la capa HTTP: así se sabe en el acto si la
@@ -166,12 +254,45 @@ class _Proxy {
     t
       ..resume = resume
       ..requests = 0
+      ..private = _private
       ..loading = null; // se lee al pedirlo: una serie entera pasa por aquí
   }
 
+  /// Otro reproductor: lo que escribió el anterior ya no es «de esta vez».
+  void newSession() {
+    for (final t in _titles.values) {
+      t.created.clear();
+    }
+  }
+
+  bool _private = false;
+
+  /// Con [on], nada de lo que se abra desde ahora, ni de lo que ya está
+  /// abierto, deja rastro en el disco: ni piezas, ni fecha de uso, ni la nota
+  /// de servidores de un solo uso. Lo guardado de otra vez sí se lee. Lo que
+  /// este reproductor hubiera escrito de nuevas, se borra.
+  Future<void> setPrivate(bool on) async {
+    _private = on;
+    if (!on) return;
+    stopAhead();
+    for (final t in _titles.values) {
+      t.private = true;
+    }
+    await _written;
+    for (final t in _titles.values) {
+      for (final tail in t.created.toList()) {
+        await cache.remove(t.url, tail: tail);
+      }
+      t.created.clear();
+    }
+  }
+
   Future<void> _load(_Title t) async {
-    final savedHead = await cache.read(t.url, tail: false);
-    final savedTail = await cache.read(t.url, tail: true);
+    final savedHead = await cache.read(t.url, tail: false, touch: !t.private);
+    final savedTail = await cache.read(t.url, tail: true, touch: !t.private);
+    t
+      ..hadHead = savedHead != null
+      ..hadTail = savedTail != null;
     // Lo recién bajado puede no estar aún en el disco, y puede llegar mientras se
     // lee: manda lo que haya en memoria.
     t.cachedHead ??= savedHead;
@@ -282,7 +403,7 @@ class _Proxy {
   /// Al primer corte o rechazo se abandona y se avisa: puede ser otro aparato con
   /// la misma cuenta, e insistir sería echarlo.
   Future<void> ahead(int id, String url, String agent) async {
-    if (_errand != null || _clients.isNotEmpty || _live > 0) return;
+    if (_private || _errand != null || _clients.isNotEmpty || _live > 0) return;
     final errand = _errand = Object();
     bool stopped() => !identical(_errand, errand) || _clients.isNotEmpty;
     _aheadUsed = true;
@@ -411,9 +532,28 @@ class _Proxy {
 
   _Source _source(_Title t, int from, Map<String, String> headers) {
     final clock = Stopwatch()..start();
-    final source = _Source(_http, Uri.parse(t.url), from, headers,
-        (at, status) => main
-            .send(('asked', t.url, at, status, clock.elapsedMilliseconds, _live)));
+    t.route
+      ..onFailed = ((status, ms, oneUse) =>
+          main.send(('pass', status, ms, oneUse)))
+      ..onOneUse = (key) {
+        if (!t.private && !_private) unawaited(cache.addOneUse(key));
+      };
+    late final _Source source;
+    source = _Source(
+        _http,
+        Uri.parse(t.url),
+        from,
+        headers,
+        t.route,
+        (at, status) => main.send((
+              'asked',
+              t.url,
+              at,
+              status,
+              clock.elapsedMilliseconds,
+              _live,
+              source.trips,
+            )));
     t.sources.add(source);
     return source;
   }
@@ -466,7 +606,7 @@ class _Proxy {
     if (known != null && source.partial && known != source.total) {
       // El archivo ya no es el que se guardó.
       t.cachedHead = t.cachedTail = null;
-      await cache.forget(t.url);
+      if (!t.private) await cache.forget(t.url);
       if (from != 0) {
         t.sources.remove(source..cancel());
         return _fail(t, client);
@@ -587,13 +727,24 @@ class _Proxy {
         type: s.type,
         save: (piece) {
           final tail = piece.start > 0;
+          final old = tail ? t.cachedTail : t.cachedHead;
           if (tail) {
             t.cachedTail = piece;
           } else {
             t.cachedHead = piece;
           }
-          _written = cache
-              .write(t.url, piece, tail: tail)
+          // En incógnito sirve mientras se ve, desde la memoria, y nada más.
+          if (t.private) return;
+          // Lo mismo que ya había en el disco no se vuelve a escribir.
+          if ((tail ? t.hadTail : t.hadHead) &&
+              old != null &&
+              old.total == piece.total &&
+              old.bytes.length >= piece.bytes.length) {
+            return;
+          }
+          if (!(tail ? t.hadTail : t.hadHead)) t.created.add(tail);
+          _written = _written
+              .then((_) => cache.write(t.url, piece, tail: tail))
               .then((_) => main.send(('saved', tail)));
         },
       );
@@ -620,13 +771,18 @@ class _Proxy {
 /// Una petición al proveedor. Lee por delante hasta un tope y, si el proveedor
 /// corta antes de tiempo, continúa desde el byte siguiente.
 class _Source {
-  _Source(this._http, this._uri, this.start, this.headers, this._onAsked);
+  _Source(this._http, this._uri, this.start, this.headers, this._route,
+      this._onAsked);
 
   final HttpClient _http;
   final Uri _uri;
   final int start;
   final Map<String, String> headers;
+  final _Route _route;
   final void Function(int from, int status) _onAsked;
+
+  /// Viajes al proveedor de la última petición: 1, o más si redirige.
+  int trips = 0;
 
   int total = -1; // tamaño del archivo; -1 si no lo dice
   String type = 'application/octet-stream';
@@ -702,19 +858,126 @@ class _Source {
     }
   }
 
+  /// Pide desde [from], siguiendo a mano las redirecciones: así se sabe a dónde
+  /// mandan, y la siguiente petición del título va allí directamente.
   Future<HttpClientResponse> _send(int from) async {
+    trips = 0;
+    final pass = _route.passFor(_uri);
+    // Lo que contestó el pase ya usado, si no sirvió (504: no contestó).
+    int? failed;
+    var failedMs = 0;
+    if (pass != null) {
+      final clock = Stopwatch()..start();
+      HttpClientResponse? again;
+      try {
+        again = await _get(pass, from, _Route.patience);
+      } on _Refused catch (e) {
+        if (_cancelled) rethrow;
+        failed = e.status;
+      }
+      failedMs = clock.elapsedMilliseconds;
+      if (again != null) {
+        if (_isTheFile(again, from)) return again;
+        // Contesta, pero no con esto: un error, una página, el archivo desde el
+        // principio u otro archivo.
+        failed = again.statusCode;
+        _drop(again);
+        // Que ese cierre salga antes que la petición siguiente.
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        if (_cancelled) throw const _Refused(HttpStatus.badGateway);
+      }
+    }
+    // Solo es cosa del pase si el recién dado sí vale ([fresh]) y el de antes
+    // no: contestó otra cosa o, lo que a la primera pudo ser la red, calló.
+    void note(bool fresh) {
+      final status = failed;
+      if (status == null) return;
+      final quiet = status == HttpStatus.gatewayTimeout;
+      _route.failed(_uri, status, failedMs,
+          refused: fresh && !quiet && status != HttpStatus.badGateway,
+          silent: fresh && quiet);
+    }
+
+    var uri = _uri;
+    for (var hops = 0;; hops++) {
+      final HttpClientResponse response;
+      try {
+        response = await _get(uri, from, const Duration(seconds: 12));
+      } on _Refused {
+        note(false);
+        rethrow;
+      }
+      if (!response.isRedirect) {
+        final ok = response.statusCode < 300;
+        note(ok && hops > 0);
+        if (ok) _route.learn(hops > 0 ? uri : null);
+        return response;
+      }
+      _drop(response);
+      final to = response.headers.value(HttpHeaders.locationHeader);
+      // Sin destino o dando vueltas: como lo daba antes quien las seguía.
+      if (to == null || hops == _maxHops) {
+        note(false);
+        throw const _Refused(HttpStatus.badGateway);
+      }
+      Uri? next;
+      try {
+        next = uri.resolve(to);
+      } catch (_) {}
+      if (next == null || !(next.isScheme('http') || next.isScheme('https'))) {
+        _route.learn(null); // tampoco vale ya a dónde mandaba antes
+        throw const _Refused(HttpStatus.badGateway);
+      }
+      uri = next;
+    }
+  }
+
+  static const _maxHops = 5;
+
+  /// Cabeceras que no se llevan a otro servidor al seguir una redirección.
+  static const _private = {
+    'authorization',
+    'proxy-authorization',
+    'www-authenticate',
+    'cookie',
+    'cookie2',
+  };
+
+  /// ¿Contesta [response] con el archivo, desde [from]? Un pase gastado puede
+  /// dar un error, una página o el archivo entero desde el principio.
+  bool _isTheFile(HttpClientResponse response, int from) {
+    if (response.statusCode != HttpStatus.partialContent) return false;
+    final range = RegExp(r'bytes (\d+)-\d+/(\d+)').firstMatch(
+        response.headers.value(HttpHeaders.contentRangeHeader) ?? '');
+    final known = total >= 0 ? total : _route.total;
+    return range != null &&
+        int.parse(range[1]!) == from &&
+        (known < 0 || int.parse(range[2]!) == known);
+  }
+
+  void _drop(HttpClientResponse response) =>
+      unawaited(response.listen(null).cancel().catchError((Object _) {}));
+
+  Future<HttpClientResponse> _get(Uri uri, int from, Duration limit) async {
     try {
-      final request = _request = await _http.getUrl(_uri);
+      trips++;
+      final request = _request = await _http.getUrl(uri);
       if (_cancelled) {
         request.abort();
         throw const _Refused(HttpStatus.badGateway);
       }
+      request.followRedirects = false;
       request.headers.removeAll(HttpHeaders.acceptEncodingHeader);
-      headers.forEach(request.headers.set);
+      // A otro servidor no van las credenciales que el reproductor mandó a este.
+      final away = uri.host.toLowerCase() != _uri.host.toLowerCase();
+      headers.forEach((name, value) {
+        if (!away || !_private.contains(name.toLowerCase())) {
+          request.headers.set(name, value);
+        }
+      });
       request.persistentConnection = false; // como mpv: ninguna se queda abierta
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
-      return await request.close().timeout(const Duration(seconds: 12),
-          onTimeout: () {
+      return await request.close().timeout(limit, onTimeout: () {
         request.abort();
         throw const _Refused(HttpStatus.gatewayTimeout);
       });
@@ -746,6 +1009,7 @@ class _Source {
       throw const _Refused(HttpStatus.badGateway);
     }
     type = response.headers.value(HttpHeaders.contentTypeHeader) ?? type;
+    _route.total = partial ? total : -1;
     opened = true;
     _body = StreamIterator(response);
     unawaited(_fill());
@@ -886,12 +1150,16 @@ class _Recorder {
   String first = '';
   int needed = 0;
 
+  /// Del principio de un MP4 con el índice al final, lo menos que sirve.
+  int _least = 0;
+
   void add(Uint8List chunk) {
     if (_over) return;
     _bytes.add(chunk);
     if (_need == null && _bytes.length >= 64) {
       final head = _bytes.toBytes();
       _need = neededBytes(head, start, total);
+      if (start == 0) _least = leastHead(head);
       final kind = String.fromCharCodes(head, 4, 8);
       first = RegExp(r'^[a-z0-9]{4}$').hasMatch(kind) ? kind : 'otra';
       needed = first == 'moov' ? ByteData.sublistView(head).getUint32(0) : _need!;
@@ -905,9 +1173,12 @@ class _Recorder {
   }
 
   /// El reproductor se fue. De un MKV sirve lo que haya leído; el índice de un
-  /// MP4 lo lee entero.
+  /// MP4 lo lee entero. Del principio de un MP4 con el índice al final lee hasta
+  /// ver dónde empiezan los datos y se va a por el índice: con una red lenta, con
+  /// menos de lo previsto. Eso mismo es lo que volverá a leer al reanudar.
   void finish() {
-    if (_over || _need == null || start == 0) return _stop();
+    if (_over || _need == null) return _stop();
+    if (start == 0 && (_least == 0 || _bytes.length < _least)) return _stop();
     save(IndexPiece(start, total, type, Uint8List.fromList(_bytes.toBytes())));
     _stop();
   }
@@ -947,6 +1218,26 @@ int neededBytes(Uint8List bytes, int start, int total) {
   return 0;
 }
 
+/// Lo menos que hay que tener del principio de un MP4 para abrirlo sin pedirlo:
+/// hasta donde empiezan los datos, si el índice va detrás; 0 si no es el caso.
+/// Nunca menos de [minHead]: el reproductor lee por bloques.
+int leastHead(Uint8List bytes) {
+  if (bytes.length < 16 || String.fromCharCodes(bytes, 4, 8) != 'ftyp') return 0;
+  final data = ByteData.sublistView(bytes);
+  for (var at = 0; at + 16 <= bytes.length;) {
+    final kind = String.fromCharCodes(bytes, at + 4, at + 8);
+    if (kind == 'mdat') return at + 16 > minHead ? at + 16 : minHead;
+    if (kind == 'moov') return 0;
+    var size = data.getUint32(at);
+    if (size == 1) size = data.getUint32(at + 8) * 0x100000000 + data.getUint32(at + 12);
+    if (size < 8) return 0;
+    at += size;
+  }
+  return 0;
+}
+
+const minHead = 32 * 1024;
+
 /// Dónde puede estar el índice de un MP4 que lo lleva al final, según los [bytes]
 /// que hay en [start]: tras los datos, o tras un relleno.
 int? farIndex(Uint8List bytes, int total, int start) {
@@ -979,7 +1270,10 @@ class IndexCache {
   File _file(String url, bool tail) =>
       File('${directory.path}/${sha1.convert(utf8.encode(url))}.${tail ? 'f' : 'p'}');
 
-  Future<IndexPiece?> read(String url, {required bool tail}) async {
+  /// [touch]: cuenta como usado ahora (lo que no se usa es lo primero que se
+  /// borra). En incógnito no: ni la fecha cambia.
+  Future<IndexPiece?> read(String url,
+      {required bool tail, bool touch = true}) async {
     try {
       final file = _file(url, tail);
       final raw = await file.readAsBytes();
@@ -987,7 +1281,9 @@ class IndexCache {
       final h = jsonDecode(utf8.decode(raw.sublist(0, cut))) as Map;
       final bytes = Uint8List.sublistView(raw, cut + 1);
       if (bytes.length != h['n']) return null; // se quedó a medias
-      unawaited(file.setLastModified(DateTime.now()).catchError((_) {}));
+      if (touch) {
+        unawaited(file.setLastModified(DateTime.now()).catchError((_) {}));
+      }
       return IndexPiece(
           h['start'] as int, h['total'] as int, h['type'] as String, bytes);
     } catch (_) {
@@ -1015,6 +1311,41 @@ class IndexCache {
     } catch (_) {
       // Sin sitio o sin permiso: la próxima vez se pide otra vez.
     }
+  }
+
+  /// Servidores cuyos pases valen una sola vez: un resumen por línea, sin
+  /// nombres, direcciones ni claves.
+  File get _oneUse => File('${directory.path}/un-uso');
+
+  Future<Set<String>> oneUse() async {
+    try {
+      return {
+        for (final line in await _oneUse.readAsLines())
+          if (RegExp(r'^[0-9a-f]{40}$').hasMatch(line)) line,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> addOneUse(String key) async {
+    try {
+      await directory.create(recursive: true);
+      final all = {...await oneUse(), key};
+      // Los últimos: la lista no crece sin fin.
+      final kept = all.length > 64 ? all.skip(all.length - 64) : all;
+      final part = File('${_oneUse.path}.parte');
+      await part.writeAsString('${kept.join('\n')}\n', flush: true);
+      await part.rename(_oneUse.path);
+    } catch (_) {
+      // Sin sitio o sin permiso: se volverá a aprender.
+    }
+  }
+
+  Future<void> remove(String url, {required bool tail}) async {
+    try {
+      await _file(url, tail).delete();
+    } catch (_) {}
   }
 
   Future<void> forget(String url) async {
