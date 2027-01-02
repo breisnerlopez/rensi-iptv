@@ -63,7 +63,16 @@ class RecordingCard {
     this.seen = false,
     this.title = '',
     this.locked = false,
+    this.gap = false,
+    this.partial = false,
   });
+
+  /// Empezó por lo ya visto y le falta un trozo en medio (lo ya visto dejó
+  /// de guardarse mientras se copiaba).
+  final bool gap;
+
+  /// No dio tiempo a copiar todo lo ya visto antes de cerrarla.
+  final bool partial;
 
   /// De un canal protegido (categoría oculta o con PIN, canal con candado,
   /// contenido para adultos) o grabada en incógnito: hereda la protección.
@@ -110,6 +119,8 @@ class RecordingCard {
     Duration? watched,
     bool? seen,
     String? title,
+    bool? gap,
+    bool? partial,
   }) =>
       RecordingCard(
         channel: channel,
@@ -119,11 +130,15 @@ class RecordingCard {
         seen: seen ?? this.seen,
         title: title ?? this.title,
         locked: locked,
+        gap: gap ?? this.gap,
+        partial: partial ?? this.partial,
       );
 
   Map<String, Object?> toJson() => {
         'v': 1,
         if (locked) 'locked': true,
+        if (gap) 'gap': true,
+        if (partial) 'partial': true,
         if (!locked && channel.isNotEmpty) 'channel': channel,
         if (!locked && program.isNotEmpty) 'program': program,
         if (end != null) 'end': end!.name,
@@ -170,6 +185,8 @@ class RecordingCard {
         seen: json['seen'] == true,
         title: _text(n['title']),
         locked: locked,
+        gap: json['gap'] == true,
+        partial: json['partial'] == true,
       );
     } catch (_) {
       return null;

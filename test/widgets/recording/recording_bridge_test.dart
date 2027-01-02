@@ -99,6 +99,37 @@ void main() {
     await t.pump(const Duration(seconds: 12));
   });
 
+  testWidgets('a la grabación le falta algo de lo ya visto: se dice en el '
+      'momento, una vez, con su texto (sin reproductor delante también)',
+      (t) async {
+    await pump(t, DateTime.now);
+    final path = '${dir.path}/a.ts';
+    File(path).writeAsBytesSync(List.filled(188 * 100, 0x47));
+    dvr.debugRecording(path, channel: 'La 1 HD');
+    await t.pump();
+    const gap = 'A esta grabación le falta un trozo de lo ya visto.';
+    const partial =
+        'No dio tiempo a incluir todo lo ya visto en la grabación.';
+    dvr.relayEvent('grabación aviso', {'motivo': 'salto'});
+    await t.pump();
+    expect(find.text(gap), findsOneWidget);
+    expect(dvr.isRecording, isTrue, reason: 'es un aviso: sigue grabando');
+    expect(mark, findsOneWidget);
+    await t.pump(const Duration(seconds: 12));
+    expect(find.text(gap), findsNothing);
+    // Repetido: ya está dicho y apuntado.
+    dvr.relayEvent('grabación aviso', {'motivo': 'salto'});
+    await t.pump();
+    expect(find.text(gap), findsNothing);
+    dvr.relayEvent('grabación aviso', {'motivo': 'copia_incompleta'});
+    await t.pump();
+    expect(find.text(partial), findsOneWidget);
+    // Un motivo que esta versión no conoce no enseña un texto vacío.
+    dvr.relayEvent('grabación aviso', {'motivo': 'otro'});
+    await t.pump(const Duration(seconds: 12));
+    expect(find.text(partial), findsNothing);
+  });
+
   testWidgets('tocar la marca (teléfono) pregunta; «Parar» la cierra y lo dice; '
       '«Seguir grabando» no toca nada', (t) async {
     await pump(t, DateTime.now);

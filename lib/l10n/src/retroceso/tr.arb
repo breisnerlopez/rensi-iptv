@@ -106,5 +106,16 @@
   "ret_rec_protected": "Korumalı kayıt",
   "ret_rec_protected_channel": "korumalı bir kanal",
   "ret_rec_incognito_title": "Bu kayıt saklanacak",
-  "ret_rec_incognito_body": "Gizli moddasınız, ancak kaydettikleriniz cihazda kalır. Korumalı kayıt olarak saklanır: kanal adı görünmez."
+  "ret_rec_incognito_body": "Gizli moddasınız, ancak kaydettikleriniz cihazda kalır. Korumalı kayıt olarak saklanır: kanal adı görünmez.",
+  "ret_rec_back": "Az önce izleneni kaydetmek için sakla",
+  "ret_rec_back_help": "“Kaydet”e bastığınızda kanalın zaten izlediğiniz bölümünden başlayabilirsiniz. Siz izlerken cihaz belleğine sürekli yazılır.",
+  "ret_rec_back_off": "Hayır",
+  "ret_rec_back_min": "{n} dk",
+  "ret_rec_from_title": "Ne zamandan itibaren kaydedilsin?",
+  "ret_rec_from_now": "Şu andan itibaren kaydet",
+  "ret_rec_from_back": "{n} dk öncesinden kaydet",
+  "ret_rec_ring_off": "Az önce izlenen artık saklanmıyor (az alan veya yavaş depolama): “Kaydet” o andan başlar.",
+  "ret_rec_gap": "Bu kayıtta daha önce izlenenin bir bölümü eksik.",
+  "ret_rec_partial": "Daha önce izlenenin tamamını kayda eklemeye zaman yetmedi.",
+  "ret_rec_end_gap": "İzlenenin bir bölümü eksik"
 }

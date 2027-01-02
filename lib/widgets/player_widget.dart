@@ -5962,8 +5962,42 @@ class _PlayerWidgetState extends State<PlayerWidget>
           if (!identical(item, contentItem)) return;
           locked = true;
         }
+        // ¿Desde ahora, o desde lo ya visto? Solo se pregunta si hay al menos
+        // un minuto guardado de ESTE canal.
+        var backlog = Duration.zero;
+        // (Si graba el propio motor desde su retroceso, ya lo incluye.)
+        if (!(DvrService.instance.engineCanRecord && from != null)) {
+          final kept = await DvrService.instance.keptBack(_relayedUrl);
+          if (!mounted) return;
+          if (!identical(item, contentItem)) return;
+          if (DvrService.offersBack(kept)) {
+            final back = await showRensiDialog<bool?>(
+              context,
+              overVideo: true,
+              title: loc.ret_rec_from_title,
+              actions: [
+                RensiDialogAction(
+                    label: loc.ret_rec_from_now, value: false, autofocus: true),
+                RensiDialogAction(
+                    label: loc.ret_rec_from_back(
+                        kept.inMinutes < 1 ? 1 : kept.inMinutes),
+                    value: true),
+                RensiDialogAction(label: loc.cancel, value: null),
+              ],
+            );
+            if (back == null || !mounted) return;
+            if (!identical(item, contentItem)) return;
+            // Mientras se decidía pudo pausarse.
+            if (_recordNeedsPlaying && !_player.state.playing) {
+              _tellRecording(loc.ret_rec_need_play, isError: true);
+              return;
+            }
+            if (back) backlog = kept;
+          }
+        }
         final problem = await DvrService.instance.record(
           _player,
+          backlog: backlog,
           channelName: item.name,
           channelKey: PlayerLinks.recallKey(item),
           locked: locked,
@@ -6350,6 +6384,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     });
     if (event == 'empalme' || event == 'discontinuidad') {
       unawaited(_retimeSpliced());
+    }
+    // Lo ya visto dejó de guardarse (poco sitio, disco lento): se dice, que
+    // «Grabar» ya no ofrecerá empezar antes. Solo a quien lo encendió.
+    if (event == 'anillo' && _dvrEnabled && DvrService.instance.ringWentOff()) {
+      _tellRecording(context.loc.ret_rec_ring_off, isError: true);
     }
     // Ya no es un flujo continuo: la regla no lo cubre.
     if (event == 'directo' && _retimed != null) {

@@ -37,7 +37,8 @@ Object? _sample(PrefKey<Object> key) {
   final base = key.defaultValue;
   final typed = switch (base) {
     final bool v => [!v],
-    final int v => [v + 1, v - 1, 1, 0],
+    // (5: para las listas cerradas de minutos que no admiten ni 1 ni 0.)
+    final int v => [v + 1, v - 1, 1, 0, 5],
     final double v => [v + 1.5, v + 0.1, v - 0.1],
     List _ => [
         ['uno', 'dos'],

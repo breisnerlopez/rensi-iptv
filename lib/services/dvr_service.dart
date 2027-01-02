@@ -293,7 +293,9 @@ class DvrService {
           keepAlive: true,
           // En una unidad externa (FAT32 no admite archivos de 4 GB) sigue
           // en otro archivo antes de llegar: `a.ts`, `a.part002.ts`…
-          maxPartBytes: relayPartBytes);
+          maxPartBytes: relayPartBytes,
+          // Empezando por lo ya visto, si se guardaba y se pidió.
+          backlog: _pendingBacklog);
 
   /// Lo que se le pide al relevo como tope por archivo (0: sin tope).
   @visibleForTesting
@@ -421,6 +423,105 @@ class DvrService {
   /// se enseña sin el PIN.
   bool get recordingLocked => isRecording && _card.locked;
   bool _pendingLocked = false;
+  Duration _pendingBacklog = Duration.zero;
+  @visibleForTesting
+  Duration get debugPendingBacklog => _pendingBacklog;
+
+  // --- Lo ya visto («grabar desde hace N min») ------------------------------
+
+  /// En pruebas, el relevo de mentira.
+  @visibleForTesting
+  void Function(Duration window,
+          {required String directory,
+          required int maxBytes,
+          required int reserveBytes}) relayKeepBack = LiveRelay.keepBack;
+  @visibleForTesting
+  Future<Duration> Function(String url) relayKept = LiveRelay.kept;
+
+  /// Con menos que esto guardado no merece la pena preguntar «¿desde
+  /// cuándo?». Las pruebas lo bajan (su canal dura un minuto).
+  @visibleForTesting
+  static Duration backOffer = const Duration(minutes: 1);
+
+  /// ¿Se ofrece empezar por lo ya visto, con [kept] guardado?
+  static bool offersBack(Duration kept) => kept >= backOffer;
+
+  /// Lo último que se le pidió al relevo (para no repetirlo).
+  int? _keptMinutes;
+
+  /// Le dice al relevo cuánto de lo ya visto guardar, según Ajustes
+  /// (`rec_back_minutes`; 0 = nada, de fábrica). Vale para los canales que se
+  /// abran desde entonces. Con la compuerta apagada, o si graba el propio
+  /// motor (que ya tiene su caché), nada. Al arrancar y al cambiar el ajuste.
+  Future<void> applyKeepBack() async {
+    var minutes = 0;
+    try {
+      if (RecordingGate.on && !engineCanRecord) {
+        minutes = await recordingBackMinutes.read();
+      }
+      if (minutes == _keptMinutes) return;
+      if (minutes <= 0) {
+        // Nunca se encendió: no hay nada que apagar ni carpeta que crear.
+        if (_keptMinutes == null) return;
+        relayKeepBack(Duration.zero,
+            directory: '', maxBytes: 0, reserveBytes: 0);
+      } else {
+        final cache = await (keepBackDirectory ?? getApplicationCacheDirectory)();
+        relayKeepBack(
+          Duration(minutes: minutes),
+          directory: '${cache.path}/$keepBackFolder',
+          // Hasta el triple de un canal HD corriente (un 4K): si no llega,
+          // se guarda menos rato, no más sitio.
+          maxBytes: minutes * kLiveShiftTypicalBytesPerMinute * 3,
+          reserveBytes: dvrReserveFor(internal: true),
+        );
+      }
+      _keptMinutes = minutes;
+      _ringOffTold = false;
+    } catch (_) {}
+  }
+
+  /// Subcarpeta (en la caché de la app: el sistema puede vaciarla, y el
+  /// relevo la limpia al empezar) para lo ya visto. Nunca en la unidad USB.
+  static const keepBackFolder = 'visto';
+
+  /// En pruebas, la carpeta de caché.
+  @visibleForTesting
+  Future<Directory> Function()? keepBackDirectory;
+
+  @visibleForTesting
+  void debugForgetKeepBack() {
+    _keptMinutes = null;
+    _ringOffTold = false;
+  }
+
+  bool _ringOffTold = false;
+
+  /// El relevo dejó de guardar lo ya visto (`anillo`). `true` si toca
+  /// decirlo: una vez, no en cada canal que se abra con el disco lleno (se
+  /// vuelve a decir si se cambia el ajuste).
+  bool ringWentOff() {
+    if (!keepsBack || _ringOffTold) return false;
+    return _ringOffTold = true;
+  }
+
+  /// Lo ya visto se está guardando (ajuste encendido y aplicado).
+  bool get keepsBack => (_keptMinutes ?? 0) > 0;
+
+  /// Cuánto de lo ya visto de [relayUrl] se puede meter en una grabación
+  /// que empiece ahora (cero: nada, o no se guarda).
+  Future<Duration> keptBack(String? relayUrl) async {
+    if (relayUrl == null || (_keptMinutes ?? 0) <= 0) return Duration.zero;
+    try {
+      return await relayKept(relayUrl);
+    } catch (_) {
+      return Duration.zero;
+    }
+  }
+
+  /// Lo ya visto dejó de guardarse solo (poco sitio, disco lento): hasta que
+  /// se abra otro canal no hay «desde hace N min».
+  void Function(String motivo)? onNotice;
 
   /// ¿Sigue la grabación sin reproductor? Solo la que lleva el relevo.
   bool get outlivesPlayer => isRecording && _engine == DvrEngine.relay;
@@ -714,9 +815,11 @@ class DvrService {
     double? fromPts,
     Duration kept = Duration.zero,
     bool locked = false,
+    Duration backlog = Duration.zero,
   }) async {
     if (!RecordingGate.on) return DvrProblem.failed;
     _pendingLocked = locked;
+    _pendingBacklog = Duration.zero;
     if (_activePath != null || _starting) return DvrProblem.failed;
     _pendingKey = channelKey;
     if (saving.value) return DvrProblem.saving;
@@ -727,8 +830,10 @@ class DvrService {
       engine = DvrEngine.cache;
     } else if (relayUrl != null) {
       engine = DvrEngine.relay;
-      // El relevo no guarda lo ya enviado: se graba desde ahora.
-      kept = Duration.zero;
+      // Lo ya visto que el relevo tenga guardado ([applyKeepBack]) y se haya
+      // pedido; si no, desde ahora.
+      kept = backlog;
+      _pendingBacklog = backlog;
     } else if (engineCanRecord) {
       engine = DvrEngine.stream;
     } else {
@@ -902,6 +1007,22 @@ class DvrService {
       // Sin proveedor, el relevo reintenta: se enseña, y al volver se quita.
       if (event == 'grabación espera') retrying.value = true;
       if (event == 'grabación vuelve') retrying.value = false;
+    }
+    if (event == 'grabación aviso' &&
+        _engine == DvrEngine.relay &&
+        _activePath != null &&
+        (data['url'] == null || data['url'] == _relayUrl)) {
+      // A la grabación le falta algo de lo ya visto: se apunta en su ficha
+      // (la fila lo dirá) y se dice ahora.
+      final motivo = data['motivo'];
+      if (motivo == 'salto' && !_card.gap) {
+        _card = _card.copyWith(gap: true)..write(_activePath!);
+        onNotice?.call('salto');
+      } else if (motivo == 'copia_incompleta' && !_card.partial) {
+        _card = _card.copyWith(partial: true)..write(_activePath!);
+        onNotice?.call('copia_incompleta');
+      }
+      return;
     }
     if (event != 'grabación fin' || _engine != DvrEngine.relay) return;
     final path = _activePath;

@@ -106,5 +106,16 @@
   "ret_rec_protected": "Enregistrement protégé",
   "ret_rec_protected_channel": "une chaîne protégée",
   "ret_rec_incognito_title": "Cet enregistrement sera conservé",
-  "ret_rec_incognito_body": "Vous êtes en mode incognito, mais ce que vous enregistrez reste sur l'appareil. Ce sera un enregistrement protégé : sans le nom de la chaîne en vue."
+  "ret_rec_incognito_body": "Vous êtes en mode incognito, mais ce que vous enregistrez reste sur l'appareil. Ce sera un enregistrement protégé : sans le nom de la chaîne en vue.",
+  "ret_rec_back": "Garder ce que vous venez de voir, pour l'enregistrer",
+  "ret_rec_back_help": "En appuyant sur « Enregistrer », vous pourrez commencer par ce que vous avez déjà vu de la chaîne. Pendant que vous regardez, l'appareil écrit en continu dans sa mémoire.",
+  "ret_rec_back_off": "Non",
+  "ret_rec_back_min": "{n} min",
+  "ret_rec_from_title": "Enregistrer à partir de quand ?",
+  "ret_rec_from_now": "Enregistrer à partir de maintenant",
+  "ret_rec_from_back": "Enregistrer depuis {n} min",
+  "ret_rec_ring_off": "Ce que vous venez de voir n'est plus conservé (peu d'espace ou stockage lent) : « Enregistrer » commencera à cet instant.",
+  "ret_rec_gap": "Il manque à cet enregistrement un passage de ce qui avait déjà été vu.",
+  "ret_rec_partial": "Il n'y a pas eu le temps d'inclure tout ce qui avait déjà été vu dans l'enregistrement.",
+  "ret_rec_end_gap": "Il manque un passage déjà vu"
 }

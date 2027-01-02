@@ -314,5 +314,30 @@
   "ret_rec_protected": "Protected recording",
   "ret_rec_protected_channel": "a protected channel",
   "ret_rec_incognito_title": "This recording will be saved",
-  "ret_rec_incognito_body": "You are in incognito mode, but what you record stays on the device. It will be saved as a protected recording: without the channel name in sight."
+  "ret_rec_incognito_body": "You are in incognito mode, but what you record stays on the device. It will be saved as a protected recording: without the channel name in sight.",
+  "ret_rec_back": "Keep what you just watched, to record it",
+  "ret_rec_back_help": "When you press “Record” you can start from what you have already watched of the channel. While you watch TV it writes to the device storage continuously.",
+  "ret_rec_back_off": "No",
+  "ret_rec_back_min": "{n} min",
+  "@ret_rec_back_min": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_from_title": "Record from when?",
+  "ret_rec_from_now": "Record from now",
+  "ret_rec_from_back": "Record from {n} min ago",
+  "@ret_rec_from_back": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_ring_off": "What you just watched is no longer being kept (low space or slow storage): “Record” will start from that moment.",
+  "ret_rec_gap": "This recording is missing a piece of what had already been watched.",
+  "ret_rec_partial": "There was not enough time to include everything already watched in the recording.",
+  "ret_rec_end_gap": "Missing a piece of what was already watched"
 }

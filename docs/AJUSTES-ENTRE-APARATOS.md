@@ -37,6 +37,7 @@ regla nueva eso deja de importar para doce de ellos.
 | Abrir Rensi al encender | `launch_on_boot` | **Viaja** | Preferencia. |
 | Recibir envíos en esta TV | `cast_receive` | **Viaja** | Preferencia. |
 | Carpeta de grabaciones | `rec_location` | **De cada aparato** | Es una ruta de su almacenamiento. |
+| Guardar lo ya visto para grabarlo | `rec_back_minutes` | **De cada aparato** | Gasta almacenamiento de ese aparato: cada uno decide. |
 | Guardar descargas en | `dl_location` | **De cada aparato** | Es el identificador de una unidad conectada a él. |
 | Nombre de la TV en la red | `cast_tv_name` | **De cada aparato** | Es su identidad: dos aparatos con el mismo nombre no se distinguirían. |
 

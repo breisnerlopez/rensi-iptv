@@ -92,6 +92,8 @@ Future<void> main() async {
   // Una grabación que quedó a medias por un cierre a la fuerza: se cierra bien.
   await RecordingGate.load();
   if (RecordingGate.on) unawaited(DvrService.instance.recover());
+  // Lo ya visto («grabar desde hace N min»), si se encendió en Ajustes.
+  await DvrService.instance.applyKeepBack();
   // Restos del retroceso tras un cierre brusco, y si cabe en este aparato.
   unawaited(liveShiftMinutes()
       .then((minutes) => LiveShiftSession.startUp(minutes: minutes)));

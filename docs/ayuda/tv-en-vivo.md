@@ -49,6 +49,12 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 - En una unidad USB (FAT32 no admite archivos de 4 GB) una grabación larga se guarda en varios archivos
   seguidos (`…part002.ts`, `…part003.ts`). En **Grabaciones** es una sola: se ve de un tirón y se borra entera.
 - **Carpeta de grabaciones**: la memoria del aparato o una unidad USB/SD.
+- **Grabar desde hace unos minutos**: en Ajustes › Reproducción › «Guardar lo ya visto para grabarlo» eliges 5, 15
+  o 30 minutos (de fábrica, «No»). Desde entonces, cuando lleves al menos un minuto en un canal, «Grabar» pregunta
+  si empezar **desde ahora** o **desde hace N min** (lo que lleves visto de ese canal, hasta el tope elegido). A
+  cambio, mientras ves la tele la app escribe sin parar en la memoria del aparato (nunca en la unidad USB); si
+  queda poco espacio o la memoria es lenta deja de guardarlo sola y te lo dice. Al cambiar de canal se empieza de
+  cero. Si a la grabación le acaba faltando un trozo de lo ya visto, se avisa y su fila lo recuerda.
 - Si la TV se apaga de golpe mientras graba, lo grabado hasta ese momento no se pierde: al volver, la app
   la recupera y te lo dice.
 - Lo que grabes de un canal protegido (categoría oculta o con PIN, canal con candado) o en modo incógnito queda

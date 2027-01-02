@@ -106,5 +106,16 @@
   "ret_rec_protected": "受保护的录制",
   "ret_rec_protected_channel": "一个受保护的频道",
   "ret_rec_incognito_title": "此录制将被保存",
-  "ret_rec_incognito_body": "你处于无痕模式，但录制的内容会留在设备上。它将作为受保护的录制保存：不显示频道名称。"
+  "ret_rec_incognito_body": "你处于无痕模式，但录制的内容会留在设备上。它将作为受保护的录制保存：不显示频道名称。",
+  "ret_rec_back": "保留刚看过的内容以便录制",
+  "ret_rec_back_help": "按“录制”时可以从该频道已看过的部分开始。观看时会持续写入设备存储。",
+  "ret_rec_back_off": "否",
+  "ret_rec_back_min": "{n} 分钟",
+  "ret_rec_from_title": "从何时开始录制？",
+  "ret_rec_from_now": "从现在开始录制",
+  "ret_rec_from_back": "从 {n} 分钟前开始录制",
+  "ret_rec_ring_off": "刚看过的内容已不再保留（空间不足或存储较慢）：“录制”将从那一刻开始。",
+  "ret_rec_gap": "此录制缺少一段之前看过的内容。",
+  "ret_rec_partial": "来不及把之前看过的内容全部录入。",
+  "ret_rec_end_gap": "缺少一段之前看过的内容"
 }

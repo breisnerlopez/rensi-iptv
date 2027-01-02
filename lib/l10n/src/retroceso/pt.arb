@@ -106,5 +106,16 @@
   "ret_rec_protected": "Gravação protegida",
   "ret_rec_protected_channel": "um canal protegido",
   "ret_rec_incognito_title": "Esta gravação ficará salva",
-  "ret_rec_incognito_body": "Você está no modo anônimo, mas o que gravar fica no aparelho. Será salvo como gravação protegida: sem o nome do canal à vista."
+  "ret_rec_incognito_body": "Você está no modo anônimo, mas o que gravar fica no aparelho. Será salvo como gravação protegida: sem o nome do canal à vista.",
+  "ret_rec_back": "Guardar o que você acabou de ver, para gravar",
+  "ret_rec_back_help": "Ao pressionar “Gravar”, você poderá começar pelo que já viu do canal. Enquanto você assiste, o aparelho grava sem parar na memória.",
+  "ret_rec_back_off": "Não",
+  "ret_rec_back_min": "{n} min",
+  "ret_rec_from_title": "Gravar a partir de quando?",
+  "ret_rec_from_now": "Gravar a partir de agora",
+  "ret_rec_from_back": "Gravar desde {n} min atrás",
+  "ret_rec_ring_off": "O que você acabou de ver deixou de ser guardado (pouco espaço ou armazenamento lento): “Gravar” começará a partir desse momento.",
+  "ret_rec_gap": "Falta a esta gravação um trecho do que já tinha sido visto.",
+  "ret_rec_partial": "Não deu tempo de incluir na gravação tudo o que já tinha sido visto.",
+  "ret_rec_end_gap": "Falta um trecho do que já foi visto"
 }

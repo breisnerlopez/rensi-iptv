@@ -89,6 +89,7 @@ class _RecordingBridgeState extends State<RecordingBridge> {
   void initState() {
     super.initState();
     _dvr.onStoppedApart = _stopped;
+    _dvr.onNotice = _notice;
     _changes.addListener(_changed);
     _dvr.since.addListener(_keep);
     _dvr.idle.addListener(_keep);
@@ -181,11 +182,26 @@ class _RecordingBridgeState extends State<RecordingBridge> {
     _refresh?.cancel();
     if (_kept) unawaited(widget.keepAlive.stop());
     if (_dvr.onStoppedApart == _stopped) _dvr.onStoppedApart = null;
+    if (_dvr.onNotice == _notice) _dvr.onNotice = null;
     super.dispose();
   }
 
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  /// A la grabación le falta algo de lo ya visto: se dice una vez, en el
+  /// momento (y queda apuntado en su fila).
+  void _notice(String motivo) {
+    final overlay = appNavigatorKey.currentState?.overlay;
+    if (overlay == null || !overlay.mounted) return;
+    final loc = overlay.context.loc;
+    final text = switch (motivo) {
+      'salto' => loc.ret_rec_gap,
+      'copia_incompleta' => loc.ret_rec_partial,
+      _ => null,
+    };
+    if (text != null) RensiToast.show(overlay.context, text, isError: true);
   }
 
   /// Se paró sola sin reproductor delante: se dice sobre la pantalla que haya.

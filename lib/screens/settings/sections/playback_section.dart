@@ -7,7 +7,12 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart'
-    show gbLabel, recordingMaxChoices, recordingMaxMinutes;
+    show
+        gbLabel,
+        recordingBackChoices,
+        recordingBackMinutes,
+        recordingMaxChoices,
+        recordingMaxMinutes;
 import 'package:rensi_iptv/services/pip_service.dart';
 
 import '../registry/settings_category.dart';
@@ -83,6 +88,30 @@ Future<void> _chooseRecordingMax(
   if (chosen != null) await store.write('rec_max_minutes', chosen);
 }
 
+String _backLabel(AppLocalizations loc, int minutes) =>
+    minutes <= 0 ? loc.ret_rec_back_off : loc.ret_rec_back_min(minutes);
+
+Future<void> _chooseRecordingBack(
+    BuildContext context, SettingsStore store) async {
+  final loc = context.loc;
+  final current =
+      store.value('rec_back_minutes', recordingBackMinutes.defaultValue);
+  final chosen = await askSettingChoice<int>(
+    context,
+    title: loc.ret_rec_back,
+    options: [
+      for (final m in recordingBackChoices) (m, _backLabel(loc, m)),
+    ],
+    current: current is int && recordingBackChoices.contains(current)
+        ? current
+        : recordingBackMinutes.defaultValue,
+  );
+  if (chosen == null) return;
+  await store.write('rec_back_minutes', chosen);
+  // Desde el próximo canal que se abra.
+  await DvrService.instance.applyKeepBack();
+}
+
 final playbackEntries = <SettingsEntry>[
   ActionEntry(
     id: 'recordings',
@@ -124,6 +153,21 @@ final playbackEntries = <SettingsEntry>[
       return _maxLabel(loc, v is int ? v : recordingMaxMinutes.defaultValue);
     },
     onPressed: _chooseRecordingMax,
+  ),
+  ActionEntry(
+    id: 'rec_back_minutes',
+    // Solo donde graba el relevo: si graba el motor, ya parte de su retroceso.
+    visibleWhen: (_) =>
+        DvrService.instance.offered && !DvrService.instance.engineCanRecord,
+    category: SettingsCategory.of(_playback),
+    order: 45,
+    title: (loc) => loc.ret_rec_back,
+    help: (loc) => loc.ret_rec_back_help,
+    value: (loc, s) {
+      final v = s.value('rec_back_minutes', recordingBackMinutes.defaultValue);
+      return _backLabel(loc, v is int ? v : recordingBackMinutes.defaultValue);
+    },
+    onPressed: _chooseRecordingBack,
   ),
   prefEntry(
     'video_decoder_mode',

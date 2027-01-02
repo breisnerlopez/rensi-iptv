@@ -132,6 +132,35 @@ void main() {
     expect(row.semanticValue, contains('1 MB'));
   });
 
+  testWidgets('empezó por lo ya visto y le falta un trozo: la fila lo dice '
+      '(también al lector), junto al motivo de fin si lo hay; a las demás, '
+      'nada', (t) async {
+    rec('La_1', 21, card: const RecordingCard(channel: 'La 1 HD', gap: true));
+    rec('Canal_Dos', 20,
+        card: const RecordingCard(partial: true, end: RecordingEnd.limit));
+    rec('Canal_Tres', 19, card: const RecordingCard(end: RecordingEnd.stopped));
+    await pump(t);
+    const missing = 'Le falta un trozo de lo ya visto';
+    final one = t.widget<RensiListRow>(
+        find.byKey(ValueKey('recording:${file('La_1', 21)}')));
+    expect(one.subtitle, contains(missing));
+    expect(one.semanticValue, contains(missing));
+    final two = t.widget<RensiListRow>(
+        find.byKey(ValueKey('recording:${file('Canal_Dos', 20)}')));
+    expect(two.subtitle,
+        contains('Llegó a la duración máxima · $missing'));
+    final three = t.widget<RensiListRow>(
+        find.byKey(ValueKey('recording:${file('Canal_Tres', 19)}')));
+    expect(three.subtitle, isNot(contains(missing)));
+    for (final locale in AppLocalizations.supportedLocales) {
+      final loc = lookupAppLocalizations(locale);
+      expect(recordingMissingText(const RecordingCard(gap: true), loc),
+          isNotEmpty);
+      expect(recordingMissingText(const RecordingCard(), loc), isNull);
+      expect(recordingMissingText(null, loc), isNull);
+    }
+  });
+
   testWidgets('cada motivo de fin tiene su texto en los 10 idiomas', (t) async {
     for (final locale in AppLocalizations.supportedLocales) {
       final loc = lookupAppLocalizations(locale);

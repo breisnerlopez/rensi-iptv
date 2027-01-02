@@ -106,5 +106,16 @@
   "ret_rec_protected": "Grabación protegida",
   "ret_rec_protected_channel": "un canal protegido",
   "ret_rec_incognito_title": "Esta grabación quedará guardada",
-  "ret_rec_incognito_body": "Estás en modo incógnito, pero lo que grabes se queda en el aparato. Se guardará como grabación protegida: sin el nombre del canal a la vista."
+  "ret_rec_incognito_body": "Estás en modo incógnito, pero lo que grabes se queda en el aparato. Se guardará como grabación protegida: sin el nombre del canal a la vista.",
+  "ret_rec_back": "Guardar lo ya visto para grabarlo",
+  "ret_rec_back_help": "Al pulsar «Grabar» podrás empezar por lo que ya has visto del canal. Mientras ves la tele se escribe sin parar en la memoria del aparato.",
+  "ret_rec_back_off": "No",
+  "ret_rec_back_min": "{n} min",
+  "ret_rec_from_title": "¿Desde cuándo grabar?",
+  "ret_rec_from_now": "Grabar desde ahora",
+  "ret_rec_from_back": "Grabar desde hace {n} min",
+  "ret_rec_ring_off": "Lo ya visto ha dejado de guardarse (poco espacio o almacenamiento lento): «Grabar» empezará desde ese momento.",
+  "ret_rec_gap": "A esta grabación le falta un trozo de lo ya visto.",
+  "ret_rec_partial": "No dio tiempo a incluir todo lo ya visto en la grabación.",
+  "ret_rec_end_gap": "Le falta un trozo de lo ya visto"
 }

@@ -49,6 +49,11 @@ String? recordingEndText(RecordingEnd? end, AppLocalizations loc) =>
       RecordingEnd.stopped || null => null,
     };
 
+/// Lo que le falta de lo ya visto (empezó «desde hace N min»), para la fila;
+/// null si nada.
+String? recordingMissingText(RecordingCard? card, AppLocalizations loc) =>
+    card == null || !(card.gap || card.partial) ? null : loc.ret_rec_end_gap;
+
 /// Es una TV (con mando); las pruebas lo sustituyen.
 @visibleForTesting
 bool Function() recordingsOnTv = () => ResponsiveHelper.isTelevisionDevice;
@@ -261,6 +266,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
   String? _state(AppLocalizations loc, Recording r) {
     final parts = [
       ?recordingEndText(r.card.end, loc),
+      ?recordingMissingText(r.card, loc),
       if (r.card.seen)
         loc.ret_rec_seen
       else if (r.card.watched > Duration.zero)

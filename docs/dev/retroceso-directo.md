@@ -229,11 +229,6 @@ llega a crear su contexto gráfico.
 
 ## Sin hacer
 
-- **Grabar incluyendo lo ya visto en Android** («grabar desde hace N min»): no es viable hoy. Lo ya visto lo
-  guarda mpv en su caché del retroceso, en un formato propio que solo él sabe volcar (`dump-cache`), y el libmpv
-  de Android no tiene muxers; el relevo no guarda lo ya enviado (`backlog` aún no hace nada). Harían falta o un
-  libmpv con `--enable-muxer=mpegts`, o que el relevo guardase en disco los últimos minutos del TS (duplicando
-  lo que ya escribe el retroceso). Con el libmpv de escritorio sí se incluye (motor `cache`).
 - **Subida a Google Drive** (diseño): al terminar una grabación, subirla con el permiso `drive.file` que ya usa
   la copia de seguridad, a una carpeta «Rensi/Grabaciones» creada por la app. Subida reanudable de Drive
   (`uploadType=resumable`) en trozos de 8 MB, guardando la URL de sesión y el desplazamiento en una tabla para
@@ -311,9 +306,26 @@ app muere viéndola queda, hasta reabrir «Grabaciones», una fila de historial 
 nombre neutro.
 El registro (`LiveEvents`) nunca lleva rutas: de los avisos del relevo se quitan `url`, `path` y `siguiente`.
 
+### Grabar desde hace N min (lo ya visto)
+
+Ajuste `rec_back_minutes` (0/5/15/30; **0 de fábrica**; en la copia solo vuelve al mismo modelo de aparato; solo se enseña donde graba el relevo).
+`DvrService.applyKeepBack()` (al arrancar, al cambiar el ajuste y al encender `qa_grabar`) llama a
+`LiveRelay.keepBack(ventana, directory: <caché de la app>/visto, maxBytes: minutos × 45 MiB × 3, reserveBytes: 1 GB)`;
+apagado o con la compuerta apagada no se llama nunca y el directo no escribe nada. Vale para los canales que se
+abran después. Al pulsar «Grabar», si `LiveRelay.kept(url)` ≥ 1 min se pregunta «Grabar desde ahora» / «Grabar
+desde hace N min» (N = lo guardado de ESE canal); lo elegido va en `record(backlog:)` → `startRecording(backlog:)`.
+La hora de inicio (marca REC, fila) cuenta desde lo ya visto, y el sitio libre exigido también.
+
+Avisos en pantalla: `anillo` (el relevo dejó de guardar: poco sitio, disco lento, error) → aviso en el reproductor
+(«Lo ya visto ha dejado de guardarse…»); `grabación aviso` con `salto` (falta un trozo en medio) o
+`copia_incompleta` (no dio tiempo a copiarlo todo antes de cerrar) → aviso una vez (`RecordingBridge`, haya o no
+reproductor) y marca en la ficha (`RecordingCard.gap`/`partial`): la fila dice «Le falta un trozo de lo ya visto».
+
+Límites: lo ya visto de un canal protegido también pasa por esa caché (carpeta privada de la app, el relevo la
+vacía al empezar y al cerrar el canal); es una segunda escritura además de la del retroceso (no medida en TV).
+
 Pendiente de este tramo: el servicio en primer plano de Android (`RecordingKeepAlive`, otra rama) para que el
-sistema no mate la app con la pantalla apagada (enganchado en `RecordingBridge`; sin probar en aparato); «desde
-hace N min» (`backlog`, tramo D); las descargas que EMPIEZAN mientras se graba no preguntan (sí cuentan para ofrecer
+sistema no mate la app con la pantalla apagada (enganchado en `RecordingBridge`; sin probar en aparato); las descargas que EMPIEZAN mientras se graba no preguntan (sí cuentan para ofrecer
 o no «Seguir grabando»).
 
 ## Cambios que harían falta en el relevo (propuesta, sin hacer)

@@ -73,7 +73,24 @@ final recordingMaxMinutes = PrefKey<int>(
   normalize: (v) => recordingMaxChoices.contains(v) ? v : null,
 );
 
+/// Minutos de lo ya visto de cada canal que se guardan en el aparato para
+/// poder empezar una grabación por ahí («grabar desde hace N min»); 0 =
+/// apagado (de fábrica): el directo no escribe nada en disco por esto.
+const recordingBackChoices = [0, 5, 15, 30];
+final recordingBackMinutes = PrefKey<int>(
+  'rec_back_minutes',
+  defaultValue: 0,
+  // Gasta almacenamiento de ESTE aparato: vuelve al mismo modelo, no a otro.
+  scope: PrefScope.backupPerModel,
+  normalize: (v) => recordingBackChoices.contains(v) ? v : null,
+);
+
 final retrocesoPrefs = PrefsFragment(
   'retroceso',
-  keys: [liveShiftLevel, recordingsLocation, recordingMaxMinutes],
+  keys: [
+    liveShiftLevel,
+    recordingsLocation,
+    recordingMaxMinutes,
+    recordingBackMinutes,
+  ],
 );

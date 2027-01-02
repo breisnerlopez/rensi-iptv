@@ -149,6 +149,7 @@ const _tablasQueNoViajan = <String, String>{
 /// Vuelve al mismo modelo; en otro queda guardado e inactivo.
 const _deCadaAparato = <String, String>{
   'rec_location': 'ruta del almacenamiento de ese aparato',
+  'rec_back_minutes': 'gasta almacenamiento de ese aparato: cada uno decide',
   'dl_location': 'unidad conectada a ese aparato',
   'cast_tv_name': 'nombre de ese aparato en la red',
   'volume': 'el aparato no tiene otro control para subirlo: un 0 ajeno lo '
