@@ -1083,7 +1083,7 @@ void main() {
           ],
           at: 1));
       await live(t, () => ids().length == 3, 'entra lo limpio de la tanda');
-      expect(errors, contains(CastErrorCode.parental));
+      await live(t, () => errors.contains(CastErrorCode.parental), 'aviso');
       expect(ids(), ['e1', 'e3', 'e2'], reason: 'uno con candado no descarta '
           'a los demás; lo protegido no entra');
       // Y saltar a lo que no está en la cola no abre nada.
@@ -1221,6 +1221,84 @@ void main() {
         await t.runAsync(other.close);
       }
       await shutdown(t, owner);
+    });
+
+    testWidgets('el teléfono 2 cancela mientras la TV le pregunta el PIN: se '
+        'retira SU pregunta y lo del teléfono 1 sigue sonando', (t) async {
+      await tvList();
+      await protect(t);
+      await boot(t);
+      final owner = await phone(t);
+      await t.runAsync(() => owner.sendQueueLoad(spec()));
+      await live(t, () => find.text('VIDEO').evaluate().isNotEmpty, 'abre');
+      final other = (await t.runAsync(() async {
+        final c = CastSenderChannel()
+          ..localHello = const CastHello(name: 'Otro', deviceId: 'otro');
+        await c.connect('127.0.0.1', tv.port);
+        expect(await c.pair(tv.pin), isTrue);
+        await c.sendQueueLoad(CastLoadSpec(
+            contentType: 'series',
+            url: 'http://h:80',
+            username: 'u',
+            password: 'p',
+            deviceId: 'otro',
+            seriesId: 'X',
+            source: castSourceKey(url: 'http://h:80', username: 'u'),
+            queue: const [
+              CastQueueItem(id: 'x1', title: 'Protegido', ext: 'mkv')
+            ]));
+        return c;
+      }))!;
+      await live(t, () => AppHandoffHost.box.current != null, 'pregunta');
+      other.sendCommand(CmdType.stop);
+      await live(t, () => AppHandoffHost.box.current == null, 'retirada');
+      await idle(t);
+      expect(tv.session!.isActive, isTrue, reason: 'lo del 1 sigue');
+      expect(tv.session!.current!.id, 'e1');
+      expect(find.text('VIDEO'), findsOneWidget);
+      // Y ya sin nada pendiente, su «parar» vale como el de cualquiera.
+      other.sendCommand(CmdType.stop);
+      await live(t, () => !tv.session!.isActive, 'ahora sí para');
+      await t.runAsync(other.close);
+      await t.runAsync(parental.clearPin);
+      await shutdown(t, owner);
+    });
+
+    testWidgets('un envío que espera el PIN y lo sustituye el de otro aparato '
+        'no se queda esperando: recibe el rechazo y «se acabó»', (t) async {
+      await protect(t);
+      await boot(t);
+      final first = await phone(t);
+      final refusals = <String>[];
+      var ended = 0;
+      first.onLoadRefusal.listen((r) {
+        if (r.ttl == 0) refusals.add(r.code);
+      });
+      first.onEnded = () => ended++;
+      await t.runAsync(() => first.sendQueueLoad(spec()));
+      await live(t, () => AppHandoffHost.box.current != null, 'pregunta');
+      final waiting = AppHandoffHost.box.current!.id;
+      final second = (await t.runAsync(() async {
+        final c = CastSenderChannel()
+          ..localHello = const CastHello(name: 'Otro', deviceId: 'otro');
+        await c.connect('127.0.0.1', tv.port);
+        expect(await c.pair(tv.pin), isTrue);
+        await c.sendQueueLoad(spec());
+        return c;
+      }))!;
+      await live(t, () => ended > 0, 'el primero deja de esperar');
+      expect(refusals, [CastErrorCode.rejected]);
+      await live(
+          t,
+          () =>
+              AppHandoffHost.box.current != null &&
+              AppHandoffHost.box.current!.id != waiting,
+          'ahora pregunta por el del segundo');
+      second.sendCommand(CmdType.stop);
+      await live(t, () => AppHandoffHost.box.current == null, 'retirada');
+      await t.runAsync(second.close);
+      await t.runAsync(parental.clearPin);
+      await shutdown(t, first);
     });
 
     testWidgets('otro teléfono emparejado, sin envío rechazado, maneja lo que '

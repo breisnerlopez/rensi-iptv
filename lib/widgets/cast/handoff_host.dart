@@ -193,17 +193,15 @@ class HandoffCatalog {
 
   /// Pide al proveedor, con la cuenta de ESTE aparato, los episodios de una
   /// serie que aquí aún no se había abierto. false si no contesta.
+  ///
+  /// Si falla (sin red, tiempo agotado) LANZA: el paso común lo recuerda poco.
   Future<bool> fetchSeries(String seriesId) async {
-    try {
-      final info = await AppState.xtreamCodeRepository
-          // Sin forzar: lo que la TV ya tiene guardado vale; desde fuera no
-          // se le hace repetir la consulta.
-          ?.getSeriesInfo(seriesId)
-          .timeout(const Duration(seconds: 8));
-      return info != null;
-    } catch (_) {
-      return false;
-    }
+    final info = await AppState.xtreamCodeRepository
+        // Sin forzar: lo que la TV ya tiene guardado vale; desde fuera no
+        // se le hace repetir la consulta.
+        ?.getSeriesInfo(seriesId)
+        .timeout(const Duration(seconds: 8));
+    return info != null;
   }
 
   Future<List<Playlist>> playlists() => PlaylistService.getPlaylists();

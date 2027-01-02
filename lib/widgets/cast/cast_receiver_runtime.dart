@@ -1269,31 +1269,26 @@ class CastReceiverRuntime extends ChangeNotifier {
   @visibleForTesting
   Future<bool> Function(Playlist source, String seriesId)? fetchEpisodes;
 
-  final _episodeGates = <String, ProviderGate>{};
-
-  /// Los episodios de [seriesId] están (ya, o tras pedirlos) en la base.
+  /// Los episodios de [seriesId] están (ya, o tras pedirlos) en la base. Por
+  /// el paso común de la TV: el mismo tope que el relevo y la búsqueda.
   Future<bool> _episodesOf(Playlist source, String seriesId,
       {required String session}) {
-    final gate = _episodeGates.putIfAbsent(
+    final gate = ProviderGate.series ??=
+        ProviderGate(const HandoffCatalog().fetchSeries);
+    return gate.ask('${source.id}|$seriesId', session: session,
+        fetch: () async {
+      final custom = fetchEpisodes;
+      if (custom != null) return custom(source, seriesId);
+      final info = await IptvRepository(
+        ApiConfig(
+          baseUrl: source.url ?? '',
+          username: source.username ?? '',
+          password: source.password ?? '',
+        ),
         source.id,
-        () => ProviderGate((id) async {
-              try {
-                final custom = fetchEpisodes;
-                if (custom != null) return await custom(source, id);
-                final info = await IptvRepository(
-                  ApiConfig(
-                    baseUrl: source.url ?? '',
-                    username: source.username ?? '',
-                    password: source.password ?? '',
-                  ),
-                  source.id,
-                ).getSeriesInfo(id).timeout(const Duration(seconds: 8));
-                return info != null;
-              } catch (_) {
-                return false;
-              }
-            }));
-    return gate.ask(seriesId, session: session);
+      ).getSeriesInfo(seriesId).timeout(const Duration(seconds: 8));
+      return info != null;
+    });
   }
 
   /// La pregunta de PIN que puso el último envío (para retirar SOLO esa).

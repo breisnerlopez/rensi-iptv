@@ -213,9 +213,9 @@ enlace, relé de Trakt, permiso de Drive, informe por enlace, archivos del
 teléfono para la TV) escuchan solo en las direcciones privadas del aparato
 (`LanListener`), ya no en todas las interfaces: **`adb forward` entra por
 loopback y ya no llega a ellos**. En el emulador se llega por su dirección
-(10.0.2.15) desde dentro; desde el equipo, con una redirección del propio
+desde dentro; desde el equipo, con una redirección del propio
 emulador (`adb emu redir` / `hostfwd`), no con `adb forward`. Sin dirección
-privada (CGNAT 100.64/10, IP pública, solo IPv6, Wi-Fi Direct) no abren.
+privada (CGNAT, IP pública, solo IPv6, Wi-Fi Direct) no abren.
 
 ## Límites
 

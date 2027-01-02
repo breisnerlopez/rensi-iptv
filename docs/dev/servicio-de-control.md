@@ -370,16 +370,24 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
   - **Las órdenes sobre lo que suena** las sigue dando cualquier aparato
     emparejado, como un mando más (igual que antes). Una excepción: un
     teléfono al que se le rechaza un envío recibe `ended` y contesta `stop`
-    (así lo hace la 2.24.1); ese primer `stop` de ese pase, en los 5 s
-    siguientes, se descarta: no corta lo que envió otro. Pasado ese momento,
+    (así lo hace la 2.24.1); ese primer `stop` de ese pase, en los 30 s
+    siguientes (un teléfono dormido mientras la TV preguntaba contesta
+    tarde), se descarta: no corta lo que envió otro. Pasado ese momento,
     su `stop` vale como el de cualquiera.
+  - **«Parar» de quien tiene un envío esperando en la puerta** (quizá con la
+    pregunta del PIN en pantalla) cancela ESE envío y retira su pregunta; no
+    para lo que suena de otro.
+  - **Un envío que espera y lo sustituye el de otro aparato** recibe
+    `error {code: rejected}` + `ended` (o `state` si lo que suena es suyo):
+    no se queda esperando.
   - **Al añadir, elemento a elemento**: entra lo limpio de la tanda; si algo
     no entra, quien envía recibe el error y la cola que de verdad quedó
     (`queue`), con la que el emisor se vuelve a cuadrar. Las inserciones se
     aplican en orden de llegada.
   - **Series que la TV nunca abrió**: no guarda sus episodios, así que los
-    pide a SU proveedor (una consulta por serie, con el tope de
-    `ProviderGate`) y clasifica cada episodio por la serie a la que de verdad
+    pide a SU proveedor (una consulta por serie, por el paso común
+    `ProviderGate.series`: el mismo tope que el relevo; un fallo del
+    proveedor se recuerda 45 s, un «no hay», 10 min) y clasifica cada episodio por la serie a la que de verdad
     pertenece. Cuesta hasta 8 s antes de abrir, la primera vez que llega una
     serie que la TV no conocía. Si el proveedor no contesta, queda sin
     clasificar (pide PIN).
@@ -609,12 +617,12 @@ Lo que hay hoy en los archivos de «pantallas de TV» es un borrador que
 funciona, sin cerrar: sus textos y su forma los decide su autor con el alcance
 de producción (`estado/ideas/entre-tv-produccion.md`).
 
-### Sin dirección privada (CGNAT 100.64/10, IP pública, solo IPv6, Wi-Fi Direct)
+### Sin dirección privada (CGNAT, IP pública, solo IPv6, Wi-Fi Direct)
 
 Los servidores hacia la red no abren. Lo que se ve: «Configurar con el
 teléfono», el informe por enlace y la copia por enlace dicen que se conecte el
 aparato a la red de casa; Drive dice «Esta red no permite conectar aparatos
 entre sí…» (antes culpaba a Google); Trakt no necesita aviso: su QR lleva
-entonces la dirección de Trakt directamente. 100.64.0.0/10 no se admite: el
+entonces la dirección de Trakt directamente. El rango de CGNAT no se admite: el
 filtro de quién es «de casa» (`lan_guard`) no mira la interfaz, y un vecino
 de CGNAT del operador lo pasaría.

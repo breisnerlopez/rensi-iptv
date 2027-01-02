@@ -287,7 +287,7 @@ class CastReceiverSession {
   /// A qué pases se les acaba de mandar «se acabó» por un envío rechazado,
   /// y cuánto dura el momento en que su «parar» de respuesta no cuenta.
   final _refusedEnded = <String, DateTime>{};
-  Duration refusedStopWindow = const Duration(seconds: 5);
+  Duration refusedStopWindow = const Duration(seconds: 30);
 
   /// Lo que pasó la puerta en este envío. Con puerta, a nada más se salta.
   final _cleared = <String>{};
@@ -308,9 +308,35 @@ class CastReceiverSession {
   int _admitGen = 0;
   int _admitting = 0;
 
-  void _dropAdmission() {
+  /// El envío que la puerta está mirando (quizá con su pregunta en pantalla).
+  CastLoadRequest? _pendingLoad;
+
+  /// Esperas que retiró el «parar» de quien envió: a ese no hay nada que
+  /// contarle.
+  final _stoppedGens = <int>{};
+
+  void _dropAdmission({bool byStop = false}) {
+    if (byStop && _admitting > 0) _stoppedGens.add(_admitGen);
     _admitGen++;
     if (_admitting > 0) onAdmitDropped?.call();
+  }
+
+  /// No se reproduce: se le dice por qué, y algo que entienda también un
+  /// teléfono anterior. Quien controlaba lo que suena sigue controlándolo.
+  void _refuse(CastLoadRequest load, String code) {
+    _tellSender(load, MsgType.error, {'e': 'load', 'code': code});
+    final token = load.peer?.token ?? '';
+    final ownsCurrent =
+        isActive && token.isNotEmpty && _load?.peer?.token == token;
+    if (ownsCurrent) {
+      // Lo suyo sigue: que vea lo que de verdad suena, no «cargando».
+      _tellSender(load, MsgType.state, state.toJson());
+    } else {
+      // «Se acabó»: deja de esperar. La 2.24.1 contesta con «parar»; ese
+      // «parar» no es una orden de nadie (ver _onCommand).
+      if (token.isNotEmpty) _refusedEnded[token] = now();
+      _tellSender(load, MsgType.ended, const {});
+    }
   }
 
   Future<void> _onLoad(CastLoadRequest load) async {
@@ -319,6 +345,7 @@ class CastReceiverSession {
       _dropAdmission();
       final mine = _admitGen;
       _admitting++;
+      _pendingLoad = load;
       String? refused;
       try {
         refused = await gate(load, current: () => mine == _admitGen);
@@ -326,23 +353,16 @@ class CastReceiverSession {
         refused = CastErrorCode.rejected;
       } finally {
         _admitting--;
+        if (identical(_pendingLoad, load)) _pendingLoad = null;
       }
-      if (mine != _admitGen) return; // otro envío o un «parar» mientras tanto
+      if (mine != _admitGen) {
+        // Lo retiró su propio «parar»: nada que contarle. Si lo sustituyó el
+        // envío de otro, que no se quede esperando.
+        if (!_stoppedGens.remove(mine)) _refuse(load, CastErrorCode.rejected);
+        return;
+      }
       if (refused != null) {
-        _tellSender(load, MsgType.error, {'e': 'load', 'code': refused});
-        // Un teléfono anterior no entiende ese aviso: «se acabó» sí, y deja
-        // de esperar. Quien controlaba lo que suena sigue controlándolo.
-        // Salvo que lo que suena sea suyo: eso sigue, y él sigue mandando.
-        final token = load.peer?.token ?? '';
-        final ownsCurrent =
-            isActive && token.isNotEmpty && _load?.peer?.token == token;
-        if (ownsCurrent) {
-          // Que vea lo que de verdad suena, no «cargando» lo rechazado.
-          _tellSender(load, MsgType.state, state.toJson());
-        } else {
-          if (token.isNotEmpty) _refusedEnded[token] = now();
-          _tellSender(load, MsgType.ended, const {});
-        }
+        _refuse(load, refused);
         return;
       }
       // Admitido: ahora sí pasa a mandar él, y se guarda lo suyo.
@@ -905,7 +925,7 @@ class CastReceiverSession {
   }
 
   void stop() {
-    _dropAdmission();
+    _dropAdmission(byStop: true);
     _port.close();
     // Puede no haber nada abierto aún: la sesión acaba igual, y con ella
     // cualquier apertura en curso.
@@ -1002,9 +1022,19 @@ class CastReceiverSession {
       _unacked.removeWhere((e) => e.$2.key == k);
       return;
     }
+    // «Parar» de quien tiene un envío esperando en la puerta (quizá con la
+    // pregunta del PIN en pantalla): cancela ESE envío, no lo que suena.
+    final pending = _pendingLoad?.peer?.token ?? '';
+    if (m['c'] == CmdType.stop &&
+        from != null &&
+        pending.isNotEmpty &&
+        from.token == pending) {
+      _dropAdmission(byStop: true);
+      return;
+    }
     if (!isActive) {
       // «Parar» mientras la TV aún pregunta su PIN: se retira la pregunta.
-      if (m['c'] == CmdType.stop) _dropAdmission();
+      if (m['c'] == CmdType.stop) _dropAdmission(byStop: true);
       // Un móvil que cree que seguimos: que salga del modo casting.
       if (m['c'] == CmdType.getState) _reply(from, MsgType.ended, const {});
       return;

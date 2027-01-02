@@ -3,9 +3,11 @@
 // IPTV tienen pocas conexiones y los proveedores cortan a quien pregunta de
 // más: desde fuera no se puede hacer preguntar a la TV sin medida.
 //
-// Es de la base para que lo compartan todas las áreas: `item.open` del relevo
-// y la búsqueda de la cara app usan el MISMO paso ([ProviderGate.series]), así
-// que los topes son de la TV entera, no de cada área.
+// Es de la base para que lo compartan todas las áreas: `item.open` del relevo,
+// la búsqueda de la cara app y la puerta de los envíos del teléfono
+// (`CastReceiverRuntime`) usan el MISMO paso ([ProviderGate.series]), así que
+// los topes son de la TV entera, no de cada área. Quien pregunta por una lista
+// que no es la activa trae su propia forma de pedir ([tryAsk] con `fetch`).
 import 'dart:async';
 
 import 'app_commands.dart';
@@ -17,7 +19,8 @@ enum GateAnswer {
   /// El proveedor contestó (ahora o hace poco) y lo que trajo está guardado.
   yes,
 
-  /// Contestó que no hay, o falló (también se recuerda).
+  /// Contestó que no hay (se recuerda [ProviderGate.cacheFor]), o falló (se
+  /// recuerda poco: [ProviderGate.failFor]; un fallo suele ser pasajero).
   no,
 
   /// Pasado el tope: no se consultó.
@@ -25,13 +28,15 @@ enum GateAnswer {
 }
 
 /// - Una consulta en vuelo por clave: quien llega mientras, espera esa.
-/// - Lo contestado (también «no hay» y el fallo) vale [cacheFor]: no se repite.
+/// - Lo contestado (también «no hay») vale [cacheFor]: no se repite. Un fallo
+///   (la consulta lanzó: sin red, tiempo agotado) solo [failFor].
 /// - Como mucho [perMinute] consultas por minuto entre todos, y
 ///   [perSessionPerMinute] por quien pregunta.
 class ProviderGate {
   ProviderGate(
     this._fetch, {
     this.cacheFor = const Duration(minutes: 10),
+    this.failFor = const Duration(seconds: 45),
     this.perMinute = 6,
     this.perSessionPerMinute = 2,
     DateTime Function()? now,
@@ -43,27 +48,32 @@ class ProviderGate {
   static ProviderGate? series;
 
   final Future<bool> Function(String key) _fetch;
-  final Duration cacheFor;
+  final Duration cacheFor, failFor;
   final int perMinute, perSessionPerMinute;
   final DateTime Function() _now;
 
   final _flying = <String, Future<bool>>{};
-  final _known = <String, (bool, DateTime)>{};
+  /// clave → (respuesta, cuándo, hasta cuándo vale).
+  final _known = <String, (bool, DateTime, Duration)>{};
   final _spent = <(String, DateTime)>[];
 
   /// Cuántas consultas han salido de verdad (pruebas, diagnóstico).
   int fetched = 0;
 
   /// Consulta [key] si toca. true = [GateAnswer.yes].
-  Future<bool> ask(String key, {String session = ''}) async =>
-      await tryAsk(key, session: session) == GateAnswer.yes;
+  Future<bool> ask(String key,
+          {String session = '', Future<bool> Function()? fetch}) async =>
+      await tryAsk(key, session: session, fetch: fetch) == GateAnswer.yes;
 
   /// Lo mismo, distinguiendo «no hay» de «pasado el tope».
-  Future<GateAnswer> tryAsk(String key, {String session = ''}) async {
+  /// [fetch]: cómo pedirlo esta vez, en lugar de lo de siempre (otra lista).
+  /// Si lanza, es un fallo; si contesta false, es que no hay.
+  Future<GateAnswer> tryAsk(String key,
+      {String session = '', Future<bool> Function()? fetch}) async {
     GateAnswer of(bool ok) => ok ? GateAnswer.yes : GateAnswer.no;
     final now = _now();
     final known = _known[key];
-    if (known != null && now.difference(known.$2) < cacheFor) {
+    if (known != null && now.difference(known.$2) < known.$3) {
       return of(known.$1);
     }
     final flying = _flying[key];
@@ -78,17 +88,21 @@ class ProviderGate {
     fetched++;
     // Sin dejar crecer la memoria con ids inventados.
     if (_known.length > 500) _known.remove(_known.keys.first);
-    return of(await (_flying[key] = () async {
-      var ok = false;
+    final flight = () async {
+      var ok = false, failed = false;
       try {
-        ok = await _fetch(key);
+        ok = await (fetch != null ? fetch() : _fetch(key));
       } catch (_) {
-        ok = false;
+        failed = true;
       } finally {
-        _known[key] = (ok, _now());
-        unawaited(_flying.remove(key));
+        _known[key] = (ok, _now(), failed ? failFor : cacheFor);
       }
       return ok;
-    }()));
+    }();
+    // Se quita al acabar, nunca antes de apuntarla: una consulta que lanza
+    // sin esperar a nada acabaría antes de estar apuntada y se quedaría.
+    _flying[key] = flight;
+    unawaited(flight.whenComplete(() => _flying.remove(key)));
+    return of(await flight);
   }
 }
