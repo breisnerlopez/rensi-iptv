@@ -1,5 +1,6 @@
 // La marca «REC» sobre cualquier pantalla mientras se graba sin reproductor
 // delante, y el aviso si la grabación se para sola.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/services/recording_keep_alive.dart';
 import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
 
 void main() {
@@ -28,6 +30,9 @@ void main() {
     if (dir.existsSync()) dir.deleteSync(recursive: true);
   });
 
+  late _FakeKeep keep;
+  setUp(() => keep = _FakeKeep());
+
   Future<void> pump(WidgetTester t, DateTime Function() now) => t.pumpWidget(
         MaterialApp(
           navigatorKey: appNavigatorKey,
@@ -35,7 +40,10 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           builder: (context, child) =>
-              Stack(children: [child!, RecordingBridge(now: now)]),
+              Stack(children: [
+            child!,
+            RecordingBridge(now: now, keepAlive: keep),
+          ]),
           home: const Scaffold(body: Text('Películas')),
         ),
       );
@@ -129,4 +137,107 @@ void main() {
     expect(find.textContaining('Grabación guardada'), findsOneWidget);
     await t.pump(const Duration(seconds: 12));
   });
+
+  testWidgets('servicio de Android: arranca al empezar a grabar, se refresca '
+      'cada 30 s y se suelta al acabar', (t) async {
+    final begun = DateTime(2027, 1, 1, 21);
+    var now = begun;
+    await pump(t, () => now);
+    expect(keep.log, isEmpty);
+    dvr.debugRecording('${dir.path}/a.ts', channel: 'La 1 HD', begun: begun);
+    await t.pump();
+    await t.pump();
+    expect(keep.log, ['ask', 'start 1']);
+    now = begun.add(const Duration(seconds: 30));
+    await t.pump(const Duration(seconds: 30));
+    expect(keep.log.last, 'update 1 30');
+    dvr
+      ..relayStop = ((_) async => 0)
+      ..relayBusy = (_) => false;
+    await t.runAsync(() => dvr.stop(null));
+    await t.pump();
+    expect(keep.log.last, 'stop');
+    final n = keep.log.length;
+    await t.pump(const Duration(minutes: 2));
+    expect(keep.log, hasLength(n), reason: 'ya no se refresca');
+  });
+
+  testWidgets('«Parar» en el aviso del sistema para la grabación y lo dice',
+      (t) async {
+    await pump(t, DateTime.now);
+    final path = '${dir.path}/a.ts';
+    File(path).writeAsBytesSync(List.filled(188 * 100, 0x47));
+    dvr
+      ..relayStop = ((_) async => 18800)
+      ..relayBusy = (_) => false;
+    dvr.debugRecording(path, channel: 'La 1 HD');
+    await t.pump();
+    await t.pump();
+    keep.stops.add(null);
+    for (var i = 0; i < 40; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump();
+    }
+    expect(dvr.isRecording, isFalse);
+    expect(keep.log.last, 'stop');
+    expect(find.textContaining('Grabación guardada'), findsOneWidget);
+    await t.pump(const Duration(seconds: 12));
+  });
+
+  testWidgets('Android no deja mantenerla (app detrás): se dice; avisos '
+      'desactivados: se dice una vez', (t) async {
+    keep.startOk = false;
+    await pump(t, DateTime.now);
+    dvr.debugRecording('${dir.path}/a.ts', channel: 'La 1 HD');
+    await t.pump();
+    await t.pump();
+    expect(find.text('La grabación solo sigue mientras Rensi esté en pantalla.'),
+        findsOneWidget);
+    await t.pump(const Duration(seconds: 12));
+    dvr
+      ..relayStop = ((_) async => 0)
+      ..relayBusy = (_) => false;
+    await t.runAsync(() => dvr.stop(null));
+    await t.pump();
+
+    keep
+      ..startOk = true
+      ..noticesOk = false;
+    dvr.debugRecording('${dir.path}/b.ts', channel: 'La 1 HD');
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('Las notificaciones están desactivadas'),
+        findsOneWidget);
+    await t.pump(const Duration(seconds: 12));
+  });
+}
+
+class _FakeKeep implements RecordingKeepAlive {
+  final log = <String>[];
+  final stops = StreamController<void>.broadcast();
+  bool startOk = true, noticesOk = true;
+
+  @override
+  Stream<void> get stopRequested => stops.stream;
+  @override
+  Future<bool> askNotifications() async {
+    log.add('ask');
+    return noticesOk;
+  }
+
+  @override
+  Future<bool> start({required int count}) async {
+    log.add('start $count');
+    return startOk;
+  }
+
+  @override
+  Future<void> update({required int count, required int seconds}) async =>
+      log.add('update $count $seconds');
+  @override
+  Future<void> stop() async => log.add('stop');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

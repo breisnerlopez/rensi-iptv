@@ -2,12 +2,15 @@
 // la app, es lo que lo mantiene a la vista: la marca «REC» con lo que lleva en
 // cualquier pantalla, y el aviso si se para sola cuando nadie la está viendo.
 // En el reproductor del canal que se graba no sale: allí ya está su marca.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/components/overlays.dart';
 import 'package:rensi_iptv/design/components/buttons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/services/recording_keep_alive.dart';
 import 'package:rensi_iptv/utils/recording_text.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_recording_mark.dart';
@@ -44,7 +47,15 @@ Future<bool> askStopRecording(BuildContext context) async {
 }
 
 class RecordingBridge extends StatefulWidget {
-  const RecordingBridge({super.key, this.now = DateTime.now});
+  const RecordingBridge({
+    super.key,
+    this.now = DateTime.now,
+    this.keepAlive = const RecordingKeepAlive(),
+  });
+
+  /// El servicio de Android que mantiene viva la app mientras se graba (aviso
+  /// fijo «Grabando · Parar»). Las pruebas ponen uno falso.
+  final RecordingKeepAlive keepAlive;
 
   /// El reloj de la marca (las pruebas llevan el suyo).
   final DateTime Function() now;
@@ -62,11 +73,77 @@ class _RecordingBridgeState extends State<RecordingBridge> {
     super.initState();
     _dvr.onStoppedApart = _stopped;
     _changes.addListener(_changed);
+    _dvr.since.addListener(_keep);
+    // «Parar» en el aviso del sistema (o su tope de horas).
+    _stopAsked = widget.keepAlive.stopRequested.listen((_) => _stopFromNotice());
+    _keep();
+  }
+
+  StreamSubscription<void>? _stopAsked;
+  Timer? _refresh;
+  bool _kept = false;
+
+  /// Ya se dijo una vez que los avisos están desactivados.
+  static bool _toldNoNotice = false;
+
+  /// Empieza o acaba una grabación: el servicio arranca o se suelta.
+  Future<void> _keep() async {
+    final since = _dvr.since.value;
+    final keep = widget.keepAlive;
+    if (since == null) {
+      _refresh?.cancel();
+      _refresh = null;
+      if (_kept) {
+        _kept = false;
+        await keep.stop();
+      }
+      return;
+    }
+    if (_kept) return;
+    _kept = true;
+    // En la TV los avisos no se ven de ninguna manera: no se pide permiso.
+    final seen = ResponsiveHelper.isTelevisionDevice ||
+        await keep.askNotifications();
+    final ok = await keep.start(count: 1);
+    if (_dvr.since.value == null) {
+      // Se paró mientras arrancaba.
+      _kept = false;
+      return keep.stop();
+    }
+    _refresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      final begun = _dvr.since.value;
+      if (begun == null) return;
+      unawaited(keep.update(
+          count: 1, seconds: widget.now().difference(begun).inSeconds));
+    });
+    final overlay = appNavigatorKey.currentState?.overlay;
+    if (overlay == null || !overlay.mounted) return;
+    final loc = overlay.context.loc;
+    if (!ok) {
+      RensiToast.show(overlay.context, loc.rks_not_kept, isError: true);
+    } else if (!seen && !_toldNoNotice) {
+      _toldNoNotice = true;
+      RensiToast.show(overlay.context, loc.rks_no_notice);
+    }
+  }
+
+  Future<void> _stopFromNotice() async {
+    if (!_dvr.isRecording) return widget.keepAlive.stop();
+    final saved = await _dvr.stop(null);
+    final overlay = appNavigatorKey.currentState?.overlay;
+    if (overlay == null || !overlay.mounted) return;
+    final loc = overlay.context.loc;
+    RensiToast.show(overlay.context, saved != null ? loc.ret_rec_saved : loc.dvr_failed,
+        isError: saved == null);
   }
 
   @override
   void dispose() {
     _changes.removeListener(_changed);
+    _dvr.since.removeListener(_keep);
+    unawaited(_stopAsked?.cancel());
+    _refresh?.cancel();
+    if (_kept) unawaited(widget.keepAlive.stop());
     if (_dvr.onStoppedApart == _stopped) _dvr.onStoppedApart = null;
     super.dispose();
   }
