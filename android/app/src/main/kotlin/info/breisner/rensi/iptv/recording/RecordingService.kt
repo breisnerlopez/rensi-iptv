@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import com.ryanheise.audioservice.AudioService
 import com.ryanheise.audioservice.AudioServicePlugin
 import info.breisner.rensi.iptv.R
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -250,8 +251,11 @@ class RecordingService : Service() {
         try {
             val id = AudioServicePlugin.getFlutterEngineId()
             if (!FlutterEngineCache.getInstance().contains(id)) return
-            val audio = Intent("android.media.browse.MediaBrowserService")
-                .setClassName(this, "com.ryanheise.audioservice.AudioService")
+            // Por clase: si audio_service la renombra, esto deja de compilar.
+            // Si cambia de versión, volver a leer cómo destruye su motor
+            // (test/services/recording_engine_hold_test.dart lo recuerda).
+            val audio = Intent(this, AudioService::class.java)
+                .setAction("android.media.browse.MediaBrowserService")
             engineHeld = bindService(audio, engineHold, Context.BIND_AUTO_CREATE)
             if (!engineHeld) unbindQuietly()
         } catch (e: Exception) {
