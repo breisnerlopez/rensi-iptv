@@ -16,28 +16,29 @@ extension AlmaReloj on Alma {
   /// vídeo en pausa; [speed], la velocidad a la que se reanudará.
   String? pauseEnd(Duration remaining, {double speed = 1}) {
     final e = end(remaining, speed: speed);
-    return e == null ? null : loc.rep_alma_pause_end(_day(e), e.time);
+    return e == null ? null : loc.rep_alma_pause_end(_day(e), e.time, e.form);
   }
 
   /// «Acabas a las 23:10»: lo que dice una velocidad del menú, debajo de su
   /// nombre. [speed] es la de esa fila, no la actual.
   String? finishAt(Duration remaining, {required double speed}) {
     final e = end(remaining, speed: speed);
-    return e == null ? null : loc.rep_alma_finish(_day(e), e.time);
+    return e == null ? null : loc.rep_alma_finish(_day(e), e.time, e.form);
   }
 
   /// «1,25× · acabas a las 23:10», para donde la velocidad y la hora van en
   /// un solo rótulo. [label] es el nombre de la velocidad ya escrito.
   String? speedEnd(String label, Duration remaining, {required double speed}) {
     final e = end(remaining, speed: speed);
-    return e == null ? null : loc.rep_alma_speed(_day(e), label, e.time);
+    return e == null ? null : loc.rep_alma_speed(_day(e), label, e.time, e.form);
   }
 
   /// «Se apaga a las 0:30»: un temporizador de apagado de [after] puesto
   /// ahora. Corre con el reloj, no con el vídeo: la velocidad no cuenta.
   String? sleepAt(Duration after) {
-    if (after <= Duration.zero) return null;
-    return loc.rep_alma_sleep_at(hora(now().add(after)));
+    if (after <= Duration.zero || !Alma.permite(AlmaPieza.hora)) return null;
+    final at = now().add(after);
+    return loc.rep_alma_sleep_at(hora(at), horaForma(at));
   }
 
   /// «23:47»: la hora a la que acaba este vídeo, para la opción «Al terminar
@@ -58,6 +59,6 @@ extension AlmaReloj on Alma {
     if (length == null) return null;
     final left = remaining > Duration.zero ? remaining : Duration.zero;
     final e = end(left + next, speed: speed);
-    return e == null ? null : loc.rep_alma_next(_day(e), length, e.time);
+    return e == null ? null : loc.rep_alma_next(_day(e), length, e.time, e.form);
   }
 }

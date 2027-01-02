@@ -464,8 +464,8 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
     const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     // Con los detalles, cada velocidad dice a qué hora acabas (nunca en directo).
     final left = _VideoSettingsWidgetState._globalRemaining?.call();
+    // La compuerta (`alma_detalles`) va dentro de la fachada.
     final alma = left != null &&
-            AlmaDetalle.shows(AlmaPieza.detalles) &&
             PlayerState.currentContent?.contentType != ContentType.liveStream
         ? Alma.of(context)
         : null;
@@ -505,7 +505,11 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                 onPressed: () {
                   EventBus().emit('playback_speed_changed', s);
                   // Al tocar, las horas se recalculan (sin temporizador).
-                  if (alma != null && mounted) setState(() {});
+                  if (alma != null &&
+                      mounted &&
+                      Alma.permite(AlmaPieza.hora)) {
+                    setState(() {});
+                  }
                 },
               ),
           ],

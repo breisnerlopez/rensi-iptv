@@ -1,5 +1,5 @@
 {
-  "rep_alma_finish": "{day, select, tomorrow{You finish tomorrow at {time}} other{You finish at {time}}}",
+  "rep_alma_finish": "{day, select, tomorrow{{hour, select, other{You finish tomorrow at {time}}}} other{{hour, select, other{You finish at {time}}}}}",
   "@rep_alma_finish": {
     "placeholders": {
       "day": {
@@ -7,10 +7,13 @@
       },
       "time": {
         "type": "String"
+      },
+      "hour": {
+        "type": "String"
       }
     }
   },
-  "rep_alma_next": "{day, select, tomorrow{Next: {duration} · you would finish tomorrow at {time}} other{Next: {duration} · you would finish at {time}}}",
+  "rep_alma_next": "{day, select, tomorrow{{hour, select, other{Next: {duration} · you would finish tomorrow at {time}}}} other{{hour, select, other{Next: {duration} · you would finish at {time}}}}}",
   "@rep_alma_next": {
     "placeholders": {
       "day": {
@@ -21,10 +24,13 @@
       },
       "time": {
         "type": "String"
+      },
+      "hour": {
+        "type": "String"
       }
     }
   },
-  "rep_alma_pause_end": "{day, select, tomorrow{If you resume now, you finish tomorrow at {time}} other{If you resume now, you finish at {time}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{{hour, select, other{If you resume now, you finish tomorrow at {time}}}} other{{hour, select, other{If you resume now, you finish at {time}}}}}",
   "@rep_alma_pause_end": {
     "placeholders": {
       "day": {
@@ -32,18 +38,24 @@
       },
       "time": {
         "type": "String"
-      }
-    }
-  },
-  "rep_alma_sleep_at": "Turns off at {time}",
-  "@rep_alma_sleep_at": {
-    "placeholders": {
-      "time": {
+      },
+      "hour": {
         "type": "String"
       }
     }
   },
-  "rep_alma_speed": "{day, select, tomorrow{{speed} · you finish tomorrow at {time}} other{{speed} · you finish at {time}}}",
+  "rep_alma_sleep_at": "{hour, select, other{Turns off at {time}}}",
+  "@rep_alma_sleep_at": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "hour": {
+        "type": "String"
+      }
+    }
+  },
+  "rep_alma_speed": "{day, select, tomorrow{{hour, select, other{{speed} · you finish tomorrow at {time}}}} other{{hour, select, other{{speed} · you finish at {time}}}}}",
   "@rep_alma_speed": {
     "placeholders": {
       "day": {
@@ -53,6 +65,9 @@
         "type": "String"
       },
       "time": {
+        "type": "String"
+      },
+      "hour": {
         "type": "String"
       }
     }

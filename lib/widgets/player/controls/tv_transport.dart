@@ -1,5 +1,4 @@
 // Transporte (línea de tiempo y botones) y fichas de opciones.
-import 'package:rensi_iptv/alma/alma.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';

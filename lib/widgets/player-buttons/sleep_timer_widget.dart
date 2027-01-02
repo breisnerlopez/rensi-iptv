@@ -65,8 +65,8 @@ class SleepTimerWidget extends StatelessWidget {
 
   void _openSheet(BuildContext context) {
     // Con los detalles, cada opción dice a qué hora se apaga (nunca en directo).
-    final alma = AlmaDetalle.shows(AlmaPieza.detalles) &&
-            PlayerState.currentContent?.contentType != ContentType.liveStream
+    // La compuerta (`alma_detalles`) va dentro de la fachada.
+    final alma = PlayerState.currentContent?.contentType != ContentType.liveStream
         ? Alma.of(context)
         : null;
     showModalBottomSheet<void>(
@@ -79,7 +79,9 @@ class SleepTimerWidget extends StatelessWidget {
       // (sin temporizador).
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, refresh) => Listener(
-          onPointerDown: alma == null ? null : (_) => refresh(() {}),
+          onPointerDown: (_) {
+            if (alma != null && Alma.permite(AlmaPieza.hora)) refresh(() {});
+          },
           child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: 8),

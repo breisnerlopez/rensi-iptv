@@ -116,10 +116,9 @@ class NextEpisodePromptLabel extends StatelessWidget {
       context.loc.next_episode,
       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
     );
-    final clock = AlmaDetalle.shows(AlmaPieza.detalles)
-        ? Alma.of(context)
-            .nextEpisode(next?.duration, remaining: remaining, speed: speed)
-        : null;
+    // La compuerta (`alma_detalles`) va dentro de la fachada.
+    final clock = Alma.of(context)
+        .nextEpisode(next?.duration, remaining: remaining, speed: speed);
     if (clock == null) return title;
     return Column(
       mainAxisSize: MainAxisSize.min,

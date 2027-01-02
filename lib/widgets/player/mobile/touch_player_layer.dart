@@ -140,12 +140,6 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     ]);
     _couldSeek = _seekable;
     unawaited(_preparePip());
-    // Los interruptores de «Detalles con alma»: tres lecturas de memoria.
-    final shown = AlmaDetalle.shows(AlmaPieza.detalles);
-    unawaited(AlmaSwitches.read().then((_) {
-      // Solo repinta si lo leído cambia lo que se ve.
-      if (AlmaDetalle.shows(AlmaPieza.detalles) != shown) _rebuild();
-    }, onError: (_) {}));
   }
 
   /// La hora de fin bajo la línea de tiempo; en pausa, «si sigues ahora…».
@@ -155,16 +149,26 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   /// La posición llega varias veces por segundo y, reproduciendo, la hora de
   /// fin no cambia: la frase solo se vuelve a escribir cuando cambia el minuto
   /// en que acaba, el día, la velocidad, el idioma o pausa/marcha.
+  ///
+  /// La compuerta es la de la fachada (devuelve null con los detalles
+  /// apagados); aquí no se pregunta otra vez.
   String? _endsAt(Alma alma, Duration left) {
-    if (!AlmaDetalle.shows(AlmaPieza.detalles)) return null;
     if (left <= Duration.zero) return null;
     final before = _rateBefore ?? _p.state.rate;
     final rate = before > 0 ? before : 1.0;
     final playing = _p.state.playing;
     final now = alma.now();
     final at = now.add(left * (1 / rate));
-    final key = Object.hash(at.millisecondsSinceEpoch ~/ 60000, now.day, rate,
-        playing, alma.loc.localeName);
+    // Se comparan los campos, no un resumen: sin colisiones posibles.
+    final key = (
+      minute: at.millisecondsSinceEpoch ~/ 60000,
+      day: now.day,
+      rate: rate,
+      playing: playing,
+      locale: alma.loc.localeName,
+      h24: MediaQuery.alwaysUse24HourFormatOf(context),
+      on: Alma.permite(AlmaPieza.hora),
+    );
     if (key == _endsKey) return _endsText;
     _endsKey = key;
     TouchPlayerLayer.endsFormats++;
@@ -173,7 +177,8 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
         : alma.pauseEnd(left, speed: rate);
   }
 
-  int? _endsKey;
+  ({int minute, int day, double rate, bool playing, String locale, bool h24, bool on})?
+      _endsKey;
   String? _endsText;
 
   @override
@@ -753,7 +758,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
             _seekable &&
             _front &&
             !_p.state.playing &&
-            AlmaDetalle.shows(AlmaPieza.detalles))
+            Alma.permite(AlmaPieza.hora))
           PauseClock(onMinute: _rebuild),
         // En los móviles más estrechos se desplaza en vez de recortarse.
         LayoutBuilder(

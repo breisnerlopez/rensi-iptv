@@ -113,10 +113,10 @@ class TvPlayerController extends ChangeNotifier {
   /// El reloj de esta capa (el inyectado en pruebas), para [alma].
   DateTime Function() get wallClock => _now;
 
-  /// [alma] solo si los detalles están encendidos (la regla única de
-  /// cimientos: interruptor y app sin bloquear) y no es directo.
+  /// [alma] solo si la regla única de cimientos deja enseñar horas
+  /// (`alma_detalles`) y no es directo.
   Alma? get clock =>
-      !_snap.isLive && AlmaDetalle.shows(AlmaPieza.detalles) ? alma : null;
+      !_snap.isLive && Alma.permite(AlmaPieza.hora) ? alma : null;
 
   /// Hay una hora de fin a la vista con el vídeo en pausa: el único caso en
   /// que la vista monta su temporizador de un minuto.

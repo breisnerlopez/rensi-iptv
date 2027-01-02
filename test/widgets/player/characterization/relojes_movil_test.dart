@@ -32,7 +32,9 @@ void _enTelefono(String n, Future<void> Function(PlayerBench b) f,
         {Map<String, Object> prefs = const {}}) =>
     testReproductor(n, (b) async {
       PauseClock.alive = 0;
-      AlmaSwitches.debugSet(AlmaSwitches.off);
+      // Como en la app: los interruptores ya están leídos al abrir el vídeo.
+      await AlmaSwitches.read();
+      addTearDown(() => AlmaSwitches.debugSet(AlmaSwitches.off));
       await f(b);
     }, tv: false, prefs: prefs);
 

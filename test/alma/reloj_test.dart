@@ -23,6 +23,34 @@ Future<Alma> _alma(DateTime now,
 const _m = Duration(minutes: 1);
 
 void main() {
+  setUp(() => AlmaSwitches.debugSet(const AlmaSwitches(detalles: true)));
+  tearDown(() => AlmaSwitches.debugSet(AlmaSwitches.off));
+
+  test('con los detalles apagados, ninguna frase', () async {
+    AlmaSwitches.debugSet(AlmaSwitches.off);
+    final a = await _alma(DateTime(2027, 1, 5, 22, 0));
+    expect(a.pauseEnd(_m * 30), isNull);
+    expect(a.finishAt(_m * 30, speed: 1.25), isNull);
+    expect(a.speedEnd('1,25×', _m * 30, speed: 1.25), isNull);
+    expect(a.sleepAt(_m * 30), isNull);
+    expect(a.sleepAtEnd(_m * 30), isNull);
+    expect(a.nextEpisode(_m * 43), isNull);
+  });
+
+  test('la una: «a la 1:05», no «a las 1:05»', () async {
+    final a = await _alma(DateTime(2027, 1, 5, 0, 5));
+    expect(a.pauseEnd(_m * 60), 'Si sigues ahora, acabas a la 1:05');
+    expect(a.finishAt(_m * 60, speed: 1), 'Acabas a la 1:05');
+    expect(a.speedEnd('Normal', _m * 60, speed: 1),
+        'Normal · acabas a la 1:05');
+    expect(a.sleepAt(_m * 60), 'Se apaga a la 1:05');
+    expect(a.nextEpisode(_m * 60), 'Siguiente: 1 h · acabarías a la 1:05');
+    expect(a.sleepAt(_m * 600), 'Se apaga a las 10:05');
+    final noche = await _alma(DateTime(2027, 1, 5, 23, 30));
+    expect(noche.pauseEnd(_m * 95),
+        'Si sigues ahora, acabas mañana a la 1:05');
+  });
+
   group('al pausar', () {
     test('«Si sigues ahora, acabas a las…»', () async {
       final a = await _alma(DateTime(2027, 1, 5, 22, 0));
@@ -55,8 +83,9 @@ void main() {
       final a = await _alma(DateTime(2027, 1, 5, 20, 0));
       expect(a.pauseEnd(_m * 120, speed: 2), endsWith('a las 21:00'));
       expect(a.pauseEnd(_m * 120, speed: 0.5), contains('mañana a las 0:00'));
-      // Una velocidad imposible cuenta como normal.
-      expect(a.pauseEnd(_m * 120, speed: 0), endsWith('a las 22:00'));
+      // Con una velocidad imposible no hay hora de fiar.
+      expect(a.pauseEnd(_m * 120, speed: 0), isNull);
+      expect(a.pauseEnd(_m * 120, speed: double.nan), isNull);
     });
 
     test('sin duración (o ya acabado) no dice nada', () async {
@@ -75,11 +104,11 @@ void main() {
       expect(a.finishAt(left, speed: 1), 'Acabas a las 23:40');
       expect(a.finishAt(left, speed: 1.25), 'Acabas a las 23:20');
       expect(a.finishAt(left, speed: 2), 'Acabas a las 22:50');
-      expect(a.finishAt(left, speed: 0.5), 'Acabas mañana a las 1:20');
+      expect(a.finishAt(left, speed: 0.5), 'Acabas mañana a la 1:20');
       expect(a.speedEnd('1,25×', left, speed: 1.25),
           '1,25× · acabas a las 23:20');
       expect(a.speedEnd('0,5×', left, speed: 0.5),
-          '0,5× · acabas mañana a las 1:20');
+          '0,5× · acabas mañana a la 1:20');
     });
 
     test('sin duración no dice nada', () async {

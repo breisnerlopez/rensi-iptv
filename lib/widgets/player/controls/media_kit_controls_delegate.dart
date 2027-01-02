@@ -11,7 +11,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -967,8 +966,6 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     _subtitleOutline = outline;
     _settings.value = value;
     _refresh();
-    // Los interruptores de «Detalles con alma», en la carga que ya se hace.
-    await AlmaSwitches.read();
   }
 
   @override

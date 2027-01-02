@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/widgets/player/controls/pause_clock.dart';
 import 'package:rensi_iptv/widgets/player/controls/player_controls_delegate.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_panels.dart';
@@ -65,7 +66,7 @@ void main() {
 
   /// La hora que el reloj de la prueba dará dentro de [d], como la pinta `es`.
   String hora(WidgetTester t, Duration d) {
-    final at = t.binding.clock.now().add(d);
+    final at = t.binding.clock.now().add(d).toLocal(); // como la fachada
     return '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
   }
 
@@ -204,6 +205,21 @@ void main() {
           isTrue);
       await h.close();
     });
+  });
+
+  testWidgets('el bloqueo de la app no calla las horas (no nombran nada)',
+      (t) async {
+    detalles(true);
+    AppLock.set(true);
+    addTearDown(() => AppLock.set(false));
+    final d = FakeControlsDelegate();
+    final h = await ControlsHarness.pump(t, d);
+    await send(t, [ok]);
+    expect(text(t, _ends),
+        'Si sigues ahora, acabas a las ${hora(t, _min * 90)}');
+    expect(PauseClock.alive, 1);
+    expect(buildTvPanel(TvPanelKind.sleep, h.c).rows.last.detail, isNotEmpty);
+    await h.close();
   });
 
   group('el tic de pausa', () {
