@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/dvr/recording_card.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/services/recording_keep_alive.dart';
 import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
@@ -162,6 +163,40 @@ void main() {
     expect(keep.log, hasLength(n), reason: 'ya no se refresca');
   });
 
+  testWidgets('el servicio NO se suelta hasta que el archivo está cerrado y '
+      'su ficha escrita', (t) async {
+    await pump(t, DateTime.now);
+    final path = '${dir.path}/a.ts';
+    File(path).writeAsBytesSync(List.filled(188 * 100, 0x47));
+    final release = Completer<int>();
+    dvr
+      ..relayStop = ((_) => release.future)
+      ..relayBusy = (_) => false;
+    dvr.debugRecording(path, channel: 'La 1 HD');
+    await t.pump();
+    await t.pump();
+    expect(keep.log, ['ask', 'start 1']);
+    late Future<String?> stopping;
+    await t.runAsync(() async {
+      stopping = dvr.stop(null);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pump();
+    expect(dvr.isRecording, isFalse);
+    expect(dvr.idle.value, isFalse);
+    expect(keep.log, isNot(contains('stop')),
+        reason: 'aún se está cerrando el archivo');
+    expect(RecordingCard.read(path)?.end, isNull);
+    await t.runAsync(() async {
+      release.complete(18800);
+      await stopping;
+    });
+    await t.pump();
+    expect(RecordingCard.read(path)!.end, RecordingEnd.stopped,
+        reason: 'la ficha ya está escrita');
+    expect(keep.log.last, 'stop');
+  });
+
   testWidgets('«Parar» en el aviso del sistema para la grabación y lo dice',
       (t) async {
     await pump(t, DateTime.now);
@@ -182,6 +217,20 @@ void main() {
     expect(dvr.isRecording, isFalse);
     expect(keep.log.last, 'stop');
     expect(find.textContaining('Grabación guardada'), findsOneWidget);
+    await t.pump(const Duration(seconds: 12));
+  });
+
+  testWidgets('el sistema deja de mantenerla (tarea quitada): se dice',
+      (t) async {
+    await pump(t, DateTime.now);
+    dvr.debugRecording('${dir.path}/a.ts', channel: 'La 1 HD');
+    await t.pump();
+    await t.pump();
+    keep.losses.add(null);
+    await t.pump();
+    await t.pump();
+    expect(find.text('La grabación solo sigue mientras Rensi esté en pantalla.'),
+        findsOneWidget);
     await t.pump(const Duration(seconds: 12));
   });
 
@@ -226,8 +275,11 @@ class _FakeKeep implements RecordingKeepAlive {
     return noticesOk;
   }
 
+  final losses = StreamController<void>.broadcast();
   @override
-  Future<bool> start({required int count}) async {
+  Stream<void> get lost => losses.stream;
+  @override
+  Future<bool> start({required int count, int seconds = 0}) async {
     log.add('start $count');
     return startOk;
   }

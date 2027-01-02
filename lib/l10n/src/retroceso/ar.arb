@@ -95,5 +95,8 @@
   "ret_rec_now": "يجري التسجيل الآن",
   "ret_rec_stop_confirm": "هل تريد إيقاف تسجيل {channel}؟",
   "ret_rec_stop_confirm_body": "ما تم تسجيله حتى الآن يبقى محفوظًا.",
-  "ret_rec_keep_going": "متابعة التسجيل"
+  "ret_rec_keep_going": "متابعة التسجيل",
+  "ret_rec_exit_keeps": "أنت تسجّل {channel}. يستمر التسجيل حتى لو خرجت؛ لإيقافه افتح Rensi من جديد.",
+  "ret_rec_exit_cuts": "أنت تسجّل {channel}. إذا خرجت فقد ينقطع التسجيل (ما تم تسجيله يبقى محفوظًا).",
+  "ret_rec_exit_stop": "إيقاف التسجيل والخروج"
 }

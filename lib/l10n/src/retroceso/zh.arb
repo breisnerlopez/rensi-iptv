@@ -95,5 +95,8 @@
   "ret_rec_now": "正在录制",
   "ret_rec_stop_confirm": "停止录制 {channel}？",
   "ret_rec_stop_confirm_body": "已录制的内容会保留。",
-  "ret_rec_keep_going": "继续录制"
+  "ret_rec_keep_going": "继续录制",
+  "ret_rec_exit_keeps": "正在录制 {channel}。即使退出，录制也会继续；要停止，请重新打开 Rensi。",
+  "ret_rec_exit_cuts": "正在录制 {channel}。如果退出，录制可能会中断（已录制的内容会保留）。",
+  "ret_rec_exit_stop": "停止录制并退出"
 }

@@ -95,5 +95,8 @@
   "ret_rec_now": "Enregistrement en cours",
   "ret_rec_stop_confirm": "Arrêter l'enregistrement de {channel} ?",
   "ret_rec_stop_confirm_body": "Ce qui a été enregistré jusqu'ici est conservé.",
-  "ret_rec_keep_going": "Continuer l'enregistrement"
+  "ret_rec_keep_going": "Continuer l'enregistrement",
+  "ret_rec_exit_keeps": "Vous enregistrez {channel}. L'enregistrement continue même si vous quittez ; pour l'arrêter, rouvrez Rensi.",
+  "ret_rec_exit_cuts": "Vous enregistrez {channel}. Si vous quittez, l'enregistrement peut s'interrompre (ce qui est enregistré est conservé).",
+  "ret_rec_exit_stop": "Arrêter l'enregistrement et quitter"
 }

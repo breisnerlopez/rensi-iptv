@@ -239,6 +239,13 @@ class DvrService {
   /// no se empieza otra.
   final ValueNotifier<bool> saving = ValueNotifier(false);
 
+  /// Nada a medias: ni se graba ni se está cerrando un archivo o escribiendo
+  /// su ficha. Hasta entonces la app debe seguir viva (el servicio de Android
+  /// no se suelta antes).
+  final ValueNotifier<bool> idle = ValueNotifier(true);
+
+  void _busy() => idle.value = _activePath == null && _closing.isEmpty;
+
   /// En pruebas, cada cuánto se mira si el relevo ya soltó, y hasta cuándo.
   @visibleForTesting
   Duration savingPoll = const Duration(milliseconds: 250);
@@ -352,6 +359,7 @@ class DvrService {
     _pendingKey = key;
     _card = RecordingCard(channel: channel);
     _startedAt = begun ?? clock();
+    idle.value = false;
     since.value = _startedAt;
   }
 
@@ -674,6 +682,7 @@ class DvrService {
       max = await recordingMaxMinutes.read();
     } catch (_) {}
     _maxDuration = max <= 0 ? null : Duration(minutes: max);
+    idle.value = false;
     since.value = begun;
     _watch?.cancel();
     _watch = Timer.periodic(watchEvery, (_) => unawaited(_checkLimits()));
@@ -772,10 +781,12 @@ class DvrService {
       return _tell(problem, null);
     }
     _closing.add(path);
+    _busy();
     unawaited(tidyTsHead(kept).whenComplete(() {
       _finish(path, kept, _endOf(problem));
       _unmark(path);
       _closing.remove(path);
+      _busy();
       _tell(problem, kept);
     }));
   }
@@ -841,6 +852,7 @@ class DvrService {
     _clear();
     if (path == null) return null;
     _closing.add(path);
+    _busy();
     try {
       final kept = await _close(player, path, engine, relayUrl);
       _finish(path, kept, why == null ? RecordingEnd.stopped : _endOf(why));
@@ -848,6 +860,7 @@ class DvrService {
     } finally {
       _unmark(path);
       _closing.remove(path);
+      _busy();
     }
   }
 

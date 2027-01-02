@@ -5320,6 +5320,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
     switch (state) {
       case AppLifecycleState.resumed:
+        // La actividad murió (ATRÁS hasta salir) y el motor siguió vivo porque
+        // se grababa: esta pantalla se quedó con el reproductor ya liberado.
+        // Se vuelve a la de antes (con la marca «REC» de la app), sin abrir
+        // nada: volver al canal lo decide el usuario.
+        if (_playerDisposed && _detached) {
+          _detached = false;
+          if (mounted) {
+            final nav = Navigator.of(context);
+            if (nav.canPop()) nav.pop();
+          }
+          break;
+        }
         if (!_tvInBackground) break;
         _tvInBackground = false;
         _tvControls?.inBackground = false;
@@ -5390,6 +5402,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // already-disposed player/content if the engine survives detach.
         _periodicHistoryTimer?.cancel();
         _liveWatchdogTimer?.cancel();
+        _detached = true;
+        // (Una grabación que lleva el relevo no se cierra aquí: sigue.)
         await _disposePlayer();
         _audioHandler.setPlayer(null);
         await _audioHandler.stop();
@@ -5497,6 +5511,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   bool _stoppingForPause = false;
+
+  /// La actividad se destruyó con esta pantalla abierta.
+  bool _detached = false;
 
   /// Ya se contestó «Estás grabando…» al abrir esta pantalla (un reintento
   /// de la apertura no vuelve a preguntar).

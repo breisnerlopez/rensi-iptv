@@ -289,5 +289,22 @@
     }
   },
   "ret_rec_stop_confirm_body": "What has been recorded so far is kept.",
-  "ret_rec_keep_going": "Keep recording"
+  "ret_rec_keep_going": "Keep recording",
+  "ret_rec_exit_keeps": "You are recording {channel}. The recording continues even if you exit; to stop it, open Rensi again.",
+  "@ret_rec_exit_keeps": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_exit_cuts": "You are recording {channel}. If you exit, the recording may be cut short (what was recorded is kept).",
+  "@ret_rec_exit_cuts": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_exit_stop": "Stop recording and exit"
 }

@@ -74,12 +74,22 @@ class _RecordingBridgeState extends State<RecordingBridge> {
     _dvr.onStoppedApart = _stopped;
     _changes.addListener(_changed);
     _dvr.since.addListener(_keep);
+    _dvr.idle.addListener(_keep);
     // «Parar» en el aviso del sistema (o su tope de horas).
     _stopAsked = widget.keepAlive.stopRequested.listen((_) => _stopFromNotice());
+    // El sistema dejó de mantenerla (tarea quitada, «Detener»): se dice.
+    _lost = widget.keepAlive.lost.listen((_) => _tellNotKept());
     _keep();
   }
 
-  StreamSubscription<void>? _stopAsked;
+  StreamSubscription<void>? _stopAsked, _lost;
+
+  void _tellNotKept() {
+    final overlay = appNavigatorKey.currentState?.overlay;
+    if (!_dvr.isRecording || overlay == null || !overlay.mounted) return;
+    RensiToast.show(overlay.context, overlay.context.loc.rks_not_kept,
+        isError: true);
+  }
   Timer? _refresh;
   bool _kept = false;
 
@@ -93,6 +103,9 @@ class _RecordingBridgeState extends State<RecordingBridge> {
     if (since == null) {
       _refresh?.cancel();
       _refresh = null;
+      // El servicio no se suelta hasta que el archivo está cerrado y su
+      // ficha escrita: sin actividad, soltarlo apaga el motor enseguida.
+      if (!_dvr.idle.value) return;
       if (_kept) {
         _kept = false;
         await keep.stop();
@@ -104,11 +117,15 @@ class _RecordingBridgeState extends State<RecordingBridge> {
     // En la TV los avisos no se ven de ninguna manera: no se pide permiso.
     final seen = ResponsiveHelper.isTelevisionDevice ||
         await keep.askNotifications();
-    final ok = await keep.start(count: 1);
+    final ok = await keep.start(
+        count: 1, seconds: widget.now().difference(since).inSeconds);
     if (_dvr.since.value == null) {
-      // Se paró mientras arrancaba.
-      _kept = false;
-      return keep.stop();
+      // Se paró mientras arrancaba: se suelta cuando acabe de cerrar.
+      if (_dvr.idle.value) {
+        _kept = false;
+        await keep.stop();
+      }
+      return;
     }
     _refresh = Timer.periodic(const Duration(seconds: 30), (_) {
       final begun = _dvr.since.value;
@@ -141,7 +158,9 @@ class _RecordingBridgeState extends State<RecordingBridge> {
   void dispose() {
     _changes.removeListener(_changed);
     _dvr.since.removeListener(_keep);
+    _dvr.idle.removeListener(_keep);
     unawaited(_stopAsked?.cancel());
+    unawaited(_lost?.cancel());
     _refresh?.cancel();
     if (_kept) unawaited(widget.keepAlive.stop());
     if (_dvr.onStoppedApart == _stopped) _dvr.onStoppedApart = null;

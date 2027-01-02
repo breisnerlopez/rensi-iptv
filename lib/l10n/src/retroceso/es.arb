@@ -95,5 +95,8 @@
   "ret_rec_now": "Grabando ahora",
   "ret_rec_stop_confirm": "¿Parar la grabación de {channel}?",
   "ret_rec_stop_confirm_body": "Lo grabado hasta ahora queda guardado.",
-  "ret_rec_keep_going": "Seguir grabando"
+  "ret_rec_keep_going": "Seguir grabando",
+  "ret_rec_exit_keeps": "Estás grabando {channel}. La grabación sigue aunque salgas; para pararla, vuelve a abrir Rensi.",
+  "ret_rec_exit_cuts": "Estás grabando {channel}. Si sales, la grabación puede cortarse (lo grabado queda guardado).",
+  "ret_rec_exit_stop": "Parar la grabación y salir"
 }

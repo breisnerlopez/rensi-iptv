@@ -95,5 +95,8 @@
   "ret_rec_now": "Şimdi kaydediliyor",
   "ret_rec_stop_confirm": "{channel} kaydı durdurulsun mu?",
   "ret_rec_stop_confirm_body": "Şimdiye kadar kaydedilen bölüm saklanır.",
-  "ret_rec_keep_going": "Kaydetmeye devam et"
+  "ret_rec_keep_going": "Kaydetmeye devam et",
+  "ret_rec_exit_keeps": "{channel} kaydediliyor. Çıksanız da kayıt sürer; durdurmak için Rensi'yi yeniden açın.",
+  "ret_rec_exit_cuts": "{channel} kaydediliyor. Çıkarsanız kayıt kesilebilir (kaydedilen bölüm saklanır).",
+  "ret_rec_exit_stop": "Kaydı durdur ve çık"
 }

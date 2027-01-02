@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/services/recording_keep_alive.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
@@ -54,22 +56,39 @@ class ConfirmExitScope extends StatelessWidget {
           return;
         }
         final confirmed = await _askConfirmation(context);
-        if (confirmed == true) {
-          await SystemNavigator.pop();
-        }
+        if (confirmed == null || confirmed == false) return;
+        // «Parar la grabación y salir»: primero se cierra el archivo.
+        if (confirmed == 'stop') await DvrService.instance.stop(null);
+        await SystemNavigator.pop();
       },
       child: child,
     );
   }
 
-  Future<bool?> _askConfirmation(BuildContext context) {
+  /// ¿Mantiene el sistema la grabación con la app cerrada? (El servicio de
+  /// Android, confirmado en primer plano.) Las pruebas ponen lo suyo.
+  @visibleForTesting
+  static bool Function() keptAlive = () => RecordingKeepAlive.isProtected;
+
+  /// false o null: quedarse. true: salir. 'stop': parar la grabación y salir.
+  Future<Object?> _askConfirmation(BuildContext context) {
     final loc = context.loc;
-    return showRensiDialog<bool>(
+    final dvr = DvrService.instance;
+    // Grabando se dice qué pasa con la grabación: en la TV el aviso del
+    // sistema no se ve, y salir no debe ser una sorpresa.
+    final recording = dvr.isRecording;
+    return showRensiDialog<Object>(
       context,
       title: loc.exit_confirm_title,
-      message: loc.exit_confirm_message,
+      message: !recording
+          ? loc.exit_confirm_message
+          : dvr.outlivesPlayer && keptAlive()
+              ? loc.ret_rec_exit_keeps(dvr.recordingChannel)
+              : loc.ret_rec_exit_cuts(dvr.recordingChannel),
       actions: [
         RensiDialogAction(label: loc.cancel, value: false, autofocus: true),
+        if (recording)
+          RensiDialogAction(label: loc.ret_rec_exit_stop, value: 'stop'),
         RensiDialogAction(label: loc.exit_confirm_action, value: true),
       ],
     );

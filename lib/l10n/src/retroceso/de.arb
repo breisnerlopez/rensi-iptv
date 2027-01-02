@@ -95,5 +95,8 @@
   "ret_rec_now": "Wird gerade aufgenommen",
   "ret_rec_stop_confirm": "Aufnahme von {channel} stoppen?",
   "ret_rec_stop_confirm_body": "Das bisher Aufgenommene bleibt gespeichert.",
-  "ret_rec_keep_going": "Weiter aufnehmen"
+  "ret_rec_keep_going": "Weiter aufnehmen",
+  "ret_rec_exit_keeps": "Du nimmst {channel} auf. Die Aufnahme läuft weiter, auch wenn du die App verlässt; zum Stoppen öffne Rensi erneut.",
+  "ret_rec_exit_cuts": "Du nimmst {channel} auf. Wenn du die App verlässt, kann die Aufnahme abbrechen (das Aufgenommene bleibt gespeichert).",
+  "ret_rec_exit_stop": "Aufnahme stoppen und beenden"
 }
