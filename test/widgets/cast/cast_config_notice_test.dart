@@ -149,4 +149,55 @@ void main() {
       expect(await asking, isFalse);
     });
   }
+
+  group('la TV dice cómo acabó «Enviar mi configuración»', () {
+    Future<NavigatorState> pump(WidgetTester tester, String locale) async {
+      final key = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+        navigatorKey: key,
+        locale: Locale(locale),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const Scaffold(body: SizedBox.expand()),
+      ));
+      return key.currentState!;
+    }
+
+    Future<void> dismiss(WidgetTester tester, NavigatorState nav) async {
+      ScaffoldMessenger.of(nav.context).clearSnackBars();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('si el vídeo elegido en el teléfono no vale en la TV, lo '
+        'avisa', (tester) async {
+      for (final locale in ['es', 'en', 'ar', 'zh']) {
+        final nav = await pump(tester, locale);
+        final loc = AppLocalizations.of(nav.context)!;
+        showCastTvMessage(nav, ok: true, videoAdjusted: true);
+        await tester.pumpAndSettle();
+        expect(find.textContaining(loc.cst_config_done), findsOneWidget);
+        expect(find.textContaining(loc.bak_fit_note), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: locale);
+        // Sigue a la vista pasado el tiempo de un aviso normal.
+        await tester.pump(const Duration(seconds: 6));
+        expect(find.textContaining(loc.bak_fit_note), findsOneWidget);
+        await dismiss(tester, nav);
+      }
+    });
+
+    testWidgets('sin nada que avisar, o si falló, solo el resultado',
+        (tester) async {
+      final nav = await pump(tester, 'es');
+      final loc = AppLocalizations.of(nav.context)!;
+      showCastTvMessage(nav, ok: true);
+      await tester.pumpAndSettle();
+      expect(find.text(loc.cst_config_done), findsOneWidget);
+      expect(find.textContaining(loc.bak_fit_note), findsNothing);
+      await dismiss(tester, nav);
+      showCastTvMessage(nav, ok: false, videoAdjusted: true);
+      await tester.pumpAndSettle();
+      expect(find.text(loc.cst_config_failed), findsOneWidget);
+      await dismiss(tester, nav);
+    });
+  });
 }

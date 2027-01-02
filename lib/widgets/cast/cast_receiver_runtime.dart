@@ -729,9 +729,12 @@ class CastReceiverRuntime extends ChangeNotifier {
     if (!nav.mounted || !await parentalAllowsRestore(nav.context)) {
       return reply(false);
     }
+    var videoAdjusted = false;
     try {
-      await BackupService.importBytes(Uint8List.fromList(transfer.bytes),
+      final report = await BackupService.importBytes(
+          Uint8List.fromList(transfer.bytes),
           strategy: BackupMergeStrategy.overwrite);
+      videoAdjusted = report.adjustedForDevice.isNotEmpty;
       await _reloadPlaylists();
       reply(true);
     } catch (_) {
@@ -740,7 +743,7 @@ class CastReceiverRuntime extends ChangeNotifier {
       return;
     }
     if (!nav.mounted) return;
-    showCastTvMessage(nav, ok: true);
+    showCastTvMessage(nav, ok: true, videoAdjusted: videoAdjusted);
     // Vuelve a entrar por el arranque para que listas, tema e idioma recién
     // llegados se apliquen en toda la app.
     unawaited(nav.pushAndRemoveUntil(

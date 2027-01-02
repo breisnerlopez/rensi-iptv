@@ -15,6 +15,7 @@ class DriveDeviceCode {
     required this.deviceCode,
     required this.userCode,
     required this.verificationUrl,
+    this.completeUrl,
     required this.expiresAt,
     required this.interval,
   });
@@ -22,6 +23,25 @@ class DriveDeviceCode {
   final String deviceCode;
   final String userCode;
   final String verificationUrl;
+
+  /// La dirección con el código ya puesto, si Google la dio.
+  final String? completeUrl;
+
+  /// Lo que lleva el QR: la página de Google con el código dentro, para
+  /// aprobar desde el teléfono sin escribir nada. Si Google no la da se
+  /// compone con `user_code`, que su página admite; si no lo admitiera, la
+  /// página pediría el código, que sigue en pantalla.
+  String get qrUrl {
+    final complete = completeUrl;
+    if (complete != null && complete.isNotEmpty) return complete;
+    final uri = Uri.tryParse(verificationUrl);
+    if (uri == null) return verificationUrl;
+    return uri.replace(queryParameters: {
+      ...uri.queryParameters,
+      'user_code': userCode,
+    }).toString();
+  }
+
   final DateTime expiresAt;
   final Duration interval;
 }
@@ -268,6 +288,11 @@ class DriveAuth {
       deviceCode: device,
       userCode: user,
       verificationUrl: url is String ? url : 'https://www.google.com/device',
+      completeUrl: switch (body['verification_url_complete'] ??
+          body['verification_uri_complete']) {
+        final String complete => complete,
+        _ => null,
+      },
       expiresAt: now().add(Duration(seconds: _int(body['expires_in'], 1800))),
       interval: Duration(seconds: max(1, _int(body['interval'], 5))),
     );

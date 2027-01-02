@@ -48,6 +48,7 @@ class BackupReport extends BackupImportResult {
     this.ignoredKeys = const [],
     this.invalidItems = 0,
     this.waitingForModels = const [],
+    this.adjustedForDevice = const [],
     this.canUndo = false,
   });
 
@@ -69,8 +70,13 @@ class BackupReport extends BackupImportResult {
   /// Datos dañados o de otro tipo que se saltaron.
   final int invalidItems;
 
-  /// Modelos cuyos ajustes propios quedaron guardados sin aplicar.
+  /// Modelos cuyos ajustes propios (rutas, nombre en la red) quedaron
+  /// guardados sin aplicar.
   final List<String> waitingForModels;
+
+  /// Ajustes de vídeo elegidos en otro aparato que en este no valen y se han
+  /// dejado en «Automático» (`DeviceFit`).
+  final List<String> adjustedForDevice;
 
   /// Hay una instantánea del estado anterior a la que se puede volver.
   final bool canUndo;
@@ -90,6 +96,7 @@ class BackupReport extends BackupImportResult {
         ignoredKeys: ignoredKeys,
         invalidItems: invalidItems,
         waitingForModels: waitingForModels,
+        adjustedForDevice: adjustedForDevice,
         canUndo: canUndo,
       );
 }

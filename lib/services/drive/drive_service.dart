@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
 import 'package:rensi_iptv/services/drive/drive_backup_scheduler.dart';
 import 'package:rensi_iptv/services/drive/drive_client.dart';
+import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_endpoints.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_library.dart';
@@ -16,6 +18,8 @@ import 'package:rensi_iptv/services/drive/drive_source.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/screens/drive/received_settings.dart';
+import 'package:rensi_iptv/services/sync/history_origin.dart';
 
 /// Punto de entrada único a Google Drive: qué está configurado, qué está
 /// conectado, la copia y la biblioteca de vídeos.
@@ -95,8 +99,23 @@ class DriveService extends ChangeNotifier {
       if (!s.config.isConfigured) return;
       s.scheduler.start();
       unawaited(s.refreshSource());
+      // La sincronización fue una vista previa con su propio interruptor:
+      // quien la tenía encendida la conserva, y el aviso ya no existe.
+      final prefs = await SharedPreferences.getInstance();
+      final fromPreview = prefs.containsKey(drivePreview.name);
+      final wasOn = await UserPreferences.getDriveSyncEnabled();
+      await drivePreview.remove();
+      // Quien ya la usaba compartía seis ajustes: los demás no empiezan a
+      // viajar sin que lo sepa. Hasta que conteste, sigue con esos seis.
+      if (fromPreview && wasOn) {
+        await driveSyncSettingsBasic.write(true);
+        await driveSyncSettingsAsk.write(true);
+      }
+      unawaited(ReceivedSettings.askScopeWhenReady());
+      await s.sync.load();
+      await HistoryOrigin.load();
+      ReceivedSettings.listen();
       if (!await UserPreferences.getDriveSyncEnabled()) return;
-      // Una versión anterior dejaba encenderla sin contraseña.
       await s.setSyncEnabled(true);
     } catch (_) {
       // La copia automática nunca puede impedir el arranque.
@@ -174,25 +193,19 @@ class DriveService extends ChangeNotifier {
     scheduler.start();
   }
 
-  /// Sin la vista previa no hay sincronización.
-  Future<void> setPreview(bool on) async {
-    await drivePreview.write(on);
-    if (on) {
-      notifyListeners();
-    } else {
-      await setSyncEnabled(false);
-    }
+  /// Nombre de ESTE aparato para los demás. Vacío = su modelo. Se publica en
+  /// la siguiente sincronización.
+  Future<void> renameDevice(String name) async {
+    await DriveDevice.rename(name);
+    notifyListeners();
+    if (await UserPreferences.getDriveSyncEnabled()) unawaited(sync.run());
   }
 
-  /// La contraseña de las copias. Quitarla apaga la sincronización.
-  Future<void> setPassphrase(String? value) async {
-    await auth.store.writePassphrase(value);
-    if (await auth.store.readPassphrase() == null) await setSyncEnabled(false);
-  }
+  /// La contraseña de las copias. La sincronización no depende de ella.
+  Future<void> setPassphrase(String? value) =>
+      auth.store.writePassphrase(value);
 
-  /// Sin contraseña de copia no se enciende.
   Future<void> setSyncEnabled(bool on) async {
-    if (on) on = await auth.store.readPassphrase() != null;
     await UserPreferences.setDriveSyncEnabled(on);
     if (on) {
       sync.start();

@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/drive/drive_backup_screen.dart';
+import 'package:rensi_iptv/screens/drive/drive_devices_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_library_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
 import 'package:rensi_iptv/services/drive/drive_backup.dart';
@@ -25,6 +27,7 @@ class DriveSettingsCard extends StatefulWidget {
 class _DriveSettingsCardState extends State<DriveSettingsCard> {
   DriveService? _service;
   DriveBackupState _backup = const DriveBackupState();
+  bool _syncOn = false;
 
   @override
   void initState() {
@@ -35,6 +38,7 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
   @override
   void dispose() {
     _service?.removeListener(_refresh);
+    _service?.sync.removeListener(_refresh);
     super.dispose();
   }
 
@@ -43,12 +47,19 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
     await s.library.load();
     if (!mounted) return;
     _service = s..addListener(_refresh);
+    s.sync.addListener(_refresh);
+    await s.sync.load();
     await _refresh();
   }
 
   Future<void> _refresh() async {
     final state = await _service!.backup.state();
-    if (mounted) setState(() => _backup = state);
+    final sync = await UserPreferences.getDriveSyncEnabled();
+    if (!mounted) return;
+    setState(() {
+      _backup = state;
+      _syncOn = sync;
+    });
   }
 
   Future<void> _open(Widget Function(DriveService) screen) async {
@@ -126,6 +137,15 @@ class _DriveSettingsCardState extends State<DriveSettingsCard> {
                         : driveDate(context, last),
             chevron: true,
             onPressed: () => _open((s) => DriveBackupScreen(service: s)),
+          ),
+        if (s.config.backupAvailable || s.backupConnected)
+          RensiListRow(
+            key: const ValueKey('f:ajustes:drive-aparatos'),
+            title: l.drv_sync,
+            subtitle: driveSyncSummary(context, s.sync,
+                on: _syncOn && s.backupConnected),
+            chevron: true,
+            onPressed: () => _open((s) => DriveDevicesScreen(service: s)),
           ),
         if (s.config.libraryAvailable)
           RensiListRow(

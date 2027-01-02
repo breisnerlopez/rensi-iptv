@@ -82,8 +82,12 @@ class LearnedKey {
     required this.id,
     this.alias,
     this.model = '',
+    this.also = const [],
     this.remote = '',
   });
+
+  /// Cuántos televisores más recuerda una tecla.
+  static const int maxAlso = 7;
 
   /// Identificador de [RemoteKey] tal como llega (`k291`, `s745`).
   final String id;
@@ -94,13 +98,39 @@ class LearnedKey {
   /// Modelo del televisor donde se detectó: en otro queda inactiva.
   final String model;
 
+  /// Otros televisores donde se ha confirmado que la tecla también llega.
+  /// Confirmarla en el segundo no la apaga en el primero: la copia va y viene
+  /// entre los dos.
+  final List<String> also;
+
   /// Nombre del mando que la envió.
   final String remote;
+
+  /// ¿Vale en [deviceModel]? Sin modelo apuntado, en todos.
+  bool activeOn(String deviceModel) =>
+      deviceModel.isEmpty ||
+      model.isEmpty ||
+      model == deviceModel ||
+      also.contains(deviceModel);
+
+  /// La misma tecla, confirmada además en [deviceModel].
+  LearnedKey confirmedOn(String deviceModel) {
+    if (deviceModel.isEmpty || activeOn(deviceModel)) return this;
+    final more = [...also, deviceModel];
+    return LearnedKey(
+      id: id,
+      alias: alias,
+      model: model,
+      also: more.sublist(more.length > maxAlso ? more.length - maxAlso : 0),
+      remote: remote,
+    );
+  }
 
   Map<String, Object> toJson() => {
         'id': id,
         if (alias != null) 'as': alias!,
         if (model.isNotEmpty) 'model': model,
+        if (also.isNotEmpty) 'also': also,
         if (remote.isNotEmpty) 'remote': remote,
       };
 
@@ -112,10 +142,20 @@ class LearnedKey {
     if (key == null || key.isKnown) return null;
     final alias = raw['as'];
     final known = alias is String ? RemoteKey.parse(alias) : null;
+    final model = _short(raw['model']);
+    final also = raw['also'];
     return LearnedKey(
       id: id,
       alias: known != null && known.isKnown ? known.id : null,
-      model: _short(raw['model']),
+      model: model,
+      also: [
+        // Sin modelo principal la tecla vale en todos: no hay nada que sumar.
+        if (model.isNotEmpty && also is List)
+          ...{
+            for (final item in also)
+              if (_short(item) case final m when m.isNotEmpty && m != model) m,
+          }.take(maxAlso),
+      ],
       remote: _short(raw['remote']),
     );
   }
@@ -196,8 +236,7 @@ class KeyBindings {
     return RemoteKey.parse(learned.alias!) ?? key;
   }
 
-  bool _sameModel(LearnedKey k) =>
-      deviceModel.isEmpty || k.model.isEmpty || k.model == deviceModel;
+  bool _sameModel(LearnedKey k) => k.activeOn(deviceModel);
 
   /// Una tecla aprendida en otro televisor se conserva, pero no actúa.
   bool isActive(RemoteKey key) {
@@ -327,18 +366,35 @@ class KeyBindings {
   void resetAll() => _user.clear();
 
   /// Añade una tecla que no está en el catálogo, o dice qué botón es.
+  ///
+  /// Si ya se conocía de otro televisor, sigue valiendo también en aquel.
   void learn(LearnedKey key) {
     final parsed = RemoteKey.parse(key.id);
     if (parsed == null || parsed.isKnown) return;
-    _learned[key.id] = key;
+    final before = _learned[key.id];
+    if (before == null || before.model.isEmpty || key.model.isEmpty) {
+      _learned[key.id] = key;
+      return;
+    }
+    var merged = LearnedKey(
+      id: key.id,
+      alias: key.alias,
+      model: before.model,
+      also: before.also,
+      remote: key.remote,
+    );
+    for (final m in [key.model, ...key.also]) {
+      merged = merged.confirmedOn(m);
+    }
+    _learned[key.id] = merged;
   }
 
   /// Confirma que una tecla traída de otro televisor existe también en este.
   bool confirm(RemoteKey key) {
     final l = _learned[key.id];
     if (l == null || _sameModel(l)) return false;
-    _learned[key.id] = LearnedKey(
-        id: l.id, alias: l.alias, model: deviceModel, remote: l.remote);
+    // Se suma este televisor: en el que la aprendió sigue funcionando.
+    _learned[key.id] = l.confirmedOn(deviceModel);
     return true;
   }
 

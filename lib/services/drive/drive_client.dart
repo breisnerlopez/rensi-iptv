@@ -106,19 +106,26 @@ class DriveClient {
     required this.auth,
     required DriveGrant this.grant,
     this.retryDelay = const Duration(seconds: 1),
+    this.patient = true,
   });
 
   /// Sin cuenta: solo ve lo compartido con «cualquiera que tenga el enlace».
   DriveClient.byLink({
     required this.auth,
     this.retryDelay = const Duration(seconds: 1),
-  }) : grant = null;
+  })  : grant = null,
+        patient = true;
 
   final DriveAuth auth;
 
   /// Null → clave de API en vez de cuenta.
   final DriveGrant? grant;
   final Duration retryDelay;
+
+  /// Ante «demasiadas peticiones» espera y repite aquí mismo. Quien ya tiene
+  /// su propio retroceso (la sincronización, que pregunta cada poco) lo pone
+  /// a false: repetir en ráfaga con la cuota agotada multiplica la carga.
+  final bool patient;
 
   /// Solo el permiso de las copias escribe. El de los vídeos (`drive.file`)
   /// también dejaría cambiar o borrar lo elegido: Rensi no lo hace, y aquí se
@@ -261,9 +268,26 @@ class DriveClient {
       });
 
   /// Sustituye el contenido de un archivo de Rensi; nombre y marcas siguen.
-  Future<DriveFile> replace(String id, Uint8List bytes, String mimeType) =>
+  /// [properties] se suman a las que ya tiene, en la misma petición.
+  Future<DriveFile> replace(
+    String id,
+    Uint8List bytes,
+    String mimeType, {
+    Map<String, String> properties = const {},
+  }) =>
       _upload('PATCH', '/upload/drive/v3/files/${Uri.encodeComponent(id)}',
-          bytes, mimeType, const {});
+          bytes, mimeType, {if (properties.isNotEmpty) 'properties': properties});
+
+  /// Cambia marcas de un archivo de Rensi sin tocar su contenido. Las que no
+  /// se nombran siguen como estaban.
+  Future<DriveFile> setProperties(String id, Map<String, String> properties) async =>
+      DriveFile.fromJson(await _json(
+        'PATCH',
+        '/drive/v3/files/${Uri.encodeComponent(id)}',
+        {'fields': _fields},
+        body: utf8.encode(jsonEncode({'properties': properties})),
+        contentType: 'application/json; charset=UTF-8',
+      ));
 
   Future<DriveFile> _upload(
     String method,
@@ -465,7 +489,12 @@ class DriveClient {
           rejected = token;
           continue;
         }
-        error = DriveException.fromResponse(r.statusCode, r.body);
+        final parsed = DriveException.fromResponse(r.statusCode, r.body);
+        final wait = int.tryParse(r.headers['retry-after'] ?? '');
+        error = wait == null || wait < 0
+            ? parsed
+            : DriveException(
+                parsed.error, parsed.detail, Duration(seconds: wait));
       } on TimeoutException {
         error = const DriveException(DriveError.offline, 'timeout');
       } on SocketException {
@@ -478,7 +507,8 @@ class DriveClient {
       // Crear una carpeta no es idempotente: ante un corte no se repite a
       // ciegas (el servidor pudo haberla creado).
       final retriable = switch (error.error) {
-        DriveError.rateLimited || DriveError.server => true,
+        DriveError.rateLimited => patient,
+        DriveError.server => true,
         DriveError.offline => method != 'POST',
         _ => false,
       };

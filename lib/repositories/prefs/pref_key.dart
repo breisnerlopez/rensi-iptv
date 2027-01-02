@@ -9,9 +9,12 @@ enum PrefScope {
   /// usuario puede elegir viaja.
   backup,
 
-  /// Viaja etiquetado con el modelo del aparato: se aplica al restaurar en el
-  /// mismo modelo y en otro queda guardado pero inactivo. Para lo que depende
-  /// de la pantalla, del decodificador o del equipo de sonido.
+  /// Es FÍSICAMENTE de un aparato (una ruta de su almacenamiento, su nombre en
+  /// la red): viaja etiquetado con su modelo, vuelve solo a él y en otro queda
+  /// guardado pero inactivo, con su valor de fábrica. Es la excepción: los
+  /// ajustes de la aplicación —también los de vídeo, sonido y pantalla— son
+  /// [backup] y valen en cualquier aparato. La lista y el porqué de cada uno,
+  /// en `docs/AJUSTES-ENTRE-APARATOS.md`.
   backupPerModel,
 
   /// Estado de esta instalación, no una elección del usuario. No viaja.

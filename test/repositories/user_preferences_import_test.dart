@@ -18,7 +18,8 @@ void main() {
       expect(restored(-5), 0.0);
     });
 
-    test('el volumen es de cada modelo: no entra como un ajuste más', () async {
+    test('el volumen es de cada aparato: no entra como un ajuste más',
+        () async {
       await UserPreferences.setVolume(40);
       await UserPreferences.importSettings({'volume': 90.0});
       expect(await UserPreferences.getVolume(), 40);

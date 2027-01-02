@@ -7,11 +7,10 @@ import 'setting_descriptor.dart';
 // ── Apariencia ──────────────────────────────────────────────────────────────
 
 /// Margen extra alrededor de toda la app en TV, en tanto por ciento del lado,
-/// para paneles que recortan los bordes. Depende de la pantalla.
+/// para paneles que recortan los bordes. Lo elige el usuario: viaja.
 final tvOverscan = PrefKey<double>(
   'tv_overscan',
   defaultValue: 0,
-  scope: PrefScope.backupPerModel,
   normalize: (v) => v.clamp(0.0, tvOverscanMax).toDouble(),
 );
 
@@ -73,7 +72,6 @@ final homeContextStrip = PrefKey<bool>(
 final launchOnBoot = PrefKey<bool>(
   'launch_on_boot',
   defaultValue: false,
-  scope: PrefScope.backupPerModel,
   setting: SettingDescriptor.toggle(
     section: SettingSection.advanced,
     title: (loc) => loc.aju_launch_on_boot,

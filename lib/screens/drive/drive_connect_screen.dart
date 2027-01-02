@@ -155,7 +155,7 @@ class _DriveConnectScreenState extends State<DriveConnectScreen> {
         Expanded(child: SingleChildScrollView(child: steps)),
         const SizedBox(width: RensiSpace.s7),
         DriveQr(
-          data: code.verificationUrl,
+          data: code.qrUrl,
           label: l.drv_qr_label,
           size: 240,
         ),
