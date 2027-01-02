@@ -83,6 +83,23 @@ abstract class SyncCollection {
   /// Lo pone la sincronización justo antes de [apply].
   Map<String, String> origins = const {};
 
+  /// Claves que [apply] dejó sin guardar porque aquí no se pueden clasificar
+  /// (hay algo bloqueado y el catálogo no las conoce). Este aparato no las
+  /// tiene ni sabe si debería: tampoco las repite en su archivo.
+  final withheld = <String>{};
+
+  /// Cuánto se espera a poder clasificar algo recibido antes de descartarlo.
+  static const withheldLife = Duration(days: 30);
+
+  /// Si lo que lleva [r] ya esperó demasiado.
+  bool expired(SyncRecord r, SyncSources sources) {
+    final now = sources.now;
+    return now != null && now - r.stamp > withheldLife.inMilliseconds;
+  }
+
+  /// La pasada terminó de guardarse: lo leído en [read] ya consta.
+  Future<void> committed() async {}
+
   /// Claves que [apply] no pudo entender (un tipo que no toca, una clave mal
   /// formada). Se saltan sin tumbar el resto.
   final rejected = <String>{};
@@ -105,7 +122,7 @@ class SyncContents {
 /// Las fuentes de este aparato. El identificador de una lista es distinto en
 /// cada uno: lo común es su dirección y su usuario.
 class SyncSources {
-  SyncSources(this.playlists, {this.skewMs = 0}) {
+  SyncSources(this.playlists, {this.skewMs = 0, this.now}) {
     for (final p in playlists) {
       final key = sourceKey(p);
       _byKey.putIfAbsent(key, () => p);
@@ -115,8 +132,13 @@ class SyncSources {
     }
   }
 
-  static Future<SyncSources> load({int skewMs = 0}) async =>
-      SyncSources(await PlaylistService.getPlaylists(), skewMs: skewMs);
+  static Future<SyncSources> load({int skewMs = 0, int? now}) async =>
+      SyncSources(await PlaylistService.getPlaylists(),
+          skewMs: skewMs, now: now);
+
+  /// La hora de esta pasada, en la de Google. Null: no se sabe (pruebas de
+  /// una colección suelta) y nada caduca.
+  final int? now;
 
   final List<Playlist> playlists;
 
@@ -666,9 +688,16 @@ class HistorySync extends SyncCollection {
             r.isAlive &&
             privacy.unknown.contains('$playlistId|${d['t']}|$id')) {
           // Con algo bloqueado aquí, lo que no se puede clasificar no se
-          // guarda: queda pendiente hasta que el catálogo lo diga.
+          // guarda: queda pendiente hasta que el catálogo lo diga. Pasado un
+          // mes sin poder, se da por visto y no se vuelve a mirar.
+          if (expired(r, sources)) {
+            done.add(k);
+          } else {
+            withheld.add(k);
+          }
           continue;
         }
+        withheld.remove(k);
         if (d == null || !r.isAlive) {
           for (final p in sources.idsOf(source)) {
             await service.deleteWatchHistory(
@@ -861,8 +890,17 @@ class FavoritesSync extends SyncCollection {
           done.add(k);
           continue;
         }
-        // Sin poder clasificarlo y con algo bloqueado aquí: pendiente.
-        if (privacy.unknown.contains(SyncPrivacy.favoriteKey(saved))) continue;
+        // Sin poder clasificarlo y con algo bloqueado aquí: pendiente, y
+        // pasado un mes, descartado.
+        if (privacy.unknown.contains(SyncPrivacy.favoriteKey(saved))) {
+          if (expired(r, sources)) {
+            done.add(k);
+          } else {
+            withheld.add(k);
+          }
+          continue;
+        }
+        withheld.remove(k);
         // Antes de guardarlo: quien lo vea ya sabe que no es de aquí.
         SavedReceived(favorites: [
           (row: _rowOf(saved), at: saved.createdAt, had: mine?.createdAt),
@@ -1101,11 +1139,46 @@ class SettingsSync extends SyncCollection {
   Future<SyncContents> read(SyncSources sources) async {
     _basicOnly = await driveSyncSettingsBasic.read();
     final all = await UserPreferences.exportSettings();
+    // Todos los que podrían cruzar, crucen hoy o no: así, cuando uno empieza
+    // a viajar (se amplía el alcance), se sabe si «ya estaba así» o si el
+    // usuario lo acaba de cambiar, y en ese caso lleva su fecha y cruza.
+    final seen = await _seenBefore();
+    final current = {
+      for (final MapEntry(key: k, value: v) in all.entries)
+        if (crosses(k) && _scalar(v)) k: jsonEncode(v),
+    };
+    _seenNow = current;
+    final changedAt = sources.toShared(DateTime.now());
     return SyncContents({
       for (final MapEntry(key: k, value: v) in all.entries)
         if (_mine(k) && _scalar(v) && SourcePrivacy.setting(v) != null)
-          k: (at: null, data: {'v': v}),
+          k: (
+            at: seen != null && seen[k] != current[k] ? changedAt : null,
+            data: {'v': v},
+          ),
     });
+  }
+
+  Map<String, String>? _seenNow;
+
+  /// Null si este aparato aún no había mirado nunca sus ajustes.
+  static Future<Map<String, String>?> _seenBefore() async {
+    try {
+      final raw = await driveSyncSettingsSeen.read();
+      if (raw.isEmpty) return null;
+      return {
+        for (final e in (jsonDecode(raw) as Map).entries)
+          '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> committed() async {
+    final seen = _seenNow;
+    if (seen != null) await driveSyncSettingsSeen.write(jsonEncode(seen));
   }
 
   /// Lo que otro aparato (de otra versión) publique y aquí no cruza no se
@@ -1135,6 +1208,13 @@ class SettingsSync extends SyncCollection {
     // Una versión distinta de la app puede no admitir un valor: entonces no
     // consta como puesto, y el de aquí no pasa por un cambio nuevo.
     final now = await UserPreferences.exportSettings();
+    // Lo que se acaba de poner no es un cambio hecho aquí.
+    final seen = _seenNow;
+    if (seen != null) {
+      for (final k in values.keys) {
+        if (now[k] case final v?) seen[k] = jsonEncode(v);
+      }
+    }
     return {
       for (final e in values.entries)
         if (jsonEncode(now[e.key]) == jsonEncode(e.value)) e.key,

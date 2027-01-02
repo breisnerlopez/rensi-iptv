@@ -213,7 +213,13 @@ SyncObservation observeLocal({
     final was = previous.records[key];
     // Un reloj adelantado no puede ganar a todos durante un año.
     final own = item.at == null ? null : min(item.at!, now);
-    if (was == null || was.data == null) {
+    // Al sumarse (o ampliarse lo que la colección abarca), lo que aquí aún
+    // no estaba y solo se conocía por otro aparato también se ve por primera
+    // vez: no es un cambio del usuario sobre lo del otro.
+    final joining = firstSeenAt != null &&
+        own == null &&
+        previous.pending.contains(key);
+    if (was == null || was.data == null || joining) {
       final record = SyncRecord(
         at: own ?? firstSeenAt ?? now,
         data: item.data,

@@ -11,6 +11,8 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
@@ -32,7 +34,7 @@ abstract final class ReceivedSettings {
   /// ajustes. Antes de que viajen los demás se le pregunta, una vez; con
   /// «Ahora no» se queda como estaba. Hasta que conteste, también.
   static Future<void> askScope([BuildContext? from]) async {
-    if (_asking || !await driveSyncSettingsAsk.read()) return;
+    if (_asking || playing() || !await driveSyncSettingsAsk.read()) return;
     final context = from ?? appNavigatorKey.currentContext;
     if (context == null || !context.mounted) return;
     _asking = true;
@@ -57,15 +59,45 @@ abstract final class ReceivedSettings {
     }
   }
 
-  /// Al arrancar aún no hay pantalla: espera a que la haya.
-  static Future<void> askScopeWhenReady() async {
-    for (var i = 0; i < 60; i++) {
-      if (!await driveSyncSettingsAsk.read()) return;
-      final context = appNavigatorKey.currentContext;
-      if (context != null && context.mounted && !AppLock.locked.value) {
-        return askScope(context);
+  /// Lo que hace falta para preguntar sin molestar. Las pruebas ponen lo suyo.
+  @visibleForTesting
+  static bool Function() homeReady =
+      () => TvHomeService.instance.homeReady.value;
+  @visibleForTesting
+  static bool Function() playing = () => PlayerState.isPlayerActive;
+  @visibleForTesting
+  static Duration every = const Duration(seconds: 2);
+
+  static bool _waiting = false;
+
+  /// La pregunta no sale encima del arranque ni de un vídeo: espera a que el
+  /// bloqueo de la app esté resuelto, a que Inicio esté pintado y a que no
+  /// haya reproductor abierto (si la app arrancó directa a un vídeo, hasta
+  /// que se vuelva a Inicio). Sale una vez por sesión; si se cierra sin
+  /// contestar, queda para «Continuar en otro aparato».
+  static Future<void> askScopeWhenReady(
+      [BuildContext? Function()? where]) async {
+    if (_waiting) return;
+    _waiting = true;
+    try {
+      try {
+        await AppLock.check();
+      } catch (_) {
+        // Sin bloqueo que resolver.
       }
-      await Future<void>.delayed(const Duration(seconds: 2));
+      while (await driveSyncSettingsAsk.read()) {
+        final context = (where ?? () => appNavigatorKey.currentContext)();
+        if (context != null &&
+            context.mounted &&
+            homeReady() &&
+            !playing() &&
+            !AppLock.locked.value) {
+          return await askScope(context);
+        }
+        await Future<void>.delayed(every);
+      }
+    } finally {
+      _waiting = false;
     }
   }
 

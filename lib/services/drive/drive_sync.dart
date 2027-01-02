@@ -651,6 +651,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
     await driveSyncJournal.remove();
     await driveSyncState.remove();
     await HistoryOrigin.clear();
+    await driveSyncSettingsSeen.remove();
     _status = const DriveSyncStatus();
   }
 
@@ -985,7 +986,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
         (await RestoreHooks.epoch())?.millisecondsSinceEpoch ?? 0;
     final restored = restoredAt != memory.restoredAt;
 
-    final sources = await SyncSources.load(skewMs: skew);
+    final sources = await SyncSources.load(skewMs: skew, now: now);
     // Lo recordado con la huella antigua de una fuente vale para la de ahora.
     final knownSources = {
       for (final e in memory.sources.entries) sources.current(e.key): e.value,
@@ -1115,6 +1116,9 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       scopes: {for (final c in collections) c.name: c.scope},
     );
     await store.write(next);
+    for (final c in collections) {
+      await c.committed();
+    }
     await SyncJournal.forget(removals);
 
     final published = {
@@ -1229,7 +1233,7 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
       SyncCollection c, SyncRecords records, SyncSources sources) {
     var keys = [
       for (final k in records.keys)
-        if (c.belongs(k, sources)) k,
+        if (c.belongs(k, sources) && !c.withheld.contains(k)) k,
     ];
     final limit = c.publishLimit;
     if (limit != null && keys.length > limit) {

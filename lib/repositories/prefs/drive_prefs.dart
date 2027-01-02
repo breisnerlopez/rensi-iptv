@@ -68,6 +68,16 @@ const driveSyncSettingsBasic = PrefKey<bool>(
   reason: 'qué comparte ESTE aparato se decide en él',
 );
 
+/// Cómo estaban los ajustes personales la última vez que se miraron (clave →
+/// valor): JSON. Distingue «ya estaba así» de «lo acaba de cambiar» cuando
+/// un ajuste empieza a viajar.
+const driveSyncSettingsSeen = PrefKey<String>(
+  'drive_sync_settings_seen',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'lo que ESTE aparato ya había visto de sus propios ajustes',
+);
+
 /// Falta preguntar, una vez, a quien ya sincronizaba en la 2.24.1 si sus
 /// demás ajustes pasan también a viajar.
 const driveSyncSettingsAsk = PrefKey<bool>(
@@ -111,6 +121,7 @@ final drivePrefs = PrefsFragment(
     driveSyncOrigins,
     driveSyncSettingsBasic,
     driveSyncSettingsAsk,
+    driveSyncSettingsSeen,
     driveSyncJournal,
   ],
   secrets: const [

@@ -46,8 +46,11 @@ propio: lo que no entra no está para pintarse.
 
 Un título que no está en el catálogo (se está recargando) no tiene categoría. Si el usuario no oculta ni bloquea
 nada, sale y entra. Si oculta o bloquea algo (categorías o canales sueltos), **ni sale ni se guarda al recibirlo**
-hasta poder clasificarlo: falla en cerrado y se reintenta; lo ya subido no se retira y nada se borra en los
-demás. Un episodio se clasifica por su serie aunque esa serie nunca se haya abierto en el aparato.
+hasta poder clasificarlo: falla en cerrado y se reintenta. Mientras tanto tampoco sigue en el archivo propio
+(si el catálogo se recarga, esos títulos salen del archivo y vuelven al clasificarse); en el aparato no se pierde
+y nada se borra en los demás. Lo recibido que espera clasificación no se repite en el archivo propio (`SyncCollection.withheld`) y, si
+a los 30 días sigue sin poder clasificarse, se descarta: ya no entra aunque aparezca después (un avance nuevo
+de ese título sí). Un episodio se clasifica por su serie aunque esa serie nunca se haya abierto en el aparato.
 
 Fechas: lo de otro aparato fechado más allá de «ahora + 1 día» no se acepta (un 2099 ganaría para siempre).
 
@@ -76,8 +79,18 @@ una clave nueva del registro obliga a decidirlo.
 **Primera vez que se juntan dos aparatos.** Lo que ninguno ha cambiado desde entonces no se mezcla: cada uno
 conserva lo suyo. Cruza lo que el usuario cambie a partir de ahí (`changesToApply`, `firstSeenAt`).
 
+Al ampliarse lo que viaja (se acepta llevar todos, o una versión nueva añade claves) vale lo mismo: lo que ya
+estaba puesto no se impone, y lo que el usuario cambió desde la última pasada lleva su fecha y cruza
+(`drive_sync_settings_seen` recuerda cómo estaban).
+
+**Aparato sin valor propio.** Si un aparato nunca tocó un ajuste (está de fábrica, sin valor guardado) y otro lo
+tiene puesto, lo adopta: no hay nada suyo que conservar. Es deliberado; la regla de «cada uno lo suyo» solo
+protege lo que el usuario eligió.
+
 **Quien ya usaba la vista previa de la 2.24.1** compartía seis (`SettingsSync.basic`). Sigue con esos seis hasta
-contestar, una vez, a «Tus ajustes también pueden viajar»; «Ahora no» lo deja así. Se cambia cuando se quiera
+contestar, una vez, a «Tus ajustes también pueden viajar»; «Ahora no» lo deja así. La pregunta nunca sale
+encima del arranque ni de un vídeo: espera al bloqueo de la app resuelto, a Inicio pintado y a que no haya
+reproductor abierto (`ReceivedSettings.askScopeWhenReady`). Se cambia cuando se quiera
 con «Llevar también mis ajustes». Tema, color e idioma recibidos se ven sin reabrir la app (`ReceivedSettings`).
 
 **Atados al aparato** (`SettingsSync.deviceTied`, 18): siguen en la copia de seguridad, no en la sincronía

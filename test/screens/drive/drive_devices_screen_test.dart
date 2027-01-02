@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -683,6 +684,74 @@ void main() {
     expect(await driveSyncSettingsBasic.read(), isFalse);
     expect(await driveSyncSettingsAsk.read(), isFalse);
     await finish(tester);
+  });
+
+  testWidgets('la pregunta no sale encima del arranque ni de un vídeo: '
+      'arranque directo al reproductor, nada; al volver a Inicio, una vez',
+      (tester) async {
+    await driveSyncSettingsBasic.write(true);
+    await driveSyncSettingsAsk.write(true);
+    var home = false, playing = true;
+    final oldHome = ReceivedSettings.homeReady;
+    final oldPlaying = ReceivedSettings.playing;
+    final oldEvery = ReceivedSettings.every;
+    ReceivedSettings.homeReady = () => home;
+    ReceivedSettings.playing = () => playing;
+    ReceivedSettings.every = const Duration(milliseconds: 100);
+    addTearDown(() {
+      ReceivedSettings.homeReady = oldHome;
+      ReceivedSettings.playing = oldPlaying;
+      ReceivedSettings.every = oldEvery;
+    });
+    late BuildContext inside;
+    await pumpDesign(
+      tester,
+      Builder(builder: (context) {
+        inside = context;
+        return const SizedBox();
+      }),
+      surface: tvSurface,
+      raw: true,
+    );
+    Future<void> wait() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await idle(tester);
+      }
+    }
+
+    final title = find.text('Tus ajustes también pueden viajar');
+    unawaited(ReceivedSettings.askScopeWhenReady(() => inside));
+    // Arrancó directa a un vídeo: ni Inicio ni reproductor cerrado.
+    await wait();
+    expect(title, findsNothing);
+    // Inicio se pinta por detrás, pero el vídeo sigue.
+    home = true;
+    await wait();
+    expect(title, findsNothing, reason: 'salió encima del reproductor');
+    // Con la app cerrada con PIN tampoco.
+    playing = false;
+    AppLock.set(true);
+    await wait();
+    expect(title, findsNothing, reason: 'salió encima del PIN');
+    AppLock.set(false);
+    // De vuelta en Inicio: ahora sí, una vez.
+    await wait();
+    await settle(tester);
+    expect(title, findsOneWidget);
+    expect(focused(), 'f:dialogo:0');
+    await key(tester, _ok);
+    await idle(tester);
+    expect(await driveSyncSettingsAsk.read(), isFalse);
+    expect(await driveSyncSettingsBasic.read(), isTrue);
+    await wait();
+    expect(title, findsNothing);
+    // Y en el siguiente arranque no vuelve.
+    unawaited(ReceivedSettings.askScopeWhenReady(() => inside));
+    await wait();
+    expect(title, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('tema, color e idioma recibidos de otro aparato se ven sin '

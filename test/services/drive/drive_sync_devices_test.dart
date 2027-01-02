@@ -612,8 +612,14 @@ void main() {
       await sala.run();
       expect(uploaded('tv-sala'), contains('|2"'));
       expect(uploaded('tv-sala'), contains('Sin clasificar'));
-      // Se recarga el catálogo (vacío un momento): lo subido no se retira.
+      // Se recarga el catálogo (vacío un momento): mientras no se pueda
+      // clasificar no se repite en el archivo, y aquí no se pierde.
       await sala.db.customStatement('DELETE FROM vod_streams');
+      later(const Duration(minutes: 31));
+      await sala.run();
+      expect(uploaded('tv-sala'), isNot(contains('|2"')));
+      expect(await minutes('a', '2'), 40);
+      await movie(sala, 'a', '2', 'Sin clasificar');
       later(const Duration(minutes: 31));
       await sala.run();
       expect(uploaded('tv-sala'), contains('|2"'));
@@ -692,6 +698,13 @@ void main() {
       expect(await minutes('b', '5'), isNull, reason: 'falla en cerrado');
       expect(await minutes('b', 'e2'), isNull);
       expect(await cuarto.db.getAllFavorites(), isEmpty);
+      // Lo que no tiene ni sabe si debería tener, tampoco lo repite en su
+      // archivo.
+      later();
+      await cuarto.run();
+      expect(uploaded('tv-cuarto'), isNot(contains('|5"')));
+      expect(uploaded('tv-cuarto'), isNot(contains('Cinco')));
+      expect(uploaded('tv-cuarto'), isNot(contains('|e2"')));
       // En la sala no se ha borrado nada.
       await sala.run();
       expect(await minutes('a', '5'), 40);
@@ -705,6 +718,42 @@ void main() {
       expect(await minutes('b', '5'), 40);
       expect(await minutes('b', 'e2'), 12);
       expect(await cuarto.db.getAllFavorites(), hasLength(1));
+    });
+
+    test('lo recibido que lleva un mes sin poder clasificarse se descarta: '
+        'ya no entra aunque después aparezca en el catálogo', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '5', 40);
+      await watch('a', '6', 30);
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await UserPreferences.setHiddenCategories(['8']);
+      await cuarto.run();
+      expect(await minutes('b', '5'), isNull);
+      // A los 29 días sigue esperando: si se clasifica, entra.
+      later(const Duration(days: 29));
+      await movie(cuarto, 'b', '6', 'Seis');
+      await cuarto.run();
+      expect(await minutes('b', '6'), 30);
+      expect(await minutes('b', '5'), isNull);
+      // Pasado el mes se da por visto.
+      later(const Duration(days: 2));
+      await cuarto.run();
+      await movie(cuarto, 'b', '5', 'Cinco');
+      later(const Duration(minutes: 31));
+      await cuarto.run();
+      expect(await minutes('b', '5'), isNull, reason: 'caducó');
+      // En la sala sigue, y el cuarto no lo ha borrado en nadie.
+      await sala.run();
+      expect(await minutes('a', '5'), 40);
+      // Si la sala lo vuelve a ver, es un avance nuevo y sí llega.
+      later();
+      await watch('a', '5', 55);
+      await sala.run();
+      await cuarto.run();
+      expect(await minutes('b', '5'), 55);
     });
 
     test('un canal oculto o con candado de uno en uno no sale como favorito '
@@ -1084,6 +1133,47 @@ void main() {
       expect(
           (await SharedPreferences.getInstance()).getString('subtitle_track'),
           'fr');
+    });
+
+    test('ajustes: al ampliar lo que viaja, lo que ya estaba no se impone; '
+        'lo cambiado en esa misma pasada lleva su fecha y cruza', () async {
+      sala.prefs = {
+        'drive_sync_enabled': true,
+        'drive_sync_settings_basic': true,
+        'locale': 'es',
+        'seek_step_s': 10,
+        'autoplay_next': true,
+      };
+      cuarto.prefs = {
+        'drive_sync_enabled': true,
+        'seek_step_s': 30,
+        'autoplay_next': false,
+      };
+      await sala.run();
+      await cuarto.run();
+      later();
+      await sala.run();
+      // La sala acepta llevar todos sus ajustes y, a la vez, cambia uno.
+      later();
+      await sala.use();
+      var p = await SharedPreferences.getInstance();
+      await p.setBool('drive_sync_settings_basic', false);
+      await p.setInt('seek_step_s', 20);
+      await sala.run();
+      p = await SharedPreferences.getInstance();
+      expect(p.getInt('seek_step_s'), 20);
+      expect(p.getBool('autoplay_next'), isTrue, reason: 'lo suyo sigue');
+      later();
+      await cuarto.run();
+      p = await SharedPreferences.getInstance();
+      expect(p.getInt('seek_step_s'), 20, reason: 'el cambio de verdad cruza');
+      expect(p.getBool('autoplay_next'), isFalse,
+          reason: 'lo que la sala ya tenía de antes no se impone');
+      later();
+      await sala.run();
+      p = await SharedPreferences.getInstance();
+      expect(p.getInt('seek_step_s'), 20);
+      expect(p.getBool('autoplay_next'), isTrue);
     });
 
     test('ajustes que aquí no cruzan (volumen, retraso del sonido…) recibidos de '
