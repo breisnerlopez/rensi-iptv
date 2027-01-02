@@ -59,6 +59,21 @@ double? _pcr(Uint8List b, int i) {
       90000;
 }
 
+/// La marca de tiempo del paquete si empieza una trama de sonido.
+int? _ptsDeAudio(Uint8List p, int at) {
+  final campo = (p[at + 3] >> 4) & 3;
+  if (campo & 1 == 0 || p[at + 1] & 0x40 == 0) return null;
+  final o = at + 4 + (campo & 2 != 0 ? 1 + p[at + 4] : 0);
+  if (o + 14 > at + 188) return null;
+  if (p[o] != 0 || p[o + 1] != 0 || p[o + 2] != 1) return null;
+  if (p[o + 3] < 0xc0 || p[o + 3] > 0xdf || p[o + 7] & 0x80 == 0) return null;
+  return (((p[o + 9] >> 1) & 7) << 30) |
+      (p[o + 10] << 22) |
+      ((p[o + 11] >> 1) << 15) |
+      (p[o + 12] << 7) |
+      (p[o + 13] >> 1);
+}
+
 /// La marca de tiempo del paquete si empieza una imagen de vídeo.
 int? _ptsDeVideo(Uint8List p, int at) {
   final campo = (p[at + 3] >> 4) & 3;
@@ -135,12 +150,12 @@ void main() {
       }
 
       final limpio = marcas(Programa.p1080a2997());
-      expect(limpio, hasLength(720), reason: '12,012 s a 29,97, dos vueltas');
+      expect(limpio, hasLength(1280), reason: '640 por vuelta, dos vueltas');
       for (var i = 1; i < limpio.length; i++) {
         expect(limpio[i] - limpio[i - 1], 3003, reason: 'imagen $i');
       }
       final malo = marcas(Programa.p1080a2997(marcasRepetidas: 4.6));
-      expect(malo, hasLength(720));
+      expect(malo, hasLength(1280));
       var repetidas = 0;
       for (var i = 1; i < malo.length; i++) {
         final paso = malo[i] - malo[i - 1];
@@ -151,7 +166,7 @@ void main() {
           expect(malo[i], limpio[i], reason: 'las demás, intactas');
         }
       }
-      expect(repetidas, inInclusiveRange(150, 160), reason: '720 ÷ 4,6 = 156');
+      expect(repetidas, inInclusiveRange(272, 284), reason: '1280 ÷ 4,6 = 278');
       final a = Programa.p1080a2997(), b = Programa.p1080a2997(marcasRepetidas: 4.6);
       expect(a.bytes(0, 4000).length, b.bytes(0, 4000).length);
     });
@@ -169,6 +184,48 @@ void main() {
         expect(p.principal.duracion, closeTo(12, 0.01));
         expect(p.mbps, inInclusiveRange(0.1, 0.5));
         expect(p.relleno, 0);
+      }
+    });
+
+    test('en cada vuelta el sonido dura lo mismo que el vídeo: el bucle no '
+        'acumula colchón ni desfase entre sonido e imagen', () {
+      for (final (p, imagenes, tramas, hz) in [
+        (Programa.p720(), 300, 375, 32000),
+        (Programa.i1080(), 300, 375, 32000),
+        (Programa.p1080a2997(), 640, 1001, 48000),
+      ]) {
+        final b = p.bytes(0, p.principal.paquetes);
+        var video = 0;
+        int? pid;
+        final carga = BytesBuilder();
+        for (var i = 0; i + 188 <= b.length; i += 188) {
+          if (_ptsDeVideo(b, i) != null) video++;
+          final campo = (b[i + 3] >> 4) & 3;
+          if (campo & 1 == 0) continue;
+          var o = i + 4 + (campo & 2 != 0 ? 1 + b[i + 4] : 0);
+          final este = ((b[i + 1] & 0x1f) << 8) | b[i + 2];
+          if (b[i + 1] & 0x40 != 0) {
+            if (_ptsDeAudio(b, i) != null) pid ??= este;
+            if (este == pid) o += 9 + b[o + 8]; // sin la cabecera PES
+          }
+          if (este == pid) carga.add(Uint8List.sublistView(b, o, i + 188));
+        }
+        expect(video, imagenes);
+        // Las tramas de sonido (ADTS), una a una.
+        final a = carga.toBytes();
+        var audio = 0;
+        for (var o = 0; o + 7 <= a.length;) {
+          expect(a[o] == 0xff && a[o + 1] & 0xf0 == 0xf0, isTrue,
+              reason: 'trama $audio');
+          expect(const [96000, 88200, 64000, 48000, 44100, 32000][
+              (a[o + 2] >> 2) & 0xf], hz);
+          o += ((a[o + 3] & 3) << 11) | (a[o + 4] << 3) | (a[o + 5] >> 5);
+          audio++;
+        }
+        expect(audio, tramas);
+        final sonido = tramas * 1024 / hz;
+        expect(sonido, closeTo(p.principal.duracion, 0.0005),
+            reason: 'sonido ${sonido}s, vídeo ${p.principal.duracion}s');
       }
     });
 

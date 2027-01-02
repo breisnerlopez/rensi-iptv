@@ -196,7 +196,8 @@ class Programa {
       cambioEn: segundos,
       mbps: mbps);
 
-  /// `test/fixtures/directo_1080p2997.ts`: 1920×1080 PROGRESIVO a 29,97 c/s.
+  /// `test/fixtures/directo_1080p2997.ts`: 1920×1080 PROGRESIVO a 29,97 c/s
+  /// (640 imágenes por vuelta, 21,35 s).
   /// Con [marcasRepetidas] (4,6 en las TV medidas), una imagen de cada tantas
   /// sale con la marca de tiempo de la anterior: lo que devuelve el
   /// decodificador por hardware de esas TV. Aquí el decodificador es el de
@@ -385,6 +386,7 @@ class Tirones {
     double pausaMax = 9,
     double entre = 1,
     int semilla = 7,
+    double desde = 0,
   })  : porMinuto = 60 ~/ (entre + (pausaMin + pausaMax) / 2),
         mediana = (pausaMin + pausaMax) / 2,
         maxima = pausaMax {
@@ -397,7 +399,14 @@ class Tirones {
       _ciclo.add((t, t + d));
       t += mediana;
     }
+    _desfase = -desde;
+    _desde = desde;
   }
+
+  /// Segundo del servidor en que empieza el ciclo ([Tirones.regulares] con
+  /// `desde`): antes no hay pausas. Así una prueba pone la primera pausa
+  /// siempre en el mismo punto del canal.
+  double _desde = 0;
 
   /// Por dónde del ciclo se empieza. Con `maximaEn`, la pausa más larga cae en
   /// ese segundo: una prueba corta también la ve.
@@ -412,6 +421,7 @@ class Tirones {
 
   /// ¿Está callado en el segundo [t]?
   bool enPausa(double t) {
+    if (t < _desde) return false;
     final m = (t + _desfase) % 60;
     for (final (a, b) in _ciclo) {
       if (m >= a && m < b) return true;

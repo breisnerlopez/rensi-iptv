@@ -137,15 +137,32 @@ class Cadencia {
   /// Pasos de imagen vistos enteros, y cuántos de ellos saltaron una.
   int vistos = 0, huecos = 0, lecturas = 0;
 
-  /// Pasos que no se juzgan por caer junto a un re-anclaje.
-  int apartados = 0;
+  /// Pasos que no se juzgan por caer junto a un re-anclaje, cuántos de ellos
+  /// son huecos, y re-anclajes que ha habido mientras se medía.
+  int apartados = 0, huecosApartados = 0, anclas = 0;
+
+  /// Pasos hacia atrás (la marca retrocede). Nunca vale.
+  int atras = 0;
+
+  /// Lo que se exige siempre de una medida, además de que sea regular: nada
+  /// hacia atrás, y lo apartado, acotado: como mucho 3 huecos y 40 pasos por
+  /// re-anclaje (tres ratos de un cuarto de segundo a 30 imágenes por
+  /// segundo). Así «apartar» no sirve de alfombra.
+  void acotada() {
+    expect(atras, 0, reason: 'la marca de la imagen retrocede: $this');
+    expect(huecosApartados, lessThanOrEqualTo(3 * anclas),
+        reason: 'demasiados huecos junto a un re-anclaje: $this');
+    expect(apartados, lessThanOrEqualTo(40 * anclas),
+        reason: 'se aparta demasiado: $this');
+  }
 
   /// Parte de los pasos que son huecos: 0 = regular.
   double get irregular => vistos == 0 ? 1 : huecos / vistos;
 
   @override
   String toString() => '$huecos huecos en $vistos pasos '
-      '($lecturas lecturas, $apartados apartados por re-anclaje)';
+      '($lecturas lecturas; $apartados pasos apartados en $anclas '
+      're-anclajes, con $huecosApartados huecos; $atras hacia atrás)';
 }
 
 /// Un canal (o varios) del [proveedor] simulado en el reproductor de verdad.
@@ -350,7 +367,9 @@ class CanalSimulado extends DirectoDePrueba {
             if (valor != null && seguido) {
               final pasos = (v - valor!) * fps;
               vistos++;
-              if (pasos > 1.5 || pasos <= 0) huecos++;
+              if (pasos > 1.5) huecos++;
+              // Hacia atrás no vale nunca, tampoco junto a un ancla.
+              if (pasos <= 0) c.atras++;
             }
             valor = v;
             seguido = true;
@@ -363,8 +382,10 @@ class CanalSimulado extends DirectoDePrueba {
       await tester.pump(ahora - antes);
       antes = ahora;
       if (remedio().length != anclas) {
+        c.anclas += remedio().length - anclas;
         anclas = remedio().length;
         c.apartados += espera.fold(vistos, (a, b) => a + b.$1);
+        c.huecosApartados += espera.fold(huecos, (a, b) => a + b.$2);
         espera.clear();
         fuera = 1;
         continue;
@@ -372,6 +393,7 @@ class CanalSimulado extends DirectoDePrueba {
       if (fuera > 0) {
         fuera--;
         c.apartados += vistos;
+        c.huecosApartados += huecos;
         continue;
       }
       espera.add((vistos, huecos));

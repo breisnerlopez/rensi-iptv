@@ -56,6 +56,7 @@ void main() {
       if (p.conexiones == antes) {
         // Ni cortó ni empalmó: no hay nada que volver a anclar.
         final c = await d.cadencia(10);
+        c.acotada();
         expect(c.irregular, lessThanOrEqualTo(0.03), reason: '$c');
         continue;
       }
@@ -81,6 +82,7 @@ void main() {
       expect(await d.texto('correct-pts'), 'no');
       final c = await d.cadencia(largo ? 15 : 4);
       expect(c.vistos, greaterThan(30), reason: '$c');
+      c.acotada();
       expect(c.irregular, lessThanOrEqualTo(0.03),
           reason: 'cadencia irregular tras el empalme: $c');
       r['cadencia_tras_empalme'] = '$c';

@@ -17,9 +17,13 @@ void main() {
           'la imagen y cuánto (medida para comparar); siempre diciéndolo, '
           'sin error y sin bajar de 1,00×', (t, r) async {
     final p = ProveedorSimulado(
-        ritmo: 0.25, rafaga: 3, tirones: Tirones.regulares());
+        ritmo: 0.25, rafaga: 3);
     final d = CanalSimulado(t, p);
     await d.empieza(imagen: 0.5, espera: 40);
+    // Las pausas empiezan a contar con la imagen ya puesta: la primera cae
+    // siempre en el mismo punto (si no, según la pasada, rozaba o no los 5 s
+    // de silencio con los que el relevo da la conexión por cortada).
+    p.tirones = Tirones.regulares(desde: p.segundos);
     final m = await d.mira(dura(180, minutosLargo * 60.0));
     r.addAll({
       ...d.cuenta(),

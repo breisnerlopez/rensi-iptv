@@ -18,7 +18,7 @@ reintentando.**
 | Sus propias pruebas (si él miente, lo demás no vale) | `test/support/proveedor_simulado_test.dart` |
 | Lo común de los escenarios (abrir, mirar, medir, resumir) | `test/support/escenario_directo.dart` |
 | Los escenarios, uno por archivo | `test/regresion_directo/directo_<nombre>_test.dart` |
-| Clips: 1080 entrelazado, 720p y 1080p a 29,97, 12 s cada uno | `test/fixtures/directo_1080i.ts`, `directo_720p.ts`, `directo_1080p2997.ts` (`tool/fixtures_directo.sh`) |
+| Clips: 1080 entrelazado y 720p (12 s) y 1080p a 29,97 (21,35 s); en cada uno el sonido dura exactamente lo que el vídeo, para que el bucle no acumule nada | `test/fixtures/directo_1080i.ts`, `directo_720p.ts`, `directo_1080p2997.ts` (`tool/fixtures_directo.sh`) |
 | Lanzador y tabla de resultados | `tool/regresion_directo.sh`, `tool/regresion_directo_resumen.dart` |
 
 ## Lo que reproduce el proveedor simulado
@@ -92,9 +92,11 @@ En cada uno se mira, dos veces por segundo (`CanalSimulado.mira`):
   encendida y sin que el motor tire más del 20 %. Lo exigen todos los
   escenarios. **No es** la cuenta `estimated-frame-number` de mpv (esa sale de
   la posición y no prueba nada). Qué caza y qué no: `contraprueba` lo demuestra
-  con una imagen por segundo y con el vídeo apagado y el sonido siguiendo; la
-  salida es nula, así que lo que pase después del motor (decodificador por
-  hardware, panel) no se ve;
+  con una imagen por segundo y con el vídeo apagado y el sonido siguiendo.
+  **Cuenta marcas de tiempo, no píxeles**: una imagen congelada que se repite
+  con marcas nuevas, o una imagen negra, pasan por buenas; y la salida es nula,
+  así que lo que pase después del motor (decodificador por hardware, panel)
+  tampoco se ve. Eso lo juzga la TV;
 - cuánto está **parada sin que la pantalla lo diga**;
 - si **salta atrás** (una recarga o un empalme que repite);
 - los avisos «Reintentando…», visibles de verdad: pintados y sin nada que los
@@ -275,6 +277,9 @@ el decodificador por software de verdad):
   que la carga de la máquina quita muestras pero no inventa huecos.
 - La contraprueba va en el propio escenario: se quita el remedio a mano y la
   misma medida tiene que ver el fallo.
+- Lo apartado se anota (`pasos_apartados`, `huecos_apartados`) y se acota
+  (`Cadencia.acotada()`): como mucho 3 huecos y 40 pasos por re-anclaje,
+  ninguno hacia atrás, y en total no más de la décima parte de lo medido.
 - Lo que pasa en el medio segundo de antes y el cuarto de después de cada
   re-anclaje no se juzga: ahí la app deja pasar adrede unas imágenes con su
   marca real, y un hueco no es el fallo.
@@ -290,6 +295,18 @@ remedio puesto (otra causa), esta batería no lo nota.
   el plano o el decodificador: en un canal a 29,97 por plano directo, durante
   60 s, **imágenes presentadas ÷ imágenes de la fuente ≥ 0,97** (≥ 29,1 de
   29,97 por segundo). Por debajo, no sale.
+
+### Observado: con `deinterlace=yes`, un canal progresivo sale al doble
+
+La app pone `deinterlace=yes` de fábrica cuando va por textura
+(`player_widget.dart`, «DESENTRELAZADO»), contando con que mpv solo toca las
+imágenes marcadas como entrelazadas. Con el libmpv de escritorio de esta
+batería (mpv 0.40) no es así: un 720p progresivo a 25 sale a 50 imágenes por
+segundo (`estimated-vf-fps=50`, `video-frame-info/interlaced=no`; con
+`deinterlace=no`, 25). Por eso `seVe()` espera el doble de `container-fps`
+cuando `deinterlace=yes`. Si en Android pasa lo mismo (no se puede ver desde
+aquí) es trabajo de más para el aparato en cada canal progresivo: pendiente de
+comprobar en una TV/teléfono que vaya por textura.
 
 ## Qué no cubre
 

@@ -52,13 +52,16 @@ void main() {
     // Y la cadencia queda regular, todo el rato (en largo, con las anclas de
     // cada minuto por medio).
     final reloj = Stopwatch()..start();
-    var vistos = 0, huecos = 0;
+    var vistos = 0, huecos = 0, apartados = 0, huecosApartados = 0;
     do {
       final c = await d.cadencia(largo ? 20 : 5);
       vistos += c.vistos;
       huecos += c.huecos;
+      apartados += c.apartados;
+      huecosApartados += c.huecosApartados;
       expect(c.vistos, greaterThan(largo ? 100 : 40),
           reason: 'la medida alcanza a ver pasar las imágenes: $c');
+      c.acotada();
       expect(c.irregular, lessThanOrEqualTo(0.03),
           reason: 'cadencia irregular con el remedio puesto: $c');
       d.cumple(await d.mira(largo ? 10 : 3));
@@ -67,6 +70,10 @@ void main() {
     } while (largo && reloj.elapsed.inSeconds < dura(0));
     r['pasos_vistos'] = vistos;
     r['huecos_con_remedio'] = huecos;
+    r['pasos_apartados'] = apartados;
+    r['huecos_apartados'] = huecosApartados;
+    expect(apartados, lessThanOrEqualTo((vistos + apartados) * 0.1 + 40),
+        reason: 'la parte apartada por re-anclajes, acotada');
     if (largo && minutosLargo >= 2) {
       expect(d.remedio().where((l) => l.contains('reancla=periodo')),
           isNotEmpty,
