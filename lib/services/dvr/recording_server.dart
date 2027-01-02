@@ -14,9 +14,13 @@ class RecordingServer {
 
   /// Empieza a servir [path] y devuelve su dirección. Solo escucha en el
   /// propio aparato y la ruta lleva una clave al azar.
-  Future<String> serve(String path) async {
+  Future<String> serve(String path) => serveAll([path]);
+
+  /// Sirve varios archivos seguidos como si fueran uno (una grabación en
+  /// varias partes: el TS de una continúa el de la anterior).
+  Future<String> serveAll(List<String> paths) async {
     await close();
-    final file = File(path);
+    final file = _Joined([for (final p in paths) File(p)]);
     final random = Random.secure();
     final key = [
       for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0'),
@@ -27,7 +31,8 @@ class RecordingServer {
     return 'http://127.0.0.1:${server.port}/$key/g.ts';
   }
 
-  static Future<void> _answer(HttpRequest r, File file, String route) async {
+  static Future<void> _answer(
+      HttpRequest r, _Joined file, String route) async {
     final out = r.response;
     try {
       if (r.uri.path != route || (r.method != 'GET' && r.method != 'HEAD')) {
@@ -66,7 +71,7 @@ class RecordingServer {
         ..set(HttpHeaders.acceptRangesHeader, 'bytes')
         ..contentLength = end - start + 1;
       if (r.method == 'HEAD') return await out.close();
-      await out.addStream(file.openRead(start, end + 1));
+      await out.addStream(await file.openRead(start, end + 1));
       await out.close();
     } catch (_) {
       // El reproductor cerró (un salto, salir): no pasa nada.
@@ -82,5 +87,36 @@ class RecordingServer {
     final server = _server;
     _server = null;
     await server?.close(force: true);
+  }
+}
+
+/// Varios archivos vistos como uno solo, uno detrás de otro.
+class _Joined {
+  _Joined(this.files);
+  final List<File> files;
+
+  Future<List<int>> _lengths() async =>
+      [for (final f in files) await f.length()];
+
+  Future<int> length() async =>
+      (await _lengths()).fold<int>(0, (a, b) => a + b);
+
+  /// Los bytes de [start] a [end] (sin incluirlo) del conjunto.
+  Future<Stream<List<int>>> openRead(int start, int end) async {
+    final lengths = await _lengths();
+    Stream<List<int>> read() async* {
+      var base = 0;
+      for (var i = 0; i < files.length; i++) {
+        final from = start - base, to = end - base;
+        if (to > 0 && from < lengths[i]) {
+          yield* files[i]
+              .openRead(from < 0 ? 0 : from, to > lengths[i] ? lengths[i] : to);
+        }
+        base += lengths[i];
+        if (base >= end) break;
+      }
+    }
+
+    return read();
   }
 }

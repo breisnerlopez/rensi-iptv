@@ -46,8 +46,8 @@ Reproducción › Retroceso en directo: apagado, 15, 30 o 60 min).
 - **Grabaciones** (TV en vivo › Opciones, o Ajustes › Reproducción): la lista con el nombre del programa (si el canal tiene guía),
   canal, fecha, duración y tamaño, y cuánto espacio queda. OK sobre una: verla, continuar donde la
   dejaste o borrarla. «Borrar varias» deja elegir cuáles o borrar de una vez las ya vistas.
-- En una unidad USB con formato FAT32 un archivo no puede pasar de 4 GB: al llegar, la grabación se
-  cierra y lo dice.
+- En una unidad USB (FAT32 no admite archivos de 4 GB) una grabación larga se guarda en varios archivos
+  seguidos (`…part002.ts`, `…part003.ts`). En **Grabaciones** es una sola: se ve de un tirón y se borra entera.
 - **Carpeta de grabaciones**: la memoria del aparato o una unidad USB/SD.
 - Si la TV se apaga de golpe mientras graba, lo grabado hasta ese momento no se pierde: al volver, la app
   la recupera y te lo dice.

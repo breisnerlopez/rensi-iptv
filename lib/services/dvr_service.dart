@@ -29,7 +29,41 @@ class Recording {
     required this.bytes,
     this.duration,
     this.card = const RecordingCard(),
+    this.parts = const [],
   });
+
+  /// Los archivos que siguen a [path] cuando la grabación va en varias
+  /// partes (una unidad FAT32 no admite archivos de 4 GB): `a.part002.ts`,
+  /// `a.part003.ts`… en orden. Vacía si cabe en uno. [bytes] y [duration] son
+  /// los de todas juntas: es UNA grabación.
+  final List<String> parts;
+
+  /// Todos sus archivos, en el orden en que se ven.
+  List<String> get files => [path, ...parts];
+
+  static final _part = RegExp(r'^(.*)\.part(\d{3})(\.[^./]+)$');
+
+  /// Si [path] es una parte (`a.part002.ts`), el primer archivo de su
+  /// grabación (`a.ts`); null si no lo es.
+  static String? firstOf(String path) {
+    final m = _part.firstMatch(path);
+    return m == null ? null : '${m[1]}${m[3]}';
+  }
+
+  /// Las partes que siguen a [first] y existen, en orden. Se corta en el
+  /// primer hueco: lo de después no seguiría a lo anterior.
+  static List<String> partsOf(String first) {
+    final dot = first.lastIndexOf('.');
+    if (dot <= first.lastIndexOf('/')) return const [];
+    final out = <String>[];
+    for (var n = 2; n < 1000; n++) {
+      final p = '${first.substring(0, dot)}.part'
+          '${n.toString().padLeft(3, '0')}${first.substring(dot)}';
+      if (!File(p).existsSync()) break;
+      out.add(p);
+    }
+    return out;
+  }
 
   /// Lo que dura, leído del propio archivo; null si no se sabe.
   final Duration? duration;
@@ -56,7 +90,27 @@ class Recording {
         bytes: bytes,
         duration: duration,
         card: card,
+        parts: parts,
       );
+
+  /// Con sus partes: el tamaño pasa a ser el de todas.
+  Recording withParts(List<String> parts) {
+    var all = bytes;
+    for (final p in parts) {
+      try {
+        all += File(p).lengthSync();
+      } catch (_) {}
+    }
+    return Recording(
+      path: path,
+      title: title,
+      startedAt: startedAt,
+      bytes: all,
+      duration: duration,
+      card: card,
+      parts: parts,
+    );
+  }
 
   Recording withCard(RecordingCard card) => Recording(
         path: path,
@@ -65,6 +119,7 @@ class Recording {
         bytes: bytes,
         duration: duration,
         card: card,
+        parts: parts,
       );
 
   final String path;
@@ -224,12 +279,24 @@ class DvrService {
 
   /// En pruebas, un relevo de mentira.
   @visibleForTesting
-  Future<bool> Function(String url, String path, int reserveBytes)
+  late Future<bool> Function(String url, String path, int reserveBytes)
       relayStart = (url, path, reserve) => LiveRelay.startRecording(url, path,
           reserveBytes: reserve,
           // La grabación no depende del reproductor: ni una pausa ni que
           // se vaya la cierran. La cierra quien la lleva (este servicio).
-          keepAlive: true);
+          keepAlive: true,
+          // En una unidad externa (FAT32 no admite archivos de 4 GB) sigue
+          // en otro archivo antes de llegar: `a.ts`, `a.part002.ts`…
+          maxPartBytes: relayPartBytes);
+
+  /// Lo que se le pide al relevo como tope por archivo (0: sin tope).
+  @visibleForTesting
+  int get relayPartBytes => _internal ? 0 : partBytes;
+
+  /// Lo más que ocupa cada archivo de una grabación en una unidad externa:
+  /// por debajo de los 4 GiB de FAT32, con holgura.
+  @visibleForTesting
+  int partBytes = 3900 * 1024 * 1024;
   @visibleForTesting
   Future<int> Function(String url) relayStop = LiveRelay.stopRecording;
 
@@ -433,6 +500,22 @@ class DvrService {
           final ts = m.path.substring(0, m.path.length - markerSuffix.length);
           if (ts == _activePath || _closing.contains(ts)) continue;
           try {
+            // Las partes que siguen: la última pudo quedar a medio paquete
+            // (o vacía), las demás se cerraron bien al cambiar de archivo.
+            for (final p in Recording.partsOf(ts).reversed) {
+              final part = File(p);
+              final length = part.lengthSync();
+              if (length < _minBytes) {
+                part.deleteSync();
+                continue;
+              }
+              if (length % 188 != 0) {
+                final raf = part.openSync(mode: FileMode.append);
+                raf.truncateSync(length ~/ 188 * 188);
+                raf.closeSync();
+              }
+              break;
+            }
             final file = File(ts);
             if (file.existsSync()) {
               final length = file.lengthSync();
@@ -494,7 +577,13 @@ class DvrService {
     for (final r in list) {
       var known = _durations[r.path];
       if (known == null || known.$1 != r.bytes) {
-        known = _durations[r.path] = (r.bytes, await tsDuration(r.path));
+        // En varias partes dura la suma: cada archivo lleva su propio reloj.
+        Duration? all;
+        for (final f in r.files) {
+          final d = await tsDuration(f);
+          if (d != null) all = (all ?? Duration.zero) + d;
+        }
+        known = _durations[r.path] = (r.bytes, all);
       }
       out.add(r.withDuration(known.$2));
     }
@@ -512,9 +601,12 @@ class DvrService {
         if (!dir.existsSync()) continue;
         for (final f in dir.listSync()) {
           if (f is! File || f.path == _activePath) continue;
-          final r = Recording.fromFile(f);
+          // Una parte no es una fila: va con la grabación a la que sigue.
+          if (Recording.firstOf(f.path) != null) continue;
+          final one = Recording.fromFile(f);
           // Vacío: un intento que no llegó a escribir nada, no una grabación.
-          if (r == null || r.bytes == 0) continue;
+          if (one == null || one.bytes == 0) continue;
+          final r = one.withParts(Recording.partsOf(one.path));
           final known = _durations[r.path];
           out.add(r
               .withDuration(known != null && known.$1 == r.bytes ? known.$2 : null)
@@ -541,7 +633,8 @@ class DvrService {
       if (free == null) return null;
       var room = free - dvrReserveFor(internal: internal);
       if (room <= 0) return Duration.zero;
-      if (!internal && room > fileLimit) room = fileLimit;
+      // Solo si graba el propio motor en un archivo: el relevo sigue en otro.
+      if (!internal && engineCanRecord && room > fileLimit) room = fileLimit;
       final perMinute = bytesPerSecond != null && bytesPerSecond > 0
           ? bytesPerSecond * 60
           : kLiveShiftTypicalBytesPerMinute;
@@ -565,8 +658,14 @@ class DvrService {
 
   Future<bool> delete(Recording recording) async {
     try {
-      final f = File(recording.path);
-      if (f.existsSync()) f.deleteSync();
+      // Todas sus partes (las de la lista y las que haya ahora en el disco).
+      for (final path in {
+        ...recording.files,
+        ...Recording.partsOf(recording.path),
+      }) {
+        final f = File(path);
+        if (f.existsSync()) f.deleteSync();
+      }
       _unmark(recording.path);
       RecordingCard.delete(recording.path);
       _durations.remove(recording.path);
@@ -763,7 +862,12 @@ class DvrService {
     // El aviso de otra grabación (un canal anterior que se cierra tarde) no
     // es de esta: si dice de cuál es, tiene que coincidir.
     final itsPath = data['path'], itsUrl = data['url'];
-    if (itsPath is String && itsPath != path) return;
+    // (Si va por la segunda parte o más, el aviso nombra esa parte.)
+    if (itsPath is String &&
+        itsPath != path &&
+        Recording.firstOf(itsPath) != path) {
+      return;
+    }
     if (itsUrl is String && itsUrl != _relayUrl) return;
     _clear();
     var problem = switch (data['motivo']) {
@@ -774,6 +878,7 @@ class DvrService {
       _ => DvrProblem.failed,
     };
     final kept = _keep(path);
+    _dropEmptyParts(path);
     // En FAT32 un archivo no pasa de 4 GB: la escritura falla justo ahí. No
     // es un fallo del disco, y se dice lo que es.
     if (problem == DvrProblem.failed && kept != null && _atFileLimit(kept)) {
@@ -827,6 +932,32 @@ class DvrService {
   }
 
   /// El archivo si tiene algo; si quedó vacío se borra.
+  /// Una parte que el relevo abrió y no llegó a llenar no es parte de nada.
+  void _dropEmptyParts(String first) {
+    for (final p in Recording.partsOf(first).reversed) {
+      try {
+        final f = File(p);
+        if (f.lengthSync() >= _minBytes) break;
+        f.deleteSync();
+      } catch (_) {
+        break;
+      }
+    }
+  }
+
+  /// Lo que ocupa ahora mismo lo que se está grabando (todas sus partes).
+  int get activeBytes {
+    final path = _activePath;
+    if (path == null) return 0;
+    var all = 0;
+    for (final p in [path, ...Recording.partsOf(path)]) {
+      try {
+        all += File(p).lengthSync();
+      } catch (_) {}
+    }
+    return all;
+  }
+
   String? _keep(String path) {
     final f = File(path);
     try {
@@ -883,6 +1014,7 @@ class DvrService {
         saving.value = false;
       }
       final kept = _keep(path);
+      _dropEmptyParts(path);
       // El relevo empieza a copiar en cualquier paquete: que el archivo
       // arranque en una imagen completa.
       if (kept != null) await tidyTsHead(kept);

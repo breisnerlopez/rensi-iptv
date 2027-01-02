@@ -125,14 +125,20 @@ void main() {
     free = 1 * gb + 90 * 45 * 1024 * 1024;
     expect(await dvr.fits(bytesPerSecond: 2500000),
         Duration(minutes: 90 * 45 * 1024 * 1024 ~/ (2500000 * 60)));
-    // En una unidad externa, además, un archivo no pasa de 4 GB (FAT32).
+    // En una unidad externa un archivo no pasa de 4 GB (FAT32). Si graba el
+    // propio motor en un solo archivo, ahí se acaba; con el relevo sigue en
+    // otra parte, y cabe lo que quepa en la unidad.
     SharedPreferences.setMockInitialValues(
         {'rec_location': usb.path, 'rec_max_minutes': 0});
     free = 200 * gb;
+    final before = DvrService.canMuxOverride;
+    DvrService.canMuxOverride = true;
     expect(await dvr.fits(),
         Duration(minutes: DvrService.fatFileLimit ~/ (45 * 1024 * 1024)),
         reason: 'unos 91 min, no las horas que caben en la unidad');
-    expect((await dvr.fits())!.inMinutes, inInclusiveRange(85, 95));
+    DvrService.canMuxOverride = false;
+    expect((await dvr.fits())!.inHours, greaterThan(50));
+    DvrService.canMuxOverride = before;
     free = null;
     expect(await dvr.fits(), isNull, reason: 'no se sabe: no se dice');
   });

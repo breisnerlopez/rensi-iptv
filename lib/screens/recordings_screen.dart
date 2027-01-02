@@ -126,11 +126,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     final dvr = DvrService.instance;
     final since = dvr.since.value ?? DvrService.instance.clock();
     final elapsed = recordingElapsed(DvrService.instance.clock().difference(since));
-    var bytes = 0;
-    try {
-      final path = dvr.activePath;
-      if (path != null) bytes = File(path).lengthSync();
-    } catch (_) {}
+    final bytes = dvr.activeBytes;
     final saving = dvr.saving.value;
     return RensiListRow(
       key: const ValueKey('recordings:now'),
@@ -389,7 +385,8 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       // hardware igual que cualquier otra (ver [RecordingServer]).
       final String url;
       try {
-        url = await _server.serve(r.path);
+        // En varias partes se ve de un tirón, como una sola.
+        url = await _server.serveAll(r.files);
       } catch (_) {
         if (mounted) {
           RensiToast.show(context, context.loc.ret_rec_open_failed,
