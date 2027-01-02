@@ -41,7 +41,7 @@
   "rep_duration_never": "न छिपाएँ",
   "rep_duration_normal": "सामान्य",
   "rep_duration_short": "छोटी",
-  "rep_ends_at": "{time} पर समाप्त",
+  "rep_ends_at": "{hour, select, other{{time} पर समाप्त}}",
   "rep_episode_n": "एपिसोड {episode}",
   "rep_episode_settings": "एपिसोड सेटिंग",
   "rep_episodes": "एपिसोड",

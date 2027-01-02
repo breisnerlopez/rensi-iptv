@@ -41,7 +41,7 @@
   "rep_duration_never": "عدم الإخفاء",
   "rep_duration_normal": "عادية",
   "rep_duration_short": "قصيرة",
-  "rep_ends_at": "ينتهي في {time}",
+  "rep_ends_at": "{hour, select, other{ينتهي في {time}}}",
   "rep_episode_n": "الحلقة {episode}",
   "rep_episode_settings": "إعدادات الحلقات",
   "rep_episodes": "الحلقات",
