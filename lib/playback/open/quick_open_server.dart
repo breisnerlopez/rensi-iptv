@@ -48,6 +48,10 @@ Future<void> quickOpenMain((SendPort, String, String) args) async {
       unawaited(proxy.ahead(id, url, agent).then((_) => done.send(null)));
       return;
     }
+    if (message case ('private', final bool on)) {
+      await proxy.setPrivate(on);
+      return;
+    }
     if (message case ('stop', final SendPort done)) {
       proxy.stopAhead();
       done.send(null);
@@ -79,6 +83,15 @@ class _Title {
 
   /// A dónde manda el proveedor al pedirlo, si redirige.
   final route = _Route();
+
+  /// Se ve en incógnito, o es de los que no se enseñan sin más: de él no se
+  /// escribe nada en el disco. Vale hasta que se vuelva a dar de alta.
+  bool private = false;
+
+  /// Piezas (`true`, el índice) que esta apertura ha escrito sin que hubiera
+  /// ya un archivo: si pasa a incógnito a mitad, se borran.
+  final created = <bool>{};
+  bool hadHead = false, hadTail = false;
 }
 
 /// Muchos paneles contestan a la dirección de la lista con un 302 a otra, con un
@@ -236,12 +249,40 @@ class _Proxy {
     t
       ..resume = resume
       ..requests = 0
+      ..private = _private
       ..loading = null; // se lee al pedirlo: una serie entera pasa por aquí
+    t.created.clear();
+  }
+
+  bool _private = false;
+
+  /// Con [on], nada de lo que se abra desde ahora, ni de lo que ya está
+  /// abierto, deja rastro en el disco: ni piezas, ni fecha de uso, ni la nota
+  /// de servidores de un solo uso. Lo guardado de otra vez sí se lee. Lo que
+  /// la apertura en curso hubiera escrito de nuevas, se borra.
+  Future<void> setPrivate(bool on) async {
+    _private = on;
+    if (!on) return;
+    stopAhead();
+    for (final t in _titles.values) {
+      t.private = true;
+    }
+    await _written;
+    for (final t in _titles.values) {
+      if (t.clients.isEmpty) continue;
+      for (final tail in t.created.toList()) {
+        await cache.remove(t.url, tail: tail);
+      }
+      t.created.clear();
+    }
   }
 
   Future<void> _load(_Title t) async {
-    final savedHead = await cache.read(t.url, tail: false);
-    final savedTail = await cache.read(t.url, tail: true);
+    final savedHead = await cache.read(t.url, tail: false, touch: !t.private);
+    final savedTail = await cache.read(t.url, tail: true, touch: !t.private);
+    t
+      ..hadHead = savedHead != null
+      ..hadTail = savedTail != null;
     // Lo recién bajado puede no estar aún en el disco, y puede llegar mientras se
     // lee: manda lo que haya en memoria.
     t.cachedHead ??= savedHead;
@@ -306,6 +347,7 @@ class _Proxy {
       ..cachedTail = null
       ..loading = null;
     t.requests = 0;
+    t.created.clear();
   }
 
   /// Cuándo se cerró la última conexión: el proveedor puede tardar en enterarse.
@@ -352,7 +394,7 @@ class _Proxy {
   /// Al primer corte o rechazo se abandona y se avisa: puede ser otro aparato con
   /// la misma cuenta, e insistir sería echarlo.
   Future<void> ahead(int id, String url, String agent) async {
-    if (_errand != null || _clients.isNotEmpty || _live > 0) return;
+    if (_private || _errand != null || _clients.isNotEmpty || _live > 0) return;
     final errand = _errand = Object();
     bool stopped() => !identical(_errand, errand) || _clients.isNotEmpty;
     _aheadUsed = true;
@@ -484,7 +526,9 @@ class _Proxy {
     t.route
       ..onFailed = ((status, ms, oneUse) =>
           main.send(('pass', status, ms, oneUse)))
-      ..onOneUse = cache.addOneUse;
+      ..onOneUse = (key) {
+        if (!t.private && !_private) unawaited(cache.addOneUse(key));
+      };
     late final _Source source;
     source = _Source(
         _http,
@@ -553,7 +597,7 @@ class _Proxy {
     if (known != null && source.partial && known != source.total) {
       // El archivo ya no es el que se guardó.
       t.cachedHead = t.cachedTail = null;
-      await cache.forget(t.url);
+      if (!t.private) await cache.forget(t.url);
       if (from != 0) {
         t.sources.remove(source..cancel());
         return _fail(t, client);
@@ -674,13 +718,24 @@ class _Proxy {
         type: s.type,
         save: (piece) {
           final tail = piece.start > 0;
+          final old = tail ? t.cachedTail : t.cachedHead;
           if (tail) {
             t.cachedTail = piece;
           } else {
             t.cachedHead = piece;
           }
-          _written = cache
-              .write(t.url, piece, tail: tail)
+          // En incógnito sirve mientras se ve, desde la memoria, y nada más.
+          if (t.private) return;
+          // Lo mismo que ya había en el disco no se vuelve a escribir.
+          if ((tail ? t.hadTail : t.hadHead) &&
+              old != null &&
+              old.total == piece.total &&
+              old.bytes.length >= piece.bytes.length) {
+            return;
+          }
+          if (!(tail ? t.hadTail : t.hadHead)) t.created.add(tail);
+          _written = _written
+              .then((_) => cache.write(t.url, piece, tail: tail))
               .then((_) => main.send(('saved', tail)));
         },
       );
@@ -1205,7 +1260,10 @@ class IndexCache {
   File _file(String url, bool tail) =>
       File('${directory.path}/${sha1.convert(utf8.encode(url))}.${tail ? 'f' : 'p'}');
 
-  Future<IndexPiece?> read(String url, {required bool tail}) async {
+  /// [touch]: cuenta como usado ahora (lo que no se usa es lo primero que se
+  /// borra). En incógnito no: ni la fecha cambia.
+  Future<IndexPiece?> read(String url,
+      {required bool tail, bool touch = true}) async {
     try {
       final file = _file(url, tail);
       final raw = await file.readAsBytes();
@@ -1213,7 +1271,9 @@ class IndexCache {
       final h = jsonDecode(utf8.decode(raw.sublist(0, cut))) as Map;
       final bytes = Uint8List.sublistView(raw, cut + 1);
       if (bytes.length != h['n']) return null; // se quedó a medias
-      unawaited(file.setLastModified(DateTime.now()).catchError((_) {}));
+      if (touch) {
+        unawaited(file.setLastModified(DateTime.now()).catchError((_) {}));
+      }
       return IndexPiece(
           h['start'] as int, h['total'] as int, h['type'] as String, bytes);
     } catch (_) {
@@ -1270,6 +1330,12 @@ class IndexCache {
     } catch (_) {
       // Sin sitio o sin permiso: se volverá a aprender.
     }
+  }
+
+  Future<void> remove(String url, {required bool tail}) async {
+    try {
+      await _file(url, tail).delete();
+    } catch (_) {}
   }
 
   Future<void> forget(String url) async {

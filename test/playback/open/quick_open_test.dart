@@ -473,6 +473,116 @@ void main() {
     play.close();
   });
 
+  group('incógnito', () {
+    /// Nombre, tamaño y fecha de cada archivo de la carpeta.
+    Map<String, (int, DateTime)> files() => {
+          for (final f in cache.listSync().whereType<File>())
+            f.path.split('/').last: (f.lengthSync(), f.lastModifiedSync()),
+        };
+
+    Future<void> closed() async {
+      while (provider.open > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await settle();
+    }
+
+    test('no deja nada en el disco, y retomar funciona: cuesta lo que la '
+        'primera vez', () async {
+      final url = provider.url('1.mp4');
+      QuickOpen.setPrivate(true);
+      final first = await openLikeMpv(QuickOpen.urlFor(url, resume: false), 48);
+      expectBytes(await first.read(3 * _mega), film, 48, 48 + 3 * _mega);
+      // Mientras se ve, el índice está en memoria: volver a él no lo pide.
+      final asked = provider.asked.length;
+      final again = await Reader.open(QuickOpen.urlFor(url, resume: false), index);
+      expectBytes(await again.read(100), film, index, index + 100);
+      expect(provider.asked, hasLength(asked));
+      again.close();
+      first.close();
+      await closed();
+      expect(files(), isEmpty);
+      expect(saved, isEmpty);
+
+      provider.asked.clear();
+      final play =
+          await openLikeMpv(QuickOpen.urlFor(url, resume: true), 10 * _mega);
+      expectBytes(await play.read(100), film, 10 * _mega, 10 * _mega + 100);
+      expect(provider.asked, [0, index, 10 * _mega]);
+      expect(provider.most, 1);
+      play.close();
+      await closed();
+      expect(files(), isEmpty);
+    });
+
+    test('lo guardado en una sesión normal se lee, pero ni se amplía ni cambia '
+        'de fecha', () async {
+      final url = provider.url('1.mp4');
+      await openAndSave(url);
+      final old = DateTime(2020, 5, 17);
+      for (final f in cache.listSync().whereType<File>()) {
+        f.setLastModifiedSync(old);
+      }
+      final before = files();
+      expect(before, hasLength(2));
+      provider.asked.clear();
+
+      QuickOpen.setPrivate(true);
+      final play =
+          await openLikeMpv(QuickOpen.urlFor(url, resume: true), 10 * _mega);
+      expectBytes(await play.read(100), film, 10 * _mega, 10 * _mega + 100);
+      expect(provider.asked, [10 * _mega], reason: 'un solo viaje');
+      play.close();
+      // Y desde el principio, que vuelve a bajar las dos piezas.
+      final whole = await openLikeMpv(QuickOpen.urlFor(url, resume: false), 48);
+      expectBytes(await whole.read(3 * _mega), film, 48, 48 + 3 * _mega);
+      whole.close();
+      await closed();
+      expect(files(), before);
+    });
+
+    test('al pasar a incógnito a mitad, lo que esa apertura había escrito se '
+        'borra; lo de otros títulos, no', () async {
+      provider.files['3.mp4'] = film;
+      await openAndSave(provider.url('3.mp4'));
+      final other = files();
+      saved.clear();
+
+      final play = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+      expectBytes(await play.read(3 * _mega), film, 48, 48 + 3 * _mega);
+      await untilSaved(tail: true);
+      expect(files().length, greaterThan(other.length));
+      QuickOpen.setPrivate(true);
+      await settle();
+      expect(files(), other);
+      expectBytes(await play.read(_mega), film, 48, 48 + _mega);
+      play.close();
+      await closed();
+      expect(files(), other, reason: 'ni al cerrar');
+
+      // Fuera de incógnito, otra apertura vuelve a guardar.
+      QuickOpen.setPrivate(false);
+      await openAndSave(provider.url('1.mp4'));
+      expect(files().length, other.length + 2);
+    });
+
+    test('un servidor de pases de un solo uso se aprende, pero no se apunta',
+        () async {
+      provider
+        ..redirect = true
+        ..passUses = 1;
+      QuickOpen.setPrivate(true);
+      final play = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+      expectBytes(await play.read(film.length - 48), film, 48);
+      expect(provider.stale, 1);
+      play.close();
+      await closed();
+      expect(files(), isEmpty);
+    });
+  });
+
   group('proveedor que redirige', () {
     setUp(() => provider.redirect = true);
 

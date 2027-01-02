@@ -2307,6 +2307,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _okHoldTimer?.cancel();
     _okHintTimer?.cancel();
     unawaited(_quickOpenSubscription?.cancel());
+    if (_quietListening) {
+      PlayerState.incognito.removeListener(_onIncognito);
+      // Lo abierto sigue sin dejar rastro hasta que se cierre; lo siguiente
+      // que se abra, según lo que sea. Si ya hay otro reproductor, es cosa suya.
+      if (_open == 0) QuickOpen.setPrivate(false);
+    }
     if (_pendingWatchDuration != null) {
       // Use unawaited to save without blocking dispose. ignoreMounted lets the
       // final position flush even though the State is already unmounted here.
@@ -2720,6 +2726,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (contentItem.contentType == ContentType.liveStream) return;
     await QuickOpen.ready();
     if (!QuickOpen.running) return;
+    await _quietQuickOpen();
+    if (!_quietListening) {
+      _quietListening = true;
+      PlayerState.incognito.addListener(_onIncognito);
+    }
     await _setQuickTimeout(true);
     _quickOpenSubscription ??= QuickOpen.failures.listen((failure) {
       if (!mounted || _playerDisposed) return;
@@ -2738,6 +2749,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   StreamSubscription<QuickOpenFailure>? _quickOpenSubscription;
+
+  bool _quietListening = false;
+
+  /// En incógnito, o con un título de los que no se enseñan sin más, el
+  /// intermediario no deja nada en el disco (índices, fechas, notas).
+  Future<void> _quietQuickOpen() async {
+    final quiet = _incognitoNow || await _isPrivate(contentItem);
+    if (_playerDisposed) return;
+    QuickOpen.setPrivate(quiet || _incognitoNow);
+  }
+
+  void _onIncognito() {
+    if (_playerDisposed) return;
+    // Al entrar, ya: lo que esta apertura hubiera escrito se borra.
+    if (_incognitoNow) return QuickOpen.setPrivate(true);
+    unawaited(_quietQuickOpen());
+  }
 
   final Set<String> _failedAhead = {};
 
@@ -5885,6 +5913,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
         _jumpRequested = false;
         _openingStart = playlist.medias[playlist.index].start;
         _forgetRetry();
+        // El que entra puede ser de los que no dejan rastro.
+        if (_quietListening) {
+          final next = _queue?[playlist.index] ?? widget.contentItem;
+          unawaited(_isPrivate(next).then((private) {
+            if (!_playerDisposed && private) QuickOpen.setPrivate(true);
+          }));
+        }
       }
       _openFailed = false;
 
