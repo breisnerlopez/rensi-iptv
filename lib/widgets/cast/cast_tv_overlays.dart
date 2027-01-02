@@ -289,23 +289,29 @@ Future<bool> askReceiveConfig(NavigatorState nav, String phone) async {
   final loc = nav.context.loc;
   // Puede llegar con el Inicio delante, que se rehace: con el diálogo de la
   // casa el foco no se le escapa.
-  final ok = await showRensiDialog<bool>(
-    nav.context,
-    title: loc.cst_config_title,
-    message:
-        loc.cst_config_body(phone.isEmpty ? loc.cst_unknown_phone : phone),
-    dismissible: false,
-    actions: [
-      // Sobrescribe la TV entera: aceptar exige moverse hasta el botón.
-      RensiDialogAction(
-          label: loc.cst_config_reject, value: false, autofocus: true),
-      RensiDialogAction(
-          label: loc.cst_config_accept,
-          value: true,
-          style: RensiButtonStyle.primary),
-    ],
-  );
-  return ok ?? false;
+  // Solo se contesta delante de la TV, llegue por donde llegue la tecla.
+  final prompt = TvOnlyPrompts.enter('¿Recibir la configuración?');
+  try {
+    final ok = await showRensiDialog<bool>(
+      nav.context,
+      title: loc.cst_config_title,
+      message:
+          loc.cst_config_body(phone.isEmpty ? loc.cst_unknown_phone : phone),
+      dismissible: false,
+      actions: [
+        // Sobrescribe la TV entera: aceptar exige moverse hasta el botón.
+        RensiDialogAction(
+            label: loc.cst_config_reject, value: false, autofocus: true),
+        RensiDialogAction(
+            label: loc.cst_config_accept,
+            value: true,
+            style: RensiButtonStyle.primary),
+      ],
+    );
+    return ok ?? false;
+  } finally {
+    TvOnlyPrompts.leave(prompt);
+  }
 }
 
 /// «¿Sigues ahí?» en la TV. Se retira sola si contesta el teléfono; ATRÁS = no.

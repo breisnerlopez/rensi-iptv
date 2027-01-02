@@ -14,6 +14,13 @@ import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 /// Shortest PIN accepted when creating one.
 const int parentalPinMinLength = 4;
 
+/// Cuántos diálogos del PIN parental hay abiertos. Lo mira `TvOnlyPrompts`
+/// (lib/widgets/tv_only_checks.dart): el PIN solo se teclea delante de la TV.
+abstract final class ParentalPinPrompt {
+  static int _open = 0;
+  static bool get open => _open > 0;
+}
+
 /// Prompts for the parental PIN to open locked content. Returns true when it is
 /// already unlocked, when no PIN is set (nothing to gate), or when the entered
 /// PIN verifies; false if cancelled.
@@ -26,12 +33,17 @@ Future<bool> showParentalPinDialog(BuildContext context,
   if (svc.isUnlocked && !always) return true;
   if (!await svc.hasPin()) return true; // can't gate without a PIN set
   if (!context.mounted) return false;
-  final ok = await showDialog<bool>(
-    context: context,
-    // Se abre sobre el Inicio y las listas, que se rehacen: el foco es suyo.
-    builder: (_) => const RensiModalFocus(child: _ParentalPinDialog()),
-  );
-  return ok ?? false;
+  ParentalPinPrompt._open++;
+  try {
+    final ok = await showDialog<bool>(
+      context: context,
+      // Se abre sobre el Inicio y las listas, que se rehacen: el foco es suyo.
+      builder: (_) => const RensiModalFocus(child: _ParentalPinDialog()),
+    );
+    return ok ?? false;
+  } finally {
+    ParentalPinPrompt._open--;
+  }
 }
 
 /// Asks for the CURRENT PIN even within the grace period: changing or removing

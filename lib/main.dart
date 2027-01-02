@@ -30,6 +30,7 @@ import 'services/tv_home_service.dart';
 import 'package:rensi_iptv/repositories/search_repository.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/assistant_search_service.dart';
+import 'package:rensi_iptv/widgets/tv_only_checks.dart';
 import 'widgets/cast/cast_flow.dart';
 import 'widgets/cast/cast_mini_controller.dart';
 import 'widgets/cast/tv_receiver_host.dart';
@@ -76,6 +77,8 @@ Future<void> main() async {
   // Control parental dentro del reproductor y su «Ir a…».
   await PlayerAppLinks.install();
   RemoteKeyInterceptor.instance.install(); // botones del mando (lib/input)
+  // El PIN y las confirmaciones que solo se contestan delante de la TV.
+  installTvOnlyChecks();
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
   // El asistente propio: sabe si hay clave antes de pintar el menú.

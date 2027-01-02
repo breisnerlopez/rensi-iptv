@@ -8,6 +8,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../services/commands/tv_only_prompts.dart';
+
 class CastRemoteInput {
   CastRemoteInput._();
 
@@ -25,9 +27,13 @@ class CastRemoteInput {
     'menu': (PhysicalKeyboardKey.contextMenu, LogicalKeyboardKey.contextMenu, 82),
   };
 
-  /// Aplica la orden. Devuelve false si la tecla no se conoce o no había campo
-  /// de texto con el foco.
+  /// Aplica la orden. Devuelve false si la tecla no se conoce, si no había
+  /// campo de texto con el foco o si en la TV hay una pregunta que solo se
+  /// contesta con su mando ([TvOnlyPrompts]): ni «Sí», ni el PIN, ni ATRÁS.
+  /// La guarda está aquí, y no en quien llama, para que valga para cualquier
+  /// camino por el que lleguen teclas de fuera.
   static bool handle(String key, {String? text}) {
+    if (TvOnlyPrompts.active) return false;
     if (key == 'text') return _type(text ?? '');
     if (key == 'enter') return _submit();
     if (key == 'back') {

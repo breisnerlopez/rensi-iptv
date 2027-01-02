@@ -210,6 +210,14 @@ class RensiDialogAction<T> {
   final bool autofocus;
 }
 
+/// Confirmaciones con una acción destructiva («Borrar», «Restaurar»…) que hay
+/// abiertas ahora. La app lo apunta en sus preguntas solo-TV: mientras haya
+/// una, nadie de fuera pulsa teclas (lib/widgets/tv_only_checks.dart).
+abstract final class RensiDestructivePrompts {
+  static int _open = 0;
+  static bool get open => _open > 0;
+}
+
 /// Diálogo modal. ATRÁS lo cierra y devuelve null. El foco empieza en la acción
 /// marcada con `autofocus`; si hay una destructiva, en la primera que NO lo es;
 /// si no, en la primera.
@@ -228,6 +236,9 @@ Future<T?> showRensiDialog<T>(
     first = actions.indexWhere((a) => a.style != RensiButtonStyle.destructive);
   }
   if (first < 0) first = 0;
+  final destructive =
+      actions.any((a) => a.style == RensiButtonStyle.destructive);
+  if (destructive) RensiDestructivePrompts._open++;
   return _open<T>(
     context,
     overVideo: overVideo,
@@ -319,7 +330,9 @@ Future<T?> showRensiDialog<T>(
         ),
       );
     },
-  );
+  ).whenComplete(() {
+    if (destructive) RensiDestructivePrompts._open--;
+  });
 }
 
 /// ARRIBA y ABAJO desplazan el mensaje mientras quede algo oculto; después, la
