@@ -161,6 +161,15 @@ final _caido = [const _Tramo(20), const _Tramo(60, ritmo: 0)];
 /// Más lento que el reloj, sin pausas: 0,8× sostenido.
 final _lento = [const _Tramo(180, ritmo: 0.8)];
 
+/// A cuentagotas (como el escenario `goteo` de la batería): 0,25× de media,
+/// 2,75 s entregando y 8,5 s callado, con 3 s de ráfaga inicial.
+final _goteo = [
+  for (var i = 0; i < 16; i++) ...[
+    const _Tramo(2.75),
+    const _Tramo(8.5, ritmo: 0),
+  ],
+];
+
 /// Lo que daba la política anterior (79efe23b) con estas trazas:
 /// (paradas, segundos parados, parada más larga).
 const _antes = <String, (int, double, double)>{
@@ -172,6 +181,7 @@ const _antes = <String, (int, double, double)>{
   'corte_seco': (1, 12.3, 12.3),
   'caido': (1, 45.0, 45.0),
   'lento': (3, 27.0, 12.3),
+  'goteo': (8, 135.8, 17.5),
 };
 
 void main() {
@@ -249,6 +259,15 @@ void main() {
     expect(m.paradas, 1);
     expect(m.parado, _antes['caido']!.$2);
     expect(m.lineas.where((l) => l.contains(' fin ')), isEmpty);
+  });
+
+  test('a cuentagotas (0,25× con pausas de 8,5 s): la imagen parada es del '
+      'proveedor (75 %), pero ninguna parada pasa de su pausa y poco más', () async {
+    final m = await mide('goteo', _goteo, inicial: 3);
+    debugPrint('  primera: ${m.lineas.firstWhere((l) => l.contains(' fin '))}');
+    expect(m.larga, lessThanOrEqualTo(8.5 + 3.5 + 0.5));
+    expect(m.parado, lessThanOrEqualTo(_antes['goteo']!.$2));
+    expect(m.juntas, greaterThanOrEqualTo(8));
   });
 
   test('más lento que el reloj (0,8×): paradas cortas y espaciadas, no más '
