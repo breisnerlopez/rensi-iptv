@@ -60,12 +60,26 @@ class ConfirmExitScope extends StatelessWidget {
         if (confirmed == null || confirmed == false) return;
         // «Parar la grabación y salir»: primero se cierra el archivo.
         if (confirmed == 'stop') {
-          // Cerrar el archivo puede tardar: que se vea que está en ello.
-          if (context.mounted) {
-            RensiToast.show(context, context.loc.ret_rec_saving);
+          // Cerrar el archivo puede tardar (hasta un minuto): se dice, y
+          // dura lo que dure; mientras, el mando no hace nada más.
+          final overlay = context.mounted
+              ? Overlay.maybeOf(context, rootOverlay: true)
+              : null;
+          OverlayEntry? saving;
+          if (overlay != null) {
+            final themes =
+                InheritedTheme.capture(from: context, to: overlay.context);
+            final text = context.loc.ret_rec_saving;
+            saving = OverlayEntry(
+              builder: (_) => themes.wrap(_SavingCover(text: text)),
+            );
+            overlay.insert(saving);
           }
-          await DvrService.instance.stop(null);
-          RensiToast.hide();
+          try {
+            await DvrService.instance.stop(null);
+          } finally {
+            if (saving != null && saving.mounted) saving.remove();
+          }
         }
         await SystemNavigator.pop();
       },
@@ -99,6 +113,49 @@ class ConfirmExitScope extends StatelessWidget {
           RensiDialogAction(label: loc.ret_rec_exit_stop, value: 'stop'),
         RensiDialogAction(label: loc.exit_confirm_action, value: true),
       ],
+    );
+  }
+}
+
+/// «Guardando…» a pantalla completa mientras se cierra la grabación antes de
+/// salir: no se va sola ni deja pulsar nada debajo.
+class _SavingCover extends StatelessWidget {
+  const _SavingCover({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = RensiColors.of(context);
+    final t = RensiType.of(context);
+    return Positioned.fill(
+      key: const ValueKey('exit_saving_cover'),
+      child: AbsorbPointer(
+        child: ColoredBox(
+          color: c.scrimDialog,
+          child: Center(
+            child: Semantics(
+              liveRegion: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: RensiSpace.s4, vertical: RensiSpace.s4),
+                decoration: BoxDecoration(
+                  color: c.surface3,
+                  borderRadius: RensiRadius.controlAll,
+                  border: Border.all(color: c.hairline2),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RensiLoadingDots(color: c.accentText),
+                    const SizedBox(width: RensiSpace.s2),
+                    Text(text, style: t.bodyStrong.copyWith(color: c.text)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

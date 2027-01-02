@@ -6006,7 +6006,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
           fromPts: from,
           kept: from == null ? Duration.zero : shift!.available,
         );
-        if (!mounted) return;
+        if (!mounted) {
+          // Se salió mientras arrancaba. Al irse el reproductor se cierra el
+          // canal y lo normal es que no llegue a empezar: se dice sobre la
+          // pantalla que haya, que no se quede creyendo que graba. (Si llegó
+          // a empezar, sigue por detrás con la marca REC global.)
+          if (problem != null && problem != DvrProblem.saving) {
+            _tellRecordingClosed(null);
+          }
+          return;
+        }
         if (problem != null) {
           _tellRecording(
               switch (problem) {

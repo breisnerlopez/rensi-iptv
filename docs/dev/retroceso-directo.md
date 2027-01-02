@@ -306,6 +306,11 @@ app muere viéndola queda, hasta reabrir «Grabaciones», una fila de historial 
 nombre neutro.
 El registro (`LiveEvents`) nunca lleva rutas: de los avisos del relevo se quitan `url`, `path` y `siguiente`.
 
+Salir del reproductor mientras la grabación ARRANCA (aún sin respuesta del relevo): al irse se cierra el canal y la
+grabación no llega a empezar; se dice sobre la pantalla que quede («No se pudo grabar este canal») y no queda archivo,
+ficha ni conexión (`player_live_record_leave_start_e2e_test`). «Parar la grabación y salir» enseña «Guardando…» a
+pantalla completa hasta que `stop()` termina (no es un aviso que se vaya solo).
+
 ### Grabar desde hace N min (lo ya visto)
 
 Ajuste `rec_back_minutes` (0/5/15/30; **0 de fábrica**; en la copia solo vuelve al mismo modelo de aparato; solo se enseña donde graba el relevo).

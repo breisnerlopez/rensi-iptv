@@ -94,6 +94,16 @@ void main() {
     // Mientras se cierra el archivo se ve que está en ello, y aún no se sale.
     expect(find.text('Guardando…'), findsOneWidget);
     expect(exits, 0);
+    // Tarde lo que tarde (un aviso normal se iría a los pocos segundos), y
+    // sin dejar pulsar nada debajo.
+    await t.pump(const Duration(seconds: 40));
+    expect(find.text('Guardando…'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('exit_saving_cover')),
+            matching: find.byType(AbsorbPointer)),
+        findsOneWidget);
+    expect(exits, 0);
     release.complete(18800);
     for (var i = 0; i < 40; i++) {
       await t.runAsync(
