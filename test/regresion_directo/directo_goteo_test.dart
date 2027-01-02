@@ -32,20 +32,12 @@ void main() {
           '${p.tirones!.pausas.reduce((a, b) => a < b ? a : b).toStringAsFixed(1)}'
           '–${p.tirones!.maxima.toStringAsFixed(1)} s',
     });
-    // FALLO CONOCIDO (tren/0102): la primera vez que se vacía el colchón la
-    // imagen se queda parada a rehacerlo unos 11 s con solo la rueda de
-    // carga; «Reintentando…» no sale hasta el segundo vaciado. El criterio
-    // del dueño es que parada, lo diga.
-    // Conocido no es sin techo: más de 18 s parada sin decirlo es otra cosa
-    // (se han medido de 10,7 a 13,0 s; el margen es para la máquina cargada).
-    expect(m.paradaSinAviso, lessThanOrEqualTo(18),
-        reason: 'parada sin decirlo más de lo ya conocido (~11 s)');
-    falloConocido(
-        r,
-        'primer vaciado con un proveedor a goteo: imagen parada ~11 s con '
-            'solo la rueda de carga, sin «Reintentando…»',
-        () => expect(m.paradaSinAviso, lessThanOrEqualTo(sinDecirlo),
-            reason: 'parada, pero diciéndolo'));
+    // Era un fallo conocido (tren/0102): la primera vez que se vaciaba el
+    // colchón la imagen se quedaba parada a rehacerlo unos 11 s con solo la
+    // rueda de carga. Arreglado en fix/bufer-rehacer (tren/0104): parada, lo
+    // dice.
+    expect(m.paradaSinAviso, lessThanOrEqualTo(sinDecirlo),
+        reason: 'parada, pero diciéndolo');
     expect(d.error(), isFalse, reason: 'ir lento no es un rechazo');
     expect(p.maxALaVez, 1);
     expect(p.rechazadas, 0);
