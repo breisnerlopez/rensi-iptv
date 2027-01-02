@@ -132,6 +132,10 @@ import '../utils/player_error_handler.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
 
 class PlayerWidget extends StatefulWidget {
+  /// El plazo de la pausa del usuario con la app detrás, en las pruebas.
+  @visibleForTesting
+  static Duration? debugUserPauseGrace;
+
   final ContentItem contentItem;
   final double? aspectRatio;
   final bool showControls;
@@ -2179,6 +2183,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     _tvControls?.dispose();
     _tvDelegate?.dispose();
     _failedChannelTimer?.cancel();
+    _behindTimer?.cancel();
     _glitchTimer?.cancel();
     _freezeTimer?.cancel();
     _liveTimer?.cancel();
@@ -4065,6 +4070,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       ..blocked.addListener(_onPlaneBlocked)
       ..reopenRequests.addListener(_onPlaneReopen)
       ..starved.addListener(_onPlaneStarved)
+      ..surfaceLost.addListener(_onSurfaceLost)
       ..refusedSubtitles.addListener(_onImageSubtitlesRefused)
       ..dolbyVisionProfile.addListener(_onDolbyVision)
       ..tooBigForSoftware.addListener(_onTooBigForSoftware);
@@ -6099,27 +6105,42 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// INICIO o apagado en TV: nada suena detrás. El directo se para, porque
   /// en pausa seguiría ocupando la conexión de la cuenta; si se graba, solo
-  /// se pausa. También el que ya estaba en pausa: al apagar la TV el sistema
-  /// lo pausa antes (pierde el audio) y, sin pantalla, se quedaba descargando
-  /// hasta llenar el colchón y con la conexión abierta.
+  /// se pausa. También el que pausó el sistema: al apagar la TV lo pausa
+  /// antes (pierde el audio) y, sin pantalla, se quedaba descargando hasta
+  /// llenar el colchón y con la conexión abierta. El que pausó quien lo ve
+  /// conserva su pausa [_userPauseGrace] detrás del lanzador; con la pantalla
+  /// apagada, ni eso.
   Future<void> _suspendTv({required bool opening}) async {
+    _behindTimer?.cancel();
     final live = contentItem.contentType == ContentType.liveStream;
     // Una grabación que sobrevive a la pausa mantiene el canal abierto; la
     // que no, se cierra aquí (guardada, con su motivo) y el canal se para
     // como siempre: en pausa seguiría ocupando una conexión del proveedor.
     final keeps = _recording && DvrService.instance.survivesPause;
+    final playing = _player.state.playing;
     // Con la pantalla de error ya no hay nada abierto, y al volver sigue.
-    final held = opening || _player.state.playing || !hasError;
+    final held = opening || playing || !hasError;
+    final stops = live && !_planeFailed && !keeps && held;
+    if (stops &&
+        !opening &&
+        !playing &&
+        !_audioHandler.systemPaused &&
+        !await PipService.instance.isScreenOff()) {
+      if (!_tvInBackground || _playerDisposed) return;
+      LiveEvents.instance
+          .note('detras', {'accion': 'espera', 's': _userPauseGrace.inSeconds});
+      _behindTimer = Timer(_userPauseGrace, _releaseBehind);
+      return _player.pause();
+    }
     if (live) {
       LiveEvents.instance.note('detras', {
-        'accion': !_planeFailed && !keeps && held ? 'para' : 'pausa',
-        'sonaba': _player.state.playing,
+        'accion': stops ? 'para' : 'pausa',
+        'sonaba': playing,
+        if (!playing && _audioHandler.systemPaused) 'pausa': 'sistema',
         if (keeps) 'graba': true,
       });
     }
-    if (live &&
-        !_planeFailed && // ya parado: al volver sigue el error
-        !keeps && held) {
+    if (stops) {
       _tvResumeOnReturn = true;
       if (_recording) {
         await _player.pause();
@@ -6128,6 +6149,54 @@ class _PlayerWidgetState extends State<PlayerWidget>
       await _player.stop();
     } else {
       await _player.pause();
+    }
+  }
+
+  /// Lo que se respeta, con la app detrás del lanzador, la pausa de quien ve
+  /// un canal; después se suelta la conexión de la cuenta.
+  static Duration get _userPauseGrace =>
+      PlayerWidget.debugUserPauseGrace ?? const Duration(seconds: 90);
+  Timer? _behindTimer;
+
+  /// Se acabó el plazo y sigue detrás y en pausa: se suelta. Al volver, el
+  /// canal se reabre en su borde.
+  Future<void> _releaseBehind() async {
+    if (!_tvInBackground ||
+        _playerDisposed ||
+        _planeFailed ||
+        hasError ||
+        _player.state.playing ||
+        contentItem.contentType != ContentType.liveStream ||
+        (_recording && DvrService.instance.survivesPause)) {
+      return;
+    }
+    LiveEvents.instance.note('detras', const {'accion': 'para', 'motivo': 'plazo'});
+    _tvResumeOnReturn = true;
+    await _player.stop();
+  }
+
+  /// La superficie se fue y no vuelve sin que la app haya avisado de que pasa
+  /// detrás (hay televisores que al apagar no lo hacen a tiempo): se trata
+  /// igual. Cuando vuelve la superficie, si tampoco avisan, se sigue.
+  bool _behindBySurface = false;
+
+  void _onSurfaceLost() {
+    if (_plane?.surfaceLost.value ?? false) {
+      if (_tvInBackground ||
+          _playerDisposed ||
+          _isCastReceiver ||
+          !ResponsiveHelper.isTelevisionDevice) {
+        return;
+      }
+      _behindBySurface = true;
+      LiveEvents.instance.note('detras', const {'aviso': 'superficie'});
+      unawaited(didChangeAppLifecycleState(AppLifecycleState.paused));
+    } else if (_behindBySurface) {
+      _behindBySurface = false;
+      if (_tvInBackground &&
+          !_appHidden) {
+        unawaited(didChangeAppLifecycleState(AppLifecycleState.resumed));
+      }
     }
   }
 
@@ -6158,6 +6227,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         }
         if (!_tvInBackground) break;
         _tvInBackground = false;
+        _behindBySurface = false;
+        _behindTimer?.cancel();
         _tvControls?.inBackground = false;
         if (_playerDisposed) break;
         // Con «Abrir Rensi» protegido se sigue después del PIN. Mientras tanto
@@ -6226,6 +6297,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // already-disposed player/content if the engine survives detach.
         _periodicHistoryTimer?.cancel();
         _liveWatchdogTimer?.cancel();
+        _behindTimer?.cancel();
         _detached = true;
         // (Una grabación que lleva el relevo no se cierra aquí: sigue.)
         await _disposePlayer();

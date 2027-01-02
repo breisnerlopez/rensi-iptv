@@ -4,5 +4,5 @@ void main() {
   pruebaApagar(
       'apagar la TV viendo un canal: suelta la conexión en 5 s, detrás no '
       'pide nada y al volver sigue solo con una',
-      enPausa: false);
+      PausaAlApagar.ninguna);
 }

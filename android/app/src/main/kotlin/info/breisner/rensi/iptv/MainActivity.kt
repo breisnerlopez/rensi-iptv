@@ -146,6 +146,11 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "isAvailable" -> result.success(isPipSupported())
                     "isTelevision" -> result.success(isTelevision())
+                    // La TV en reposo (POWER): detrás no queda nadie mirando.
+                    "isScreenOff" -> result.success(
+                        getSystemService(android.os.PowerManager::class.java)
+                            ?.isInteractive == false
+                    )
                     "deviceInfo" -> VideoDeviceInfo.read(isTelevision()) { info ->
                         runOnUiThread { result.success(info) }
                     }

@@ -166,6 +166,32 @@ void main() {
     await player.dispose();
   });
 
+  test('superficie destruida que no vuelve en 3 s: avisa; al volver, lo quita',
+      () async {
+    final player = Player();
+    final c = await MpvPlaneController.create(player);
+    await wait();
+    final handle = await player.handle;
+    native('soltado', {'handle': handle, 'motivo': 'cierre'});
+    await wait(3500);
+    expect(c.surfaceLost.value, isFalse, reason: 'solo si la quita Android');
+    native('soltado', {'handle': handle, 'motivo': 'superficie_destruida'});
+    await wait(1000);
+    native('enganchado', {'handle': handle, 'ok': true});
+    await wait(3000);
+    expect(c.surfaceLost.value, isFalse, reason: 'volvió a tiempo');
+    native('soltado', {'handle': handle, 'motivo': 'superficie_destruida'});
+    await wait(2500);
+    expect(c.surfaceLost.value, isFalse);
+    await wait(1000);
+    expect(c.surfaceLost.value, isTrue);
+    native('enganchado', {'handle': handle, 'ok': true});
+    await wait(50);
+    expect(c.surfaceLost.value, isFalse);
+    await c.dispose();
+    await player.dispose();
+  });
+
   test('la cadencia se repone en cada enganche', () async {
     final player = Player();
     final c = await MpvPlaneController.create(player);

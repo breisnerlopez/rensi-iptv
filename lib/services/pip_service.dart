@@ -43,6 +43,16 @@ class PipService {
     return _isAvailable!;
   }
 
+  /// ¿Está la pantalla apagada (la TV en reposo)? Si no se sabe, no.
+  Future<bool> isScreenOff() async {
+    if (!defaultTargetPlatform.isAndroid) return false;
+    try {
+      return await _method.invokeMethod<bool>('isScreenOff') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Tell the native layer whether to auto-enter PiP when the user presses
   /// home or swipes the app away while a video is playing.
   Future<void> setAutoEnter(bool enabled) async {

@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart' hide PlayerState;
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
+import 'package:rensi_iptv/widgets/player_widget.dart';
 
 import 'harness.dart';
 import 'live_server_support.dart';
@@ -219,21 +220,29 @@ void pruebaHls(String nombre,
   }, timeout: const Timeout(Duration(seconds: 120)));
 }
 
+enum PausaAlApagar { ninguna, sistema, usuario }
+
 /// La TV se apaga (o se sale a INICIO) viendo un canal: la conexión con el
 /// proveedor se cierra en 5 s y detrás no se abre otra; al volver, el canal
-/// sigue solo, con una. [enPausa]: el sistema lo pausó justo antes (al apagar
-/// se pierde el audio), que no es lo mismo que pararlo.
-void pruebaApagar(String nombre, {required bool enPausa}) {
+/// sigue solo, con una. Con la pausa del sistema (al apagar se pierde el
+/// audio y pausa antes), igual. La del usuario se respeta un plazo (aquí 8 s
+/// en vez de 90) y después también se suelta.
+void pruebaApagar(String nombre, PausaAlApagar pausa) {
   preparaCortes();
   testWidgets(nombre, (t) async {
-    addTearDown(() =>
-        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    PlayerWidget.debugUserPauseGrace = const Duration(seconds: 8);
+    addTearDown(() {
+      PlayerWidget.debugUserPauseGrace = null;
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
     final d = Proveedor(t, corte: 300, rafaga: 6);
     await d.abre();
     await d.hasta(() => d.posicion.inSeconds >= 2, 25);
     expect(d.aLaVez, 1);
-    if (enPausa) {
-      await t.runAsync(() => d.sonido.motor!.pause());
+    if (pausa != PausaAlApagar.ninguna) {
+      await t.runAsync(() => pausa == PausaAlApagar.sistema
+          ? d.sonido.pause()
+          : d.sonido.motor!.pause());
       await d.hasta(() => false, 1);
       expect(d.aLaVez, 1, reason: 'en pausa sigue ocupando la conexión');
     }
@@ -246,10 +255,17 @@ void pruebaApagar(String nombre, {required bool enPausa}) {
       await t.pump();
     }
     final reloj = Stopwatch()..start();
-    await d.hasta(() => d.aLaVez == 0, 5);
+    if (pausa == PausaAlApagar.usuario) {
+      await d.hasta(() => d.aLaVez == 0, 5);
+      expect(d.aLaVez, 1, reason: 'dentro del plazo conserva la pausa');
+      expect(lineas('detras accion=espera'), hasLength(1));
+      await d.hasta(() => d.aLaVez == 0, 8);
+    } else {
+      await d.hasta(() => d.aLaVez == 0, 5);
+    }
     // ignore: avoid_print
-    print('APAGAR en_pausa=$enPausa suelta_ms=${reloj.elapsedMilliseconds}');
-    expect(d.aLaVez, 0, reason: 'la conexión se suelta en 5 s');
+    print('APAGAR pausa=${pausa.name} suelta_ms=${reloj.elapsedMilliseconds}');
+    expect(d.aLaVez, 0, reason: 'la conexión se suelta');
     await d.hasta(() => false, 20);
     expect(d.peticiones, 1, reason: 'detrás no se pide nada');
     expect(d.aLaVez, 0);
