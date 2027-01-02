@@ -1,5 +1,8 @@
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -61,6 +64,11 @@ class SleepTimerWidget extends StatelessWidget {
   }
 
   void _openSheet(BuildContext context) {
+    // Con los detalles, cada opción dice a qué hora se apaga (nunca en directo).
+    final alma = AlmaSwitches.now.detalles &&
+            PlayerState.currentContent?.contentType != ContentType.liveStream
+        ? Alma.of(context)
+        : null;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
@@ -119,6 +127,13 @@ class SleepTimerWidget extends StatelessWidget {
                     formatDuration(preset, sheetContext),
                     style: const TextStyle(color: Colors.white),
                   ),
+                  subtitle: switch (alma?.sleepAt(preset)) {
+                    final at? => Text(
+                        at,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    null => null,
+                  },
                   onTap: () {
                     SleepTimerService.instance.start(preset);
                     Navigator.of(sheetContext).pop();

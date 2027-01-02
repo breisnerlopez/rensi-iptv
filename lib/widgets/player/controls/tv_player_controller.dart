@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 
@@ -104,6 +105,35 @@ class TvPlayerController extends ChangeNotifier {
 
   /// Textos del idioma activo; los fija la vista antes de pintar.
   late AppLocalizations loc;
+
+  /// Frases de reloj («acabas a las…») con el idioma y el formato de hora del
+  /// aparato; las fija la vista. Null = sin vista todavía: no se dice nada.
+  Alma? alma;
+
+  /// El reloj de esta capa (el inyectado en pruebas), para [alma].
+  DateTime Function() get wallClock => _now;
+
+  /// [alma] solo si los detalles están encendidos y no es directo.
+  Alma? get clock =>
+      AlmaSwitches.now.detalles && !_snap.isLive ? alma : null;
+
+  /// Hay una hora de fin a la vista con el vídeo en pausa: el único caso en
+  /// que la vista monta su temporizador de un minuto.
+  bool get pauseClockNeeded =>
+      _snap.paused &&
+      clock != null &&
+      delegate.phase == PlayerPhase.ready &&
+      (raiseSubtitles ||
+          (_layer == TvPlayerLayer.panel &&
+              (panelKind == TvPanelKind.speed ||
+                  panelKind == TvPanelKind.sleep)) ||
+          _prompt == TvPlayerPrompt.nextEpisode);
+
+  /// Ha pasado un minuto en pausa: las horas pintadas ya no valen.
+  void refreshClock() {
+    _panelData = null;
+    _notify();
+  }
 
   /// Con un servicio de accesibilidad activo ninguna capa caduca.
   bool accessible = false;

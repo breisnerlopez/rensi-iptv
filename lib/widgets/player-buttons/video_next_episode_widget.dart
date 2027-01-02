@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -87,6 +88,55 @@ class _VideoNextEpisodeWidgetState extends State<VideoNextEpisodeWidget> {
           PlayerState.currentIndex + 1,
         );
       },
+    );
+  }
+}
+
+/// Rótulo del aviso «Siguiente episodio» del móvil. Con los detalles
+/// encendidos y la duración del siguiente conocida, añade debajo cuánto dura y
+/// a qué hora acabarías («Siguiente: 43 min · acabarías a las 0:31»).
+class NextEpisodePromptLabel extends StatelessWidget {
+  const NextEpisodePromptLabel({
+    super.key,
+    required this.next,
+    required this.remaining,
+    this.speed = 1,
+  });
+
+  /// El episodio que sigue en la cola, si lo hay.
+  final ContentItem? next;
+
+  /// Lo que queda del episodio actual.
+  final Duration remaining;
+  final double speed;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Text(
+      context.loc.next_episode,
+      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+    );
+    final clock = AlmaSwitches.now.detalles
+        ? Alma.of(context)
+            .nextEpisode(next?.duration, remaining: remaining, speed: speed)
+        : null;
+    if (clock == null) return title;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        title,
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220),
+          child: Text(
+            clock,
+            key: const ValueKey('touch_next_clock'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ),
+      ],
     );
   }
 }

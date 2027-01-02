@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState, Playlist;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
@@ -506,7 +507,16 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       imageUrl: item.imagePath,
       season: ep.season,
       episode: ep.episode,
+      duration: _durationOf(item),
     );
+  }
+
+  /// Lo que dura un episodio según el catálogo ya cargado; null si no consta.
+  Duration? _durationOf(ContentItem item) {
+    final secs = _episodes[item.id]?.durationSecs ?? 0;
+    if (secs > 0) return Duration(seconds: secs);
+    final own = item.duration;
+    return own != null && own > Duration.zero ? own : null;
   }
 
   @override
@@ -957,6 +967,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     _subtitleOutline = outline;
     _settings.value = value;
     _refresh();
+    // Los interruptores de «Detalles con alma», en la carga que ya se hace.
+    await AlmaSwitches.read();
   }
 
   @override

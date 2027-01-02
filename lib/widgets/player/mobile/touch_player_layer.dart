@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/movil_icons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -14,6 +15,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/player/controls/pause_clock.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/sleep_timer_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_channel_selector_widget.dart';
@@ -132,6 +134,19 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     ]);
     _couldSeek = _seekable;
     unawaited(_preparePip());
+    // Los interruptores de «Detalles con alma»: tres lecturas de memoria.
+    unawaited(AlmaSwitches.read().then((_) => _rebuild(), onError: (_) {}));
+  }
+
+  /// La hora de fin bajo la línea de tiempo; en pausa, «si sigues ahora…».
+  /// Null con los detalles apagados. El 2× de mantener pulsado no cuenta: es
+  /// pasajero.
+  String? _endsAt(Alma alma, Duration left) {
+    if (!AlmaSwitches.now.detalles) return null;
+    final rate = _rateBefore ?? _p.state.rate;
+    return _p.state.playing
+        ? alma.endsAt(left, speed: rate)
+        : alma.pauseEnd(left, speed: rate);
   }
 
   @override
@@ -606,13 +621,13 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     ];
   }
 
-  Widget _topBar() => const Row(
+  Widget _topBar() => Row(
     children: [
-      BackButtonWidget(),
-      Expanded(child: VideoTitleWidget()),
-      VideoFavoriteWidget(),
-      SleepTimerWidget(),
-      VideoSettingsWidget(),
+      const BackButtonWidget(),
+      const Expanded(child: VideoTitleWidget()),
+      const VideoFavoriteWidget(),
+      const SleepTimerWidget(),
+      VideoSettingsWidget(remaining: () => duration - position),
     ],
   );
 
@@ -694,6 +709,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
           _TouchTimeline(
             player: _p,
             pending: () => _pending,
+            endsAt: _endsAt,
             onScrub: (v) => _slider = v,
             onSeek: (to) {
               _slider = null;
@@ -701,6 +717,13 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
               _armHide();
             },
           ),
+        // En pausa la hora de fin se mueve sola: un tic por minuto mientras las
+        // barras están a la vista. Al reanudar u ocultarlas se desmonta.
+        if (!_live &&
+            _seekable &&
+            !_p.state.playing &&
+            AlmaSwitches.now.detalles)
+          PauseClock(onMinute: _rebuild),
         // En los móviles más estrechos se desplaza en vez de recortarse.
         LayoutBuilder(
           builder: (context, box) => SingleChildScrollView(
@@ -773,12 +796,16 @@ class _TouchTimeline extends StatefulWidget {
   const _TouchTimeline({
     required this.player,
     required this.pending,
+    required this.endsAt,
     required this.onScrub,
     required this.onSeek,
   });
 
   final Player player;
   final Duration? Function() pending;
+
+  /// Frase de hora de fin para lo que queda, o null si no toca decirla.
+  final String? Function(Alma alma, Duration left) endsAt;
   final ValueChanged<double?> onScrub;
   final ValueChanged<Duration> onSeek;
 
@@ -798,6 +825,8 @@ class _TouchTimelineState extends State<_TouchTimeline> {
       color: c.text,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+    final alma = Alma.of(context);
+    final direction = Directionality.of(context);
     return StreamBuilder<Duration>(
       stream: widget.player.stream.position,
       builder: (context, _) {
@@ -808,7 +837,11 @@ class _TouchTimelineState extends State<_TouchTimeline> {
         final value = at.clamp(0.0, total);
         String time(double ms) =>
             formatTouchTime(Duration(milliseconds: ms.round()));
-        return Directionality(
+        final ends = s.duration > Duration.zero
+            ? widget.endsAt(
+                alma, Duration(milliseconds: (total - value).round()))
+            : null;
+        final bar = Directionality(
           textDirection: TextDirection.ltr,
           child: Row(
             children: [
@@ -850,6 +883,33 @@ class _TouchTimelineState extends State<_TouchTimeline> {
               const SizedBox(width: RensiSpace.s2),
             ],
           ),
+        );
+        if (ends == null) return bar;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            bar,
+            // La frase sí sigue la dirección del idioma.
+            Directionality(
+              textDirection: direction,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s2),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(
+                    ends,
+                    key: const ValueKey('touch_ends_at'),
+                    maxLines: 2,
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: RensiType.of(context)
+                        .caption
+                        .copyWith(color: c.text2),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
