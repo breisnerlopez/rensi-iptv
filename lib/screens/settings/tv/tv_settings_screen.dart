@@ -446,7 +446,7 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
         style: t.label.copyWith(color: c.text2));
-    final changes = entry?.helpChanges;
+    final changes = entry?.changes;
     return Container(
       key: const ValueKey('ajustes:ayuda'),
       height: 62 + m.marginV,

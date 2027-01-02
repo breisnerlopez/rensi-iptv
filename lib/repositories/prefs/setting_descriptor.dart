@@ -44,6 +44,7 @@ class SettingDescriptor<T extends Object> {
     this.order = 100,
     this.audience = SettingAudience.everywhere,
   })  : kind = SettingKind.toggle,
+        changes = null,
         options = const [],
         min = null,
         max = null,
@@ -57,6 +58,7 @@ class SettingDescriptor<T extends Object> {
     this.icon,
     this.order = 100,
     this.audience = SettingAudience.everywhere,
+    this.changes,
   })  : kind = SettingKind.choice,
         min = null,
         max = null,
@@ -73,6 +75,7 @@ class SettingDescriptor<T extends Object> {
     this.order = 100,
     this.audience = SettingAudience.everywhere,
   })  : kind = SettingKind.slider,
+        changes = null,
         options = const [];
 
   const SettingDescriptor.text({
@@ -83,6 +86,7 @@ class SettingDescriptor<T extends Object> {
     this.order = 100,
     this.audience = SettingAudience.everywhere,
   })  : kind = SettingKind.text,
+        changes = null,
         options = const [],
         min = null,
         max = null,
@@ -101,4 +105,8 @@ class SettingDescriptor<T extends Object> {
   /// Posición dentro de la sección, de menor a mayor.
   final int order;
   final SettingAudience audience;
+
+  /// Los textos de las opciones (o la ayuda) cuentan algo que cambia solo:
+  /// cuando avisa, la fila se repinta sin rehacer la lista.
+  final Listenable? changes;
 }

@@ -44,7 +44,7 @@ abstract class SettingsEntry {
     required this.category,
     required this.title,
     this.help,
-    this.helpChanges,
+    this.changes,
     this.subtitle,
     this.group,
     this.order = 100,
@@ -60,9 +60,10 @@ abstract class SettingsEntry {
   /// Una frase. En TV sale al pie al enfocar la fila; en móvil, debajo.
   final SettingText? help;
 
-  /// [help] cuenta algo que cambia solo (dónde se guarda ahora): cuando
-  /// avisa, se repinta SOLO ese texto, sin rehacer la lista ni tocar el foco.
-  final Listenable? helpChanges;
+  /// [help] (o el valor que enseña la fila) cuenta algo que cambia solo
+  /// (dónde se guarda ahora): cuando avisa, se repintan SOLO ese texto y esa
+  /// fila, sin rehacer la lista ni tocar el foco.
+  final Listenable? changes;
 
   /// Segunda línea siempre visible.
   final SettingValueText? subtitle;
@@ -136,7 +137,7 @@ class ChoiceEntry<T extends Object> extends SettingsEntry {
     required this.onChanged,
     this.swatch,
     super.help,
-    super.helpChanges,
+    super.changes,
     super.subtitle,
     super.group,
     super.order,
@@ -181,6 +182,16 @@ class ChoiceEntry<T extends Object> extends SettingsEntry {
 
   @override
   Widget build(BuildContext context, SettingsStore store, EntryHost host) {
+    final listen = changes;
+    if (listen == null) return _row(context, store, host);
+    // El texto de la opción cambia solo: se repinta esta fila y nada más
+    // (mismo nodo de foco, la lista no se rehace).
+    return ListenableBuilder(
+        listenable: listen,
+        builder: (context, _) => _row(context, store, host));
+  }
+
+  Widget _row(BuildContext context, SettingsStore store, EntryHost host) {
     final loc = context.loc;
     final current = value(store);
     final label =
@@ -479,7 +490,7 @@ SettingsEntry prefEntry(
   SettingTest? visibleWhen,
   SettingTest? enabledWhen,
   SettingChange<Object>? onChanged,
-  Listenable? helpChanges,
+  Listenable? changes,
   Color Function(Object value)? swatch,
   String Function(AppLocalizations loc, double value)? format,
   bool secret = false,
@@ -518,7 +529,7 @@ SettingsEntry prefEntry(
         category: where,
         title: setting.title,
         help: setting.subtitle,
-        helpChanges: helpChanges,
+        changes: changes ?? setting.changes,
         group: group,
         order: setting.order,
         audience: setting.audience,

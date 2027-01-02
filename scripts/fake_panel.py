@@ -244,7 +244,7 @@ class H(BaseHTTPRequestHandler):
         if self.epg_lock:
             # A panel that serves one request per account at a time: while the
             # guide is being answered, the channel waits behind it.
-            with H.account:
+            with H.account_lock:
                 self.note("EPG %s" % sid)
                 time.sleep(self.epg_lock)
         title, desc = SCHEDULE.get(sid, ("Programacion Continua", "Emision en directo."))
@@ -329,7 +329,7 @@ class H(BaseHTTPRequestHandler):
     open_conns = 0
     lock = threading.Lock()
     epg_lock = 0.0
-    account = threading.Lock()
+    account_lock = threading.Lock()
 
     def note(self, what):
         if self.watching:
@@ -343,7 +343,7 @@ class H(BaseHTTPRequestHandler):
         try:
             time.sleep(self.latency)
             if self.epg_lock and not path.startswith("/clips/"):
-                with H.account:
+                with H.account_lock:
                     pass
             if self.max_conns and now > self.max_conns:
                 self.note("REFUSED %s" % ask)

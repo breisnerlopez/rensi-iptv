@@ -29,6 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Antes de compilar: un panel roto deja el humo rojo sin haber mirado la app.
+      - name: Autoprueba del panel falso
+        run: python3 scripts/ci/autoprueba_panel.py
+
       - name: Huella del código
         id: huella
         run: echo "valor=$(scripts/ci/huella.sh)" >>"$GITHUB_OUTPUT"

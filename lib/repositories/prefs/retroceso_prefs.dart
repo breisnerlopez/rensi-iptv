@@ -38,9 +38,11 @@ final liveShiftLevel = PrefKey<int>(
     options: [
       SettingOption(0, (l) => l.ret_off),
       for (final (i, m) in liveShiftChoices.indexed.skip(1))
-        SettingOption(i, (l) => l.ret_option(
-            m, gbLabel(liveShiftTypicalBytes(m), l.localeName))),
+        SettingOption(
+            i, (l) => liveShiftOptionLabel(l, m, LiveStore.status.value)),
     ],
+    // El tamaño que se enseña depende de dónde se guarda ahora.
+    changes: LiveStore.status,
   ),
 );
 
@@ -80,6 +82,23 @@ final storePlace = PrefKey<String>(
   scope: PrefScope.backupPerModel,
   normalize: (v) => StorePref.values.any((p) => p.name == v) ? v : null,
 );
+
+/// «15 min · ≈0,7 GB»: lo que ocupa esa ventana con un canal HD corriente,
+/// que es una estimación (donde el archivo se recorta). En un USB que no
+/// devuelve trozos el archivo crece mientras se siga en el canal, hasta su
+/// tope: ahí se dice el tope de verdad, «15 min · hasta 3,5 GB en el USB».
+String liveShiftOptionLabel(
+    AppLocalizations l, int minutes, StoreStatus? status) {
+  final cap = status?.budgetBytes;
+  if (status != null &&
+      status.kind == StoreKind.usb &&
+      !status.holes &&
+      cap != null) {
+    return l.ret_option_cap(minutes, gbLabel(cap, l.localeName));
+  }
+  return l.ret_option(
+      minutes, gbLabel(liveShiftTypicalBytes(minutes), l.localeName));
+}
 
 /// La línea de Ajustes: dónde se guarda de verdad ahora mismo y por qué.
 String storeStatusLabel(AppLocalizations l, StoreStatus? status) {
