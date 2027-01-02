@@ -14,5 +14,12 @@
   "anio_streak": "Längste Serie, in Tagen am Stück",
   "anio_marathon": "Größter Marathon, in Folgen an einem Tag",
   "anio_best_month": "Aktivster Monat",
-  "anio_note": "Nur aus dem Verlauf dieses Geräts erstellt: Nichts verlässt es. Jeder Titel zählt an dem Tag, an dem du ihn zuletzt gesehen hast. Ausgeblendetes, PIN-Geschütztes, von Hand Markiertes und Inkognito-Wiedergaben bleiben außen vor."
+  "anio_note": "Nur aus dem Verlauf dieses Geräts erstellt: Nichts verlässt es. Jeder Titel zählt an dem Tag, an dem du ihn zuletzt gesehen hast. Ausgeblendetes, PIN-Geschütztes, von Hand Markiertes und Inkognito-Wiedergaben bleiben außen vor.",
+  "sor_title": "Überraschungen",
+  "sor_first": "Deine erste Erinnerung hier",
+  "sor_first_today": "Heute jährt sich deine erste Erinnerung hier",
+  "sor_milestone": "Dein Titel Nr. {n}",
+  "sor_owl": "Die späteste Nachteulen-Runde",
+  "sor_owl_session": "Nachteulen-Runde",
+  "sor_anniversary": "An diesem Tag {year} lief es auf deinem Bildschirm"
 }

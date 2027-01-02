@@ -125,7 +125,7 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
               ),
             ),
             const SizedBox(width: RensiSpace.s6),
-            Expanded(child: _TuAnioResumen(summary, _alma)),
+            Expanded(child: _TuAnioResumen(summary, _sorpresas(), _alma)),
           ],
         ),
       );
@@ -145,7 +145,7 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
                     children: _periodRows(context, tv: false),
                   ),
                 ),
-                Expanded(child: _TuAnioResumen(summary, _alma)),
+                Expanded(child: _TuAnioResumen(summary, _sorpresas(), _alma)),
               ],
             ),
           ),
@@ -159,6 +159,10 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
   }
 
   Alma get _alma => Alma.of(context, now: widget.now);
+
+  AlmaSorpresas _sorpresas() => Alma.permite(AlmaPieza.sorpresa)
+      ? AlmaSorpresas.of(_rows!, _alma.now())
+      : const AlmaSorpresas();
 
   List<Widget> _periodRows(BuildContext context, {required bool tv}) {
     var first = true;
@@ -204,9 +208,10 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
 /// El resumen de un periodo: una lista de filas que se recorre con el mando
 /// (cada dato es una parada, como las filas de información de Ajustes).
 class _TuAnioResumen extends StatelessWidget {
-  const _TuAnioResumen(this.s, this.alma);
+  const _TuAnioResumen(this.s, this.sorpresas, this.alma);
 
   final AlmaAnio s;
+  final AlmaSorpresas sorpresas;
   final Alma alma;
 
   String _time(AppLocalizations loc, Duration d) =>
@@ -234,6 +239,8 @@ class _TuAnioResumen extends StatelessWidget {
         );
 
     final streak = s.streak, marathon = s.marathon, best = s.bestMonth;
+    final first = sorpresas.first, mile = sorpresas.milestone;
+    final owl = sorpresas.owl;
     return ListView(
       // Otra lista al cambiar de periodo: vuelve arriba.
       key: ValueKey('anio:${s.year}:${s.month ?? 0}'),
@@ -289,6 +296,35 @@ class _TuAnioResumen extends StatelessWidget {
             info(loc.anio_best_month,
                 value: dates.formatMonthYear(DateTime(s.year, best))),
         ]),
+        if (!sorpresas.isEmpty)
+          AlmaDetalle(
+            pieza: AlmaPieza.sorpresa,
+            builder: (context) => RensiRowGroup(
+              flat: true,
+              title: loc.sor_title,
+              children: [
+                // La fecha va debajo, con el título: el rótulo (largo en
+                // algunos idiomas) se queda con todo el ancho.
+                if (first != null)
+                  info(
+                    first.years > 0 ? loc.sor_first_today : loc.sor_first,
+                    subtitle: '${first.row.title} · '
+                        '${dates.formatCompactDate(first.row.at)}',
+                  ),
+                if (mile != null)
+                  info(
+                    loc.sor_milestone('${mile.n}'),
+                    subtitle: '${mile.row.title} · '
+                        '${dates.formatCompactDate(mile.row.at)}',
+                  ),
+                if (owl != null)
+                  info(
+                    loc.sor_owl,
+                    subtitle: '${owl.row.title} · ${alma.hora(owl.row.at)}',
+                  ),
+              ],
+            ),
+          ),
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(
               m.rowPadding, RensiSpace.s5, m.rowPadding, RensiSpace.s5),

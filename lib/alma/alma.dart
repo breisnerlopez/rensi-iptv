@@ -21,6 +21,7 @@ export 'fondo_seguro.dart' show AlmaPrivacy;
 export 'interruptores.dart' show AlmaSwitches;
 export 'hechos.dart';
 export 'reloj.dart' show AlmaReloj;
+export 'sorpresas.dart';
 
 /// Cuándo acaba algo que se empieza (o se sigue) ahora.
 @immutable

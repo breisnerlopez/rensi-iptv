@@ -14,5 +14,12 @@
   "anio_streak": "En uzun seri, art arda gün",
   "anio_marathon": "En büyük maraton, bir günde bölüm",
   "anio_best_month": "En yoğun ay",
-  "anio_note": "Yalnızca bu cihazın geçmişiyle hazırlandı: hiçbir şey cihazdan çıkmaz. Her içerik, en son izlediğin tarihte sayılır. Gizlenenler, PIN ile korunanlar, elle işaretlenenler ve gizli modda izlenenler dahil değildir."
+  "anio_note": "Yalnızca bu cihazın geçmişiyle hazırlandı: hiçbir şey cihazdan çıkmaz. Her içerik, en son izlediğin tarihte sayılır. Gizlenenler, PIN ile korunanlar, elle işaretlenenler ve gizli modda izlenenler dahil değildir.",
+  "sor_title": "Sürprizler",
+  "sor_first": "Buradaki ilk anın",
+  "sor_first_today": "Buradaki ilk anının bugün yıl dönümü",
+  "sor_milestone": "{n}. içeriğin",
+  "sor_owl": "En geç gece kuşu seansı",
+  "sor_owl_session": "Gece kuşu seansı",
+  "sor_anniversary": "{year} yılında bugün ekranındaydı"
 }

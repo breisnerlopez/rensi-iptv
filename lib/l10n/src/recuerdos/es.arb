@@ -14,5 +14,12 @@
   "anio_streak": "Racha más larga, en días seguidos",
   "anio_marathon": "Mayor maratón, en episodios de un día",
   "anio_best_month": "El mes más activo",
-  "anio_note": "Hecho solo con el historial de este aparato: nada sale de él. Cada título cuenta en la fecha en que lo viste por última vez. No entra lo oculto, lo protegido con PIN, lo marcado a mano ni lo visto en incógnito."
+  "anio_note": "Hecho solo con el historial de este aparato: nada sale de él. Cada título cuenta en la fecha en que lo viste por última vez. No entra lo oculto, lo protegido con PIN, lo marcado a mano ni lo visto en incógnito.",
+  "sor_title": "Sorpresas",
+  "sor_first": "Tu primer recuerdo aquí",
+  "sor_first_today": "Hoy cumple años tu primer recuerdo aquí",
+  "sor_milestone": "Tu título n.º {n}",
+  "sor_owl": "Lo más trasnochado",
+  "sor_owl_session": "Sesión de búhos",
+  "sor_anniversary": "Tal día como hoy de {year} estaba en tu pantalla"
 }

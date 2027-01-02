@@ -14,5 +14,26 @@
   "anio_streak": "Longest streak, in days in a row",
   "anio_marathon": "Biggest marathon, in episodes in one day",
   "anio_best_month": "Busiest month",
-  "anio_note": "Made only from this device's history: nothing leaves it. Each title counts on the date you last watched it. Hidden, PIN-protected, manually marked and incognito viewing are left out."
+  "anio_note": "Made only from this device's history: nothing leaves it. Each title counts on the date you last watched it. Hidden, PIN-protected, manually marked and incognito viewing are left out.",
+  "sor_title": "Surprises",
+  "sor_first": "Your first memory here",
+  "sor_first_today": "Your first memory here has its anniversary today",
+  "sor_milestone": "Your title no. {n}",
+  "@sor_milestone": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "sor_owl": "Latest night owl session",
+  "sor_owl_session": "Night owl session",
+  "sor_anniversary": "On this day in {year} it was on your screen",
+  "@sor_anniversary": {
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  }
 }

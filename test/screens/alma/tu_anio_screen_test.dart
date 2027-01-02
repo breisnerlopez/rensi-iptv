@@ -1,0 +1,297 @@
+// «Tu año»: se recorre con el mando, respeta los interruptores y el bloqueo,
+// no se corta en ningún idioma y al cerrarla no queda nada.
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/screens/alma/tu_anio_screen.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
+
+import '../../alma/alma2_harness.dart';
+import '../../alma/cero_impacto.dart';
+
+AlmaVisto _peli(String titulo, DateTime at, {int min = 100}) => AlmaVisto(
+      key: 'p|$titulo',
+      title: titulo,
+      at: at,
+      watched: Duration(minutes: min),
+      finished: true,
+      genres: const ['Drama'],
+    );
+
+AlmaVisto _ep(String serie, DateTime at) => AlmaVisto(
+      key: 's|$serie',
+      title: serie,
+      at: at,
+      serie: true,
+      watched: const Duration(minutes: 40),
+      genres: const ['Intriga'],
+    );
+
+final _filas = [
+  _peli('Una película con un título bastante largo para una fila',
+      DateTime(2026, 1, 10, 22)),
+  _peli('Beta', DateTime(2026, 3, 14, 3, 12), min: 90),
+  for (var i = 0; i < 4; i++) _ep('Gama', DateTime(2026, 3, 15, 16 + i)),
+  _ep('Gama', DateTime(2026, 3, 16, 20)),
+  _peli('Épsilon', DateTime(2026, 12, 31, 23, 30), min: 120),
+  _peli('Vieja', DateTime(2025, 1, 2, 21), min: 80),
+];
+
+final _ahora = DateTime(2027, 1, 2, 21);
+
+const _todo = AlmaSwitches(detalles: true, sorpresas: true, juegos: true);
+
+Widget _pantalla({List<AlmaVisto>? filas, void Function()? alCargar}) =>
+    TuAnioScreen(
+      load: () async {
+        alCargar?.call();
+        return filas ?? _filas;
+      },
+      now: () => _ahora,
+    );
+
+Finder _periodo(int year, [int month = 0]) =>
+    find.byKey(ValueKey('f:anio:$year:$month'));
+
+void main() {
+  setUp(() {
+    AlmaSwitches.debugSet(_todo);
+    AppLock.set(false);
+  });
+  tearDown(() {
+    AlmaSwitches.debugSet(AlmaSwitches.off);
+    AppLock.set(false);
+  });
+
+  testWidgets('TV: empieza en el año más reciente, con su resumen',
+      (tester) async {
+    await montar(tester, _pantalla());
+    final loc = textos(tester);
+    expect(find.text(loc.anio_title), findsOneWidget);
+    expect(focoEn(tester, _periodo(2026)), isTrue);
+    // Cifras del año.
+    expect(find.text(loc.anio_figures.toUpperCase()), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.widgetWithText(RensiListRow, loc.movies),
+            matching: find.text('3')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.widgetWithText(RensiListRow, loc.anio_episodes),
+            matching: find.text('5')),
+        findsOneWidget);
+    // 100 + 90 + 5×40 + 120 min = 8 h 30 min (en la cabecera y en su fila).
+    expect(find.text('8 h 30 min'), findsNWidgets(2));
+    expect(find.text('Gama'), findsWidgets);
+    // Pasada la placa del foco, nada se anima ni queda esperando.
+    await tester.pumpAndSettle();
+    expect(SchedulerBinding.instance.transientCallbackCount, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TV: al pasar por un periodo, el resumen lo acompaña',
+      (tester) async {
+    await montar(tester, _pantalla());
+    final loc = textos(tester);
+    final fechas = MaterialLocalizations.of(
+        tester.element(find.byType(TuAnioScreen)));
+    await pulsar(tester, abajo);
+    expect(focoEn(tester, _periodo(2026, 12)), isTrue);
+    // Diciembre: una sola película.
+    expect(
+        find.descendant(
+            of: find.widgetWithText(RensiListRow, loc.movies),
+            matching: find.text('1')),
+        findsOneWidget);
+    expect(find.text(loc.anio_episodes), findsNothing);
+    expect(find.text(fechas.formatMonthYear(DateTime(2026, 12))),
+        findsNWidgets(2), reason: 'la fila del periodo y la cabecera');
+    await pulsar(tester, abajo);
+    expect(focoEn(tester, _periodo(2026, 3)), isTrue);
+    await tester.scrollUntilVisible(find.text(loc.anio_marathon), 120,
+        scrollable: find.byType(Scrollable).last);
+    expect(find.text('Gama · ${fechas.formatShortMonthDay(DateTime(2026, 3, 15))}'),
+        findsOneWidget);
+    await pulsar(tester, arriba, veces: 2);
+    expect(focoEn(tester, _periodo(2026)), isTrue);
+    expect(find.text('8 h 30 min'), findsNWidgets(2));
+  });
+
+  testWidgets('TV: DERECHA entra en el resumen, se recorre hasta el final y '
+      'IZQUIERDA vuelve; el foco nunca se pierde', (tester) async {
+    await montar(tester, _pantalla());
+    final loc = textos(tester);
+    await pulsar(tester, derecha);
+    expectConFoco();
+    expect(focoEn(tester, _periodo(2026)), isFalse);
+    expect(focoEn(tester, find.widgetWithText(RensiListRow, loc.movies)),
+        isTrue);
+    // Hasta la última fila: la lista se desplaza con el foco.
+    for (var i = 0; i < 30; i++) {
+      await pulsar(tester, abajo);
+      expectConFoco();
+    }
+    expect(focoEn(tester, find.widgetWithText(RensiListRow, loc.sor_owl)),
+        isTrue,
+        reason: 'la última parada es la última sorpresa');
+    expect(tester.getRect(find.text(loc.sor_owl)).bottom, lessThan(540));
+    await pulsar(tester, izquierda);
+    expectConFoco();
+    expect(
+        focoEn(tester, find.byWidgetPredicate((w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('f:anio:'))),
+        isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('las sorpresas: primer recuerdo, búho; y el aniversario el día '
+      'que toca', (tester) async {
+    await montar(tester, _pantalla());
+    final loc = textos(tester);
+    await tester.scrollUntilVisible(find.text(loc.sor_owl), 200,
+        scrollable: find.byType(Scrollable).last);
+    // Hoy (2 de enero de 2027) hace dos años del primer recuerdo.
+    expect(find.text(loc.sor_first_today), findsOneWidget);
+    expect(find.text(loc.sor_first), findsNothing);
+    expect(find.textContaining('Vieja · '), findsOneWidget);
+    expect(find.text('Beta · 3:12'), findsOneWidget);
+    expect(find.byType(AlmaVisible), findsOneWidget);
+  });
+
+  testWidgets('con «Sorpresas escondidas» apagado, ni una', (tester) async {
+    AlmaSwitches.debugSet(const AlmaSwitches(detalles: true));
+    await montar(tester, _pantalla());
+    final loc = textos(tester);
+    await tester.scrollUntilVisible(find.text(loc.anio_note), 200,
+        scrollable: find.byType(Scrollable).last);
+    expect(find.text(loc.sor_title.toUpperCase()), findsNothing);
+    expect(find.text(loc.sor_owl), findsNothing);
+    expect(find.byType(AlmaVisible), findsNothing);
+  });
+
+  testWidgets('con los detalles apagados no se lee el historial ni se enseña '
+      'nada', (tester) async {
+    AlmaSwitches.debugSet(AlmaSwitches.off);
+    var cargas = 0;
+    await montar(tester, _pantalla(alCargar: () => cargas++));
+    final loc = textos(tester);
+    expect(cargas, 0);
+    expect(find.text(loc.anio_empty_title), findsOneWidget);
+    expect(find.text('Gama'), findsNothing);
+    await tester.pumpAndSettle();
+    expectAlmaApagada(tester);
+  });
+
+  testWidgets('si la app se cierra con PIN con esto abierto, calla',
+      (tester) async {
+    await montar(tester, _pantalla());
+    expect(find.text('Gama'), findsWidgets);
+    AppLock.set(true);
+    await pulsar(tester, abajo);
+    expect(find.text('Gama'), findsNothing);
+    expect(find.text(textos(tester).anio_empty_title), findsOneWidget);
+  });
+
+  testWidgets('sin historial: lo dice, con «Cerrar» enfocado, y OK sale',
+      (tester) async {
+    await montar(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => _pantalla(filas: const []))),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    );
+    await pulsar(tester, ok);
+    await tester.pumpAndSettle();
+    final loc = AppLocalizations.of(
+        tester.element(find.byType(TuAnioScreen)))!;
+    expect(find.text(loc.anio_empty_title), findsOneWidget);
+    expect(find.text(loc.anio_empty), findsOneWidget);
+    expectConFoco();
+    await pulsar(tester, ok);
+    await tester.pumpAndSettle();
+    expect(find.byType(TuAnioScreen), findsNothing);
+    expect(SchedulerBinding.instance.transientCallbackCount, 0);
+  });
+
+  testWidgets('si leer el historial falla, no rompe: lo trata como vacío',
+      (tester) async {
+    await montar(tester,
+        TuAnioScreen(load: () async => throw StateError('base cerrada')));
+    expect(find.text(textos(tester).anio_empty_title), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('móvil: los periodos son una tira; tocar uno cambia el resumen',
+      (tester) async {
+    await montar(tester, _pantalla(), size: movil);
+    final loc = textos(tester);
+    expect(find.widgetWithText(AppBar, loc.anio_title), findsOneWidget);
+    expect(find.text('8 h 30 min'), findsNWidgets(2));
+    await tester.tap(_periodo(2026, 12));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.widgetWithText(RensiListRow, loc.movies),
+            matching: find.text('1')),
+        findsOneWidget);
+    await tester.scrollUntilVisible(find.text(loc.anio_note), 300,
+        scrollable: find.byType(Scrollable).last);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('10 idiomas, TV y móvil, letra normal y grande: nada se corta '
+      'ni se desborda', (tester) async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final (size, letra) in [(tv, 1.0), (tv, 1.3), (movil, 1.0), (movil, 1.3)]) {
+        final caso = '${locale.languageCode} $size ×$letra';
+        await montar(tester, _pantalla(), size: size, locale: locale, letra: letra);
+        final loc = textos(tester);
+        final rotulos = {
+          loc.anio_title, loc.anio_figures.toUpperCase(), loc.anio_time,
+          loc.anio_days, loc.anio_top.toUpperCase(),
+          loc.anio_moments.toUpperCase(), loc.anio_first, loc.anio_last,
+          loc.anio_streak, loc.anio_marathon, loc.anio_best_month,
+          loc.anio_note, loc.sor_title.toUpperCase(), loc.sor_first_today,
+          loc.sor_owl, loc.movies, loc.anio_episodes, loc.series_plural,
+        };
+        final lista = find.byType(Scrollable).last;
+        var vistos = <String>{};
+        for (var i = 0; i < 12; i++) {
+          expect(tester.takeException(), isNull, reason: caso);
+          expect(cortados(tester, rotulos), isEmpty, reason: caso);
+          for (final r in rotulos) {
+            if (find.text(r).evaluate().isNotEmpty) vistos.add(r);
+          }
+          await tester.drag(lista, const Offset(0, -220));
+          await tester.pump();
+        }
+        expect(vistos, containsAll(rotulos), reason: caso);
+        if (locale.languageCode == 'ar') {
+          expect(Directionality.of(tester.element(find.byType(TuAnioScreen))),
+              TextDirection.rtl);
+        }
+      }
+    }
+  });
+
+  testWidgets('al cerrarla no queda nada: ni motores ni detalles',
+      (tester) async {
+    await montar(tester, _pantalla());
+    await montar(tester, const Scaffold(body: Text('fuera')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TuAnioScreen), findsNothing);
+    expectAlmaApagada(tester);
+  });
+}
