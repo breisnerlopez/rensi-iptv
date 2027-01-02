@@ -1231,11 +1231,14 @@ class DriveSync extends ChangeNotifier with WidgetsBindingObserver {
   static int _formatOf(DriveFile f) =>
       int.tryParse(f.properties[formatKey] ?? '') ?? _format;
 
-  /// Títulos vivos: los ajustes no cuentan.
+  /// Títulos vivos: ni los ajustes ni las marcas de una fila cuentan.
   static int _count(Map<String, SyncRecords> all) {
     var n = 0;
     all.forEach((name, records) {
-      if (name == 'settings') return;
+      if (name == 'settings' ||
+          name == HistoryMarksSync.collection) {
+        return;
+      }
       for (final r in records.values) {
         if (r.isAlive) n++;
       }
