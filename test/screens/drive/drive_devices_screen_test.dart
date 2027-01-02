@@ -824,7 +824,7 @@ void main() {
         );
       });
       expect(received, 'Desde Salón · hace 5 min');
-      expect(own, 'Quedan 1 h 0 min');
+      expect(own, 'Queda 1 h');
     });
   });
 
