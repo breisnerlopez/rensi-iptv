@@ -58,7 +58,9 @@ class TvPlayerToast {
   final TvToastKind kind;
 }
 
-enum TvToastKind { info, favorite, channel }
+/// [notice]: un aviso de frase entera (no cabe el retroceso, se fue el USB):
+/// más ancho, hasta tres líneas y más rato en pantalla.
+enum TvToastKind { info, favorite, channel, notice }
 
 class TvPlayerController extends ChangeNotifier {
   TvPlayerController({
@@ -89,6 +91,7 @@ class TvPlayerController extends ChangeNotifier {
   static const Duration backToLiveDelay = Duration(seconds: 30);
   static const Duration exitConfirmWindow = Duration(seconds: 3);
   static const Duration toastDuration = Duration(seconds: 3);
+  static const Duration noticeDuration = Duration(seconds: 8);
   static const Duration exitAtEndDelay = Duration(milliseconds: 1200);
 
   /// Si el motor anuncia el final y no pasa al siguiente en este tiempo, se
@@ -766,7 +769,8 @@ class TvPlayerController extends ChangeNotifier {
   void showToast(String text, {TvToastKind kind = TvToastKind.info}) {
     _toast = TvPlayerToast(text, kind: kind);
     _toastTimer?.cancel();
-    _toastTimer = Timer(toastDuration, () {
+    _toastTimer = Timer(
+        kind == TvToastKind.notice ? noticeDuration : toastDuration, () {
       _toast = null;
       _notify();
     });

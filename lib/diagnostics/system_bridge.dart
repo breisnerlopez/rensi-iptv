@@ -157,6 +157,10 @@ class SystemBridge {
 
   Future<int?> freeBytes(String path) => _call<int>('freeBytes', path);
 
+  /// Volúmenes donde la app tiene carpeta propia (`StorageVolumes.kt`).
+  Future<Map<Object?, Object?>?> storage() =>
+      _call<Map<Object?, Object?>>('storage');
+
   Future<Map<Object?, Object?>?> verifyApk(String path) =>
       _call<Map<Object?, Object?>>('verifyApk', path);
 

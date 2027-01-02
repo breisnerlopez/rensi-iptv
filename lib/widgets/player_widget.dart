@@ -6160,11 +6160,23 @@ class _PlayerWidgetState extends State<PlayerWidget>
   void _onShiftNotice(LiveShiftNotice notice) {
     if (!mounted) return;
     final loc = context.loc;
-    _showNotice(switch (notice) {
+    final text = switch (notice) {
       LiveShiftNotice.noSpace => loc.ret_no_space,
       LiveShiftNotice.pauseLimit => loc.ret_pause_limit,
       LiveShiftNotice.restarted => loc.ret_restarted,
-    });
+      LiveShiftNotice.rotated => loc.alm_rotated,
+      LiveShiftNotice.storageLost => loc.alm_lost,
+      LiveShiftNotice.storageSlow => loc.alm_slow,
+      LiveShiftNotice.usbMissing => loc.alm_no_usb,
+    };
+    // En la TV, por el aviso del propio reproductor: el de la página de
+    // debajo (SnackBar) queda tapado por el vídeo y no se veía.
+    final tv = _tvControls;
+    if (tv != null) {
+      tv.showToast(text, kind: TvToastKind.notice);
+    } else {
+      _showNotice(text);
+    }
   }
 
   Widget _buildVideo(BuildContext context) {

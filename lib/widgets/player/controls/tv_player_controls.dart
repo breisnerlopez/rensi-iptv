@@ -382,7 +382,8 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
               liveRegion: true,
               child: Container(
                 key: const ValueKey('player_toast'),
-                constraints: const BoxConstraints(maxWidth: 440),
+                constraints: BoxConstraints(
+                    maxWidth: toast.kind == TvToastKind.notice ? 640 : 440),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 decoration: BoxDecoration(
                   color: PlayerTokens.overVideo,
@@ -397,7 +398,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
                   ],
                   Flexible(
                     child: Text(toast.text,
-                        maxLines: 2,
+                        maxLines: toast.kind == TvToastKind.notice ? 3 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: PlayerTokens.body),
                   ),

@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart' show liveShiftMinutes;
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -78,6 +81,12 @@ class SettingsStore extends ChangeNotifier {
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     _notify();
+    // Dónde se guarda el retroceso AHORA (por si se enchufó o se sacó un USB
+    // desde el arranque). Sin esperar: la primera vez mide el USB.
+    if (!kIsWeb && Platform.isAndroid) {
+      unawaited(_fact(() async => LiveShiftSession.refresh(
+          minutes: await liveShiftMinutes())));
+    }
     await Future.wait([
       _fact(() async {
         final info = await PackageInfo.fromPlatform();

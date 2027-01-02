@@ -1,5 +1,7 @@
 import 'package:intl/intl.dart' show NumberFormat;
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
+import 'package:rensi_iptv/playback/timeshift/live_store.dart';
 
 import 'pref_key.dart';
 import 'setting_descriptor.dart';
@@ -64,7 +66,52 @@ const recordingsLocation = PrefKey<String>(
   scope: PrefScope.backupPerModel,
 );
 
+/// Dónde se guarda el retroceso (las grabaciones, todavía no: siguen en su
+/// carpeta): `auto` (el USB si hay uno con sitio; si no, la memoria de la
+/// app), `internal` o `usb` ([StorePref]).
+///
+/// Viaja en la copia, pero solo vuelve al mismo modelo de aparato (como la
+/// carpeta de grabaciones). Y restaurarlo donde no hay USB no deja el
+/// retroceso sin disco: `usb` sin ninguna unidad conectada guarda en la
+/// memoria de la app hasta que se enchufe una. QUÉ unidad es no se guarda.
+final storePlace = PrefKey<String>(
+  'store_place',
+  defaultValue: 'auto',
+  scope: PrefScope.backupPerModel,
+  normalize: (v) => StorePref.values.any((p) => p.name == v) ? v : null,
+);
+
+/// La línea de Ajustes: dónde se guarda de verdad ahora mismo y por qué.
+String storeStatusLabel(AppLocalizations l, StoreStatus? status) {
+  if (status == null) return l.alm_help;
+  final now = switch (status.kind) {
+    StoreKind.usb => l.alm_now_usb(
+        status.label ?? 'USB',
+        status.freeBytes == null
+            ? '?'
+            : gbLabel(status.freeBytes!, l.localeName)),
+    StoreKind.internal =>
+      status.adopted ? l.alm_now_adopted : l.alm_now_internal,
+    StoreKind.memory => l.alm_now_memory,
+  };
+  final why = switch (status.why) {
+    StoreWhy.noUsb => l.alm_why_no_usb,
+    StoreWhy.usbSmall => l.alm_why_usb_small,
+    StoreWhy.usbSlow => l.alm_why_usb_slow,
+    StoreWhy.usbFailed => l.alm_why_usb_failed,
+    StoreWhy.slow => l.alm_why_slow,
+    StoreWhy.failed => l.alm_why_failed,
+    null => null,
+  };
+  final notes = [
+    ?why,
+    // En un USB sin trozos que devolver, lo guardado empieza de nuevo a ratos.
+    if (status.kind == StoreKind.usb && !status.holes) l.alm_usb_rotates,
+  ];
+  return notes.isEmpty ? now : l.alm_now_because(now, notes.join(' '));
+}
+
 final retrocesoPrefs = PrefsFragment(
   'retroceso',
-  keys: [liveShiftLevel, recordingsLocation],
+  keys: [liveShiftLevel, recordingsLocation, storePlace],
 );

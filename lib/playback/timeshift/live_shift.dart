@@ -46,25 +46,62 @@ enum LiveShiftLimit {
 /// Lo último que se supo: lo enseña Ajustes, no un aviso en cada canal.
 final ValueNotifier<LiveShiftLimit?> liveShiftLimit = ValueNotifier(null);
 
+/// En un almacenamiento que no devuelve trozos (FAT32, exFAT) el archivo crece
+/// todo el rato que se ve el mismo canal: aunque haya sitio de sobra, nunca
+/// pasa de esto.
+const int kLiveShiftNoHolesMaxBytes = 16 * 1024 * 1024 * 1024;
+
+/// Sin poder devolver trozos solo merece la pena si cabe, al menos, el doble
+/// de la ventana de un canal corriente: con menos, lo guardado empezaría de
+/// nuevo cada pocos minutos.
+int liveShiftNoHolesMinBytes(int minutes) => math.max(
+    kLiveShiftMinBudgetBytes, 2 * liveShiftTypicalBytes(minutes));
+
 /// Cuánto puede ocupar en disco el retroceso, o null si no cabe.
 ///
-/// [freeBytes] es lo libre AHORA (sin contar lo que el propio retroceso ya
-/// ocupa, que se pasa en [usedBytes]). Nunca el último GB, y nunca más de una
+/// [freeBytes] es lo libre AHORA en el volumen elegido (sin contar lo que el
+/// propio retroceso ya ocupa, que se pasa en [usedBytes]). Nunca el margen
+/// [reserveBytes] (el último GB en la memoria del aparato), y nunca más de una
 /// cuarta parte de lo libre.
+///
+/// [holes] falso: el almacenamiento no devuelve trozos de un archivo. El tope
+/// ya no es «ventana × caudal» sino el tamaño del archivo entero, que crece
+/// mientras se siga en el mismo canal: al llegar se empieza uno nuevo.
+/// [fileLimit]: lo más que puede medir un archivo ahí (4 GB en FAT32).
 int? liveShiftBudget({
   required int minutes,
   required int? freeBytes,
   int usedBytes = 0,
+  int reserveBytes = kLiveShiftReserveBytes,
+  bool holes = true,
+  int? fileLimit,
 }) {
   if (minutes <= 0) return null;
-  final ceiling = minutes * kLiveShiftMaxBytesPerMinute;
   // Sin saber lo libre no se arriesga la memoria del aparato.
   if (freeBytes == null) return null;
-  final room = freeBytes + usedBytes - kLiveShiftReserveBytes;
-  if (room < kLiveShiftMinBudgetBytes) return null;
+  final room = freeBytes + usedBytes - reserveBytes;
   final share = (freeBytes + usedBytes) ~/ kLiveShiftFreeShare;
-  return math.min(ceiling, math.min(room, share));
+  if (holes) {
+    if (room < kLiveShiftMinBudgetBytes) return null;
+    final ceiling = minutes * kLiveShiftMaxBytesPerMinute;
+    return math.min(ceiling, math.min(room, share));
+  }
+  var cap = math.min(kLiveShiftNoHolesMaxBytes, math.min(room, share));
+  var need = liveShiftNoHolesMinBytes(minutes);
+  if (fileLimit != null) {
+    final ceiling = liveShiftFileCeiling(fileLimit);
+    cap = math.min(cap, ceiling);
+    // Con 60 min, dos ventanas (5,4 GB) no caben en un archivo de FAT32:
+    // basta con que quepa el archivo más grande posible.
+    need = math.min(need, ceiling);
+  }
+  return cap < need ? null : cap;
 }
+
+/// Hasta dónde se deja crecer un archivo cuyo sistema de archivos corta en
+/// [fileLimit]: se para bastante antes (a 3,5 GB de los 4 de FAT32).
+int liveShiftFileCeiling(int fileLimit) =>
+    fileLimit - math.min(512 * 1024 * 1024, fileLimit ~/ 8);
 
 /// Lo que ve la interfaz.
 @immutable
@@ -194,7 +231,11 @@ class CacheState {
 /// cuánto llevaba escrito el archivo y a qué hora; todo lo anterior a «ahora −
 /// ventana» (o a lo que se está viendo, si va más atrás) se puede liberar.
 class LiveShiftTrimmer {
-  LiveShiftTrimmer({required this.window, required this.budgetBytes});
+  LiveShiftTrimmer({
+    required this.window,
+    required this.budgetBytes,
+    bool holes = true,
+  }) : _canFree = holes;
 
   final Duration window;
 
@@ -218,7 +259,7 @@ class LiveShiftTrimmer {
   int _freed = 0;
   DateTime? _freedUntil;
   int _length = 0;
-  bool _canFree = true;
+  bool _canFree;
 
   /// Falso si el almacenamiento no deja liberar trozos de un archivo: entonces
   /// el archivo crece hasta el tope y hay que empezar uno nuevo.
@@ -237,6 +278,19 @@ class LiveShiftTrimmer {
   /// Lo que ocupa de verdad.
   int get liveBytes => math.max(0, _length - _freed);
   bool get overBudget => liveBytes > budgetBytes;
+
+  /// Lo que mide el archivo (con o sin trozos devueltos).
+  int get fileLength => _length;
+
+  /// Sin poder devolver trozos: ¿toca empezar un archivo nuevo? Viendo el
+  /// directo ([atLive]) se hace un poco antes del tope, que es cuando menos
+  /// se pierde (solo lo retrocedible); yendo por detrás se apura hasta el
+  /// tope, porque empezar de nuevo devuelve al directo.
+  bool rotationDue({required bool atLive}) {
+    if (_canFree) return false;
+    if (liveBytes >= budgetBytes) return true;
+    return atLive && liveBytes >= budgetBytes - budgetBytes ~/ 10;
+  }
 
   /// Desde qué hora hay imagen guardada.
   DateTime? get keptFrom => _freedUntil ?? _startedAt;

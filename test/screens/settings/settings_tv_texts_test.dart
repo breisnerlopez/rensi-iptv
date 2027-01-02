@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/playback/timeshift/live_store.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
 
@@ -50,6 +51,70 @@ void main() {
       }
     }
     expect(cut, isEmpty, reason: 'ayuda cortada');
+  });
+
+  testWidgets('«Dónde guardar…»: la línea dice dónde se guarda de verdad y '
+      'por qué, cambia al elegir y cabe entera en los 10 idiomas',
+      (tester) async {
+    addTearDown(LiveStore.debugReset);
+    LiveStore.status.value = const StoreStatus(
+        kind: StoreKind.internal, why: StoreWhy.noUsb);
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Reproducción');
+    await downTo(tester, 'Dónde guardar el retroceso');
+    expectFocused();
+
+    RenderParagraph help() => tester.renderObject<RenderParagraph>(
+        find.descendant(
+            of: find.byKey(const ValueKey('ajustes:ayuda')),
+            matching: find.byType(RichText)));
+    expect(help().text.toPlainText(),
+        'Guardando en: memoria interna. No hay ningún USB conectado.');
+    expect(find.text('Automático'), findsWidgets, reason: 'de fábrica');
+
+    // El nombre del ajuste y el valor se leen con el lector de pantalla.
+    final handle = tester.ensureSemantics();
+    expect(
+        find.bySemanticsLabel(
+            RegExp('Dónde guardar el retroceso')),
+        findsWidgets);
+    handle.dispose();
+
+    final shown = help();
+    final width = shown.constraints.maxWidth * 0.82;
+    const gb = 1024 * 1024 * 1024;
+    final cut = <String>[];
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l = lookupAppLocalizations(locale);
+      final texts = [
+        l.alm_help,
+        for (final status in [
+          // Un nombre de unidad largo, como los que pone Android.
+          const StoreStatus(
+              kind: StoreKind.usb,
+              label: 'Unidad USB de SanDisk',
+              freeBytes: 58 * gb,
+              holes: false),
+          for (final why in StoreWhy.values) ...[
+            StoreStatus(kind: StoreKind.internal, why: why),
+            StoreStatus(kind: StoreKind.memory, why: why),
+          ],
+          const StoreStatus(kind: StoreKind.internal, adopted: true),
+        ])
+          storeStatusLabel(l, status),
+      ];
+      for (final text in texts) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: shown.text.style),
+          maxLines: shown.maxLines,
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: width);
+        if (painter.didExceedMaxLines) cut.add('$locale «$text»');
+        painter.dispose();
+      }
+    }
+    expect(cut, isEmpty, reason: 'línea cortada');
   });
 
   test('el tamaño usa el separador decimal del idioma', () {
