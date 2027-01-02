@@ -17,22 +17,26 @@ La pregunta es **de quién es el dato**, no en qué archivo está:
 
 | El dato es… | `scope` | Ejemplos |
 |---|---|---|
-| Una elección del usuario que vale en cualquier aparato | `backup` (por defecto) | idioma, favoritos, sesión de Trakt |
-| Una elección del usuario que solo tiene sentido en ese aparato: pantalla, decodificador, sonido, nombre en la red | `backupPerModel` | `video_decoder_mode`, `volume`, `tv_overscan`, `cast_tv_name` |
+| Una elección del usuario: vale en cualquier aparato, también las de vídeo, sonido y pantalla | `backup` (por defecto) | idioma, favoritos, sesión de Trakt, `video_decoder_mode`, `afr_mode`, `tv_overscan` |
+| Algo que es físicamente de ese aparato: una ruta de su almacenamiento, su nombre en la red, una medida hecha con sus salidas, un valor que allí no se podría deshacer | `backupPerModel` | `rec_location`, `dl_location`, `cast_tv_name`, `audio_delay_ms.`, `volume` |
 | Algo que el aparato aprendió, midió o es: identidad, último canal, foco, avisos ya vistos | `device`, con `reason` | `video_decoder_auto_memory`, `cast_device_id` |
 | Algo que se vuelve a obtener solo | `cache`, con `reason` | respuestas de TMDb |
 
 - Todo ajuste que el usuario puede cambiar viaja. La única excepción es una vista previa que pueda borrar datos
   (`drive_sync_enabled`), y lo dice en su `reason`.
-- Con `backupPerModel`, de una TV a un teléfono (o a otra TV) el valor viaja guardado e inactivo, y vuelve a
-  aplicarse al restaurar en el modelo de origen. **Lo aprendido no cruza nunca**, ni guardado.
+- Los ajustes son de la aplicación, no del aparato: `backupPerModel` es la excepción y hay que justificarla
+  (`docs/AJUSTES-ENTRE-APARATOS.md`). Con él, de una TV a un teléfono (o a otra TV) el valor viaja guardado e
+  inactivo, y vuelve a aplicarse al restaurar en el modelo de origen. **Lo aprendido o medido no cruza nunca**,
+  ni guardado.
+- Una preferencia que forzada en otro aparato puede dejarlo sin imagen viaja igual, y la valida quien la recibe
+  (`lib/services/backup/device_fit.dart`).
 - Dos claves que solo tienen sentido juntas llevan el mismo `scope`.
 - Si el valor ya lleva dentro el modelo (`remote_bindings_v1`), viaja como `backup` y lo filtra quien lo lee.
 
 ## Detalles
 
 - Tipos: `bool`, `int`, `double`, `String`, `List<String>`. `normalize` ajusta o rechaza (null) un valor.
-- Depende del aparato (decodificador, pantalla, sonido): `scope: PrefScope.backupPerModel`.
+- Es físicamente del aparato (ruta, identidad): `scope: PrefScope.backupPerModel`.
 - No es un ajuste, sino estado o caché: `scope: PrefScope.device` o `PrefScope.cache`, con `reason`.
 - Claves con sufijo variable: `family: true` y `clave.of(sufijo)`.
 - Tabla nueva de Drift: `tables: [BackupTable('mi_tabla')]`, o con `scope` y `reason` si no viaja.
@@ -42,8 +46,6 @@ La pregunta es **de quién es el dato**, no en qué archivo está:
 - Datos en un archivo propio (`writeAsString`…) o en `SharedPreferences` de Kotlin: se apuntan en la guarda de
   cobertura, con su motivo.
 - Quien compare estados entre aparatos (sincronización) se registra en `RestoreHooks`.
-- Estas claves aún no existen y dependen del aparato; quien las cree debe declararlas `backupPerModel`, y la guarda lo
-  comprueba: `video_surface`, `afr_mode`, `afr_scope`, `audio_passthrough`, `dl_location`.
 - Un archivo nuevo se añade a la lista de `prefs_registry.dart`.
 
 `test/repositories/backup_coverage_test.dart` recorre `lib/` y falla si algo se guarda sin declararse.

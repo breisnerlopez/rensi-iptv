@@ -28,7 +28,8 @@ Future<bool> showParentalPinDialog(BuildContext context,
   if (!context.mounted) return false;
   final ok = await showDialog<bool>(
     context: context,
-    builder: (_) => const _ParentalPinDialog(),
+    // Se abre sobre el Inicio y las listas, que se rehacen: el foco es suyo.
+    builder: (_) => const RensiModalFocus(child: _ParentalPinDialog()),
   );
   return ok ?? false;
 }
@@ -228,7 +229,7 @@ Future<String?> showNewParentalPinDialog(BuildContext context) {
   if (ResponsiveHelper.isTenFoot(context)) {
     return showDialog<String>(
       context: context,
-      builder: (_) => const _TvNewPinDialog(),
+      builder: (_) => const RensiModalFocus(child: _TvNewPinDialog()),
     );
   }
   final first = TextEditingController();
@@ -236,7 +237,8 @@ Future<String?> showNewParentalPinDialog(BuildContext context) {
   String? error;
   return showDialog<String>(
     context: context,
-    builder: (ctx) => DisposeWithDialog(
+    builder: (ctx) => RensiModalFocus(
+        child: DisposeWithDialog(
       disposables: [first, second],
       child: StatefulBuilder(
         builder: (ctx, setLocal) {
@@ -293,7 +295,7 @@ Future<String?> showNewParentalPinDialog(BuildContext context) {
           );
         },
       ),
-    ),
+    )),
   );
 }
 

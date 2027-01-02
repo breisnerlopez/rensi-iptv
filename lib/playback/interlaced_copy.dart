@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:rensi_iptv/playback/live_cadence.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
 import 'package:rensi_iptv/repositories/prefs/decoder_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/qa_prefs.dart';
@@ -33,6 +34,16 @@ abstract final class InterlacedCopy {
           {required String decoder, required bool isLive}) async =>
       await allowedNow(decoder: decoder, isLive: isLive) &&
       (await InterlacedChannels.load()).has(channel);
+
+  /// ¿Toca abrir [channel] por copia porque directo al plano pierde imágenes
+  /// (`live_cadence.dart`)? Solo si ya se vio que es de esos. No depende del
+  /// ajuste de los entrelazados.
+  static Future<bool> rememberedCadence(String channel,
+          {required String decoder, required bool isLive}) async =>
+      liveCadenceByCopy &&
+      allowed(enabled: true, decoder: decoder, isLive: isLive) &&
+      (await InterlacedChannels.load())
+          .has(channel, tag: InterlacedChannels.cadence);
 }
 
 /// Qué hacer con la salida al saber cómo es el vídeo del canal abierto.
@@ -95,11 +106,21 @@ class InterlacedChannels {
     return '${hex(a)}${hex(b)}';
   }
 
-  bool has(String channel) => _ids.contains(keyOf(channel));
+  /// Marca de los canales que van por copia por su cadencia y no por ser
+  /// entrelazados: misma lista, otra clave.
+  static const cadence = 'c';
+
+  static String _key(String channel, String tag) {
+    final key = keyOf(channel);
+    return key.isEmpty ? '' : '$tag$key';
+  }
+
+  bool has(String channel, {String tag = ''}) =>
+      _ids.contains(_key(channel, tag));
 
   /// True si cambia algo que guardar.
-  bool remember(String channel) {
-    final key = keyOf(channel);
+  bool remember(String channel, {String tag = ''}) {
+    final key = _key(channel, tag);
     if (key.isEmpty) return false;
     if (_ids.isNotEmpty && _ids.last == key) return false;
     _ids
@@ -109,7 +130,8 @@ class InterlacedChannels {
     return true;
   }
 
-  bool forget(String channel) => _ids.remove(keyOf(channel));
+  bool forget(String channel, {String tag = ''}) =>
+      _ids.remove(_key(channel, tag));
 
   void _trim() {
     if (_ids.length > limit) _ids.removeRange(0, _ids.length - limit);
@@ -119,9 +141,12 @@ class InterlacedChannels {
       InterlacedChannels(await interlacedChannels.read());
 
   /// Apunta lo visto de [channel] y lo guarda si cambia.
-  static Future<void> note(String channel, {required bool interlaced}) async {
+  static Future<void> note(String channel,
+      {required bool interlaced, String tag = ''}) async {
     final memory = await load();
-    if (interlaced ? memory.remember(channel) : memory.forget(channel)) {
+    if (interlaced
+        ? memory.remember(channel, tag: tag)
+        : memory.forget(channel, tag: tag)) {
       await interlacedChannels.write(memory.entries);
     }
   }

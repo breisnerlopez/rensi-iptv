@@ -31,6 +31,7 @@ import 'package:rensi_iptv/services/watch_history_service.dart';
 import 'package:rensi_iptv/screens/detail/detail_player_page.dart'
     show openDetailPlayer;
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
+import 'package:rensi_iptv/utils/remaining_time.dart';
 
 /// Los carriles de categorías del Inicio, sin vacíos y en su orden: «Todas las
 /// películas», «Todas las series» y luego las categorías del proveedor. Sin
@@ -341,18 +342,13 @@ double watchProgress(WatchHistory h) {
 String watchTitle(WatchHistory h, EpisodeLabel? episode) =>
     cleanProviderTitle(episode?.series ?? h.title);
 
-/// «T1 E3 · Quedan 34 min».
+/// «T1 E3 · Quedan 34 min». Sin duración conocida no se dice cuánto queda.
 String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
-  final left = (h.totalDuration ?? Duration.zero) -
-      (h.watchDuration ?? Duration.zero);
-  final minutes = left.inSeconds <= 0 ? 0 : (left.inSeconds / 60).ceil();
   final loc = context.loc;
+  final left = remainingCaption(loc, h.watchDuration, h.totalDuration);
   return [
     if (e != null) loc.nav_season_episode(e.season, e.episode),
-    if (minutes >= 60)
-      loc.nav_remaining_h(minutes ~/ 60, minutes % 60)
-    else
-      loc.nav_remaining_min(minutes),
+    if (left != null) left,
   ].join(' · ');
 }
 

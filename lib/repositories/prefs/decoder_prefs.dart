@@ -20,7 +20,6 @@ final indexAheadEnabled = PrefKey<bool>(
 final interlacedCopyEnabled = PrefKey<bool>(
   'interlaced_copy',
   defaultValue: true,
-  scope: PrefScope.backupPerModel,
   setting: SettingDescriptor.toggle(
     section: SettingSection.advanced,
     title: (loc) => loc.dec_interlaced,
@@ -40,7 +39,7 @@ const interlacedChannels = PrefKey<List<String>>(
 );
 
 /// Claves, secretos y tablas del flujo «decoder». El modo elegido
-/// (`video_decoder_mode`) está en `core_prefs`, por modelo.
+/// (`video_decoder_mode`) está en `core_prefs`.
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 final decoderPrefs = PrefsFragment(
   'decoder',

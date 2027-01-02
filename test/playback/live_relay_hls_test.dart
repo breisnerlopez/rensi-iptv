@@ -1415,7 +1415,7 @@ void main() {
         }
         expect(salidas[0], emitido, reason: 'apagado, $saltos saltos');
         expect(salidas[1], emitido, reason: 'encendido, $saltos saltos');
-        expect(avisos[0].first, 'abre 200 ${saltos + 1}');
+        expect(avisos[0].take(2), ['pide', 'abre 200 ${saltos + 1}']);
         expect(avisos[1], avisos[0], reason: '$saltos saltos');
         expect(pedidas, [saltos + 1, saltos + 1]);
       }
@@ -1433,7 +1433,7 @@ void main() {
         expect(o.estado, HttpStatus.gatewayTimeout, reason: '$encendido');
         expect(o.destino, isNull);
         expect(conexiones, 6, reason: 'la petición y cinco saltos');
-        expect(_avisos(pasa), ['abre fallo null']);
+        expect(_avisos(pasa), ['pide', 'abre fallo null']);
         o.cierra();
       }
     });

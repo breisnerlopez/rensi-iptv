@@ -12,7 +12,7 @@
   "rep_online_downloading": "Загрузка…",
   "rep_online_saved": "Сохранено",
   "rep_online_ai": "Машинный перевод",
-  "rep_online_left": "Осталось загрузок: {count}",
+  "rep_online_left": "{count, plural, other{Осталось загрузок: {count}}}",
   "rep_online_daily": "5 загрузок в день",
   "rep_video_bad": "Плохое изображение?",
   "rep_video_bad_help": "Попробовать другой способ",

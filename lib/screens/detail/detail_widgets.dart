@@ -10,6 +10,7 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/screens/detail/detail_title.dart';
+import 'package:rensi_iptv/utils/remaining_time.dart';
 
 /// Piezas compartidas por la ficha de película y la de serie.
 
@@ -24,6 +25,18 @@ String formatRuntime(AppLocalizations loc, Duration d) {
   if (h == 0) return loc.fic_m(m);
   if (m == 0) return loc.fic_h(h);
   return loc.fic_h_m(h, m);
+}
+
+/// Lo que queda por ver, para `fic_time_left` y `fic_resume_left`: el texto
+/// («34 min», «1 h 5 min») y el número que decide su plural. Redondea hacia
+/// arriba, como la tarjeta de «Seguir viendo»: las dos dicen lo mismo.
+({String time, int n}) formatRemaining(AppLocalizations loc, Duration left) {
+  final minutes = math.max(
+      1, (left.inMilliseconds / Duration.millisecondsPerMinute).ceil());
+  return (
+    time: formatRuntime(loc, Duration(minutes: minutes)),
+    n: splitRemaining(minutes).plural,
+  );
 }
 
 /// Posición exacta: «1:07:32» o «47:12».
