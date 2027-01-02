@@ -171,6 +171,8 @@ class StoreStatus {
     this.why,
     this.holes = true,
     this.probing = false,
+    this.probingVolume,
+    this.usbNext = false,
   });
 
   final StoreKind kind;
@@ -185,6 +187,13 @@ class StoreStatus {
   /// [why] es «lento» solo de momento: se está volviendo a medir. Al acabar,
   /// [LiveStore.status] cambia solo (sin abrir otro canal).
   final bool probing;
+
+  /// De qué volumen es la medida que se espera ([probing]).
+  final String? probingVolume;
+
+  /// Se acabó de medir y el USB vale, pero lo de ahora se guarda en otro
+  /// sitio (no se cambia a mitad de canal): se usará en el canal siguiente.
+  final bool usbNext;
 }
 
 /// Destino de las grabaciones. [maxFileBytes]: tamaño máximo de un archivo en
@@ -259,14 +268,18 @@ class LiveStore {
   static const probeRetryFirst = Duration(seconds: 12);
   static const probeRetryNext = Duration(seconds: 33);
 
-  /// La segunda sonda en el acto solo si la primera no se comió ya la
-  /// apertura; y no empieza más muestras pasado [probeQuickBudget]: las dos
-  /// juntas caben en ~4 s también en plena racha.
-  static const probeQuickIfUnder = Duration(seconds: 3);
+  /// La segunda sonda en el acto solo si a la apertura le queda rato; y no
+  /// empieza más muestras pasado [probeQuickBudget]. Eso no corta una
+  /// escritura que ya está en curso: lo que de verdad acota la espera es
+  /// [probePatience].
+  static const probeQuickIfUnder = Duration(milliseconds: 2700);
   static const probeQuickBudget = Duration(milliseconds: 500);
 
-  /// Lo más que espera un canal a una sonda que ya está en marcha.
-  static const probePatience = Duration(seconds: 4);
+  /// Tope DURO de lo que la apertura de un canal espera a las sondas, sean
+  /// las suyas o unas que ya estaban en marcha: pasado esto el canal abre con
+  /// «lento» provisional y la sonda acaba en segundo plano (su veredicto vale
+  /// para el canal siguiente).
+  static const probePatience = Duration(seconds: 3);
 
   /// «Lento» caduca: pasado esto, el siguiente canal vuelve a medir.
   static const slowFor = Duration(minutes: 10);
@@ -346,6 +359,7 @@ class LiveStore {
     _probes.clear();
     _probeLog.clear();
     retryOverride = null;
+    probeStall = null;
     _rates.clear();
     _learned.clear();
     _limits.clear();
@@ -599,12 +613,12 @@ class LiveStore {
       }
     }
     final probe = _probes[id] = _Probe();
-    final round = probe.inline = _open(id, root, probe);
-    try {
-      await round;
-    } finally {
-      probe.inline = null;
-    }
+    final round = probe.inline = _open(id, root, probe)
+        .catchError((_) {})
+        .whenComplete(() => probe.inline = null);
+    // Sin pasar de [probePatience]: si la sonda se alarga (un USB en plena
+    // racha, o lentísimo), sigue sola y este canal no la espera.
+    await round.timeout(probePatience, onTimeout: () {});
     return _probes[id]?.slow != false;
   }
 
@@ -673,7 +687,7 @@ class LiveStore {
     if (!identical(_probes[id], probe) || probe.slow != null) return;
     if (failed(id) || !_probeAllowance(id)) {
       // Sin poder medir más, vale lo visto hasta ahora.
-      if (probe.attempts > 0) _verdict(probe, slow: true);
+      if (probe.attempts > 0) _verdict(id, probe, slow: true);
       return;
     }
     _probeLog[id]!.add(clock());
@@ -703,18 +717,19 @@ class LiveStore {
                   ? 'reintento'
                   : 'lento',
     });
-    if (!low || !more) _verdict(probe, slow: low);
+    if (!low || !more) _verdict(id, probe, slow: low);
   }
 
   /// Se acabó de medir. Si Ajustes estaba contando «comprobando el USB», deja
   /// de contarlo ya, sin esperar a que se abra otro canal: o es lento de
   /// verdad, o no había motivo (lo que se guarda ahora sigue donde está; el
   /// canal siguiente irá al USB).
-  static void _verdict(_Probe probe, {required bool slow}) {
+  static void _verdict(String id, _Probe probe, {required bool slow}) {
     probe.slow = slow;
     probe.until = slow ? clock().add(slowFor) : null;
     final shown = status.value;
-    if (shown == null || !shown.probing) return;
+    // Solo si lo que Ajustes espera es la medida de ESTE volumen.
+    if (shown == null || !shown.probing || shown.probingVolume != id) return;
     status.value = StoreStatus(
       kind: shown.kind,
       label: shown.label,
@@ -722,6 +737,7 @@ class LiveStore {
       freeBytes: shown.freeBytes,
       why: slow ? shown.why : null,
       holes: shown.holes,
+      usbNext: !slow,
     );
   }
 
@@ -779,6 +795,7 @@ class LiveStore {
   }) async {
     final file = probeFile(root);
     RandomAccessFile? out;
+    _writing.add(file.path);
     try {
       final block = Uint8List(probeSampleBytes);
       for (var i = 0; i < block.length; i += 4096) {
@@ -793,6 +810,7 @@ class LiveStore {
         for (var n = 0; n < probeSamples; n++) {
           if (samples.isNotEmpty && total.elapsed >= budget) break;
           final clock = Stopwatch()..start();
+          await probeStall?.call();
           await out!.writeFrom(block);
           await out!.flush();
           final micros = clock.elapsedMicroseconds;
@@ -816,8 +834,21 @@ class LiveStore {
       try {
         await file.delete().timeout(const Duration(seconds: 2));
       } catch (_) {}
+      _writing.remove(file.path);
     }
   }
+
+  static final Set<String> _writing = {};
+
+  /// [path] es una sonda de ESTE proceso que se está escribiendo ahora: el
+  /// barrido de restos no la toca (la borra la propia sonda al acabar). Las
+  /// de otro proceso, o una que quedó de un corte, sí se barren.
+  static bool probeInFlight(String path) => _writing.contains(path);
+
+  /// En pruebas: una espera antes de cada muestra, para un volumen que se
+  /// atasca con el reloj de verdad.
+  @visibleForTesting
+  static Future<void> Function()? probeStall;
 
   // --- Elegir ----------------------------------------------------------------
 
@@ -848,6 +879,7 @@ class LiveStore {
     final qa = await _qa();
     StoreWhy? why;
     var provisional = false;
+    String? measured;
     StoreTarget? target;
     int? targetFree;
     if (pref != StorePref.internal) {
@@ -855,12 +887,16 @@ class LiveStore {
       // Lo que se descarta, con su sitio libre (null = no se llegó a saber):
       // el motivo que se cuenta es el del MEJOR situado, no el del último
       // que se miró (un segundo volumen diminuto no tapa al grande lento).
-      final dropped = <(StoreWhy, int?, bool)>[];
+      final dropped = <(StoreWhy, int?, bool, String)>[];
       void drop(StoreVolume v, StoreWhy because, [int? free]) {
         // Si «lento» es aún provisional se mira AHORA: al acabar el bucle
         // (otro volumen, otra sonda) puede haber cambiado.
-        dropped.add(
-            (because, free, because == StoreWhy.usbSlow && probing(v.id)));
+        dropped.add((
+          because,
+          free,
+          because == StoreWhy.usbSlow && probing(v.id),
+          v.id,
+        ));
         _log({
           'descarta': 'usb',
           'volumen': shortId(v.id),
@@ -951,6 +987,7 @@ class LiveStore {
         }
         why = best.$1;
         provisional = best.$3;
+        measured = best.$4;
       }
     }
     if (target == null && pref == StorePref.usb && found.usb.isNotEmpty) {
@@ -982,6 +1019,13 @@ class LiveStore {
       why: target.why,
       holes: target.holes,
       probing: target.provisional,
+      // Lo que se mide es el USB descartado o, en un USB adoptado, la
+      // propia «interna».
+      probingVolume: !target.provisional
+          ? null
+          : target.why == StoreWhy.slow
+              ? StoreVolume.internalId
+              : measured,
     );
     _log({
       'sitio': target.kind.name,

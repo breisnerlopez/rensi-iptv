@@ -231,24 +231,31 @@ del sistema, la recolección del propio pendrive) y se come la sonda entera; no 
 y 6,7). Por eso:
 
 - Si la primera sonda sale bajo el mínimo, se hace OTRA en el acto, dentro de la apertura del canal (más corta:
-  no empieza más muestras pasados 0,5 s; y solo si la primera tardó menos de 3 s). Entre las dos, ~4 s en el peor
-  caso. La racha suele haberse acabado: lo normal es que ese mismo canal ya use el USB y nadie note nada.
+  no empieza más muestras pasados 0,5 s; y solo si la primera tardó menos de 2,7 s). La racha suele haberse
+  acabado: lo normal es que ese mismo canal ya use el USB y nadie note nada.
+- Tope DURO: la apertura de un canal nunca espera a las sondas más de 3 s (`probePatience`), sean las suyas o
+  unas que ya estaban en marcha. Pasado eso el canal abre con «lento» provisional y la sonda acaba sola en segundo
+  plano (una escritura en curso en un USB atascado no se puede cortar; sí dejar de esperarla).
 - Si las dos salen bajas, el canal que se abre usa lo que toque (interna en Automático) SIN aviso de «lento»
   (`StoreTarget.provisional`, `midiendo=si` en el registro), y se mide otras dos veces en segundo plano: a los 12 s
   y 33 s después (`probeRetryFirst`, `probeRetryNext`). No se cambia de almacén a mitad de canal.
 - Mientras tanto Ajustes dice «Comprobando la velocidad del USB…» (`StoreStatus.probing`, texto
   `alm_why_checking`), no «lento»; y al acabar el último intento el rótulo cambia solo, sin abrir otro canal
   (`LiveStore._verdict` actualiza `LiveStore.status`). Con «Almacenamiento USB» (o en un USB adoptado) ese canal
-  queda en memoria, un minuto, y se DICE: `LiveShiftNotice.storageChecking`, texto `alm_checking`.
+  queda en memoria, un minuto, y se DICE: `LiveShiftNotice.storageChecking`, texto `alm_checking`. El veredicto
+  solo toca el rótulo si es del volumen que se está contando (`StoreStatus.probingVolume`); y si resulta que el USB
+  vale, el rótulo lo dice: «El USB va bien: se usará en el siguiente canal.» (`StoreStatus.usbNext`,
+  `alm_why_usb_next`), en vez de quedarse en «memoria» sin motivo.
 - En cuanto una sonda pasa, el volumen vale. «Vale» dura mientras siga enchufado.
 - Lento solo si las CUATRO (`probeAttempts`) quedan por debajo; entonces sí se avisa.
 - «Lento» caduca a los 10 min (`slowFor`): el siguiente canal abre una ronda nueva.
 - Quien pregunta mientras hay una sonda en marcha (el arranque de la app mide, y el primer canal se abre a la vez)
-  espera a esa medida, hasta 4 s (`probePatience`): ni dos sondas a la vez ni un «lento» de más.
+  espera a esa medida, con el mismo tope de 3 s: ni dos sondas a la vez ni un «lento» de más.
 - Desgaste: como mucho 8 sondas (26 MiB) por volumen y hora (`probeHourlyBytes`, dos rondas enteras); agotado el
   cupo vale lo último que se supo. Al lado de los ~2,5 GB/h que escribe el retroceso, nada. El archivo
   (`.sonda-<pid>`, para que dos procesos de la app no se pisen) se borra antes de dar la medida, y el barrido de
-  `live_shift` se lleva lo que quedara de un corte de luz.
+  `live_shift` se lleva lo que quedara de un corte de luz (pero no la sonda propia que se está escribiendo en ese
+  momento: `LiveStore.probeInFlight`).
 - Cada intento deja su línea: `RENSI_LIVE almacen sonda=468A intento=2 escritura_mb_s=11.8 minimo_mb_s=1.8
   resultado=vale` (`reintento`, `lento`, `sin_medir`).
 

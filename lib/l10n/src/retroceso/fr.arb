@@ -57,5 +57,6 @@
   "alm_slow": "La clé USB écrit trop lentement pour le retour en arrière : elle n’est pas utilisée.",
   "alm_no_usb": "Aucune clé USB branchée : le retour en arrière est enregistré dans la mémoire interne.",
   "alm_why_checking": "Vérification de la vitesse de la clé USB…",
-  "alm_checking": "Vérification de la vitesse de la clé USB : pour l’instant, seul le retour sur la dernière minute est possible."
+  "alm_checking": "Vérification de la vitesse de la clé USB : pour l’instant, seul le retour sur la dernière minute est possible.",
+  "alm_why_usb_next": "La clé USB fonctionne bien : elle sera utilisée dès la prochaine chaîne."
 }

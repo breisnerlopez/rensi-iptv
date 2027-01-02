@@ -196,6 +196,8 @@ class LiveShiftSession {
         if (!await root.exists()) return;
         await for (final f in root.list()) {
           if (_live.contains(f.path)) continue;
+          // Una sonda de velocidad que se está escribiendo ahora mismo.
+          if (LiveStore.probeInFlight(f.path)) continue;
           try {
             await f.delete(recursive: true);
           } catch (_) {}

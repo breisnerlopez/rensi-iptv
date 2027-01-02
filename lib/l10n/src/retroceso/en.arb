@@ -108,5 +108,6 @@
   "alm_slow": "The USB drive writes too slowly for live rewind: it will not be used.",
   "alm_no_usb": "No USB drive is connected: live rewind is kept in internal storage.",
   "alm_why_checking": "Checking the USB drive’s speed…",
-  "alm_checking": "Checking the USB drive’s speed: for now only the last minute can be rewound."
+  "alm_checking": "Checking the USB drive’s speed: for now only the last minute can be rewound.",
+  "alm_why_usb_next": "The USB drive is fine: it will be used from the next channel."
 }

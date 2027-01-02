@@ -108,6 +108,8 @@ String storeStatusLabel(AppLocalizations l, StoreStatus? status) {
         };
   final notes = [
     ?why,
+    // Medido ya y vale, pero este canal empezó en otro sitio.
+    if (status.usbNext && status.kind != StoreKind.usb) l.alm_why_usb_next,
     // En un USB sin trozos que devolver, lo guardado empieza de nuevo a ratos.
     if (status.kind == StoreKind.usb && !status.holes) l.alm_usb_rotates,
   ];

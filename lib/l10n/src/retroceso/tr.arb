@@ -57,5 +57,6 @@
   "alm_slow": "USB bellek geri sarma için çok yavaş yazıyor: kullanılmıyor.",
   "alm_no_usb": "Takılı USB bellek yok: geri sarma dahili depolamada saklanıyor.",
   "alm_why_checking": "USB belleğin hızı denetleniyor…",
-  "alm_checking": "USB belleğin hızı denetleniyor: şimdilik yalnızca son dakika geri sarılabilir."
+  "alm_checking": "USB belleğin hızı denetleniyor: şimdilik yalnızca son dakika geri sarılabilir.",
+  "alm_why_usb_next": "USB bellek sorunsuz: sonraki kanaldan itibaren kullanılacak."
 }

@@ -57,5 +57,6 @@
   "alm_slow": "Der USB-Speicher schreibt zu langsam für das Zurückspulen: Er wird nicht verwendet.",
   "alm_no_usb": "Kein USB-Speicher angeschlossen: Das Zurückspulen wird im internen Speicher abgelegt.",
   "alm_why_checking": "USB-Geschwindigkeit wird geprüft…",
-  "alm_checking": "Die Geschwindigkeit des USB-Speichers wird geprüft: Vorerst lässt sich nur die letzte Minute zurückspulen."
+  "alm_checking": "Die Geschwindigkeit des USB-Speichers wird geprüft: Vorerst lässt sich nur die letzte Minute zurückspulen.",
+  "alm_why_usb_next": "Der USB-Speicher ist in Ordnung: Er wird ab dem nächsten Sender verwendet."
 }

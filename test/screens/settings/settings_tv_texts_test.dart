@@ -105,6 +105,10 @@ void main() {
               kind: StoreKind.internal, why: StoreWhy.usbSlow, probing: true),
           const StoreStatus(
               kind: StoreKind.memory, why: StoreWhy.usbSlow, probing: true),
+          const StoreStatus(kind: StoreKind.internal, usbNext: true),
+          const StoreStatus(kind: StoreKind.memory, usbNext: true),
+          const StoreStatus(
+              kind: StoreKind.internal, adopted: true, usbNext: true),
         ])
           storeStatusLabel(l, status),
       ];
@@ -142,10 +146,12 @@ void main() {
     final focus = FocusManager.instance.primaryFocus;
 
     // Veredicto: era una racha. Nadie toca el mando.
-    LiveStore.status.value = const StoreStatus(kind: StoreKind.internal);
+    LiveStore.status.value =
+        const StoreStatus(kind: StoreKind.internal, usbNext: true);
     await tester.pump();
     expect(help(), isNot(contains('Comprobando')));
     expect(help(), contains('memoria interna'));
+    expect(help(), contains('se usará en el siguiente canal'));
     expect(FocusManager.instance.primaryFocus, same(focus));
     expect(focusedLabel(), 'Dónde guardar el retroceso');
     expectFocused();

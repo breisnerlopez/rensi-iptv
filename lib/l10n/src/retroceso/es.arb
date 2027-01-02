@@ -57,5 +57,6 @@
   "alm_slow": "El USB escribe demasiado despacio para el retroceso: no se usa.",
   "alm_no_usb": "No hay USB conectado: el retroceso se guarda en la memoria interna.",
   "alm_why_checking": "Comprobando la velocidad del USB…",
-  "alm_checking": "Comprobando la velocidad del USB: de momento solo se puede retroceder el último minuto."
+  "alm_checking": "Comprobando la velocidad del USB: de momento solo se puede retroceder el último minuto.",
+  "alm_why_usb_next": "El USB va bien: se usará en el siguiente canal."
 }

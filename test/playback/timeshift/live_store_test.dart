@@ -650,6 +650,10 @@ void main() {
       expect(LiveStore.status.value!.why, isNull);
       expect(label(), isNot(contains('Comprobando')));
       expect(label(), isNot(contains('despacio')));
+      // Dice lo que va a pasar: el USB vale y entra en el canal siguiente.
+      expect(LiveStore.status.value!.usbNext, isTrue);
+      expect(label(), contains('memoria interna'));
+      expect(label(), contains('se usará en el siguiente canal'));
       await a.dispose();
       final b = (await open())!;
       expect(b.volume, isNotNull);
@@ -682,11 +686,120 @@ void main() {
       expect(label(), contains('Comprobando'));
       await a.dispose();
       await retry();
+      // Era una racha: Ajustes no se queda en «memoria» sin más.
+      expect(LiveStore.status.value!.kind, StoreKind.memory);
+      expect(LiveStore.status.value!.why, isNull);
+      expect(label(), contains('se usará en el siguiente canal'));
       notices.clear();
       final b = (await open(pref: StorePref.usb))!;
       expect(b.volume, isNotNull);
       expect(notices, isEmpty);
+      expect(label(), isNot(contains('siguiente canal')));
       await b.dispose();
+    });
+
+    test('dos volúmenes midiéndose: el veredicto del pequeño no apaga el '
+        '«Comprobando…» del grande, que es el que se cuenta', () async {
+      final seen = <String, int>{};
+      LiveStore.scanOverride = () async =>
+          StoreScan(usb: [usb('468A-0001'), usb('B0B0-0002')]);
+      LiveStore.speedOverride = (root) async {
+        final big = root.path.contains('468A-0001');
+        final n = seen.update(big ? 'a' : 'b', (v) => v + 1, ifAbsent: () => 1);
+        // El grande, siempre lento; el otro, bien a la tercera.
+        return !big && n >= 3 ? 12.0 * mb : 0.5 * mb;
+      };
+      free = {'468A-0001': 58 * gb, 'B0B0-0002': 40 * gb};
+      final a = (await open())!;
+      expect(a.volume, isNull);
+      expect(LiveStore.status.value!.probing, isTrue);
+      expect(LiveStore.status.value!.probingVolume, '468A-0001');
+      expect(retries, hasLength(2));
+      // Llega antes el veredicto del pequeño («vale»).
+      final (_, small) = retries.removeAt(1);
+      await small();
+      expect(LiveStore.probing('B0B0-0002'), isFalse);
+      expect(LiveStore.status.value!.probing, isTrue,
+          reason: 'sigue midiéndose el grande');
+      expect(LiveStore.status.value!.why, StoreWhy.usbSlow);
+      expect(LiveStore.status.value!.usbNext, isFalse);
+      expect(label(), contains('Comprobando'));
+      // Y el del grande: lento de verdad.
+      await retry();
+      await retry();
+      expect(LiveStore.status.value!.probing, isFalse);
+      expect(LiveStore.status.value!.why, StoreWhy.usbSlow);
+      expect(label(), contains('demasiado despacio'));
+      await a.dispose();
+    });
+
+    test('tope duro con el reloj de verdad: un USB que se atasca no para la '
+        'apertura más de 3 s; la sonda acaba sola y borra su archivo; y quien '
+        'llega con ella en marcha tampoco espera más', () async {
+      LiveStore.speedOverride = null;
+      // Cada muestra tarda 1,2 s: la primera sonda sale lenta a los ~2,4 s y
+      // la segunda, en el acto, aún está escribiendo cuando vence el tope.
+      LiveStore.probeStall =
+          () => Future<void>.delayed(const Duration(milliseconds: 1200));
+      final root = Directory('${usbDir.path}/atasco')..createSync();
+      final took = Stopwatch()..start();
+      final slow = await LiveStore.isSlow('1A2B-3C4D', root);
+      final waited = took.elapsed;
+      expect(slow, isTrue);
+      expect(LiveStore.probing('1A2B-3C4D'), isTrue);
+      expect(waited, greaterThanOrEqualTo(const Duration(milliseconds: 2900)));
+      expect(waited, lessThan(const Duration(milliseconds: 3400)));
+      // La sonda sigue en segundo plano, con su archivo.
+      expect(LiveStore.probeFile(root).existsSync(), isTrue);
+      expect(retries, isEmpty);
+      // Otro canal llega con esa sonda en marcha: espera, pero no más de 3 s.
+      LiveStore.probeStall =
+          () => Future<void>.delayed(const Duration(milliseconds: 4000));
+      final other = Directory('${usbDir.path}/atasco2')..createSync();
+      final first = LiveStore.isSlow('5E6F-7A8B', other);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final again = Stopwatch()..start();
+      expect(await LiveStore.isSlow('5E6F-7A8B', other), isTrue);
+      expect(again.elapsed, lessThan(const Duration(milliseconds: 3400)));
+      expect(again.elapsed,
+          greaterThanOrEqualTo(const Duration(milliseconds: 2500)));
+      expect(await first, isTrue);
+      // La primera acabó sola: dos intentos, reintento dejado y sin archivo.
+      for (var i = 0; i < 40 && retries.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(retries, isNotEmpty);
+      expect(LiveStore.probeFile(root).existsSync(), isFalse);
+      // Se suelta lo que quede antes de que la prueba borre las carpetas.
+      LiveStore.probeStall = null;
+      for (var i = 0;
+          i < 100 && LiveStore.probeFile(other).existsSync();
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(LiveStore.probeFile(other).existsSync(), isFalse);
+    }, timeout: const Timeout(Duration(seconds: 40)));
+
+    test('el barrido al abrir un canal no borra la sonda que se está '
+        'escribiendo; las que quedaron de otro proceso, sí', () async {
+      final gate = Completer<void>();
+      LiveStore.probeStall = () => gate.future;
+      final stale = File('${internal.path}/.sonda-999999')
+        ..writeAsBytesSync([1]);
+      final mine = LiveStore.probeFile(internal);
+      final measuring = LiveStore.measureWrite(internal);
+      for (var i = 0; i < 50 && !mine.existsSync(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(mine.existsSync(), isTrue);
+      expect(LiveStore.probeInFlight(mine.path), isTrue);
+      await LiveShiftSession.sweep(usb: false);
+      expect(mine.existsSync(), isTrue, reason: 'la sonda en vuelo se respeta');
+      expect(stale.existsSync(), isFalse);
+      gate.complete();
+      expect(await measuring, isNotNull);
+      expect(mine.existsSync(), isFalse);
+      expect(LiveStore.probeInFlight(mine.path), isFalse);
     });
 
     test('quien pregunta mientras se está midiendo (el arranque de la app y '
