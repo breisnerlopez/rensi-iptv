@@ -202,12 +202,39 @@ class LiveStore {
   /// sistema, basta con no llenarla.
   static const int usbReserveBytes = 256 * 1024 * 1024;
 
-  /// Por debajo de esto (bytes/s) el volumen no da para el caudal de un canal:
-  /// un 4K de 25 Mb/s son 3,1 MB/s y un HD, 0,8.
-  static const int minWriteBytesPerSecond = 2621440; // 2,5 MiB/s
+  /// Por debajo de esto (bytes/s) el volumen no da para el caudal de un canal.
+  ///
+  /// El caudal del canal no se conoce al elegir (se elige antes de abrirlo),
+  /// así que es un valor fijo: el canal más gordo que se espera ver
+  /// ([expectedPeakBitsPerSecond], 12 Mbit/s; un HD normal son 6) con un
+  /// 25 % de margen = 15 Mbit/s = 1,79 MiB/s. El retroceso solo necesita la
+  /// MEDIA sostenida: mpv escribe lo que recibe, sin `fsync`, y las ráfagas
+  /// (un segmento HLS entero de golpe) las absorbe la caché de páginas; leer
+  /// a la vez lo ya escrito cuesta poco en una memoria flash. La sonda, en
+  /// cambio, cuenta el `fsync` de cada muestra: mide por lo bajo. Si aun así
+  /// el volumen no da abasto en uso, el vigilante de la sesión lo deja
+  /// (`perdido=escritura`) y sigue en memoria. Números y razones en
+  /// `docs/dev/retroceso-directo.md`.
+  static const int minWriteBytesPerSecond =
+      expectedPeakBitsPerSecond * 5 ~/ 4 ~/ 8; // 1 875 000 B/s
 
-  /// Lo que escribe la sonda de velocidad (una vez por volumen y arranque).
-  static const int probeBytes = 4 * 1024 * 1024;
+  /// Caudal del canal más exigente para el que se dimensiona el USB.
+  static const int expectedPeakBitsPerSecond = 12 * 1000 * 1000;
+
+  /// La sonda de velocidad (una vez por volumen y arranque): una escritura en
+  /// frío que NO cuenta ([probeWarmUpBytes]: crear el archivo y despertar la
+  /// unidad es lo que más varía) y [probeSamples] muestras de
+  /// [probeSampleBytes], cada una con su `fsync`; vale la mediana. En total
+  /// [probeBytes], menos que los 4 MiB de una sola escritura de antes.
+  static const int probeWarmUpBytes = 256 * 1024;
+  static const int probeSampleBytes = 1024 * 1024;
+  static const int probeSamples = 3;
+  static const int probeBytes =
+      probeWarmUpBytes + probeSamples * probeSampleBytes;
+
+  /// Pasado esto no se empieza otra muestra: en un volumen muy lento decide
+  /// lo ya medido, sin alargar la apertura del canal.
+  static const probeBudget = Duration(milliseconds: 1500);
 
   /// Un volumen que falló al escribir no se vuelve a probar hasta que se saca
   /// y se vuelve a poner, o hasta pasado este rato.
@@ -498,7 +525,7 @@ class LiveStore {
 
   // --- Sonda de velocidad ----------------------------------------------------
 
-  /// Escribe [probeBytes] en [root] y mide. Una vez por volumen.
+  /// Mide lo que escribe [root] ([measureWrite]). Una vez por volumen.
   static Future<bool> isSlow(String id, Directory root) async {
     if (_slow[id] case final known?) return known;
     if ((await _qa()).contains('lento')) return _slow[id] = true;
@@ -529,34 +556,56 @@ class LiveStore {
         final double rate => (rate / (1024 * 1024)).toStringAsFixed(1),
         null => _slow[id] == true ? 'lento' : '?',
       },
+      'minimo_mb_s':
+          (minWriteBytesPerSecond / (1024 * 1024)).toStringAsFixed(1),
     });
   }
 
-  /// Bytes por segundo, contando crear el archivo y asegurar lo escrito; 0 si
-  /// se pasa de tiempo y null si ni siquiera se pudo escribir.
+  /// La mediana de las muestras de la sonda (bytes/s): una muestra rara, por
+  /// arriba o por abajo, no decide. Con dos, la media; sin ninguna, null.
+  @visibleForTesting
+  static double? medianRate(List<double> samples) {
+    if (samples.isEmpty) return null;
+    final sorted = [...samples]..sort();
+    final mid = sorted.length ~/ 2;
+    return sorted.length.isOdd
+        ? sorted[mid]
+        : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  /// Bytes por segundo que escribe [root]: la mediana de [probeSamples]
+  /// muestras, cada una asegurada en disco, tras una escritura en frío que no
+  /// cuenta. 0 si se pasa de tiempo y null si ni siquiera se pudo escribir.
   static Future<double?> measureWrite(Directory root) async {
     final file = File('${root.path}/.sonda');
     RandomAccessFile? out;
     try {
-      final block = Uint8List(1024 * 1024);
+      final block = Uint8List(probeSampleBytes);
       for (var i = 0; i < block.length; i += 4096) {
         block[i] = i & 0xff;
       }
-      final clock = Stopwatch()..start();
+      final samples = <double>[];
       Future<void> write() async {
+        final total = Stopwatch()..start();
         out = await file.open(mode: FileMode.write);
-        for (var n = 0; n < probeBytes; n += block.length) {
-          await out!.writeFrom(block);
-        }
+        await out!.writeFrom(block, 0, probeWarmUpBytes);
         await out!.flush();
+        for (var n = 0; n < probeSamples; n++) {
+          if (samples.isNotEmpty && total.elapsed >= probeBudget) break;
+          final clock = Stopwatch()..start();
+          await out!.writeFrom(block);
+          await out!.flush();
+          final micros = clock.elapsedMicroseconds;
+          samples.add(probeSampleBytes * 1e6 / (micros <= 0 ? 1 : micros));
+        }
       }
 
       const patience = Duration(seconds: 6);
       var late = false;
       await write().timeout(patience, onTimeout: () => late = true);
-      if (late) return 0;
-      final micros = clock.elapsedMicroseconds;
-      return probeBytes * 1e6 / (micros <= 0 ? 1 : micros);
+      // Ni una muestra en ese tiempo: lento sin más. Con alguna, lo medido.
+      if (late && samples.isEmpty) return 0;
+      return medianRate(samples);
     } catch (_) {
       return null;
     } finally {
@@ -599,10 +648,24 @@ class LiveStore {
     int? targetFree;
     if (pref != StorePref.internal) {
       if (found.usb.isEmpty) why = StoreWhy.noUsb;
+      // Lo que se descarta, con su sitio libre (null = no se llegó a saber):
+      // el motivo que se cuenta es el del MEJOR situado, no el del último
+      // que se miró (un segundo volumen diminuto no tapa al grande lento).
+      final dropped = <(StoreWhy, int?)>[];
+      void drop(StoreVolume v, StoreWhy because, [int? free]) {
+        dropped.add((because, free));
+        _log({
+          'descarta': 'usb',
+          'volumen': shortId(v.id),
+          'motivo': because.name,
+          'libreMB': free == null ? '?' : free ~/ (1024 * 1024),
+        });
+      }
+
       final options = <(StoreVolume, int)>[];
       for (final v in found.usb) {
         if (failed(v.id)) {
-          why = StoreWhy.usbFailed;
+          drop(v, StoreWhy.usbFailed);
           continue;
         }
         try {
@@ -611,12 +674,12 @@ class LiveStore {
               .timeout(const Duration(seconds: 3));
         } catch (_) {
           // Montada, pero Android no deja escribir (solo lectura, rota).
-          why ??= StoreWhy.usbFailed;
+          drop(v, StoreWhy.usbFailed);
           continue;
         }
         final free = await freeSpace(v.shiftRoot.path);
         if (free == null) {
-          why ??= StoreWhy.usbSmall;
+          drop(v, StoreWhy.usbSmall);
           continue;
         }
         options.add((v, free));
@@ -642,13 +705,13 @@ class LiveStore {
           } catch (_) {}
         }
         if (budget == null) {
-          why = StoreWhy.usbSmall;
+          drop(v, StoreWhy.usbSmall, free);
           continue;
         }
         final slow = await isSlow(v.id, v.shiftRoot);
         _logVolume(v, holes: holes);
         if (slow) {
-          why = StoreWhy.usbSlow;
+          drop(v, StoreWhy.usbSlow, free);
           continue;
         }
         target = StoreTarget(
@@ -661,6 +724,14 @@ class LiveStore {
         );
         targetFree = free;
         break;
+      }
+      if (target == null && dropped.isNotEmpty) {
+        // El de más sitio; a igualdad (o sin saberse), el primero que se vio.
+        var best = dropped.first;
+        for (final d in dropped.skip(1)) {
+          if ((d.$2 ?? -1) > (best.$2 ?? -1)) best = d;
+        }
+        why = best.$1;
       }
     }
     if (target == null && pref == StorePref.usb && found.usb.isNotEmpty) {

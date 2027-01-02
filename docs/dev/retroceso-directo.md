@@ -188,12 +188,54 @@ Al elegir, en la carpeta de la app del volumen:
 |---|---|---|
 | Huecos | `fallocate(PUNCH_HOLE)` sobre 64 KB | con huecos: recorte de siempre; sin ellos: reinicio controlado |
 | Máximo por archivo | `fallocate(KEEP_SIZE)` de un bloque más allá de 4 GB en un archivo vacío: el núcleo contesta `EFBIG` sin tocar el disco si no llega. No se prueba de otro modo (alargar con `ftruncate` reservaría 4 GB de verdad en exFAT): sin respuesta, decide el nombre y, sin nombre, se supone FAT32 | FAT32 → 4 GB − 1 |
-| Velocidad | 4 MiB con `fsync`, una vez por volumen y arranque (`LiveStore.measureWrite`) | menos de 2,5 MiB/s = lento |
+| Velocidad | 256 KiB en frío que no cuentan + 3 muestras de 1 MiB, cada una con `fsync`; vale la mediana. Una vez por volumen y arranque (`LiveStore.measureWrite`) | menos de 15 Mbit/s (1,79 MiB/s) = lento; ver «Cuándo un USB es lento» |
 
 El nombre (`/proc/mounts`, el montaje de `/mnt/media_rw/<UUID>`: las apps ven el volumen detrás de FUSE) solo es una
 pista para cuando la prueba de los 4 GB no contesta. Si ni prueba ni nombre dicen nada y no hay huecos, se supone
 FAT32 (rotar antes de tiempo, nunca tarde). Y si un archivo deja de crecer con el volumen escribiendo, ese tamaño se
 aprende como máximo (`LiveStore.learnFileLimit`).
+
+#### Cuándo un USB es «lento» (`LiveStore.minWriteBytesPerSecond`)
+
+**Qué necesita de verdad el retroceso.** mpv escribe en el archivo lo que recibe del canal, al caudal del canal y
+sin `fsync`: las ráfagas (un segmento HLS de 6 s que llega en medio segundo) las absorbe la caché de páginas del
+núcleo, así que lo que cuenta es la MEDIA sostenida. Viendo el pasado se lee y se escribe a la vez, pero leer lo ya
+escrito en una memoria flash cuesta poco al lado de escribir. Es decir: hace falta escribir, de forma sostenida, el
+caudal del canal con algo de margen.
+
+**El caudal no se conoce al decidir** (el almacén se elige antes de abrir el canal, y la medida vale para todos los
+canales de ese arranque), así que el mínimo es fijo:
+
+| | Mbit/s | MiB/s |
+|---|---|---|
+| Canal HD medido (tabla de arriba, ~41 MB/min) | 6 | 0,7 |
+| Canal más gordo que se espera (`expectedPeakBitsPerSecond`) | 12 | 1,43 |
+| **Mínimo = el más gordo × 1,25** | **15** | **1,79** |
+| Mínimo de antes (2,5 MiB/s, puesto a ojo) | 21 | 2,5 |
+| 4K de 25 Mbit/s (ni el mínimo de antes lo cubría) | 25 | 2,98 |
+
+El 25 % es poco a propósito: la sonda ya mide por lo bajo (cada muestra paga su `fsync`, cosa que mpv no hace).
+Caso real que motivó el cambio: un USB NTFS de 58 GB que midió 2,4 MiB/s en una sola escritura (3,4 veces un canal
+HD) se descartaba «por lento» por una décima. Con el mínimo nuevo le sobra un 34 %.
+
+**La sonda, menos ruidosa y más barata.** Antes: una sola escritura de 4 MiB contando crear el archivo; lo primero
+que se escribe en un pendrive dormido es lo que más varía. Ahora: 256 KiB en frío que se descartan y 3 muestras de
+1 MiB, cada una con `fsync`; decide la mediana (`LiveStore.medianRate`): un tropiezo suelto no hace lento al
+volumen, ni un golpe de suerte rápido a uno lento. Total 3,25 MiB (antes 4), una vez por volumen y arranque. En un
+USB justo en el mínimo tarda ~1,8 s; en el de 2,4 MiB/s, ~1,4 s. Pasados 1,5 s no se empieza otra muestra
+(`probeBudget`): uno muy lento se decide con lo ya medido, y a los 6 s sin ninguna muestra vale 0.
+
+**Si en uso no da abasto** (un 4K en un USB de 2 MiB/s, o uno que se degrada): la escritura de mpv se frena y con
+ella la lectura del canal (ver «cero tirones» más abajo). Lo que hay hoy: si el archivo deja de crecer durante 8 s
+de emisión, o el motor no contesta 8 s, la sesión da el volumen por perdido (`RENSI_LIVE almacen perdido=escritura`
+o `perdido=atasco`), lo deja 15 min en cuarentena y el canal sigue en memoria con su aviso. Lo que NO hay: un
+vigilante de «escribe, pero más despacio que el canal» (el archivo crece, la imagen da tirones y nada salta). Si
+llega a verse en una TV, ese es el siguiente paso: comparar lo que crece el archivo con lo recibido.
+
+**El motivo que se cuenta** cuando ningún USB vale es el del volumen descartado con MÁS sitio libre, no el del
+último que se miró: un pendrive con una partición grande lenta y otra diminuta dice «lento», no «pequeño». Cada
+descarte deja su línea: `RENSI_LIVE almacen descarta=usb volumen=468A motivo=usbSlow libreMB=59392`; y la línea de
+lo probado trae el mínimo con el que se comparó (`escritura_mb_s=2.4 minimo_mb_s=1.8`).
 
 En ese mismo emulador, a través de la capa FUSE de Android, las tres pruebas contestan (`fs=vfat
 max_archivo=4095MB huecos=no escritura_mb_s=25`), mpv escribe su archivo en

@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
@@ -519,7 +520,7 @@ void main() {
       await d.dispose();
     });
 
-    test('la sonda de velocidad de verdad: escribe 4 MB, mide y no deja nada',
+    test('la sonda de velocidad de verdad: escribe, mide y no deja nada',
         () async {
       final dir = Directory('${usbDir.path}/sonda')..createSync();
       final rate = await LiveStore.measureWrite(dir);
@@ -531,6 +532,117 @@ void main() {
       expect(
           await LiveStore.measureWrite(Directory('${usbDir.path}/no/existe')),
           isNull);
+    });
+
+    test('la sonda: vale la mediana; una muestra rara no decide', () {
+      expect(LiveStore.medianRate([]), isNull);
+      expect(LiveStore.medianRate([3.0 * mb]), 3.0 * mb);
+      expect(LiveStore.medianRate([2.0 * mb, 4.0 * mb]), 3.0 * mb);
+      // Un tropiezo (0,4) entre dos buenas no hace «lento» al volumen...
+      expect(LiveStore.medianRate([2.6 * mb, 0.4 * mb, 2.4 * mb]), 2.4 * mb);
+      // ...ni un golpe de suerte (la caché) hace rápido a uno lento.
+      expect(LiveStore.medianRate([0.5 * mb, 30.0 * mb, 0.6 * mb]), 0.6 * mb);
+      // Gasta menos que la escritura única de 4 MiB de antes.
+      expect(LiveStore.probeBytes, lessThan(4 * mb));
+    });
+
+    test('el mínimo es el canal más gordo (12 Mbit/s) con un 25 % de margen',
+        () {
+      expect(LiveStore.minWriteBytesPerSecond, 15 * 1000 * 1000 ~/ 8);
+    });
+
+    test('un USB de 2,4 MiB/s (dos veces un canal HD) vale: no es lento',
+        () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.speedOverride = (_) async => 2.4 * mb;
+      free = {usbDir.path: 58 * gb};
+      final s = (await open(holes: false))!;
+      expect(s.volume, isNotNull);
+      expect(s.directory!.path, startsWith(usbDir.path));
+      expect(LiveStore.status.value!.kind, StoreKind.usb);
+      expect(LiveStore.status.value!.why, isNull);
+      expect(notices, isEmpty);
+      await s.dispose();
+    });
+
+    test('justo por debajo del mínimo sigue siendo lento', () async {
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.speedOverride =
+          (_) async => LiveStore.minWriteBytesPerSecond - 1.0;
+      free = {usbDir.path: 58 * gb};
+      final a = (await open())!;
+      expect(a.volume, isNull);
+      expect(LiveStore.status.value!.why, StoreWhy.usbSlow);
+      await a.dispose();
+      LiveStore.debugReset();
+      LiveStore.limitProbeOverride = (_) async => true;
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.speedOverride =
+          (_) async => LiveStore.minWriteBytesPerSecond.toDouble();
+      final b = (await open())!;
+      expect(b.volume, isNotNull);
+      await b.dispose();
+    });
+
+    test('dos volúmenes, el grande lento y uno diminuto: el motivo es el del '
+        'grande, y el registro dice por qué se descartó cada uno', () async {
+      // El caso de la TV: NTFS de 58 GB lento + FAT de 0,9 MB, en ese orden
+      // y en el contrario (el motivo no depende de cuál se mire el último).
+      for (final order in [
+        ['468A-0001', 'F00D-0002'],
+        ['F00D-0002', '468A-0001'],
+      ]) {
+        LiveStore.debugReset();
+        LiveStore.limitProbeOverride = (_) async => true;
+        notices.clear();
+        LiveStore.scanOverride =
+            () async => StoreScan(usb: [for (final id in order) usb(id)]);
+        LiveStore.speedOverride = (_) async => 0.5 * mb;
+        free = {'468A-0001': 58 * gb, 'F00D-0002': 900 * 1024};
+        final lines = <String>[];
+        final print = debugPrint;
+        debugPrint = (String? m, {int? wrapWidth}) => lines.add(m ?? '');
+        final LiveShiftSession s;
+        try {
+          s = (await open())!;
+        } finally {
+          debugPrint = print;
+        }
+        expect(s.volume, isNull, reason: '$order');
+        expect(LiveStore.status.value!.kind, StoreKind.internal);
+        expect(LiveStore.status.value!.why, StoreWhy.usbSlow,
+            reason: '$order');
+        expect(notices, [LiveShiftNotice.storageSlow], reason: '$order');
+        final dropped =
+            lines.where((l) => l.contains('almacen descarta=')).toList();
+        expect(dropped, hasLength(2), reason: '$lines');
+        expect(
+            dropped,
+            contains(allOf(contains('volumen=468A'),
+                contains('motivo=usbSlow'), contains('libreMB=59392'))));
+        expect(
+            dropped,
+            contains(allOf(contains('volumen=F00D'),
+                contains('motivo=usbSmall'), contains('libreMB=0'))));
+        expect(
+            lines,
+            contains(allOf(contains('sitio=internal'),
+                contains('motivo=usbSlow'))));
+        await s.dispose();
+      }
+    });
+
+    test('un volumen que falló y otro con más sitio pero pequeño: el motivo '
+        'es el del que tiene más sitio', () async {
+      LiveStore.scanOverride = () async =>
+          StoreScan(usb: [usb('AAAA-0001'), usb('BBBB-0002')]);
+      free = {'AAAA-0001': 300 * mb, 'BBBB-0002': 58 * gb};
+      LiveStore.markFailed('BBBB-0002');
+      final s = (await open())!;
+      expect(s.volume, isNull);
+      // Del que falló no se llega a saber el sitio: cuenta el que se midió.
+      expect(LiveStore.status.value!.why, StoreWhy.usbSmall);
+      await s.dispose();
     });
 
     test('dos USB: el que más sitio tiene', () async {
