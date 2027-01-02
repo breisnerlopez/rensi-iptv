@@ -5,6 +5,6 @@
   "rks_stop": "Parar",
   "rks_channel": "Grabaciones",
   "rks_channel_desc": "Se muestra mientras se graba un canal",
-  "rks_no_notice": "Las notificaciones están desactivadas: fuera de Rensi no verás el aviso «Grabando» ni su botón Parar.",
+  "rks_no_notice": "Las notificaciones están desactivadas: fuera de Rensi no verás el aviso «Grabando» ni su botón «Parar».",
   "rks_not_kept": "La grabación solo sigue mientras Rensi esté en pantalla."
 }
