@@ -14,11 +14,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Se guarda qué fila (lista e identificador del proveedor) y hasta cuándo.
 /// Eso sí dice algo que el historial no decía: que ese título se vio, en
 /// parte, en incógnito. Por eso no sale del aparato salvo junto al propio
-/// historial y hacia aparatos míos: en la copia de seguridad y, como una marca
-/// en su fila, en la sincronización entre mis aparatos ([HistorySync]). Sin
-/// ella, el otro aparato compartiría la fila con el grupo. Al otro extremo
+/// historial y hacia aparatos míos: en la copia de seguridad. Al otro extremo
 /// del casting esas filas no se le cuentan ([CastPrivacy.shareable]). Nunca
 /// va al servicio de grupos.
+///
+/// PENDIENTE: que viaje con la fila en la sincronización entre mis aparatos
+/// (gancho de marcas por fila de `HistorySync`). Hasta entonces, el otro
+/// aparato recibe la fila sin marca y la compartiría con el grupo.
 abstract final class GroupPrivateSessions {
   static const prefKey = 'grupos_privado';
 
