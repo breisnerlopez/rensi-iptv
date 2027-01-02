@@ -120,7 +120,7 @@ await AlmaSwitches.read()               // releer: lo hacen ya el arranque, Ajus
 - **Nada a medias:** una fila no se enseña hasta que haya algo detrás (`awaitingConsumer`
   en `lib/screens/settings/registry/external_entries.dart`). Hoy las tres tienen fila:
   `alma_detalles` (relojes, fichas, Inicio y «Tu año»), `alma_huevos` (las sorpresas de
-  la ficha y de «Tu año») y `alma_juegos` (la sala de atrás, con «Sin cortes»). El grupo
+  la ficha y de «Tu año») y `alma_juegos` (la sala de atrás, con «El Acomodador»). El grupo
   se rotula «Pequeños detalles» y lo encabeza la fila «Tu año». Quien añada una clave
   con fila regenera el inventario
   (`UPDATE_INVENTORY=1 flutter test test/screens/settings/settings_inventory_doc_test.dart`).
@@ -330,7 +330,7 @@ flutter build apk --release --target-platform android-arm --analyze-size   # atr
    medianas es ≤ 1 % o ≤ 30 ms.
 2. **Memoria en reposo:** en Inicio, 30 s sin tocar, `adb -s SERIE shell dumpsys meminfo info.breisner.rensi.iptv.qa`
    → «TOTAL PSS». Tres repeticiones por APK, mediana. Pasa con ≤ 1 MB.
-3. **Memoria por juego:** PSS en Ajustes › Acerca de justo antes de entrar; tras 60 s
+3. **Memoria por juego:** PSS en Ajustes › Ayuda y acerca de justo antes de entrar; tras 60 s
    de partida (≤ +15 MB); 10 s después de salir con Atrás, Atrás (≤ +2 MB). Tres
    repeticiones y mediana.
 4. **Fotogramas:** `adb shell dumpsys gfxinfo info.breisner.rensi.iptv.qa reset`, 60 s
@@ -388,7 +388,7 @@ Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
 - `arranque_test.dart` arranca el armazón de prueba (`HomeShell` + Inicio), no el
   `main` real con sus servicios; y atribuye temporizadores por la pila de quien los
   crea. Cada autor que ponga una pieza en Inicio debe verla pasar con historial.
-- «Al salir no queda nada» de cada juego: la escribe el autor de cada juego (la de «Sin cortes», en `test/alma/juegos/juego_acomodador_test.dart`).
+- «Al salir no queda nada» de cada juego: la escribe el autor de cada juego (la de «El Acomodador», en `test/alma/juegos/juego_acomodador_test.dart`).
 - Fijar la lista de pasos de `main`: hoy solo se comprueba que el arranque no
   nombra «alma».
 - Nada se ha medido aún en la TV: los cimientos no añaden nada que se ejecute al
@@ -444,7 +444,7 @@ Propuesta (alcance nuevo, no hecho): columna `watchedBy` (reproducción / a mano
 Trakt / otro aparato) en el historial, escrita en `saveWatchHistory`; con ella vuelven
 «La viste…» y «diez episodios en seis días» sin riesgo.
 
-## Segunda entrega: «Tu año», sorpresas y «Sin cortes» (2027-01-02)
+## Segunda entrega: «Tu año», sorpresas y «El Acomodador» (2027-01-02)
 
 Todo vive detrás de Ajustes y nada se prepara antes de abrirlo. Tres piezas, cada una
 con su interruptor.
@@ -455,26 +455,66 @@ con su interruptor.
   «Detalles sobre lo que ves» encendido). `lib/screens/alma/tu_anio_screen.dart`.
 - **Con el mando:** a la izquierda, los periodos (cada año y, debajo, sus meses con
   algo); al pasar por uno, el resumen de la derecha lo acompaña. DERECHA entra en el
-  resumen, que se recorre fila a fila (cada dato es una parada, como las filas de
-  información de Ajustes); IZQUIERDA vuelve; ATRÁS sale. Al tacto, los periodos son una
-  tira sobre el resumen.
-- **Qué cuenta** (`lib/alma/anio.dart`, puro): películas, episodios y series; tiempo en
-  pantalla; días con algo; lo más visto (5; una serie suma sus episodios); géneros (3);
-  lo primero y lo último del periodo; la racha más larga de días seguidos; el mayor
-  maratón (3 o más episodios de una serie en un día); y, en el año entero, los doce meses
-  en barras y el mes más activo.
-- **Lo que el historial no sabe, dicho en la propia pantalla:** hay una fila por título
-  con la fecha de la última vez y la posición alcanzada (ver «Dudas del retador»). Cada
-  título cuenta en la fecha en que se vio por última vez; el tiempo es la posición
-  alcanzada, no las veces que se repitió; lo marcado a mano no entra.
-- **Privacidad:** `lib/services/alma_recuerdos.dart` lee el historial de todas las
-  listas y se queda solo con lo que pasa `AlmaPrivacy.mentionable` (ni oculto, ni con
-  candado, ni adultos, ni sin carátula, ni fuera del catálogo, ni canales), con el
-  título limpio del catálogo y, para un episodio, el nombre de su serie. App cerrada con
-  PIN o incógnito en marcha → lista vacía (también si empiezan mientras se lee). No hay
-  red, no se escribe nada y el resultado muere con la pantalla.
+  resumen, que se recorre fila a fila; IZQUIERDA vuelve; ATRÁS sale. Al tacto, los
+  periodos son una tira sobre el resumen.
+- **Privacidad:** `lib/services/alma_recuerdos.dart` solo deja pasar lo que se puede
+  nombrar (`AlmaPrivacy.canMention`: ni oculto, ni con candado, ni adultos, ni sin
+  carátula, ni fuera del catálogo, ni canales), con el título limpio del catálogo y,
+  para un episodio, el nombre de su serie. App cerrada con PIN o incógnito en marcha →
+  lista vacía (también si empiezan mientras se lee). No hay red, no se escribe nada y el
+  resultado muere con la pantalla.
+- **Sin parar la interfaz:** la base contesta en su propio hilo. El historial se pide
+  por páginas de 100 filas (por `rowid`, sin `OFFSET`), solo con las columnas que hacen
+  falta y con nombre, categoría y género del catálogo ya unidos en UNA consulta; los
+  episodios antiguos sin serie apuntada se resuelven aparte, por trozos. El resumen de
+  todos los periodos y las sorpresas se calculan UNA vez al abrir (`AlmaAnioDatos`), en
+  otro hilo (`compute`) si hay 400 filas o más; moverse por los periodos solo consulta.
+  Prueba con 5.000 filas: 51 tramos en el hilo de interfaz, mediana 0,65 ms y máximo
+  1,9 ms en el servidor (`test/services/alma_recuerdos_test.dart`; falla si alguno pasa
+  de 8 ms). En la TV no está medido.
 - **Coste en reposo:** cero. Sin temporizadores, animaciones propias ni imágenes; las
   barras son un `CustomPainter` quieto.
+
+#### Qué sabe el historial, y qué cifra sostiene
+
+`watch_histories` guarda **una fila por película y una por episodio** (clave: lista e
+id), con `last_watched` (la última vez que se puso; se mueve cada vez), `watch_duration`
+(la posición alcanzada), `total_duration` y `watched_at` (cuándo se terminó; se mueve si
+se termina otra vez). **No hay tabla de sesiones ni de eventos.** Lo marcado visto a mano
+se reconoce solo por una heurística (posición = duración) y se deja fuera.
+
+| Cifra | Datos que la sostienen | Veredicto |
+|---|---|---|
+| Películas / episodios / series terminados en el periodo | filas con `watched_at` en el periodo (o, en filas terminadas anteriores al esquema 20, `last_watched`) | **Aproximada, sesgo pequeño y dicho junto a las cifras**: terminar algo otra vez lo cambia de fecha; borrar historial lo quita |
+| «Lo que duran, sumado» | suma de `total_duration` de esas filas (la posición si no hay duración; tope 8 h por fila) | **Cierta** como lo que dice el rótulo; NO es tiempo de visionado y no se presenta como tal |
+| Series con más episodios terminados | una fila por episodio → recuento por serie | **Cierta** (mismo matiz de fecha) |
+| Géneros | títulos terminados por género del catálogo (una serie, una vez) | **Cierta** |
+| Lo último que terminaste | la fila con `watched_at` más reciente del periodo | **Cierta** |
+| Más episodios de una serie terminados en un día | episodios (una fila cada uno) con `watched_at` el mismo día; 3 o más | **Cierta como mínimo**: repetir un episodio otro día solo puede restar |
+| Doce meses en barras y «el mes con más títulos» | títulos terminados por mes (no minutos); las barras lo dicen al lado | **Aproximada, sesgo pequeño** (el de la fecha) |
+| Sorpresa: «Lo más antiguo de tu historial» | la fila con `last_watched` más antiguo | **Cierta** con ese rótulo (antes decía «tu primer recuerdo»: no se puede saber) |
+| Sorpresa: «Ya hay más de N títulos en tu historial» | recuento de títulos distintos | **Cierta**; ya no señala «tu título n.º N» (el orden real no se guarda) |
+| Sorpresa: «Tu última sesión de búhos» | la fila más reciente con `last_watched` entre 2:00 y 4:59 | **Cierta** (antes «lo más trasnochado», que no lo era) |
+| Ficha: aniversario «tal día como hoy de AAAA» | `watched_at` de ese título | **Cierta** |
+| Ficha: «Sesión de búhos» | la hora actual | **Cierta** (no usa el historial) |
+
+**Quitado por inventado o engañoso:** racha de días seguidos y «días con algo» (una fila
+por título no registra días); «lo más visto» por tiempo (para una película era su
+duración: ganaba la más larga); «tiempo en pantalla» (la posición alcanzada no es tiempo
+visto); «lo primero del periodo»; «tu título n.º 100» señalando un título; «hoy cumple
+años tu primer recuerdo».
+
+**Para tener rachas y tiempo real haría falta registrar sesiones desde ahora** (no está
+hecho; es decisión del dueño): una tabla `watch_days(día, lista, tipo, id, segundos)`,
+una fila por título y día, escrita donde ya se guarda el avance. Coste estimado: ~10–15 KB
+de APK, una migración de esquema, ~60 bytes por título y día en disco (unos 100 KB al año
+con uso intenso) sin escrituras nuevas (va en la misma transacción que el avance), y
+privacidad: no se escribe en incógnito, se borra con el historial, no sale del aparato, y
+habría que decidir si viaja en la copia. Solo contaría desde el día en que se active.
+
+**Del diseño de producto (A23) que no está hecho:** «con menos de 10 títulos no sale»;
+pedir el PIN al entrar si hay PIN (pregunta G3, del dueño); la tarjeta de Inicio de
+diciembre–enero (tocaría Inicio); «la serie vista en menos días» y «la más larga».
 
 ### Sorpresas — `alma_huevos`
 
@@ -485,63 +525,94 @@ una fila que ya existía (`lib/alma/sorpresas.dart`, puro; el reloj llega de `Al
 |---|---|---|---|
 | Aniversario: «Tal día como hoy de 2025 estaba en tu pantalla · si empiezas ahora, termina a las 23:10» | línea de la ficha de película | el día y mes en que quedó vista, un año o más después | marcada a mano; otro día; 29-F en año no bisiesto |
 | Sesión de búhos: «Sesión de búhos · si empiezas ahora, termina a las 4:45» | línea de la ficha de película sin ver | de 2:00 a 4:59 | sin duración de fiar; si acabaría «mañana» |
-| Tu primer recuerdo aquí (y «hoy cumple años» el día que toca) | grupo «Sorpresas» de «Tu año» | siempre que haya historial | — |
-| Tu título n.º 100 (250, 500, 1000…) | ídem | al alcanzarlo; cuenta títulos distintos (una serie, una vez) | — |
-| Lo más trasnochado | ídem | si algo se vio de 2:00 a 4:59 | — |
+| Lo más antiguo de tu historial | grupo «Sorpresas» de «Tu año» | siempre que haya historial | — |
+| Ya hay más de 100 (250, 500, 1000…) títulos en tu historial | ídem | al superarlo; cuenta títulos distintos (una serie, una vez) | — |
+| Tu última sesión de búhos | ídem | si algo se puso de 2:00 a 4:59 | — |
 
 - La hora de fin no se tapa: la sorpresa va delante y la frase de siempre queda detrás
   en la lista (`DetailAlmaLine.fit` pinta la primera que cabe).
 - En la ficha hace falta además `alma_detalles` (es su línea); con la app cerrada con
   PIN no hay sorpresas y la hora sigue.
-- **No hay sorpresas en Inicio, a propósito:** saber «hoy es el aniversario» o «este es
-  el n.º 100» exige leer el historial entero, y eso sería trabajo nuevo al cargar Inicio.
+- **No hay sorpresas en Inicio, a propósito:** exigirían leer el historial entero al
+  cargar Inicio.
 
-### La sala de atrás y «Sin cortes» — `alma_juegos`
+### La sala de atrás y «El Acomodador» — `alma_juegos`
 
-- **Cómo se llega:** Ajustes › Avanzado › Acerca de › «Versión»: OK cinco veces
-  seguidas (a la tercera, «Sigue pulsando…»). La ayuda del interruptor da la pista:
-  «la versión de la app guarda un secreto». Sin temporizador: la cuenta vuelve a cero
-  cuando la fila pierde el foco. Apagado (o con la app cerrada con PIN), la fila es la
-  de siempre y OK no hace nada. `lib/screens/settings/version_entry.dart`.
-- **El juego** (`lib/alma/juegos/acomodador/`): eres el cabezal de reproducción y
-  recorres las pistas de un laberinto recogiendo los fotogramas de un título de tu
-  historial (cada uno lleva una letra suya; cada nivel, «rollo», es otro título). Por
-  las pistas rondan los «cortes», ruedas de carga: si te alcanzan, pierdes una raya de
-  señal (tienes tres). OK gasta un búfer (hasta tres; hay dos por nivel) y los congela
-  4 s. Con todos los fotogramas, el título queda «montado» (+500 si fue sin un solo
-  corte) y empieza el siguiente, con más cortes y más rápidos (siempre más lentos que
-  tú). Sin señal, se acabó.
+- **Cómo se llega:** Ajustes › Ayuda y acerca de › «Versión de la app»: OK cinco veces
+  seguidas (a la tercera, «Al fondo hay una puerta»). La ayuda del interruptor da la
+  pista: «la versión de la app guarda un secreto». Sin temporizador: la cuenta vuelve a
+  cero cuando la fila pierde el foco. Apagado (o con la app cerrada con PIN), la fila es
+  la de siempre y OK no hace nada. Para el lector de pantalla es un dato con su valor,
+  no un botón. `lib/screens/settings/version_entry.dart`.
+- **El juego** (`lib/alma/juegos/acomodador/`): eres el acomodador de una sala a
+  oscuras, con tu linterna, y recorres los pasillos recogiendo las entradas de la sesión
+  (cada una lleva una letra del título que se proyecta: uno de tu historial; cada
+  sesión, otro). Cada entrada vale la **cadencia** (×1 a ×5), que sube cada 12 entradas
+  seguidas sin que te alcancen. Los **Destripes** (bocadillos de diálogo con patas, de
+  los que cuentan el final) no están al empezar: entran de uno en uno, en un punto al
+  azar lejos de ti, y se anuncian 1,2 s antes de moverse; cada sesión admite más (2 a 5),
+  entran antes (cada 7 s a 2,8 s) y corren más (siempre menos que tú). Si uno te
+  alcanza, la linterna pierde una pila (tres) y tú la cadencia, y la sala se despeja; tú
+  sigues donde estabas. OK grita «¡silencio!» (hasta tres; hay dos por sesión) y los
+  deja quietos 4 s. Con todas las entradas, la sala queda acomodada (+25 × sesión; sin
+  un solo destripe, +60 y **recuperas una pila**). Sin pilas, se acabó.
 - **Mando:** cruceta = moverse (la orden se recuerda hasta el cruce; dar la vuelta es
-  inmediato); OK = búfer; ATRÁS jugando = pausa; ATRÁS en pausa, en la portada o al
-  acabar = salir, y el foco vuelve a la fila de la versión. Al tacto: deslizar, tocar y
-  un botón de pausa.
-- **Original por construcción:** laberinto generado con semilla en cada nivel (sin
-  callejones), nombre, reglas y figuras propios (un triángulo de «reproducir», arcos,
-  cuadrados con letras), colores del tema. Sin imágenes, sin sonido, sin red: los
-  títulos son texto (`titulosDeLaSala`, lo último visto que pasa `AlmaPrivacy`); sin
-  historial, el tema genérico.
+  inmediato); OK = «¡silencio!»; ATRÁS jugando = pausa; ATRÁS en pausa, en la portada o
+  al acabar = salir, y el foco vuelve a la fila de la versión. Al tacto: deslizar, tocar
+  y un botón de pausa.
+- **Original por construcción:** sala generada con semilla en cada sesión (sin
+  callejones), nombre, reglas, puntuación y figuras propios, colores del tema. Sin
+  imágenes, sin sonido, sin red. Las letras van por grafemas (`characters`): en hindi o
+  árabe una letra con sus marcas es una sola entrada.
+- **Privacidad:** los títulos son texto (`titulosDeLaSala`: de las últimas 200 filas del
+  historial, lo que pasa `AlmaPrivacy`). Con «Detalles sobre lo que ves» apagado
+  (`AlmaPieza.titulo`) no se lee el historial y el juego usa palabras propias
+  (`Motor.neutros`).
 - **Puntuación local:** `alma_acomodador_record` (`PrefScope.device`: no viaja en la
   copia ni se sincroniza).
 - **Coste:** el motor de fotogramas solo corre jugando; en la portada, en pausa y al
-  acabar está parado. Tres capas con `RepaintBoundary`: pistas (una vez por nivel),
-  fotogramas (al recoger uno; letras medidas una vez) y actores (cada fotograma: un
-  triángulo y hasta cuatro arcos). Las reglas (`motor.dart`) son Dart puro con paso fijo
-  de 1/60 s: la misma semilla y las mismas órdenes dan la misma partida.
+  acabar está parado. Tres capas con `RepaintBoundary`: pasillos (una vez por sesión),
+  entradas (al recoger una; letras medidas una vez) y actores (cada fotograma). Las
+  reglas (`motor.dart`) son Dart puro con paso fijo de 1/60 s: la misma semilla y las
+  mismas órdenes dan la misma partida.
 - **Sin biblioteca diferida, a propósito:** el APK se instala entero, uno por
-  arquitectura; un `import … deferred` acabaría en el mismo `libapp.so`. El «no ocupa
-  hasta que se abre» es por construcción (reglas de estructura) y porque el código sin
-  ejecutar son páginas del archivo que el sistema no trae a memoria.
+  arquitectura; un `import … deferred` acabaría en el mismo `libapp.so`.
+
+#### En qué difiere del «El Acomodador» del diseño de producto (C2)
+
+Coinciden el nombre, el género (laberinto y persecución), el tema (acomodador con
+linterna, sala a oscuras, entradas, Destripes como bocadillos con patas), la sala
+generada en cada partida, Atrás = pausa y la entrada por la sala de atrás. Difieren:
+
+| Diseño C2 | Lo construido |
+|---|---|
+| **Por turnos**: los Destripes solo se mueven cuando te mueves | **Tiempo real** (60 fotogramas por segundo, paso fijo) |
+| Entradas = tus películas, a recoger **en el orden en que las viste** | Entradas = las letras de UN título; se recogen todas, en cualquier orden |
+| Solo se ve lo que ilumina la linterna | Toda la sala a la vista; la linterna es dibujo |
+| Un poder por sala según el género más visto (cuatro) | Un solo poder: «¡silencio!» |
+| Tres tipos de Destripe | Uno, con distinta puntería |
+| Platea (bloques de butacas, pasillos, puertas) | Laberinto trenzado sin callejones |
+| Sesiones matinal / tarde / noche / golfa | Sesiones numeradas, con su curva |
+| Carátulas del fondo seguro | Solo texto (ni una imagen) |
+| Modo tranquilo, «luces encendidas», lector en cada turno | No hay modo tranquilo; el lector oye el marcador y los avisos |
+| Récord en la copia | Récord solo en el aparato |
+| La sala no se abre con un vídeo en marcha; entrada visible tras descubrirla (G1) | No comprobado / no hecho |
+
+El diseño por turnos es mejor para el mando de la TV (no exige reflejos ni fotogramas) y
+«en el orden en que las viste» tropieza con lo mismo que «Tu año»: el historial solo
+guarda la última vez. Pasar a turnos es reescribir reglas y pruebas (~8–10 h); queda
+como decisión.
 
 ### Pruebas de la segunda entrega
 
 | Qué | Dónde |
 |---|---|
-| Cálculo de «Tu año» y de los recuerdos, con reloj inyectado | `test/alma/anio_test.dart`, `test/alma/sorpresas_test.dart` |
-| Privacidad de la lectura del historial (con base en memoria) | `test/services/alma_recuerdos_test.dart` |
-| Pantalla: foco con mando, apagado, bloqueo, vacío, 10 idiomas × TV/móvil × letra | `test/screens/alma/tu_anio_screen_test.dart` |
-| Reglas del juego: laberintos (200 semillas), movimiento, búfer, cortes, niveles, determinismo | `test/alma/juegos/motor_test.dart` |
+| Cálculo de «Tu año» (solo lo terminado, en su fecha) y de las sorpresas, con reloj inyectado | `test/alma/anio_test.dart`, `test/alma/sorpresas_test.dart` |
+| Lectura del historial: privacidad, M3U, fecha de fin, 5.000 filas por páginas, otro hilo, títulos del juego con los detalles apagados | `test/services/alma_recuerdos_test.dart` |
+| Pantalla: foco con mando, una sola carga, apagado, bloqueo, vacío, 10 idiomas × TV/móvil × letra | `test/screens/alma/tu_anio_screen_test.dart` |
+| Reglas del juego: salas (200 semillas), movimiento, cadencia, aparición de los Destripes, «¡silencio!», pilas, sesiones, grafemas, determinismo | `test/alma/juegos/motor_test.dart` |
 | Juego: mando, pausa, salida, marca local, parado no pinta, al salir no queda nada, 10 idiomas | `test/alma/juegos/juego_acomodador_test.dart` |
-| La puerta: cinco OK, pista, foco de vuelta, apagado sin temporizadores, app cerrada | `test/alma/sala_test.dart` |
+| La puerta: cinco OK, pista, foco de vuelta, semántica, apagado sin temporizadores, app cerrada, sin títulos con los detalles apagados | `test/alma/sala_test.dart`, `test/screens/settings/settings_alma_test.dart` |
 | Nadie alcanza la sala, el juego ni «Tu año» si no es por Ajustes | `test/alma/estructura_test.dart` |
 
 ### Medida del 2027-01-02 (rama `feat/alma-2` sobre el tren 0104, `d55d3f4166`)

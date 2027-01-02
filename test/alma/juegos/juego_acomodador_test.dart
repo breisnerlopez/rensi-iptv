@@ -179,7 +179,7 @@ void main() {
     expectSinJuegos(tester);
   });
 
-  testWidgets('sin pilas: fin, marca guardada en el aparato y «Otra vez»',
+  testWidgets('sin pilas: fin, marca guardada en el aparato y «Jugar» otra vez',
       (tester) async {
     await montar(tester, _juego());
     final loc = _loc(tester);
@@ -195,7 +195,7 @@ void main() {
     expect(_pintando, isFalse, reason: 'acabada la partida no se pinta');
     expect(find.textContaining('${loc.jue_best}: '), findsOneWidget);
     expect(
-        focoEn(tester, find.widgetWithText(RensiButton, loc.jue_again)), isTrue);
+        focoEn(tester, find.widgetWithText(RensiButton, loc.jue_play)), isTrue);
     late int guardada;
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 20));

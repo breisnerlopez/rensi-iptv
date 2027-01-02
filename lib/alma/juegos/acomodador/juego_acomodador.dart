@@ -271,7 +271,7 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
                         titulo: loc.jue_over,
                         lineas: ['${loc.jue_score}: ${m.puntos}'],
                         destacado: '${loc.jue_best}: $_record',
-                        principal: loc.jue_again,
+                        principal: loc.jue_play,
                         onPrincipal: _empezar,
                         boton: _primero,
                         onSalir: _salir,

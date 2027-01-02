@@ -95,7 +95,7 @@ final externalEntries = <SettingsEntry>[
     category: SettingsCategory.appearance,
     order: 89,
     title: (loc) => loc.anio_title,
-    help: (loc) => loc.anio_help,
+    help: (loc) => loc.anio_local,
     group: (loc) => loc.alma_group,
     opens: true,
     visibleWhen: (s) =>
