@@ -51,7 +51,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
     });
     // La hora de la frase se refresca cuando el botón recupera el foco.
     _primary.addListener(() {
-      if (mounted && _primary.hasFocus && detailAlmaOn) setState(() {});
+      if (mounted && _primary.hasFocus) host.refreshAlma();
     });
     _afterFrame(_land);
   }
@@ -354,6 +354,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
           // La columna es estrecha: dos líneas, reservadas.
           DetailAlmaLine(
             alma,
+            onReturn: host.refreshAlma,
             padding: const EdgeInsets.only(top: 8),
           ),
           Padding(

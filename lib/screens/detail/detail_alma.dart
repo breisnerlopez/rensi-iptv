@@ -16,6 +16,26 @@ DateTime Function()? debugDetailAlmaNow;
 Alma detailAlma(BuildContext context) =>
     Alma.of(context, now: debugDetailAlmaNow);
 
+/// Recuerda en qué minuto se pintó la hora de la ficha, para repintarla solo
+/// cuando de verdad ha cambiado (al recuperar el foco el botón principal o
+/// al volver a la pantalla). No hay temporizador: con la ficha quieta, nada.
+class DetailAlmaClock {
+  int _minute = -1;
+
+  static int _minuteOf(DateTime t) => t.millisecondsSinceEpoch ~/ 60000;
+
+  /// Las frases, anotando el minuto en que se piden.
+  Alma of(BuildContext context) {
+    final alma = detailAlma(context);
+    _minute = _minuteOf(alma.now());
+    return alma;
+  }
+
+  /// La hora pintada ya no es la de ahora.
+  bool stale(BuildContext context) =>
+      detailAlmaOn && _minuteOf(detailAlma(context).now()) != _minute;
+}
+
 /// Lee los interruptores dentro de la carga que la ficha ya hace (tres
 /// consultas a preferencias en memoria), ANTES de pedir el historial: el
 /// hueco de la línea se reserva desde el principio y nada salta cuando el
@@ -36,14 +56,19 @@ Future<void> readDetailAlma() async {
 /// cabe entera: nunca una frase cortada con puntos suspensivos si hay una más
 /// corta. El lector de pantalla la oye con el botón ([detailAlmaHint]), no
 /// suelta.
-class DetailAlmaLine extends StatelessWidget {
+class DetailAlmaLine extends StatefulWidget {
   const DetailAlmaLine(
     this.texts, {
     super.key,
+    required this.onReturn,
     this.lines = 2,
     this.center = false,
     this.padding = EdgeInsets.zero,
   });
+
+  /// La pantalla vuelve a estar delante (se cerró lo que tenía encima): la
+  /// ficha decide si la hora hay que repintarla. Al taparla no se llama.
+  final VoidCallback onReturn;
 
   final List<String> texts;
 
@@ -80,8 +105,29 @@ class DetailAlmaLine extends StatelessWidget {
   }
 
   @override
+  State<DetailAlmaLine> createState() => _DetailAlmaLineState();
+}
+
+class _DetailAlmaLineState extends State<DetailAlmaLine> {
+  bool _current = true;
+
+  List<String> get texts => widget.texts;
+  int get lines => widget.lines;
+  bool get center => widget.center;
+  EdgeInsetsGeometry get padding => widget.padding;
+
+  @override
   Widget build(BuildContext context) {
     if (!detailAlmaOn) return const SizedBox.shrink();
+    // Solo esta línea depende de la ruta: al empujar el reproductor no se
+    // repinta la ficha, y al volver se avisa una vez.
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current && !_current) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onReturn();
+      });
+    }
+    _current = current;
     final style = RensiType.of(
       context,
     ).label.copyWith(color: RensiTone.of(context).secondary);
@@ -97,7 +143,7 @@ class DetailAlmaLine extends StatelessWidget {
                 builder: (context, box) => AlmaVisible(
                   child: ExcludeSemantics(
                     child: Text(
-                      fit(
+                      DetailAlmaLine.fit(
                         texts,
                         style: style,
                         width: box.maxWidth,

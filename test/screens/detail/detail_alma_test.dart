@@ -264,6 +264,24 @@ void main() {
       expect(_text(tester), startsWith('Si empiezas ahora, termina'));
     });
 
+    testWidgets('marcada a mano sin duración conocida: la duración de la fila '
+        'es simbólica y NO da una hora', (tester) async {
+      debugDetailAlmaNow = () => DateTime(2027, 1, 5, 19, 34);
+      final at = DateTime(2026, 1, 3);
+      // 1 h simbólica (ficha) y 1 min simbólico (catálogo).
+      for (final minutes in const [60, 1]) {
+        final row = seen('m1', minutes, minutes, at: at)..watchedAt = at;
+        await _openMovie(tester, _movie(duration: false)..rows['m1'] = row);
+        expect(find.text('Volver a ver'), findsOneWidget);
+        expect(find.byKey(_line), findsNothing, reason: '$minutes min');
+        await tearDownDetail();
+      }
+      // Con duración real de la ficha (2 h 5 min), la hora sale de ella.
+      final row = seen('m1', 60, 60, at: at)..watchedAt = at;
+      await _openMovie(tester, _movie()..rows['m1'] = row);
+      expect(_text(tester), 'Si empiezas ahora, termina a las 21:39');
+    });
+
     testWidgets('la frase llega sin mover el foco y se lee con el botón', (
       tester,
     ) async {

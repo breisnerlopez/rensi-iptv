@@ -92,6 +92,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
                 ),
                 DetailAlmaLine(
                   alma,
+                  onReturn: host.refreshAlma,
                   center: true,
                   padding: const EdgeInsets.only(top: 6),
                 ),

@@ -135,8 +135,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // La hora de la frase se refresca al volver a esta pantalla.
-    ModalRoute.of(context);
     if (_started) return;
     _started = true;
     unawaited(_loadDetails(Localizations.localeOf(context)));
@@ -159,8 +157,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   /// cuando el botón principal recupera el foco (también al volver de otra
   /// pantalla).
   void _refreshAlma() {
-    if (mounted && _primary.hasFocus && detailAlmaOn) setState(() {});
+    if (mounted && _primary.hasFocus) _staleAlma();
   }
+
+  void _staleAlma() {
+    if (mounted && _almaClock.stale(context)) setState(() {});
+  }
+
+  final _almaClock = DetailAlmaClock();
 
   Future<void> _loadHistory() async {
     // Antes que el historial: el hueco de la frase no espera a nadie.
@@ -582,15 +586,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     if (!detailAlmaOn || _gone) return const [];
     final w = _watch;
     final h = _history;
-    final total = w.total > Duration.zero ? w.total : _movie.duration;
-    return detailAlma(context).fichaPelicula(
+    final byHand = AlmaHechos.markedByHand(h?.watchDuration, h?.totalDuration);
+    // La duración de una fila de «Marcar vista» es simbólica (1 h, o 1 min en
+    // el catálogo): con ella la hora de fin sería falsa.
+    final total = w.total > Duration.zero && !byHand
+        ? w.total
+        : _movie.duration;
+    return _almaClock.of(context).fichaPelicula(
       watched: w.isWatched,
       resume: w.canResume,
       // Vista y no a medias: el botón la empieza de cero.
       left: w.canResume ? w.remaining : total,
       lastWatched: w.lastWatched,
       watchedAt: h?.watchedAt,
-      byHand: AlmaHechos.markedByHand(h?.watchDuration, h?.totalDuration),
+      byHand: byHand,
     );
   }
 
@@ -763,6 +772,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
               width: _actionsWidth,
               child: DetailAlmaLine(
                 _alma,
+                onReturn: _staleAlma,
                 lines: 1,
                 padding: const EdgeInsets.only(top: 6),
               ),
@@ -1006,6 +1016,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
           ),
           DetailAlmaLine(
             _alma,
+            onReturn: _staleAlma,
             center: true,
             padding: const EdgeInsets.only(top: 6),
           ),

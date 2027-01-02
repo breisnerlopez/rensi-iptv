@@ -141,8 +141,6 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // La hora de la frase se refresca al volver a esta pantalla.
-    ModalRoute.of(context);
     if (_started) return;
     _started = true;
     unawaited(load());
@@ -516,19 +514,23 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     if (_almaKey == key) return _almaFacts;
     AlmaEp ep(EpisodeView e) {
       final s = stateOf(e);
+      final byHand =
+          s.isWatched &&
+          AlmaHechos.markedByHand(
+            _rows[e.historyKey]?.watchDuration,
+            _rows[e.historyKey]?.totalDuration,
+          );
+      // La duración de una fila de «Marcar vista» es simbólica: no vale
+      // para dar una hora.
       final whole =
-          view(e).duration ?? (s.total > Duration.zero ? s.total : null);
+          view(e).duration ??
+          (s.total > Duration.zero && !byHand ? s.total : null);
       return AlmaEp(
         season: e.season,
         number: e.number,
         watched: s.isWatched,
         left: s.canResume ? s.remaining : whole,
-        byHand:
-            s.isWatched &&
-            AlmaHechos.markedByHand(
-              _rows[e.historyKey]?.watchDuration,
-              _rows[e.historyKey]?.totalDuration,
-            ),
+        byHand: byHand,
       );
     }
 
@@ -549,8 +551,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   /// Las frases de «Detalles con alma» de esta ficha, de la más completa a la
   /// más corta; vacía si no hay nada que decir. La hora se calcula al pintar.
   List<String> get alma => detailAlmaOn
-      ? detailAlma(context).fichaSerie(_facts())
+      ? _almaClock.of(context).fichaSerie(_facts())
       : const [];
+
+  final _almaClock = DetailAlmaClock();
+
+  /// Repinta la frase si su hora ya no es la de ahora (el botón principal
+  /// recupera el foco, o se vuelve a esta pantalla).
+  void refreshAlma() {
+    if (mounted && _almaClock.stale(context)) setState(() {});
+  }
 
   /// Avance del episodio a medias, bajo el botón principal.
   Widget? progress({double width = 120}) {
