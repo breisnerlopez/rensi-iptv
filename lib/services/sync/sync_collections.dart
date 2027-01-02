@@ -1261,6 +1261,11 @@ class SettingsSync extends SyncCollection {
     'cast_handoff': 'qué aparato atiende lo que le envían otros',
     'companion_control': 'qué aparato se deja manejar desde el móvil',
     'companion_web': 'qué aparato se deja manejar desde el navegador',
+    // La clave del asistente se escribe en cada aparato: encenderlo en uno no
+    // lo enciende (ni le pone servicio o tope) en otro que no la tiene.
+    'assistant_on': 'el asistente se enciende en cada aparato, con su clave',
+    'assistant_provider': 'servicio del asistente de cada aparato',
+    'assistant_daily_cap': 'tope de gasto del asistente de cada aparato',
     'external_player_default': 'apps instaladas en cada aparato',
     'dl_quota_gb': 'almacenamiento de cada aparato',
     'live_shift_level': 'almacenamiento de cada aparato',

@@ -498,6 +498,9 @@ class AssistantToolbox {
     'external_player_default', 'live_all_sources',
     // Un idioma que no se entiende no se deshace hablando.
     'locale',
+    // «Detalles con alma» (llegaron por otro vagón): de momento preguntan, como
+    // cualquier ajuste sin apuntar; pasarlos a [freeSettings] es decisión aparte.
+    'alma_detalles', 'alma_huevos', 'alma_juegos',
     // El propio asistente: además, la app no se lo ofrece (`_vetoed`).
     'assistant_on',
     // Cabeceras hacia el proveedor: además, los textos no se ofrecen al modelo.
