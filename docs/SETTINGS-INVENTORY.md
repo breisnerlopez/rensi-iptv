@@ -211,6 +211,9 @@ montado.
 | `external_player_default` | Reproducción | `false` |
 | `user_agent_global` | Fuentes | `` |
 | `launch_on_boot` | Ayuda y acerca de | `false` |
+| `alma_detalles` | Apariencia | `true` |
+| `alma_huevos` | Apariencia | `true` |
+| `alma_juegos` | Apariencia | `true` |
 
 <!-- tabla generada: fin -->
 

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 
 import '../repositories/prefs/pref_key.dart';
@@ -198,6 +199,14 @@ class BackupService {
       if (settled) await marker?.delete();
     }
     await restorer.finish();
+    // Los interruptores de «Detalles con alma» se pintan con lo último leído.
+    // La restauración ya está hecha: que esto falle no la da por fallida ni
+    // deja sin avisar a `RestoreHooks`.
+    try {
+      await AlmaSwitches.read();
+    } catch (e) {
+      debugPrint('AlmaSwitches.read tras restaurar: $e');
+    }
     return report;
   }
 
