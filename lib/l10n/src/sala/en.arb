@@ -1,8 +1,8 @@
 {
   "jue_name": "No Dropouts",
-  "jue_tagline": "Piece together each title from your history, frame by frame, without letting a dropout catch you.",
-  "jue_rules": "D-pad: move. OK: spend a buffer and freeze the dropouts. Back: pause.",
-  "jue_rules_touch": "Swipe to move. Tap to spend a buffer and freeze the dropouts.",
+  "jue_tagline": "Piece each title together frame by frame. The longer your run, the more each is worth; a reel with no dropouts restores signal.",
+  "jue_rules": "D-pad: move. OK: a buffer freezes the dropouts. Back: pause.",
+  "jue_rules_touch": "Swipe: move. Tap: a buffer freezes the dropouts.",
   "jue_play": "Play",
   "jue_again": "Play again",
   "jue_paused": "Paused",

@@ -31,6 +31,7 @@ typedef _Hud = ({
   int nivel,
   String titulo,
   int puntos,
+  int cadencia,
   int senal,
   int bufers,
   Fase fase,
@@ -116,6 +117,7 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
         nivel: m.nivel,
         titulo: m.titulo,
         puntos: m.puntos,
+        cadencia: m.cadencia,
         senal: m.senal,
         bufers: m.bufers,
         fase: m.fase,
@@ -238,10 +240,19 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
       child: RensiScreen(
         child: SafeArea(
           child: m == null || _vista == _Vista.portada
-              ? _JuegoPortada(
-                  record: _record,
+              ? _JuegoPanel(
+                  portada: true,
+                  titulo: loc.jue_name,
+                  lineas: [
+                    loc.jue_tagline,
+                    RensiMetrics.of(context).isTv
+                        ? loc.jue_rules
+                        : loc.jue_rules_touch,
+                  ],
+                  destacado: _record > 0 ? '${loc.jue_best}: $_record' : null,
+                  principal: loc.jue_play,
+                  onPrincipal: _empezar,
                   boton: _primero,
-                  onJugar: _empezar,
                   onSalir: _salir,
                 )
               : Stack(
@@ -260,12 +271,10 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
                     if (_vista == _Vista.fin)
                       _JuegoPanel(
                         titulo: loc.jue_over,
-                        lineas: [
-                          '${loc.jue_score}: ${m.puntos}',
-                          _nuevaMarca
-                              ? loc.jue_new_best
-                              : '${loc.jue_best}: $_record',
-                        ],
+                        lineas: ['${loc.jue_score}: ${m.puntos}'],
+                        destacado: _nuevaMarca
+                            ? loc.jue_new_best
+                            : '${loc.jue_best}: $_record',
                         principal: loc.jue_again,
                         onPrincipal: _empezar,
                         boton: _primero,
@@ -495,7 +504,48 @@ class _PintaMarcos extends CustomPainter {
       old.m != m || old.marco != marco || old.bufer != bufer;
 }
 
-/// El cabezal (un triángulo de «reproducir») y los cortes (ruedas de carga).
+/// El triángulo de «reproducir», con las puntas redondeadas: el cabezal del
+/// tablero y el del emblema de la portada.
+void _pintaCabezal(Canvas canvas, Offset centro, double r, double angulo,
+    Color color) {
+  final triangulo = Path()
+    ..moveTo(-r * 0.72, -r * 0.86)
+    ..lineTo(r, 0)
+    ..lineTo(-r * 0.72, r * 0.86)
+    ..close();
+  final pincel = Paint()..color = color;
+  canvas
+    ..save()
+    ..translate(centro.dx, centro.dy)
+    ..rotate(angulo)
+    ..drawPath(triangulo, pincel)
+    ..drawPath(
+      triangulo,
+      pincel
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.42
+        ..strokeJoin = StrokeJoin.round,
+    )
+    ..restore();
+}
+
+/// Un arco de trazo redondo: las ruedas de carga y los relojes de búfer.
+void _pintaArco(Canvas canvas, Offset centro, double radio, double desde,
+    double cuanto, double grosor, Color color) {
+  canvas.drawArc(
+    Rect.fromCircle(center: centro, radius: radio),
+    desde,
+    cuanto,
+    false,
+    Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = grosor
+      ..strokeCap = StrokeCap.round,
+  );
+}
+
+/// El cabezal y los cortes (ruedas de carga).
 class _PintaActores extends CustomPainter {
   _PintaActores(this.m, Listenable pulso,
       {required this.yo, required this.bufer, required this.cortes})
@@ -505,88 +555,56 @@ class _PintaActores extends CustomPainter {
   final Color yo, bufer;
   final List<Color> cortes;
 
-  static double _angulo(Rumbo r) => switch (r) {
-        Rumbo.derecha => 0,
-        Rumbo.abajo => math.pi / 2,
-        Rumbo.izquierda => math.pi,
-        Rumbo.arriba => -math.pi / 2,
-      };
-
   @override
   void paint(Canvas canvas, Size size) {
     final lado = size.width / m.lab.ancho;
     Offset centro(Actor a) => Offset((a.px + 0.5) * lado, (a.py + 0.5) * lado);
 
-    final helados = m.hielo > 0 || m.fase != Fase.jugando;
-    final rueda = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = lado * 0.13
-      ..strokeCap = StrokeCap.round;
+    final quietos = m.hielo > 0 || m.fase != Fase.jugando;
     for (final (i, corte) in m.cortes.indexed) {
       final color = cortes[i % cortes.length];
       final donde = centro(corte);
-      rueda.color = helados ? color.withValues(alpha: 0.35) : color;
-      canvas.drawArc(
-        Rect.fromCircle(center: donde, radius: lado * 0.28),
-        i * 1.3 + (helados ? 0 : m.reloj * 7),
-        4.4,
-        false,
-        rueda,
-      );
-      canvas.drawCircle(donde, lado * 0.07, Paint()..color = rueda.color);
+      if (corte.nace > 0) {
+        // Se anuncia: un aro tenue que se cierra donde va a aparecer.
+        final falta = (corte.nace / Motor.anuncio).clamp(0.0, 1.0);
+        _pintaArco(canvas, donde, lado * (0.28 + 0.3 * falta), 0, 2 * math.pi,
+            lado * 0.05, color.withValues(alpha: 0.5 * (1 - falta) + 0.15));
+        continue;
+      }
+      final tono = quietos ? color.withValues(alpha: 0.35) : color;
+      _pintaArco(canvas, donde, lado * 0.28,
+          i * 1.3 + (quietos ? 0 : m.reloj * 7), 4.4, lado * 0.13, tono);
+      canvas.drawCircle(donde, lado * 0.07, Paint()..color = tono);
     }
 
     final donde = centro(m.yo);
     final cortado = m.fase == Fase.cortado;
-    if (m.hielo > 0 && !cortado) {
-      // Lo que queda de búfer, alrededor del cabezal.
-      canvas.drawArc(
-        Rect.fromCircle(center: donde, radius: lado * 0.46),
-        -math.pi / 2,
-        2 * math.pi * (m.hielo / Motor.hieloBufer).clamp(0.0, 1.0),
-        false,
-        Paint()
-          ..color = bufer
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = lado * 0.06
-          ..strokeCap = StrokeCap.round,
-      );
-    }
     if (cortado) {
       // Te alcanzó un corte: la rueda de carga gira sobre ti.
-      canvas.drawArc(
-        Rect.fromCircle(center: donde, radius: lado * 0.46),
-        m.reloj * 9,
-        4.4,
-        false,
-        Paint()
-          ..color = yo
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = lado * 0.08
-          ..strokeCap = StrokeCap.round,
-      );
+      _pintaArco(canvas, donde, lado * 0.46, m.reloj * 9, 4.4, lado * 0.08, yo);
+    } else if (m.hielo > 0) {
+      // Lo que queda de búfer, alrededor del cabezal.
+      _pintaArco(
+          canvas,
+          donde,
+          lado * 0.46,
+          -math.pi / 2,
+          2 * math.pi * (m.hielo / Motor.hieloBufer).clamp(0.0, 1.0),
+          lado * 0.06,
+          bufer);
     }
-    canvas
-      ..save()
-      ..translate(donde.dx, donde.dy)
-      ..rotate(_angulo(m.mira));
-    final triangulo = Path()
-      ..moveTo(-lado * 0.20, -lado * 0.24)
-      ..lineTo(lado * 0.28, 0)
-      ..lineTo(-lado * 0.20, lado * 0.24)
-      ..close();
-    final color = cortado ? yo.withValues(alpha: 0.45) : yo;
-    canvas
-      ..drawPath(triangulo, Paint()..color = color)
-      ..drawPath(
-        triangulo,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = lado * 0.12
-          ..strokeJoin = StrokeJoin.round,
-      )
-      ..restore();
+    _pintaCabezal(
+      canvas,
+      donde,
+      lado * 0.28,
+      switch (m.mira) {
+        Rumbo.derecha => 0,
+        Rumbo.abajo => math.pi / 2,
+        Rumbo.izquierda => math.pi,
+        Rumbo.arriba => -math.pi / 2,
+      },
+      cortado ? yo.withValues(alpha: 0.45) : yo,
+    );
   }
 
   @override
@@ -622,9 +640,9 @@ class _JuegoMarcador extends StatelessWidget {
             ),
             const SizedBox(width: RensiSpace.s4),
             Semantics(
-              label: '${loc.jue_score}: ${h.puntos}',
+              label: '${loc.jue_score}: ${h.puntos}, ×${h.cadencia}',
               child: ExcludeSemantics(
-                child: Text('${h.puntos}',
+                child: Text('${h.puntos}  ×${h.cadencia}',
                     style: t.bodyStrong.copyWith(color: c.accentText)),
               ),
             ),
@@ -695,7 +713,7 @@ class _JuegoAviso extends StatelessWidget {
           final texto = switch (h?.fase) {
             Fase.cortado => loc.jue_cut,
             Fase.montada => h!.limpio
-                ? '${loc.jue_level_done} ${loc.jue_clean('${Motor.puntosLimpio}')}'
+                ? '${loc.jue_level_done} ${loc.jue_clean('${Motor.premioLimpio}')}'
                 : loc.jue_level_done,
             _ => null,
           };
@@ -719,88 +737,6 @@ class _JuegoAviso extends StatelessWidget {
   }
 }
 
-/// La portada: nombre, de qué va, cómo se juega y la mejor marca.
-class _JuegoPortada extends StatelessWidget {
-  const _JuegoPortada({
-    required this.record,
-    required this.boton,
-    required this.onJugar,
-    required this.onSalir,
-  });
-
-  final int record;
-  final FocusNode boton;
-  final VoidCallback onJugar, onSalir;
-
-  @override
-  Widget build(BuildContext context) {
-    final loc = context.loc;
-    final m = RensiMetrics.of(context);
-    final c = RensiColors.of(context);
-    final t = RensiType.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.symmetric(
-            horizontal: m.marginH, vertical: RensiSpace.s4),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ExcludeSemantics(
-                child: SizedBox(
-                  width: 72,
-                  height: 72,
-                  child: CustomPaint(
-                      painter: _PintaEmblema(yo: c.accent, rueda: c.text2)),
-                ),
-              ),
-              const SizedBox(height: RensiSpace.s3),
-              Semantics(
-                header: true,
-                child: Text(loc.jue_name,
-                    textAlign: TextAlign.center,
-                    style: t.display.copyWith(color: c.text)),
-              ),
-              const SizedBox(height: RensiSpace.s2),
-              Text(loc.jue_tagline,
-                  textAlign: TextAlign.center,
-                  style: t.bodyLarge.copyWith(color: c.text)),
-              const SizedBox(height: RensiSpace.s3),
-              Text(m.isTv ? loc.jue_rules : loc.jue_rules_touch,
-                  textAlign: TextAlign.center,
-                  style: t.body.copyWith(color: c.text2)),
-              if (record > 0) ...[
-                const SizedBox(height: RensiSpace.s3),
-                Text('${loc.jue_best}: $record',
-                    textAlign: TextAlign.center,
-                    style: t.bodyStrong.copyWith(color: c.accentText)),
-              ],
-              const SizedBox(height: RensiSpace.s5),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: RensiSpace.s2,
-                runSpacing: RensiSpace.s2,
-                children: [
-                  RensiButton.primary(
-                    label: loc.jue_play,
-                    icon: RensiIcons.play,
-                    autofocus: true,
-                    focusNode: boton,
-                    onPressed: onJugar,
-                  ),
-                  RensiButton(
-                      label: loc.exit_confirm_action, onPressed: onSalir),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// El emblema de la portada: el cabezal dentro de una rueda de carga.
 class _PintaEmblema extends CustomPainter {
   const _PintaEmblema({required this.yo, required this.rueda});
@@ -810,39 +746,17 @@ class _PintaEmblema extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final r = size.shortestSide / 2;
     final centro = size.center(Offset.zero);
-    canvas.drawArc(
-      Rect.fromCircle(center: centro, radius: r * 0.86),
-      -0.6,
-      4.6,
-      false,
-      Paint()
-        ..color = rueda
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r * 0.16
-        ..strokeCap = StrokeCap.round,
-    );
-    final triangulo = Path()
-      ..moveTo(centro.dx - r * 0.24, centro.dy - r * 0.34)
-      ..lineTo(centro.dx + r * 0.40, centro.dy)
-      ..lineTo(centro.dx - r * 0.24, centro.dy + r * 0.34)
-      ..close();
-    canvas
-      ..drawPath(triangulo, Paint()..color = yo)
-      ..drawPath(
-        triangulo,
-        Paint()
-          ..color = yo
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = r * 0.14
-          ..strokeJoin = StrokeJoin.round,
-      );
+    _pintaArco(canvas, centro, r * 0.86, -0.6, 4.6, r * 0.16, rueda);
+    _pintaCabezal(canvas, centro, r * 0.36, 0, yo);
   }
 
   @override
   bool shouldRepaint(_PintaEmblema old) => old.yo != yo || old.rueda != rueda;
 }
 
-/// Pausa y final: un panel sobre el tablero parado.
+/// Portada, pausa y final: un título, unas líneas y dos botones. La portada
+/// ocupa la pantalla y lleva el emblema; las otras dos son una tarjeta sobre
+/// el tablero parado.
 class _JuegoPanel extends StatelessWidget {
   const _JuegoPanel({
     required this.titulo,
@@ -851,69 +765,99 @@ class _JuegoPanel extends StatelessWidget {
     required this.onPrincipal,
     required this.boton,
     required this.onSalir,
+    this.destacado,
+    this.portada = false,
   });
 
   final String titulo, principal;
   final List<String> lineas;
+
+  /// La marca, en acento.
+  final String? destacado;
+  final bool portada;
   final VoidCallback onPrincipal, onSalir;
   final FocusNode boton;
 
   @override
   Widget build(BuildContext context) {
-    final loc = context.loc;
     final c = RensiColors.of(context);
     final t = RensiType.of(context);
-    return ColoredBox(
-      color: c.scrim,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(RensiSpace.s4),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: RensiPanelWidth.dialog),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                  color: c.surface, borderRadius: RensiRadius.containerAll),
-              child: Padding(
-                padding: const EdgeInsets.all(RensiSpace.s5),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Semantics(
-                      header: true,
-                      liveRegion: true,
-                      child: Text(titulo,
-                          textAlign: TextAlign.center,
-                          style: t.title.copyWith(color: c.text)),
-                    ),
-                    const SizedBox(height: RensiSpace.s2),
-                    for (final linea in lineas)
-                      Text(linea,
-                          textAlign: TextAlign.center,
-                          style: t.bodyLarge.copyWith(color: c.text2)),
-                    const SizedBox(height: RensiSpace.s5),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: RensiSpace.s2,
-                      runSpacing: RensiSpace.s2,
-                      children: [
-                        RensiButton.primary(
-                          label: principal,
-                          autofocus: true,
-                          focusNode: boton,
-                          onPressed: onPrincipal,
-                        ),
-                        RensiButton(
-                            label: loc.exit_confirm_action,
-                            onPressed: onSalir),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+    final destacado = this.destacado;
+    final contenido = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (portada) ...[
+          ExcludeSemantics(
+            child: SizedBox(
+              width: 72,
+              height: 72,
+              child: CustomPaint(
+                  painter: _PintaEmblema(yo: c.accent, rueda: c.text2)),
             ),
           ),
+          const SizedBox(height: RensiSpace.s3),
+        ],
+        Semantics(
+          header: true,
+          liveRegion: !portada,
+          child: Text(titulo,
+              textAlign: TextAlign.center,
+              style: (portada ? t.display : t.title).copyWith(color: c.text)),
+        ),
+        for (final (i, linea) in lineas.indexed)
+          Padding(
+            padding: const EdgeInsets.only(top: RensiSpace.s2),
+            child: Text(linea,
+                textAlign: TextAlign.center,
+                style: (portada && i > 0 ? t.body : t.bodyLarge)
+                    .copyWith(color: portada && i == 0 ? c.text : c.text2)),
+          ),
+        if (destacado != null)
+          Padding(
+            padding: const EdgeInsets.only(top: RensiSpace.s3),
+            child: Text(destacado,
+                textAlign: TextAlign.center,
+                style: t.bodyStrong.copyWith(color: c.accentText)),
+          ),
+        const SizedBox(height: RensiSpace.s5),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: RensiSpace.s2,
+          runSpacing: RensiSpace.s2,
+          children: [
+            RensiButton.primary(
+              label: principal,
+              icon: portada ? RensiIcons.play : null,
+              autofocus: true,
+              focusNode: boton,
+              onPressed: onPrincipal,
+            ),
+            RensiButton(
+                label: context.loc.exit_confirm_action, onPressed: onSalir),
+          ],
+        ),
+      ],
+    );
+    final caja = Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(RensiSpace.s4),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+              maxWidth: portada ? 520 : RensiPanelWidth.dialog),
+          child: portada
+              ? contenido
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: RensiRadius.containerAll),
+                  child: Padding(
+                    padding: const EdgeInsets.all(RensiSpace.s5),
+                    child: contenido,
+                  ),
+                ),
         ),
       ),
     );
+    return portada ? caja : ColoredBox(color: c.scrim, child: caja);
   }
 }

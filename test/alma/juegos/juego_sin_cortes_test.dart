@@ -50,7 +50,7 @@ AppLocalizations _loc(WidgetTester tester) =>
 
 /// La primera salida abierta desde la casilla de salida, como tecla.
 (Rumbo, dynamic) _salida() {
-  final r = Motor(semilla: _semilla).lab.salidas(9, 9).first;
+  final r = Motor(semilla: _semilla).lab.salidas(9, 5).first;
   return (
     r,
     switch (r) {
@@ -89,7 +89,7 @@ void main() {
     final loc = _loc(tester);
     await pulsar(tester, ok);
     expect(find.text('${loc.jue_level('1')} · Uno'), findsOneWidget);
-    expect(_dice('${loc.jue_score}: 0'), findsOneWidget);
+    expect(_dice('${loc.jue_score}: 0, ×1'), findsOneWidget);
     expect(_dice('${loc.jue_signal}: 3'), findsOneWidget);
     expect(_dice('${loc.jue_buffers}: 1'), findsOneWidget);
     expect(_pintando, isTrue);
@@ -97,7 +97,7 @@ void main() {
     final (_, tecla) = _salida();
     await tester.sendKeyEvent(tecla);
     await _corre(tester, 0.3);
-    expect(_dice('${loc.jue_score}: 10'), findsOneWidget);
+    expect(_dice('${loc.jue_score}: 1, ×1'), findsOneWidget);
     expectConFoco();
     expect(tester.takeException(), isNull);
   });
@@ -148,7 +148,7 @@ void main() {
     final (_, tecla) = _salida();
     await tester.sendKeyEvent(tecla);
     await _corre(tester, 0.3);
-    expect(_dice('${loc.jue_score}: 10'), findsOneWidget);
+    expect(_dice('${loc.jue_score}: 1, ×1'), findsOneWidget);
   });
 
   testWidgets('ATRÁS en pausa sale; no queda nada y el foco vuelve a la puerta',
@@ -201,12 +201,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       guardada = await almaSinCortesRecord.read();
     });
-    expect(guardada, greaterThanOrEqualTo(10));
+    expect(guardada, greaterThanOrEqualTo(1));
     expect(find.text('${loc.jue_score}: $guardada'), findsOneWidget);
 
     await pulsar(tester, ok); // Otra vez
     expect(find.text(loc.jue_over), findsNothing);
-    expect(_dice('${loc.jue_score}: 0'), findsOneWidget);
+    expect(_dice('${loc.jue_score}: 0, ×1'), findsOneWidget);
     expect(_dice('${loc.jue_signal}: 3'), findsOneWidget);
     expect(_pintando, isTrue);
   });
@@ -224,7 +224,7 @@ void main() {
     expect(find.text('${loc.jue_best}: 1230'), findsOneWidget);
   });
 
-  testWidgets('sin historial (o si falla al leerlo), tema genérico',
+  testWidgets('sin títulos (o si falla al leerlos), palabras propias',
       (tester) async {
     await montar(
         tester,
@@ -233,7 +233,7 @@ void main() {
             titulos: () async => throw StateError('sin base')));
     await pulsar(tester, ok);
     final loc = _loc(tester);
-    expect(find.text('${loc.jue_level('1')} · ${Motor.sinTitulo}'),
+    expect(find.text('${loc.jue_level('1')} · ${Motor.neutros.first}'),
         findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -269,7 +269,7 @@ void main() {
         tablero, Offset(rumbo.dx * 60.0, rumbo.dy * 60.0),
         warnIfMissed: false);
     await _corre(tester, 0.3);
-    expect(_dice('${loc.jue_score}: 10'), findsOneWidget);
+    expect(_dice('${loc.jue_score}: 1, ×1'), findsOneWidget);
     await tester.tap(tablero, warnIfMissed: false);
     await _corre(tester, 0.1);
     expect(_dice('${loc.jue_buffers}: 0'), findsOneWidget);

@@ -1,8 +1,8 @@
 {
   "jue_name": "Kesintisiz",
-  "jue_tagline": "Geçmişindeki her içeriği kare kare bir araya getir; kesintilere yakalanma.",
-  "jue_rules": "Yön tuşları: hareket. OK: bir arabellek harca ve kesintileri dondur. Geri: duraklat.",
-  "jue_rules_touch": "Hareket etmek için kaydır. Bir arabellek harcayıp kesintileri dondurmak için dokun.",
+  "jue_tagline": "Her içeriği kare kare bir araya getir. Seri uzadıkça her kare daha değerli olur; kesintisiz bir makara sinyali geri getirir.",
+  "jue_rules": "Yön tuşları: hareket. OK: bir arabellek kesintileri dondurur. Geri: duraklat.",
+  "jue_rules_touch": "Kaydır: hareket. Dokun: bir arabellek kesintileri dondurur.",
   "jue_play": "Oyna",
   "jue_again": "Tekrar oyna",
   "jue_paused": "Duraklatıldı",

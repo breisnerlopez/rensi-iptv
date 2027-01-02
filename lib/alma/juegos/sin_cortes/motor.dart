@@ -1,17 +1,22 @@
-/// «Sin cortes»: las reglas, sin pantalla. Dart puro: ni widgets, ni reloj, ni
-/// azar sin semilla. Quien lo mueve le dice cuánto tiempo ha pasado
-/// ([Motor.avanza]); con la misma semilla y las mismas órdenes, la partida es
-/// la misma (así se prueba).
+/// «Sin cortes»: las reglas, sin pantalla. Ni widgets, ni reloj, ni azar sin
+/// semilla. Quien lo mueve le dice cuánto tiempo ha pasado ([Motor.avanza]);
+/// con la misma semilla y las mismas órdenes, la partida es la misma (así se
+/// prueba).
 ///
 /// El juego: eres el cabezal de reproducción y recorres las pistas de un
-/// laberinto recogiendo los fotogramas de un título de tu historial (cada uno
-/// lleva una letra suya). Por las pistas rondan los «cortes», ruedas de carga
-/// que te quitan señal si te alcanzan. Un búfer (OK) los congela unos
-/// segundos. Con todos los fotogramas, el título queda montado y empieza el
-/// siguiente, un poco más rápido. Sin señal, se acabó.
+/// laberinto montando un título fotograma a fotograma (cada uno lleva una
+/// letra suya). Cuantos más montas seguidos, más sube la CADENCIA (×1 a ×5) y
+/// más vale cada uno. De vez en cuando aparece en las pistas una
+/// interferencia, un «corte»: primero se anuncia, luego te persigue. Si te
+/// alcanza pierdes una raya de señal y la cadencia, y las pistas se despejan.
+/// Un búfer (OK) congela los cortes unos segundos. Con todos los fotogramas,
+/// el rollo queda montado; si fue sin un solo corte, recuperas una raya. Sin
+/// señal, se acabó.
 library;
 
 import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 enum Rumbo {
   arriba(0, -1),
@@ -115,6 +120,10 @@ class Actor {
   Rumbo? rumbo;
   double t = 0;
 
+  /// Un corte recién aparecido: segundos que le quedan de anunciarse. Mientras
+  /// tanto no se mueve ni alcanza a nadie.
+  double nace = 0;
+
   double get px => x + (rumbo?.dx ?? 0) * t;
   double get py => y + (rumbo?.dy ?? 0) * t;
 
@@ -149,17 +158,30 @@ class Motor {
         _azar = math.Random(semilla),
         _titulos = [
           for (final t in titulos)
-            if (_letrasDe(t).isNotEmpty) t.trim(),
+            if (letrasDe(t).isNotEmpty) t.trim(),
         ] {
     _nivelNuevo();
   }
 
   // --- Las reglas, en cifras ------------------------------------------------
 
-  static const int senalMax = 3, bufersMax = 3;
-  static const double hieloBufer = 4, hieloRespiro = 1.5;
+  static const int senalMax = 3, bufersMax = 3, cadenciaMax = 5;
+
+  /// Fotogramas seguidos (sin que te alcance un corte) que suben la cadencia.
+  static const int rachaPorCadencia = 12;
+
+  /// Un rollo montado vale esto por su número; sin un solo corte, además
+  /// [premioLimpio] y una raya de señal.
+  static const int premioRollo = 25, premioLimpio = 60;
+
+  static const double hieloBufer = 4;
   static const double esperaCorte = 1.2, esperaMontada = 1.8;
-  static const int puntosFotograma = 10, puntosBufer = 50, puntosLimpio = 500;
+
+  /// Lo que tarda en anunciarse un corte antes de moverse.
+  static const double anuncio = 1.2;
+
+  /// Un corte nunca aparece más cerca que esto del cabezal (en casillas).
+  static const int lejos = 6;
 
   /// Más cerca que esto, un corte te alcanza (en casillas).
   static const double alcance = 0.6;
@@ -170,12 +192,19 @@ class Motor {
 
   /// Casillas por segundo.
   static const double velocidad = 5.2;
-  double get velocidadCortes => math.min(3.4 + 0.22 * (nivel - 1), 4.8);
-  int get cuantosCortes => math.min(2 + (nivel - 1) ~/ 2, 4);
-  static const List<double> _punteria = [0.75, 0.45, 0.6, 0.3];
+  double get velocidadCortes => math.min(3.1 + 0.19 * (nivel - 1), 4.7);
 
-  /// El título de quien aún no tiene historial (o no se puede nombrar).
-  static const String sinTitulo = 'RENSI';
+  /// Cuántos cortes llega a haber a la vez en este rollo.
+  int get cuantosCortes => math.min(2 + nivel ~/ 3, 5);
+
+  /// Cada cuánto aparece uno nuevo.
+  double get cadaCuanto => math.max(7 - 0.6 * (nivel - 1), 2.8);
+  static const List<double> _punteria = [0.7, 0.4, 0.55, 0.3, 0.65];
+
+  /// Los rollos de quien no tiene historial (o no quiere que se nombre).
+  static const List<String> neutros = [
+    'RENSI', 'PLAY', 'PIXEL', 'STEREO', 'ZOOM', 'FOCUS', 'TRAILER', 'CINEMA',
+  ];
 
   // --- Estado ---------------------------------------------------------------
 
@@ -184,18 +213,25 @@ class Motor {
   final List<String> _titulos;
 
   int nivel = 1, puntos = 0, senal = senalMax, bufers = 1;
+
+  /// Lo que vale ahora cada fotograma (×1 a ×[cadenciaMax]).
+  int cadencia = 1;
+  int _racha = 0;
   Fase fase = Fase.jugando;
 
   /// Segundos que quedan de [Fase.cortado] o de [Fase.montada].
   double espera = 0;
 
   /// Segundos que los cortes siguen congelados.
-  double hielo = hieloRespiro;
+  double hielo = 0;
+
+  /// Segundos hasta que aparezca el próximo corte.
+  double proximo = 0;
 
   /// Segundos jugados (para animar sin otro reloj).
   double reloj = 0;
 
-  /// No te ha alcanzado ningún corte en este nivel.
+  /// No te ha alcanzado ningún corte en este rollo.
   bool limpio = true;
 
   late Laberinto lab;
@@ -206,7 +242,7 @@ class Motor {
   int quedan = 0;
 
   late Actor yo;
-  late List<Actor> cortes;
+  final List<Actor> cortes = [];
 
   /// Hacia dónde mira el cabezal (lo último hacia donde se movió).
   Rumbo mira = Rumbo.derecha;
@@ -215,76 +251,91 @@ class Motor {
   /// Suben cuando cambia lo que pinta cada capa: las pistas y los fotogramas.
   int versionNivel = 0, versionMarcos = 0;
 
-  String get titulo =>
-      _titulos.isEmpty ? sinTitulo : _titulos[(nivel - 1) % _titulos.length];
+  String get titulo {
+    final de = _titulos.isEmpty ? neutros : _titulos;
+    return de[(nivel - 1) % de.length];
+  }
 
-  static List<String> _letrasDe(String titulo) => [
-        for (final r in titulo.runes)
-          if (_esLetra(r)) String.fromCharCode(r).toUpperCase(),
+  /// Las letras de un título, una por grafema (una letra con sus marcas es
+  /// una sola: vale para el hindi, el árabe o un emoji compuesto). Fuera
+  /// espacios, puntuación y símbolos.
+  static List<String> letrasDe(String titulo) => [
+        for (final g in titulo.characters)
+          if (_esLetra(g.runes.first)) g.toUpperCase(),
       ];
 
   static bool _esLetra(int r) {
-    if (r < 0x30) return false; // espacios y puntuación
     if (r < 0x80) {
       return (r >= 0x30 && r <= 0x39) ||
           (r >= 0x41 && r <= 0x5A) ||
           (r >= 0x61 && r <= 0x7A);
     }
-    // Fuera de ASCII: letras de cualquier alfabeto; no marcas ni símbolos.
-    return r >= 0xC0 && !(r >= 0x2000 && r <= 0x2BFF) && r != 0xD7 && r != 0xF7;
+    // Fuera de ASCII: letras de cualquier alfabeto. No abren grafema las
+    // marcas combinantes (latinas, árabes, hebreas, índicas), ni cuentan la
+    // puntuación y los símbolos.
+    if (r < 0xC0 || r == 0xD7 || r == 0xF7) return false;
+    if (r >= 0x300 && r <= 0x36F) return false;
+    if (r >= 0x2000 && r <= 0x2BFF) return false;
+    if (r >= 0x3000 && r <= 0x303F) return false;
+    if (r >= 0xFE00 && r <= 0xFE6F) return false;
+    if (r >= 0xFF00 && r <= 0xFF0F) return false;
+    return true;
   }
-
-  (int, int) get _salida => ((lab.ancho ~/ 4) * 2 + 1, lab.alto - 2);
-
-  List<(int, int)> get _esquinas => [
-        (1, 1),
-        (lab.ancho - 2, 1),
-        (1, lab.alto - 2),
-        (lab.ancho - 2, lab.alto - 2),
-      ];
 
   void _nivelNuevo() {
     lab = Laberinto.generar(_semilla + nivel * 7919);
-    final letrasTitulo = _letrasDe(titulo);
-    marcos = List<Marco>.filled(lab.ancho * lab.alto, Marco.nada);
-    letras = List<String>.filled(lab.ancho * lab.alto, '');
-    final (sx, sy) = _salida;
-    final medio = (lab.alto ~/ 4) * 2 + 1;
+    final letrasTitulo = letrasDe(titulo);
+    final n = lab.ancho * lab.alto;
+    marcos = List<Marco>.filled(n, Marco.nada);
+    letras = List<String>.filled(n, '');
+    // Se sale del centro de las pistas.
+    final sx = (lab.ancho ~/ 4) * 2 + 1, sy = (lab.alto ~/ 4) * 2 + 1;
+    final abiertas = <int>[];
+    for (var i = 0; i < n; i++) {
+      final x = i % lab.ancho, y = i ~/ lab.ancho;
+      if (lab.abierta(x, y) && !(x == sx && y == sy)) abiertas.add(i);
+    }
+    // Dos búferes por rollo, donde caigan, lejos de la salida.
+    final paraBufer = [
+      for (final i in abiertas)
+        if ((i % lab.ancho - sx).abs() + (i ~/ lab.ancho - sy).abs() >= lejos)
+          i,
+    ];
+    for (var k = 0; k < 2 && paraBufer.isNotEmpty; k++) {
+      marcos[paraBufer.removeAt(_azar.nextInt(paraBufer.length))] =
+          Marco.bufer;
+    }
     quedan = 0;
-    var n = 0;
-    for (var y = 0; y < lab.alto; y++) {
-      for (var x = 0; x < lab.ancho; x++) {
-        if (!lab.abierta(x, y) || (x == sx && y == sy)) continue;
-        final i = y * lab.ancho + x;
-        if (y == medio && (x == 1 || x == lab.ancho - 2)) {
-          marcos[i] = Marco.bufer;
-          continue;
-        }
-        marcos[i] = Marco.fotograma;
-        letras[i] = letrasTitulo[n++ % letrasTitulo.length];
-        quedan++;
-      }
+    for (final i in abiertas) {
+      if (marcos[i] == Marco.bufer) continue;
+      marcos[i] = Marco.fotograma;
+      letras[i] = letrasTitulo[quedan++ % letrasTitulo.length];
     }
     yo = Actor(sx, sy);
-    cortes = [
-      for (final (x, y) in _esquinas.take(cuantosCortes)) Actor(x, y),
-    ];
+    cortes.clear();
     _quiere = null;
     limpio = true;
-    hielo = hieloRespiro;
+    hielo = 0;
+    proximo = 2;
     fase = Fase.jugando;
     versionNivel++;
     versionMarcos++;
   }
 
-  void _aSusSitios() {
-    final (sx, sy) = _salida;
-    yo.a(sx, sy);
-    for (final (i, (x, y)) in _esquinas.take(cortes.length).indexed) {
-      cortes[i].a(x, y);
+  /// Aparece un corte, anunciándose, lejos del cabezal.
+  void _aparece() {
+    final px = yo.px.round(), py = yo.py.round();
+    final sitios = <int>[];
+    for (var y = 0; y < lab.alto; y++) {
+      for (var x = 0; x < lab.ancho; x++) {
+        if (lab.abierta(x, y) && (x - px).abs() + (y - py).abs() >= lejos) {
+          sitios.add(y * lab.ancho + x);
+        }
+      }
     }
-    _quiere = null;
-    hielo = hieloRespiro;
+    if (sitios.isEmpty) return;
+    final i = sitios[_azar.nextInt(sitios.length)];
+    cortes.add(Actor(i % lab.ancho, i ~/ lab.ancho)..nace = anuncio);
   }
 
   // --- Órdenes --------------------------------------------------------------
@@ -327,29 +378,23 @@ class Motor {
 
   void _paso(double h) {
     reloj += h;
-    switch (fase) {
-      case Fase.fin:
-        return;
-      case Fase.cortado:
-        espera -= h;
-        if (espera <= 0) {
-          if (senal <= 0) {
-            fase = Fase.fin;
-          } else {
-            _aSusSitios();
-            fase = Fase.jugando;
-          }
-        }
-        return;
-      case Fase.montada:
-        espera -= h;
-        if (espera <= 0) {
-          nivel++;
-          _nivelNuevo();
-        }
-        return;
-      case Fase.jugando:
-        break;
+    if (fase == Fase.cortado) {
+      espera -= h;
+      if (espera <= 0) {
+        // Las pistas se despejan y sigues donde estabas.
+        cortes.clear();
+        proximo = 2;
+        fase = senal <= 0 ? Fase.fin : Fase.jugando;
+      }
+      return;
+    }
+    if (fase == Fase.montada) {
+      espera -= h;
+      if (espera <= 0) {
+        nivel++;
+        _nivelNuevo();
+      }
+      return;
     }
     _mover(yo, velocidad * h, _rumboMio, _llego);
     mira = yo.rumbo ?? mira;
@@ -358,13 +403,24 @@ class Motor {
       hielo = math.max(0, hielo - h);
       return;
     }
+    proximo -= h;
+    if (proximo <= 0 && cortes.length < cuantosCortes) {
+      _aparece();
+      proximo = cadaCuanto;
+    }
     final v = velocidadCortes * h;
     for (final (i, c) in cortes.indexed) {
+      if (c.nace > 0) {
+        c.nace -= h;
+        continue;
+      }
       _mover(c, v, (a) => _rumboCorte(a, _punteria[i % _punteria.length]), null);
       final dx = c.px - yo.px, dy = c.py - yo.py;
       if (dx * dx + dy * dy < alcance * alcance) {
         senal--;
         limpio = false;
+        cadencia = 1;
+        _racha = 0;
         fase = Fase.cortado;
         espera = esperaCorte;
         return;
@@ -426,20 +482,29 @@ class Motor {
 
   void _llego(Actor a) {
     final i = a.y * lab.ancho + a.x;
-    switch (marcos[i]) {
-      case Marco.nada:
-        return;
-      case Marco.fotograma:
-        puntos += puntosFotograma;
-        quedan--;
-      case Marco.bufer:
-        puntos += puntosBufer;
-        if (bufers < bufersMax) bufers++;
+    final que = marcos[i];
+    if (que == Marco.nada) return;
+    if (que == Marco.fotograma) {
+      // Cada fotograma vale la cadencia, que sube con la racha.
+      puntos += cadencia;
+      quedan--;
+      if (++_racha % rachaPorCadencia == 0 && cadencia < cadenciaMax) {
+        cadencia++;
+      }
+    } else if (bufers < bufersMax) {
+      bufers++;
+    } else {
+      // Con la reserva llena, el búfer se gasta en el acto.
+      hielo = hieloBufer;
     }
     marcos[i] = Marco.nada;
     versionMarcos++;
     if (quedan <= 0) {
-      puntos += 200 + 100 * nivel + (limpio ? puntosLimpio : 0);
+      puntos += premioRollo * nivel;
+      if (limpio) {
+        puntos += premioLimpio;
+        if (senal < senalMax) senal++;
+      }
       fase = Fase.montada;
       espera = esperaMontada;
     }

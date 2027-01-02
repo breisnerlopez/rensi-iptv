@@ -1,8 +1,8 @@
 {
   "jue_name": "Sem cortes",
-  "jue_tagline": "Monta cada título do teu histórico, fotograma a fotograma, sem que um corte te apanhe.",
-  "jue_rules": "Setas: mover. OK: gastar um buffer e congelar os cortes. Voltar: pausa.",
-  "jue_rules_touch": "Desliza para te moveres. Toca para gastar um buffer e congelar os cortes.",
+  "jue_tagline": "Monta cada título fotograma a fotograma. Quantos mais seguidos, mais valem; um rolo sem cortes recupera sinal.",
+  "jue_rules": "Setas: mover. OK: um buffer congela os cortes. Voltar: pausa.",
+  "jue_rules_touch": "Desliza: mover. Toca: um buffer congela os cortes.",
   "jue_play": "Jogar",
   "jue_again": "Outra vez",
   "jue_paused": "Em pausa",
