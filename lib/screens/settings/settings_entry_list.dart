@@ -89,11 +89,11 @@ class SettingsEntryList extends StatelessWidget {
             Padding(
               padding: EdgeInsets.fromLTRB(
                   m.rowPadding, 0, m.rowPadding, RensiSpace.s3),
-              child: e.helpChanges == null
+              child: e.changes == null
                   ? Text(e.help!(loc),
                       style: t.caption.copyWith(color: c.text2))
                   : ListenableBuilder(
-                      listenable: e.helpChanges!,
+                      listenable: e.changes!,
                       builder: (context, _) => Text(e.help!(loc),
                           style: t.caption.copyWith(color: c.text2))),
             ),

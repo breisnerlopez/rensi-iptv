@@ -173,6 +173,7 @@ class StoreStatus {
     this.probing = false,
     this.probingVolume,
     this.usbNext = false,
+    this.budgetBytes,
   });
 
   final StoreKind kind;
@@ -194,6 +195,10 @@ class StoreStatus {
   /// Se acabó de medir y el USB vale, pero lo de ahora se guarda en otro
   /// sitio (no se cambia a mitad de canal): se usará en el canal siguiente.
   final bool usbNext;
+
+  /// Lo más que puede ocupar lo guardado en ese sitio (el tope del canal que
+  /// se abrió); null en memoria o si no se sabe.
+  final int? budgetBytes;
 }
 
 /// Destino de las grabaciones. [maxFileBytes]: tamaño máximo de un archivo en
@@ -738,6 +743,7 @@ class LiveStore {
       why: slow ? shown.why : null,
       holes: shown.holes,
       usbNext: !slow,
+      budgetBytes: shown.budgetBytes,
     );
   }
 
@@ -1046,6 +1052,7 @@ class LiveStore {
       probing: target.provisional,
       probingVolume: target.provisional ? waiting : null,
       usbNext: usbNext,
+      budgetBytes: target.budget,
     );
     _log({
       'sitio': target.kind.name,

@@ -609,6 +609,13 @@ void main() {
       expect(LiveStore.status.value!.kind, StoreKind.usb);
       expect(LiveStore.status.value!.why, isNull);
       expect(LiveStore.status.value!.probing, isFalse);
+      // El tope de ese USB (FAT32: 3,5 GB por archivo) queda para Ajustes.
+      expect(LiveStore.status.value!.holes, isFalse);
+      expect(LiveStore.status.value!.budgetBytes, 3584 * mb);
+      expect(
+          liveShiftOptionLabel(
+              AppLocalizationsEs(), 15, LiveStore.status.value),
+          '15 min · hasta 3,5 GB en el USB');
       final probes = lines.where((l) => l.contains('almacen sonda=')).toList();
       expect(probes, hasLength(2), reason: '$lines');
       expect(
