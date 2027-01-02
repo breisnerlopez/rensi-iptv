@@ -41,7 +41,19 @@ List<AppCommand> assistantCommands(AssistantToolbox toolbox) => [
           // de emparejar, el PIN): el asistente no actúa por detrás de ella.
           yieldsToPrompts: level != CommandLevel.read,
           run: (_, args) async {
-            final outcome = await toolbox.run(tool, jsonEncode(args));
+            final ran = await toolbox.run(tool, jsonEncode(args));
+            // Se tapa ANTES de que el resultado llegue a la última barrera
+            // del registro: un título del proveedor con una dirección pegada
+            // («Duna http://anuncio…») sale limpio y la orden sirve, en vez
+            // de tacharse entera. Los datos de acceso los tapa además
+            // `AssistantToolbox.forModel` antes de ir al modelo.
+            final outcome = ToolOutcome(
+              (AssistantToolbox.scrubDeep(ran.result, const [])
+                      as Map<Object?, Object?>)
+                  .cast<String, Object?>(),
+              cards: ran.cards,
+              done: ran.done,
+            );
             toolbox.lastOutcome = outcome;
             final data = Map<String, dynamic>.from(outcome.result);
             final error = data.remove('error');
@@ -92,12 +104,39 @@ Future<ToolOutcome> runAssistantOrder(
     _ => null,
   };
   if (stopped != null && outcome == null) return stopped;
-  // La orden corrió. Si la última barrera del registro tachó su resultado
-  // (llevaba algo con pinta de dirección o credencial), tampoco sale de aquí.
-  if (outcome == null ||
-      (result.error == CommandError.failed &&
-          outcome.result['error'] != CommandError.failed)) {
-    return ToolOutcome.error('failed');
+  if (outcome == null) return ToolOutcome.error('failed');
+  final struck = result.error == CommandError.failed &&
+      outcome.result['error'] != CommandError.failed;
+  if (!struck) return outcome;
+  // La orden corrió y la última barrera del registro tachó su resultado:
+  // llevaba algo con pinta de dirección o credencial que el tapado de antes
+  // no reconoce (una dirección codificada, un dato de acceso en una ruta).
+  // Eso no sale de aquí; pero lo HECHO, hecho está, y no se cuenta como
+  // fallo: el modelo reintentaría un «reproducir» que ya suena y la pantalla
+  // perdería su tarjeta.
+  if (outcome.isError) return ToolOutcome.error('failed');
+  final hub = registry ?? AppCommands.instance;
+  final sealed = _seal(outcome.result, hub.leaks);
+  if (sealed is Map<String, Object?> && !hub.leaks(sealed)) {
+    return ToolOutcome(sealed, cards: outcome.cards, done: outcome.done);
   }
-  return outcome;
+  if (AssistantToolbox.levels[name] == CommandLevel.read) {
+    return ToolOutcome.error('failed'); // no hizo nada: se puede repetir
+  }
+  return ToolOutcome(const {
+    'ok': true,
+    'note': 'done; the details are withheld. Do not retry',
+  }, cards: outcome.cards, done: outcome.done);
 }
+
+/// [value] con cada texto que la barrera no dejaría salir cambiado, entero,
+/// por «[…]». Conserva la forma: lo demás sigue sirviendo.
+Object? _seal(Object? value, bool Function(Map<String, dynamic>) leaks) =>
+    switch (value) {
+      final String s => leaks({'v': s}) ? '[…]' : s,
+      final Map<Object?, Object?> m => <String, Object?>{
+          for (final e in m.entries) '${e.key}': _seal(e.value, leaks),
+        },
+      final Iterable<Object?> l => [for (final v in l) _seal(v, leaks)],
+      _ => value,
+    };

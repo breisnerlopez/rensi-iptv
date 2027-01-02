@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/vod_streams.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/assistant/assistant_session.dart';
@@ -120,6 +121,92 @@ void main() {
     expect((await run('search_catalog', {'query': 'duna'})).isError, isFalse);
     TvOnlyPrompts.leave(prompt);
     expect((await run('play', {'ref': ref})).isError, isFalse);
+  });
+
+  group('títulos del proveedor con una dirección de publicidad', () {
+    const ad = 'http://anuncios.example/promo?id=7';
+    const encoded = 'http%3A%2F%2Fanuncios.example%2Fpromo';
+
+    Future<void> addMovie(String id, String name) => db.insertVodStreams([
+          VodStream(
+            streamId: id,
+            name: name,
+            streamIcon: '',
+            categoryId: 'v0',
+            rating: '7',
+            rating5based: 0,
+            containerExtension: 'mkv',
+            playlistId: assistantPlaylist.id,
+            createdAt: DateTime(2026, 1, 1),
+          ),
+        ]);
+
+    setUp(() {
+      // Como en la app: la barrera conoce los datos de acceso de las listas.
+      registry.secrets = () => AssistantToolbox.secretsOf([assistantPlaylist]);
+    });
+
+    test('la barrera tacharía ese título tal cual (por eso se tapa antes)',
+        () {
+      expect(registry.leaks({'title': 'Tenet $ad'}), isTrue);
+      expect(registry.leaks({'title': 'Tenet $encoded'}), isTrue);
+      expect(registry.leaks({'title': 'Tenet […]'}), isFalse);
+    });
+
+    test('buscar funciona: el título sale limpio, con su tarjeta y su ref',
+        () async {
+      await addMovie('90', 'Tenet (2020) $ad');
+      final found = await run('search_catalog', {'query': 'tenet'});
+      expect(found.isError, isFalse, reason: '${found.result}');
+      final item = (found.result['items'] as List).single as Map;
+      expect(item['title'], contains('Tenet'));
+      expect(jsonEncode(found.result), isNot(contains('anuncios.example')));
+      expect(jsonEncode(found.result), isNot(contains('://')));
+      expect(found.cards, hasLength(1));
+      // Y con esa referencia se puede seguir.
+      final details = await run('get_details', {'ref': item['ref']});
+      expect(details.isError, isFalse, reason: '${details.result}');
+      expect(jsonEncode(details.result), isNot(contains('anuncios.example')));
+    });
+
+    test('reproducir: se hace, no se cuenta como fallo y conserva su «lo '
+        'hice»', () async {
+      await addMovie('90', 'Tenet (2020) $ad');
+      final found = await run('search_catalog', {'query': 'tenet'});
+      final ref = ((found.result['items'] as List).single as Map)['ref'];
+      final played = await run('play', {'ref': ref});
+      expect(host.log, hasLength(1));
+      expect(host.log.single, startsWith('play:Tenet'));
+      expect(played.isError, isFalse, reason: '${played.result}');
+      expect(played.result['ok'], isTrue);
+      expect(played.done!.kind, AssistantDoneKind.playing);
+      expect(jsonEncode(played.result), isNot(contains('anuncios.example')));
+    });
+
+    test('una dirección codificada, que el tapado no reconoce: lo hecho no '
+        'es un fallo, la tarjeta sigue y la dirección no sale', () async {
+      await addMovie('91', 'Dunkerque (2017) $encoded');
+      final found = await run('search_catalog', {'query': 'dunkerque'});
+      expect(found.isError, isFalse, reason: '${found.result}');
+      expect(found.cards, hasLength(1), reason: 'la tarjeta no se pierde');
+      expect(jsonEncode(found.result), isNot(contains('anuncios.example')));
+      final ref = ((found.result['items'] as List).single as Map)['ref'];
+      expect(ref, isA<String>(), reason: 'la referencia sigue sirviendo');
+
+      final played = await run('play', {'ref': ref});
+      expect(host.log.single, startsWith('play:Dunkerque'));
+      expect(played.isError, isFalse,
+          reason: 'ya suena: decirle «failed» al modelo lo haría repetir');
+      expect(played.done!.kind, AssistantDoneKind.playing);
+      expect(jsonEncode(played.result), isNot(contains('anuncios.example')));
+      expect(registry.leaks(Map<String, dynamic>.from(played.result)), isFalse);
+    });
+
+    test('un error de la orden que llevara una dirección sigue sin salir',
+        () async {
+      final o = await run('play_trailer', {'title': 'x $encoded'});
+      expect(jsonEncode(o.result), isNot(contains('anuncios.example')));
+    });
   });
 
   test('con la app cerrada por PIN, el registro no deja pasar ninguna',
