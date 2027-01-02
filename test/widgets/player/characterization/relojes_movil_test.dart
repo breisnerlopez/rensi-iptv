@@ -28,15 +28,33 @@ Future<void> _muestraBarra(PlayerBench b) async {
   expect(b.capas(), ['barra-tactil']);
 }
 
+/// La hora de las pruebas: las 21:00 de un martes. NUNCA la del aparato: con
+/// la hora real, estas pruebas fallaban de noche («a la 1:12», «mañana…»).
+final _las21 = DateTime(2027, 1, 5, 21);
+
+/// Un reloj que arranca en [desde] y corre con el tiempo de la prueba.
+Clock _relojDesde(WidgetTester t, DateTime desde) {
+  final cero = t.binding.clock.now();
+  return Clock(() => desde.add(t.binding.clock.now().difference(cero)));
+}
+
 void _enTelefono(String n, Future<void> Function(PlayerBench b) f,
-        {Map<String, Object> prefs = const {}}) =>
+        {Map<String, Object> prefs = const {}, DateTime? reloj}) =>
     testReproductor(n, (b) async {
       PauseClock.alive = 0;
       // Como en la app: los interruptores ya están leídos al abrir el vídeo.
       await AlmaSwitches.read();
       addTearDown(() => AlmaSwitches.debugSet(AlmaSwitches.off));
-      await f(b);
+      // El reloj de la fachada (`clock.now`), fijado: el texto es exacto.
+      await withClock(_relojDesde(b.t, reloj ?? _las21), () => f(b));
     }, tv: false, prefs: prefs);
+
+/// Las horas de la hoja de apagado, de arriba abajo.
+List<String> _horasDeApagado(PlayerBench b) => [
+      for (final t in b.t.widgetList<Text>(find.byType(Text)))
+        if (t.data case final s? when s.startsWith(RegExp('Se apaga|Turns off')))
+          s,
+    ];
 
 String _texto(PlayerBench b, Key k) => b.t.widget<Text>(find.byKey(k)).data!;
 
@@ -64,7 +82,7 @@ void main() {
         (b) async {
       await peliculaReproduciendo(b);
       await _muestraBarra(b);
-      expect(_texto(b, _ends), matches(r'^Termina (mañana )?a las? \d'));
+      expect(_texto(b, _ends), 'Termina a las 21:50');
       expect(PauseClock.alive, 0, reason: 'sin pausa no hay temporizador');
     });
 
@@ -74,8 +92,7 @@ void main() {
       await _muestraBarra(b);
       b.motor.emitePlaying(false);
       await b.asienta();
-      expect(_texto(b, _ends),
-          matches(r'^Si sigues ahora, acabas (mañana )?a las? \d'));
+      expect(_texto(b, _ends), 'Si sigues ahora, acabas a las 21:50');
       expect(find.byType(PauseClock), findsOneWidget);
       expect(PauseClock.alive, 1);
       // Dos minutos en pausa: las barras siguen y sigue habiendo UNO.
@@ -86,7 +103,8 @@ void main() {
       await b.asienta();
       expect(find.byType(PauseClock), findsNothing);
       expect(PauseClock.alive, 0);
-      expect(_texto(b, _ends), startsWith('Termina'));
+      expect(_texto(b, _ends), 'Termina a las 21:52',
+          reason: 'dos minutos en pausa: acaba dos minutos después');
     });
 
     _enTelefono('en pausa, al ocultar las barras se cancela', (b) async {
@@ -138,10 +156,8 @@ void main() {
       await _muestraBarra(b);
       await b.t.tap(find.byIcon(Icons.settings));
       await b.asienta();
-      expect(find.textContaining(RegExp(r'^1\.25x · acabas (mañana )?a las? \d')),
-          findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Normal · acabas (mañana )?a las? \d')),
-          findsOneWidget);
+      expect(find.text('1.25x · acabas a las 21:40'), findsOneWidget);
+      expect(find.text('Normal · acabas a las 21:50'), findsOneWidget);
       expect(find.text('1.25x'), findsNothing);
     });
 
@@ -169,8 +185,10 @@ void main() {
       await _muestraBarra(b);
       await b.t.tap(find.byIcon(Icons.bedtime_outlined));
       await b.asienta();
-      expect(find.textContaining(RegExp(r'^Se apaga a las? \d')),
-          findsNWidgets(6));
+      expect(_horasDeApagado(b), [
+        for (final h in ['21:15', '21:30', '21:45', '22:00', '22:30', '23:00'])
+          'Se apaga a las $h',
+      ]);
     });
 
     _enTelefono('apagado: sin horas', (b) async {
@@ -186,8 +204,7 @@ void main() {
     _enTelefono('con duración: «Siguiente: 43 min · acabarías a las…»',
         (b) async {
       await _casiAcabado(b, _episodios(cada: const Duration(minutes: 43)));
-      expect(_texto(b, _next),
-          matches(r'^Siguiente: 43 min · acabarías (mañana )?a las? \d'));
+      expect(_texto(b, _next), 'Siguiente: 43 min · acabarías a las 21:43');
       // Tocarlo sigue saltando.
       await b.t.tap(find.text('Siguiente episodio'));
       await b.asienta();
@@ -207,7 +224,57 @@ void main() {
     }, prefs: _apagado);
   });
 
-  // Con el reloj en la mano: el del paquete `clock`, que es el de la fachada.
+  // El texto EXACTO a cada hora, con el reloj fijo (quedan 50 min de película):
+  // la una («a la»), las 13 (que en 24 h no es la una y en 12 h sí), la
+  // medianoche y el cambio de día; en español (24 h) y en inglés (12 h).
+  group('la hora exacta, con el reloj fijo', () {
+    const es = Locale('es'), en = Locale('en');
+    final casos = <(Locale, DateTime, String, String, String)>[
+      // idioma, ahora, reproduciendo, en pausa, apagado a los 120 min
+      (es, DateTime(2027, 1, 5, 20, 40), 'Termina a las 21:30',
+          'Si sigues ahora, acabas a las 21:30', 'Se apaga a las 22:40'),
+      (es, DateTime(2027, 1, 5, 0, 22), 'Termina a la 1:12',
+          'Si sigues ahora, acabas a la 1:12', 'Se apaga a las 2:22'),
+      (es, DateTime(2027, 1, 5, 12, 22), 'Termina a las 13:12',
+          'Si sigues ahora, acabas a las 13:12', 'Se apaga a las 14:22'),
+      (es, DateTime(2027, 1, 5, 23, 10), 'Termina mañana a las 0:00',
+          'Si sigues ahora, acabas mañana a las 0:00', 'Se apaga a la 1:10'),
+      (es, DateTime(2027, 1, 5, 23, 50), 'Termina mañana a las 0:40',
+          'Si sigues ahora, acabas mañana a las 0:40', 'Se apaga a la 1:50'),
+      // Fin de año: el cambio de día lo es también de mes y de año.
+      (es, DateTime(2026, 12, 31, 23, 12), 'Termina mañana a las 0:02',
+          'Si sigues ahora, acabas mañana a las 0:02', 'Se apaga a la 1:12'),
+      (en, DateTime(2027, 1, 5, 20, 40), 'Ends at 9:30 PM',
+          'If you resume now, you finish at 9:30 PM', 'Turns off at 10:40 PM'),
+      (en, DateTime(2027, 1, 5, 0, 22), 'Ends at 1:12 AM',
+          'If you resume now, you finish at 1:12 AM', 'Turns off at 2:22 AM'),
+      (en, DateTime(2027, 1, 5, 12, 22), 'Ends at 1:12 PM',
+          'If you resume now, you finish at 1:12 PM', 'Turns off at 2:22 PM'),
+      (en, DateTime(2027, 1, 5, 23, 10), 'Ends tomorrow at 12:00 AM',
+          'If you resume now, you finish tomorrow at 12:00 AM',
+          'Turns off at 1:10 AM'),
+      (en, DateTime(2027, 1, 5, 11, 10), 'Ends at 12:00 PM',
+          'If you resume now, you finish at 12:00 PM', 'Turns off at 1:10 PM'),
+    ];
+    for (final (idioma, ahora, termina, pausa, apaga) in casos) {
+      final hh = '${ahora.hour}:${ahora.minute.toString().padLeft(2, '0')}';
+      _enTelefono('$idioma a las $hh: «$termina»', (b) async {
+        b.idioma = idioma;
+        await peliculaReproduciendo(b);
+        await _muestraBarra(b);
+        expect(_texto(b, _ends), termina);
+        b.motor.emitePlaying(false);
+        await b.asienta();
+        expect(_texto(b, _ends), pausa);
+        await b.t.tap(find.byIcon(Icons.bedtime_outlined));
+        await b.asienta();
+        expect(_horasDeApagado(b).last, apaga);
+        await b.t.binding.handlePopRoute();
+        await b.asienta();
+      }, reloj: ahora);
+    }
+  });
+
   void conReloj(String n, DateTime desde,
           Future<void> Function(PlayerBench b, void Function(Duration) pasa,
                   DateTime Function() ahora)

@@ -40,6 +40,29 @@ FakeControlsDelegate _serie({Duration? cada = const Duration(minutes: 43)}) =>
       ],
     );
 
+/// La hora de las pruebas: las 21:00 de un martes, hora LOCAL (construida, no
+/// convertida: vale igual en cualquier zona horaria). NUNCA la del aparato ni
+/// la del banco (2015-01-01 00:00 UTC, que en Madrid es «la 1:00»).
+final _las21 = DateTime(2027, 1, 5, 21);
+
+/// El reloj de la prueba en curso: arranca en `desde` y corre con su tiempo.
+DateTime Function() _reloj = () => _las21;
+
+/// Abre los controles con el reloj fijado en [desde].
+Future<ControlsHarness> _abre(
+  WidgetTester t,
+  FakeControlsDelegate d, {
+  Locale locale = const Locale('es'),
+  double textScale = 1,
+  DateTime? desde,
+}) {
+  final cero = t.binding.clock.now();
+  final base = desde ?? _las21;
+  _reloj = () => base.add(t.binding.clock.now().difference(cero));
+  return ControlsHarness.pump(t, d,
+      locale: locale, textScale: textScale, clock: () => _reloj());
+}
+
 void main() {
   setUpAll(loadFonts);
   setUp(() => PauseClock.alive = 0);
@@ -66,7 +89,7 @@ void main() {
 
   /// La hora que el reloj de la prueba dará dentro de [d], como la pinta `es`.
   String hora(WidgetTester t, Duration d) {
-    final at = t.binding.clock.now().add(d).toLocal(); // como la fachada
+    final at = _reloj().add(d);
     return '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
   }
 
@@ -75,13 +98,13 @@ void main() {
         (t) async {
       detalles(false);
       final d = _serie();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       await send(t, [ok]); // pausa y abre el transporte
       expect(d.paused, isTrue);
       expect(find.byKey(_ends), findsNothing);
       expect(find.byType(AlmaVisible), findsNothing);
       // La hora de fin que ya existía se muestra siempre.
-      expect(find.textContaining('Termina a las'), findsOneWidget);
+      expect(find.text('Termina a las 21:40'), findsOneWidget);
       expect(find.textContaining('Si sigues ahora'), findsNothing);
       expect(PauseClock.alive, 0);
       expect(find.byType(PauseClock), findsNothing);
@@ -102,7 +125,7 @@ void main() {
         (t) async {
       detalles(true);
       final d = FakeControlsDelegate(); // min 10 de 100
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       await send(t, [up]);
       expect(text(t, _ends), 'Termina a las ${hora(t, _min * 90)}');
       d.setSpeed(1.5);
@@ -117,7 +140,7 @@ void main() {
         (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       expect(PauseClock.alive, 0);
       await send(t, [ok]);
       expect(d.paused, isTrue);
@@ -153,7 +176,7 @@ void main() {
         (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       await send(t, [ok]);
       expect(PauseClock.alive, 1);
       await send(t, [back]); // cierra el transporte; sigue en pausa
@@ -166,7 +189,7 @@ void main() {
     testWidgets('salir en pausa no deja nada vivo', (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       await send(t, [ok]);
       expect(PauseClock.alive, 1);
       await h.close(); // desmonta: si quedara un temporizador, la prueba falla
@@ -176,7 +199,7 @@ void main() {
     testWidgets('en directo, nunca', (t) async {
       detalles(true);
       final d = FakeControlsDelegate.live();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       await send(t, [ok]);
       d.pause();
       await t.pump();
@@ -194,7 +217,7 @@ void main() {
     testWidgets('sin duración conocida no dice nada', (t) async {
       detalles(true);
       final d = FakeControlsDelegate(duration: Duration.zero);
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       await send(t, [ok]);
       expect(find.byKey(_ends), findsNothing);
       expect(find.textContaining('Termina'), findsNothing);
@@ -213,7 +236,7 @@ void main() {
     AppLock.set(true);
     addTearDown(() => AppLock.set(false));
     final d = FakeControlsDelegate();
-    final h = await ControlsHarness.pump(t, d);
+    final h = await _abre(t, d);
     await send(t, [ok]);
     expect(text(t, _ends),
         'Si sigues ahora, acabas a las ${hora(t, _min * 90)}');
@@ -236,21 +259,21 @@ void main() {
         (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       // A mitad de minuto.
-      final into = t.binding.clock.now().second;
+      final into = _reloj().second;
       await t.pump(Duration(seconds: (60 + 40 - into) % 60));
       await send(t, [ok]);
       expect(PauseClock.alive, 1);
       var avisos = 0;
       h.c.addListener(() => avisos++);
-      final falta = PauseClock.untilNextMinute(t.binding.clock.now());
+      final falta = PauseClock.untilNextMinute(_reloj());
       expect(falta, lessThan(const Duration(seconds: 21)));
       await t.pump(falta - const Duration(milliseconds: 50));
       expect(avisos, 0);
       await t.pump(const Duration(milliseconds: 60));
       expect(avisos, 1, reason: 'al empezar el minuto siguiente');
-      expect(t.binding.clock.now().second, 0);
+      expect(_reloj().second, 0);
       await t.pump(_min);
       expect(avisos, 2);
       expect(PauseClock.alive, 1);
@@ -262,7 +285,7 @@ void main() {
         (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       await send(t, [ok]);
       expect(PauseClock.alive, 1);
       final antes = text(t, _ends);
@@ -286,7 +309,7 @@ void main() {
         'recalculan al mover el foco', (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       h.c.openPanel(TvPanelKind.sleep);
       await t.pump(const Duration(milliseconds: 300));
       String fila() =>
@@ -306,7 +329,7 @@ void main() {
     testWidgets('velocidad: cada fila dice a qué hora acabas', (t) async {
       detalles(true);
       final d = FakeControlsDelegate(); // quedan 90 min
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       h.c.openPanel(TvPanelKind.speed);
       await t.pump(const Duration(milliseconds: 300));
       final rows = {
@@ -327,7 +350,7 @@ void main() {
         (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       h.c.openPanel(TvPanelKind.sleep);
       await t.pump(const Duration(milliseconds: 300));
       final rows = {for (final r in h.c.panel!.rows) r.id: r.detail};
@@ -343,7 +366,7 @@ void main() {
         (t) async {
       detalles(true);
       final d = FakeControlsDelegate();
-      final h = await ControlsHarness.pump(t, d);
+      final h = await _abre(t, d);
       d.pause();
       await t.pump();
       h.c.openPanel(TvPanelKind.speed);
@@ -364,7 +387,7 @@ void main() {
   group('siguiente episodio', () {
     Future<ControlsHarness> cartel(WidgetTester t, FakeControlsDelegate d,
         {Locale locale = const Locale('es'), double textScale = 1}) async {
-      final h = await ControlsHarness.pump(t, d,
+      final h = await _abre(t, d,
           locale: locale, textScale: textScale);
       d.at(const Duration(minutes: 49, seconds: 40));
       await t.pump(const Duration(milliseconds: 200));
@@ -397,10 +420,10 @@ void main() {
     for (final l in AppLocalizations.supportedLocales) {
       testWidgets('$l', (t) async {
         detalles(true);
-        // 23:50 + 90 min: también la variante «mañana», la más larga.
+        // 23:50 + 40 min: también la variante «mañana», la más larga.
         final d = _serie();
-        final h =
-            await ControlsHarness.pump(t, d, locale: l, textScale: 1.3);
+        final h = await _abre(t, d,
+            locale: l, textScale: 1.3, desde: DateTime(2027, 1, 5, 23, 50));
         await send(t, [ok]);
         expect(find.byKey(_ends), findsOneWidget);
         expect(t.takeException(), isNull, reason: 'cabecera en pausa');
@@ -429,7 +452,7 @@ void main() {
           final d = FakeControlsDelegate(
               position: Duration.zero, duration: const Duration(hours: 24));
           final h =
-              await ControlsHarness.pump(t, d, locale: l, textScale: scale);
+              await _abre(t, d, locale: l, textScale: scale);
           await send(t, [up]);
           RenderParagraph frase() => t.renderObject<RenderParagraph>(
               find.descendant(
@@ -448,12 +471,89 @@ void main() {
     }
   });
 
+  // El texto EXACTO a cada hora, con el reloj fijo (quedan 90 min): la una
+  // («a la»), las 13 (que en 24 h no es la una y en 12 h sí), la medianoche y
+  // el cambio de día; en español (24 h) y en inglés (12 h).
+  group('la hora exacta, con el reloj fijo', () {
+    const es = Locale('es'), en = Locale('en');
+    final casos = <(Locale, DateTime, String, String, String, String)>[
+      // idioma, ahora, reproduciendo, en pausa, a 2×, apagado a los 120 min
+      (es, DateTime(2027, 1, 5, 20, 0), 'Termina a las 21:30',
+          'Si sigues ahora, acabas a las 21:30', 'Acabas a las 20:45',
+          'Se apaga a las 22:00'),
+      (es, DateTime(2027, 1, 5, 23, 42), 'Termina mañana a la 1:12',
+          'Si sigues ahora, acabas mañana a la 1:12', 'Acabas mañana a las 0:27',
+          'Se apaga a la 1:42'),
+      (es, DateTime(2027, 1, 5, 0, 27), 'Termina a la 1:57',
+          'Si sigues ahora, acabas a la 1:57', 'Acabas a la 1:12',
+          'Se apaga a las 2:27'),
+      (es, DateTime(2027, 1, 5, 11, 42), 'Termina a las 13:12',
+          'Si sigues ahora, acabas a las 13:12', 'Acabas a las 12:27',
+          'Se apaga a las 13:42'),
+      (es, DateTime(2027, 1, 5, 22, 30), 'Termina mañana a las 0:00',
+          'Si sigues ahora, acabas mañana a las 0:00', 'Acabas a las 23:15',
+          'Se apaga a las 0:30'),
+      // Fin de año: el cambio de día lo es también de mes y de año.
+      (es, DateTime(2026, 12, 31, 23, 12), 'Termina mañana a las 0:42',
+          'Si sigues ahora, acabas mañana a las 0:42', 'Acabas a las 23:57',
+          'Se apaga a la 1:12'),
+      (en, DateTime(2027, 1, 5, 20, 0), 'Ends at 9:30 PM',
+          'If you resume now, you finish at 9:30 PM', 'You finish at 8:45 PM',
+          'Turns off at 10:00 PM'),
+      (en, DateTime(2027, 1, 5, 23, 42), 'Ends tomorrow at 1:12 AM',
+          'If you resume now, you finish tomorrow at 1:12 AM',
+          'You finish tomorrow at 12:27 AM', 'Turns off at 1:42 AM'),
+      (en, DateTime(2027, 1, 5, 11, 42), 'Ends at 1:12 PM',
+          'If you resume now, you finish at 1:12 PM', 'You finish at 12:27 PM',
+          'Turns off at 1:42 PM'),
+      (en, DateTime(2027, 1, 5, 22, 30), 'Ends tomorrow at 12:00 AM',
+          'If you resume now, you finish tomorrow at 12:00 AM',
+          'You finish at 11:15 PM', 'Turns off at 12:30 AM'),
+    ];
+    for (final (idioma, ahora, termina, pausa, doble, apaga) in casos) {
+      final hh = '${ahora.hour}:${ahora.minute.toString().padLeft(2, '0')}';
+      testWidgets('$idioma a las $hh: «$termina»', (t) async {
+        detalles(true);
+        final d = FakeControlsDelegate(); // min 10 de 100
+        final h = await _abre(t, d, locale: idioma, desde: ahora);
+        await send(t, [up]);
+        expect(text(t, _ends), termina);
+        await send(t, [ok]);
+        expect(d.paused, isTrue);
+        expect(text(t, _ends), pausa);
+        String fila(TvPanelKind k, String id) =>
+            buildTvPanel(k, h.c).rows.firstWhere((r) => r.id == id).detail;
+        expect(fila(TvPanelKind.speed, 'speed_2.0'), doble);
+        expect(fila(TvPanelKind.sleep, 'sleep_120'), apaga);
+        await h.close();
+      });
+    }
+
+    // Con los detalles apagados queda la hora de fin de siempre (sin
+    // «mañana»), que lee el reloj del controlador: también «a la 1:12».
+    for (final (ahora, termina) in [
+      (DateTime(2027, 1, 5, 20, 0), 'Termina a las 21:30'),
+      (DateTime(2027, 1, 5, 23, 42), 'Termina a la 1:12'),
+      (DateTime(2027, 1, 5, 22, 30), 'Termina a las 0:00'),
+    ]) {
+      testWidgets('apagado, a las ${ahora.hour}:${ahora.minute}: «$termina»',
+          (t) async {
+        detalles(false);
+        final h = await _abre(t, FakeControlsDelegate(), desde: ahora);
+        await send(t, [up]);
+        expect(find.text(termina), findsOneWidget);
+        expect(find.byKey(_ends), findsNothing);
+        await h.close();
+      });
+    }
+  });
+
   testWidgets('accesible: la frase de pausa se lee y la fila del menú lleva su hora',
       (t) async {
     detalles(true);
     final handle = t.ensureSemantics();
     final d = FakeControlsDelegate();
-    final h = await ControlsHarness.pump(t, d);
+    final h = await _abre(t, d);
     await send(t, [ok]);
     expect(find.bySemanticsLabel(RegExp('Si sigues ahora, acabas a las')),
         findsOneWidget);
@@ -462,7 +562,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     // La hora forma parte de la etiqueta de su fila: no se lee suelta.
     expect(t.getSemantics(find.text('1.5×')).label,
-        matches(RegExp(r'^1\.5×\nAcabas a las? \d')));
+        '1.5×\nAcabas a las 22:00');
     handle.dispose();
     await h.close();
   });

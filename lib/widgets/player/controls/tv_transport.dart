@@ -61,7 +61,8 @@ class TvPlayerHeader extends StatelessWidget {
         ValueListenableBuilder<PlayerProgress>(
           valueListenable: controller.delegate.progress,
           builder: (context, p, _) {
-            final now = DateTime.now();
+            // El reloj del controlador (el del aparato; en las pruebas, fijo).
+            final now = controller.now();
             final left = p.duration - controller.displayPosition;
             final speed = s.speed <= 0 ? 1.0 : s.speed;
             final ends = clockLabel(context, now.add(left * (1 / speed)));
