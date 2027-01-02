@@ -17,6 +17,9 @@ void main() {
   /// `SettingsSync.notPersonal` con su porqué).
   const expected = {
     'accent_id',
+    'alma_detalles',
+    'alma_huevos',
+    'alma_juegos',
     'amoled_enabled',
     'audio_dialogue_boost',
     'audio_night_mode',
@@ -52,6 +55,7 @@ void main() {
     'player_exit_confirm',
     'player_menu_duration',
     'provider_response_text',
+    'rec_max_minutes',
     'remote_bindings_v1',
     'seek_gesture',
     'seek_on_double_tap',
@@ -137,7 +141,7 @@ void main() {
             .toSet()
             .intersection(SettingsSync.notPersonal.keys.toSet()),
         isEmpty);
-    expect(synced, hasLength(67));
+    expect(synced, hasLength(71));
   });
 
   test('los seis de la 2.24.1 siguen cruzando; con «Ahora no» solo ellos',

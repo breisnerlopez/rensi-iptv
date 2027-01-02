@@ -1257,6 +1257,10 @@ class SettingsSync extends SyncCollection {
     'tv_overscan': 'pantalla de cada aparato',
     'launch_on_boot': 'arranque de cada aparato',
     'cast_receive': 'qué aparato recibe envíos',
+    // Nacen apagados en cada aparato: encenderlos en uno no abre los demás.
+    'cast_handoff': 'qué aparato atiende lo que le envían otros',
+    'companion_control': 'qué aparato se deja manejar desde el móvil',
+    'companion_web': 'qué aparato se deja manejar desde el navegador',
     'external_player_default': 'apps instaladas en cada aparato',
     'dl_quota_gb': 'almacenamiento de cada aparato',
     'live_shift_level': 'almacenamiento de cada aparato',
