@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/playback/live_relay/relay_lag.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_fields.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_splicer.dart';
@@ -77,6 +78,24 @@ abstract final class LiveRelay {
   /// reproductor.
   static const silencePreference = 'live_relay_silence_ms';
 
+  /// EXPERIMENTO, apagado de fábrica: si la conexión se atrasa de forma
+  /// sostenida ([RelayLag]), cerrarla y abrir otra (nunca dos a la vez), por si
+  /// la nueva trae de golpe lo que falta. Cada reapertura se juzga y, si no
+  /// sirvió, no se repite en la sesión. Solo lo encienden las compilaciones de
+  /// pruebas, con [reopenPreference].
+  static bool reopen = false;
+
+  /// Clave (orden QA `qa_pref`): `1` lo enciende. Solo la leen las
+  /// compilaciones de pruebas, al abrir el reproductor.
+  static const reopenPreference = 'qa_relay_reopen';
+
+  /// Las pruebas lo encienden sin pasar por los ajustes, y acortan el atraso
+  /// que lo dispara (ms).
+  @visibleForTesting
+  static bool? reopenForced;
+  @visibleForTesting
+  static int reopenLagMs = 8000;
+
   /// `relevo corte`, `relevo empalme …`, `relevo discontinuidad`, `relevo fin`.
   static void Function(String event, Map<String, Object> data)? onEvent;
 
@@ -93,9 +112,13 @@ abstract final class LiveRelay {
       _enabled = false;
       return;
     }
+    reopen = reopenForced ?? false;
     try {
       final prefs = await SharedPreferences.getInstance();
       _enabled = forced ?? prefs.getBool(preference) ?? true;
+      final again = kRensiQa ? prefs.get(reopenPreference) : null;
+      reopen = reopenForced ??
+          (again == true || again == 1 || again == '1' || again == 'true');
       // Solo en compilaciones de pruebas: en las demás, siempre el de fábrica
       // (aunque una de pruebas instalada antes dejara escrita la clave).
       final ms = kRensiQa ? prefs.get(silencePreference) : null;
@@ -200,6 +223,7 @@ abstract final class LiveRelay {
     if (!_continuous(uri)) return url;
     final id = _ids[url] ??= _ids.length + 1;
     commands.send(('silence', silence.inMilliseconds));
+    commands.send(('reopen', reopen, reopenLagMs));
     commands.send(('open', id, url, agent, owner));
     final local = '$base/$id/c.ts';
     _locals[local] = url;
@@ -256,6 +280,9 @@ abstract final class LiveRelay {
         sessions[id] = (url, a, o);
       } else if (message case ('silence', final int ms)) {
         _silenceMs = ms;
+      } else if (message case ('reopen', final bool on, final int ms)) {
+        _reopenOn = on;
+        _reopenLagMs = ms;
       } else if (message case ('close', final int owner)) {
         for (final channel in open.values.toList()) {
           if (channel.owner == owner) {
@@ -312,6 +339,10 @@ abstract final class LiveRelay {
 /// Lo que se aguanta una conexión abierta por la que no llega nada (dentro
 /// del aislado; lo manda [LiveRelay.silence]).
 var _silenceMs = LiveRelay.silenceDefault;
+
+/// El experimento de reabrir la conexión atrasada ([LiveRelay.reopen]).
+var _reopenOn = false;
+var _reopenLagMs = 8000;
 
 class _Channel {
   _Channel(this.request, this.url, this.agent, this.main, this.direct,
@@ -516,8 +547,8 @@ class _Channel {
     // un cierre nada más abrir): cuentan como intentos fallidos.
     var empty = 0;
     while (!_gone) {
-      _splicer.cut(why: _silent ? 'silencio' : null);
-      _silent = false;
+      _splicer.cut(why: _silent ? 'silencio' : _lagged ? 'atraso' : null);
+      _silent = _lagged = false;
       final next = await _again(empty);
       if (next == null) break;
       final before = _sent;
@@ -711,6 +742,71 @@ class _Channel {
   bool _pinned = false;
   static const _cutsInSession = 6, _cutsInTwoMinutes = 3;
 
+  // Reabrir la conexión atrasada (experimento, [LiveRelay.reopen]).
+  late final _lag = RelayLag(
+    floor: _reopenLagMs,
+    // Con el atraso de fábrica (8 s), 3 s; las pruebas lo acortan.
+    worth: _reopenLagMs < 6000 ? _reopenLagMs ~/ 2 : 3000,
+  );
+
+  /// La última conexión se cerró por atrasada.
+  bool _lagged = false;
+
+  /// Desde cuándo se espera el tramo siguiente.
+  int _waitingSince = 0;
+
+  /// ¿Toca cerrar esta conexión por atrasada? Si toca, queda apuntado.
+  bool _onLag() {
+    if (!_reopenOn) return false;
+    final now = _alive.elapsedMilliseconds;
+    _verdict(now);
+    // La pausa en curso también cuenta: la primera larga no es un atraso.
+    final waiting = now - _waitingSince;
+    final pause = waiting > _longestPause ? waiting : _longestPause;
+    if (!_lag.due(now, longestPause: pause)) return false;
+    _note('atraso', {
+      'ms': _lag.lag(now),
+      'umbral': _lag.threshold(pause),
+      'n': _lag.reopens + 1,
+    });
+    _lag.cut(now);
+    return _lagged = true;
+  }
+
+  /// `relevo reabre`: lo que trajo la conexión nueva y si sirvió.
+  void _verdict(int now) {
+    final v = _lag.verdict(now);
+    if (v == null) return;
+    _note('reabre', {
+      'nuevo_ms': v.fresh,
+      'rafaga_ms': v.burst,
+      'tarda_ms': v.tookMs,
+      'sirve': v.worthIt ? 1 : 0,
+      'n': _lag.reopens,
+      if (_lag.off) 'apagado': 1,
+    });
+  }
+
+  /// Espera el siguiente tramo como mucho [threshold] ms (si vence, es un
+  /// silencio: [TimeoutException]). Con el experimento encendido, a sorbos:
+  /// null si entretanto la conexión resulta atrasada y toca reabrirla.
+  Future<bool?> _more(Future<bool> next, int threshold, bool armed) async {
+    if (!_reopenOn || !armed) {
+      return next.timeout(Duration(milliseconds: threshold));
+    }
+    final limit = _alive.elapsedMilliseconds + threshold;
+    while (true) {
+      final left = limit - _alive.elapsedMilliseconds;
+      if (left <= 0) throw TimeoutException('silencio');
+      try {
+        return await next
+            .timeout(Duration(milliseconds: left < 500 ? left : 500));
+      } on TimeoutException {
+        if (_onLag()) return null;
+      }
+    }
+  }
+
   /// Tras un corte por silencio: lo entregado entonces y cuándo fue.
   (int, int, int)? _judge;
 
@@ -744,12 +840,12 @@ class _Channel {
       var armed = started;
       while (!_gone) {
         final next = input.moveNext();
-        final wait = _alive.elapsedMilliseconds;
+        final wait = _waitingSince = _alive.elapsedMilliseconds;
         var threshold = _threshold;
         if (!armed && threshold < _firstChunkMs) threshold = _firstChunkMs;
-        bool more;
+        bool? more;
         try {
-          more = await next.timeout(Duration(milliseconds: threshold));
+          more = await _more(next, threshold, armed);
         } on TimeoutException {
           // Abierta y muda: se da por cortada. Fuera, y a por otra.
           if (_onSilence(threshold)) {
@@ -758,7 +854,8 @@ class _Channel {
           }
           more = await next; // sin cortes que gastar: decide el latido
         }
-        if (!more) break;
+        // Atrasada: fuera, y a por otra (como tras un silencio).
+        if (more == null || !more) break;
         // Las pausas del proveedor que no llegan a corte, para conocerlas.
         final paused = _alive.elapsedMilliseconds - wait;
         if (armed && paused >= 1000) {
@@ -775,6 +872,10 @@ class _Channel {
         _look(bytes);
         await _send(_splicer.add(bytes));
         _learn();
+        if (_reopenOn) {
+          _lag.delivered(_splicer.clock, _alive.elapsedMilliseconds);
+          if (_onLag()) break;
+        }
       }
     } catch (_) {
     } finally {
