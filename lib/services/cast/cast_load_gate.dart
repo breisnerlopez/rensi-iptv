@@ -56,26 +56,61 @@ LoadDecision decideLoad(LoadFacts f) {
 }
 
 class CastLoadGate {
-  CastLoadGate({required this.facts, required this.askPin, this.onAsking});
+  CastLoadGate({
+    required this.facts,
+    required this.askPin,
+    this.onAsking,
+    this.now = DateTime.now,
+    this.maxAsksPerMinute = 3,
+    this.refusedFor = const Duration(seconds: 30),
+  });
 
-  final Future<LoadFacts> Function(CastLoadRequest load) facts;
+  /// Lo que la TV sabe de [items] (todo lo que trae el envío, o lo que se
+  /// quiere añadir a su cola).
+  final Future<LoadFacts> Function(
+      CastLoadRequest load, List<CastQueueItem> items) facts;
 
   /// Hace la pregunta del PIN EN LA TV. true solo con el PIN bueno; false si
   /// se dijo que no, caducó (75 s) o se retiró.
-  final Future<bool> Function(CastLoadRequest load) askPin;
+  final Future<bool> Function(CastLoadRequest load, LoadFacts facts) askPin;
 
   /// Se va a preguntar el PIN (para avisar a quien envió).
   final void Function(CastLoadRequest load)? onAsking;
 
-  /// null = adelante; si no, el código con el que se rechaza. Ante cualquier
-  /// fallo al mirar, no se reproduce.
-  Future<String?> admit(CastLoadRequest load) async {
+  final DateTime Function() now;
+
+  /// Preguntas de PIN que un mismo aparato puede provocar por minuto: la
+  /// pregunta sale en la pantalla de la TV, y no puede usarse para molestar.
+  final int maxAsksPerMinute;
+
+  /// Tras un «no» (o caducar), el mismo envío del mismo aparato se rechaza
+  /// sin volver a preguntar durante este tiempo: un emisor que reenvía solo
+  /// (la 2.24.1 al reconectar) no pone la pregunta en bucle.
+  final Duration refusedFor;
+
+  final _asks = <String, List<DateTime>>{};
+  final _refused = <String, DateTime>{};
+
+  /// Por su pase (lo pone la TV), no por el id que él mismo dice tener.
+  static String _who(CastLoadRequest load) {
+    final token = load.peer?.token ?? '';
+    return token.isNotEmpty ? 't:$token' : 'd:${load.deviceId}';
+  }
+
+  /// null = adelante; si no, el código con el que se rechaza. [current] dice
+  /// si este envío sigue siendo el último: si llegó otro (o un «parar»)
+  /// mientras se miraba, no se pregunta nada. Ante cualquier fallo, no se
+  /// reproduce.
+  Future<String?> admit(CastLoadRequest load,
+      {bool Function()? current}) async {
+    final who = _who(load), what = '$who|${load.channelId}';
     final LoadFacts f;
     try {
-      f = await facts(load);
+      f = await facts(load, load.effectiveQueue);
     } catch (_) {
       return CastErrorCode.rejected;
     }
+    if (!(current?.call() ?? true)) return CastErrorCode.rejected;
     switch (decideLoad(f)) {
       case LoadDecision.play:
         return null;
@@ -84,12 +119,35 @@ class CastLoadGate {
       case LoadDecision.refuseBusy:
         return CastErrorCode.busy;
       case LoadDecision.askPin:
+        final t = now();
+        _refused.removeWhere((_, at) => t.difference(at) >= refusedFor);
+        if (_refused.containsKey(what)) return CastErrorCode.parental;
+        final asks = _asks.putIfAbsent(who, () => [])
+          ..removeWhere(
+              (at) => t.difference(at) >= const Duration(minutes: 1));
+        if (asks.length >= maxAsksPerMinute) return CastErrorCode.parental;
+        asks.add(t);
         onAsking?.call(load);
         var ok = false;
         try {
-          ok = await askPin(load);
+          ok = await askPin(load, f);
         } catch (_) {}
-        return ok ? null : CastErrorCode.parental;
+        if (ok) return null;
+        _refused[what] = now();
+        return CastErrorCode.parental;
+    }
+  }
+
+  /// ¿Se pueden añadir [items] a la cola de un envío ya admitido? Pasan por
+  /// la MISMA clasificación. Aquí no se pregunta nada: una pregunta en mitad
+  /// de la reproducción, provocada desde fuera, sería una molestia a
+  /// distancia. Lo que pediría PIN, sencillamente no se añade.
+  Future<bool> admitMore(
+      CastLoadRequest load, List<CastQueueItem> items) async {
+    try {
+      return decideLoad(await facts(load, items)) == LoadDecision.play;
+    } catch (_) {
+      return false;
     }
   }
 }

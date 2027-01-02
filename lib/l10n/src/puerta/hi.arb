@@ -1,0 +1,9 @@
+{
+  "pta_pin_asked": "{who} यहाँ “{title}” चलाना चाहता है। अनुमति देने के लिए PIN डालें।",
+  "pta_pin_asked_protected": "{who} यहाँ सुरक्षित सामग्री चलाना चाहता है। अनुमति देने के लिए PIN डालें।",
+  "pta_pin_on_tv_title": "{device} पर PIN डालें",
+  "pta_pin_on_tv_body": "वह टीवी इस सामग्री को अपने PIN से सुरक्षित रखता है। {seconds} से. बचे हैं।",
+  "pta_refused_parental": "टीवी पर PIN नहीं डाला गया। कुछ नहीं भेजा गया।",
+  "pta_refused_locked": "टीवी का ऐप PIN से लॉक है। पहले उसे वहाँ खोलें।",
+  "pta_refused_busy": "टीवी पर खाते का कोई कनेक्शन खाली नहीं है।"
+}

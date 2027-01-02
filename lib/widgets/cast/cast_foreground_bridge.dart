@@ -72,6 +72,9 @@ class _CastForegroundBridgeState extends State<CastForegroundBridge> {
       CastMessageKind.configRejected => loc.cst_config_rejected,
       CastMessageKind.needsWifi => loc.cast_need_wifi,
       CastMessageKind.notSent => loc.cast_send_failed,
+      CastMessageKind.refusedParental => loc.pta_refused_parental,
+      CastMessageKind.refusedLocked => loc.pta_refused_locked,
+      CastMessageKind.refusedBusy => loc.pta_refused_busy,
     })));
   }
 

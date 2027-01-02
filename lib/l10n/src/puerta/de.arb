@@ -1,0 +1,9 @@
+{
+  "pta_pin_asked": "{who} möchte hier „{title}“ abspielen. Gib die PIN ein, um es zu erlauben.",
+  "pta_pin_asked_protected": "{who} möchte hier geschützte Inhalte abspielen. Gib die PIN ein, um es zu erlauben.",
+  "pta_pin_on_tv_title": "Gib die PIN auf {device} ein",
+  "pta_pin_on_tv_body": "Dieser Fernseher schützt diesen Inhalt mit seiner PIN. Noch {seconds} s.",
+  "pta_refused_parental": "Die PIN wurde am Fernseher nicht eingegeben. Es wurde nichts gesendet.",
+  "pta_refused_locked": "Die App auf dem Fernseher ist mit einer PIN gesperrt. Öffne sie zuerst dort.",
+  "pta_refused_busy": "Das Konto hat am Fernseher keine freie Verbindung."
+}

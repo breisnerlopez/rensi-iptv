@@ -362,6 +362,14 @@ class CastSenderChannel {
   /// Código de cada error que manda el otro aparato (pruebas).
   Stream<String> get onRawError => _rawErrors.stream;
 
+  final _loadRefusals =
+      StreamController<({String code, int ttl})>.broadcast();
+
+  /// La TV no reproduce (aún) lo enviado: `parental` con `ttl` > 0 = está
+  /// pidiendo su PIN y espera esos segundos; sin `ttl` = no se reproduce
+  /// (`parental`, `locked`, `busy`, `rejected`).
+  Stream<({String code, int ttl})> get onLoadRefusal => _loadRefusals.stream;
+
   Future<List<int>> sessionKeyBytesForTest() async =>
       _keyBytes ??= await _sessionKey!.extractBytes();
 
@@ -588,6 +596,14 @@ class CastSenderChannel {
           _rawErrors.add('${msg['code'] ?? msg['e'] ?? ''}');
         }
         if (msg['e'] == 'cmd') _failCalls(HandoffCode.rejected);
+        if (msg['e'] == 'load' &&
+            msg['code'] != CastErrorCode.needCreds &&
+            !_loadRefusals.isClosed) {
+          _loadRefusals.add((
+            code: wireString(msg['code']),
+            ttl: wireInt(msg['ttl']).clamp(0, 600),
+          ));
+        }
         // La TV no tiene esa lista: el mismo LOAD, ahora con credenciales.
         final bare = _bareLoad;
         if (msg['code'] == CastErrorCode.needCreds && bare != null) {

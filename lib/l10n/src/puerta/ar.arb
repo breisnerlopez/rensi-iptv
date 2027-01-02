@@ -1,0 +1,9 @@
+{
+  "pta_pin_asked": "{who} يريد تشغيل «{title}» هنا. أدخل رمز PIN للسماح بذلك.",
+  "pta_pin_asked_protected": "{who} يريد تشغيل محتوى محمي هنا. أدخل رمز PIN للسماح بذلك.",
+  "pta_pin_on_tv_title": "أدخل رمز PIN على {device}",
+  "pta_pin_on_tv_body": "هذا التلفاز يحمي هذا المحتوى برمز PIN الخاص به. بقي {seconds} ث.",
+  "pta_refused_parental": "لم يُدخل رمز PIN على التلفاز. لم يُرسل شيء.",
+  "pta_refused_locked": "التطبيق على التلفاز مقفل برمز PIN. افتحه هناك أولاً.",
+  "pta_refused_busy": "لا توجد اتصالات متاحة للحساب على التلفاز."
+}

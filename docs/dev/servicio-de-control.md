@@ -354,15 +354,42 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
      el PIN **en la TV**. Es la misma espera de los traspasos: caduca a los
      75 s, y «parar» u otro envío la retiran. Sin PIN bueno no arranca nada
      (`parental`). Lo que sonaba sigue sonando mientras se decide.
+  Cada elemento se clasifica por SU id en la lista de la TV (un episodio, por
+  la serie a la que de verdad pertenece, no por la que diga el envío).
+  - **El control no cambia de manos hasta admitir** (`deferControl`,
+    `CastLoadRequest.takeControl`): un envío rechazado no expulsa a quien
+    controlaba, y de él no se guardan credenciales ni se toca el historial
+    (`onAdmitted`).
+  - **Lo que se añade después** (`queue_append`, `queue_insert`, y los
+    episodios que la TV busca sola) pasa por la misma clasificación
+    (`admitMore`). Aquí NO se pregunta: una pregunta en mitad de la
+    reproducción provocada desde fuera sería una molestia a distancia; lo que
+    pediría PIN no se añade y quien lo pidió recibe
+    `error {e: queue, code: parental}`. Red de seguridad: solo se salta a
+    elementos que pasaron la puerta.
+  - **Frenos**: tres preguntas por aparato (por su pase) y minuto; tras un
+    «no» o caducar, el mismo envío se rechaza sin preguntar durante 30 s (la
+    2.24.1 reenvía sola el LOAD 7 s después de reconectar: no pone la pregunta
+    en bucle); un envío que deja de ser el último mientras se mira no llega a
+    preguntar.
+  - **La pregunta dice desde qué aparato y qué**: el título solo si no es
+    algo que la TV protege (entonces, «contenido protegido»). Mismo dato en
+    `AppHandoffHost.pending` (`from`, `title`).
+  - **El plazo de gracia del PIN es global**, como en la TV a mano: dado el
+    PIN, durante ese plazo cualquier envío de cualquier aparato emparejado
+    suena sin preguntar.
   Quien envía recibe `error {e: load, code: parental, ttl: 75}` al empezar la
   pregunta y `error {e: load, code: parental|locked|busy|rejected}` si no se
-  reproduce. **Un teléfono 2.24.1** recibe el mismo trato pero no entiende
-  esos avisos: se queda como mientras espera a que la TV arranque
-  («cargando») hasta que alguien da el PIN en la TV o él cancela; no se le ha
-  encontrado un plazo propio. El emisor nuevo aún no pinta estos avisos (es
-  de las pantallas del envío).
+  reproduce, seguido de `ended` (salvo que lo que suena sea suyo: eso sigue).
+  El emisor nuevo lo pinta: «Escribe el PIN en <TV>» con cuenta atrás, y un
+  aviso con el motivo si no se reproduce (`CastSenderChannel.onLoadRefusal`).
+  **Un teléfono 2.24.1** no entiende `error`, pero sí `ended`: deja de
+  esperar. Mientras la TV pregunta ve «cargando».
   Consecuencia a saber: en una TV con PIN parental, un envío desde un
-  teléfono con OTRA lista pide el PIN de la TV (una vez por plazo de gracia).
+  teléfono con OTRA lista pide el PIN de la TV (una vez por plazo de gracia),
+  y pasado ese plazo su cola deja de crecer hasta el siguiente envío.
+  `lib/main_tv.dart` (prototipo antiguo del receptor) no pasa por esta
+  puerta: no se compila en la app (solo con `-t lib/main_tv.dart`).
 
 ## Puerta HTTP (navegadores)
 

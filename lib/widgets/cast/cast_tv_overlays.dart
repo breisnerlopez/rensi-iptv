@@ -211,6 +211,9 @@ String castNoticeText(AppLocalizations loc, CastNotice n) {
     CastNoticeKind.subtitleDelay => loc.cst_notice_sub_delay(n.detail),
     CastNoticeKind.audioDelay => loc.cst_notice_audio_delay(n.detail),
     CastNoticeKind.stopped => loc.cst_notice_stopped(who),
+    CastNoticeKind.pinAsked => n.detail.isEmpty
+        ? loc.pta_pin_asked_protected(who)
+        : loc.pta_pin_asked(who, n.detail),
   };
 }
 
@@ -221,7 +224,8 @@ class CastToastPresenter {
   OverlayEntry? _entry;
   Timer? _timer;
 
-  void show(OverlayState overlay, CastNotice notice) {
+  /// [until]: se queda hasta entonces (o hasta [hide]) en vez de unos segundos.
+  void show(OverlayState overlay, CastNotice notice, {DateTime? until}) {
     // En el siguiente fotograma: «enviado desde» llega a la vez que se abre el
     // reproductor, y su ruta taparía un aviso puesto antes.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -229,7 +233,9 @@ class CastToastPresenter {
       if (!overlay.mounted) return;
       final entry = _entry = OverlayEntry(builder: (_) => _Toast(notice));
       overlay.insert(entry);
-      _timer = Timer(_visible, _remove);
+      final left = until?.difference(DateTime.now());
+      _timer = Timer(
+          left == null || left.isNegative ? _visible : left, _remove);
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -239,6 +245,8 @@ class CastToastPresenter {
     _entry?.remove();
     _entry = null;
   }
+
+  void hide() => _remove();
 
   void dispose() => _remove();
 }

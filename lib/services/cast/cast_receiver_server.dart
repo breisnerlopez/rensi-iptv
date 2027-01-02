@@ -111,6 +111,14 @@ class CastLoadRequest {
   /// El móvil que lo envía (null en v1).
   final CastHello? sender;
 
+  /// La conexión que lo envió: a ella se le contesta si no se admite.
+  final CastPeer? peer;
+
+  /// Con un servidor que espera a la puerta (`deferControl`): da el control a
+  /// quien lo envió (expulsa al anterior). Se llama al admitirlo; si se
+  /// rechaza, quien controlaba sigue controlando.
+  final void Function()? takeControl;
+
   bool get isV2 => sender != null;
 
   CastLoadRequest({
@@ -135,6 +143,8 @@ class CastLoadRequest {
     this.positionAgeMs = -1,
     this.source = '',
     this.sender,
+    this.peer,
+    this.takeControl,
   });
 
   /// La cola a reproducir: la enviada, o el título suelto de un LOAD v1.
@@ -232,6 +242,7 @@ class CastReceiverServer {
     this.silentPairing = const Duration(seconds: 18),
     this.maxPairing = const Duration(seconds: 90),
     this.sourceResolver,
+    this.deferControl = false,
     this.maxCallsPerSecond = 20,
     this.maxCallsPerMinute = 300,
   })  : _fixedPin = pin != null,
@@ -396,6 +407,10 @@ class CastReceiverServer {
   final Future<({String url, String username, String password})?> Function(
           bool Function(String url, String username, String password) matches)?
       sourceResolver;
+
+  /// Quien usa el servidor decide si admite cada envío (`CastLoadGate`): el
+  /// control no pasa a quien envía hasta `CastLoadRequest.takeControl`.
+  final bool deferControl;
 
   /// Pruebas falladas que se le aguantan a una conexión antes de no mirar más:
   /// la respuesta «casa / no casa» no puede servir para probar claves.
@@ -987,17 +1002,30 @@ class CastReceiverServer {
               queue = [for (final it in queue) if (it.url.isNotEmpty) it];
               if (queue.isEmpty) throw const FormatException('url');
             }
-            final prev = _controllingWs;
-            if (prev != null && !identical(prev, ws)) {
-              sendMessageTo(prev, MsgType.superseded,
-                  {if (peerInfo.name.isNotEmpty) 'by': peerInfo.name});
-              Future<void>.delayed(const Duration(milliseconds: 150), () {
-                prev.close().catchError((_) {});
-              });
+            final loadId = msg['id'];
+            var taken = false;
+            void take() {
+              if (taken) return;
+              taken = true;
+              final prev = _controllingWs;
+              if (prev != null && !identical(prev, ws)) {
+                sendMessageTo(prev, MsgType.superseded,
+                    {if (peerInfo.name.isNotEmpty) 'by': peerInfo.name});
+                Future<void>.delayed(const Duration(milliseconds: 150), () {
+                  prev.close().catchError((_) {});
+                });
+              }
+              _loadToken = peerInfo.token;
+              _controllingWs = ws;
+              _activeWs = ws; // el control (state/tracks) va al dueño actual
+              if (ws.readyState == WebSocket.open) {
+                ws.add(encodeMsg(
+                    MsgType.state, {'status': 'loading', 'id': loadId}));
+              }
             }
-            _loadToken = peerInfo.token;
-            _controllingWs = ws;
-            _activeWs = ws; // el control (state/tracks) va al dueño actual
+
+            // Con puerta, el control no cambia de manos hasta que se admite.
+            if (!deferControl) take();
             // Metadatos TMDb opcionales (público, sin cifrar). Se parsea en su
             // PROPIO try/catch: un `meta` malformado (tipos inválidos de un peer)
             // NUNCA debe abortar el LOAD — sin meta ese mismo LOAD sí reproduce.
@@ -1055,8 +1083,9 @@ class CastReceiverServer {
               positionAgeMs: wireInt(msg['age'], -1),
               source: wireString(msg['src']),
               sender: peerInfo.hello,
+              peer: peerInfo,
+              takeControl: deferControl ? take : null,
             ));
-            ws.add(encodeMsg(MsgType.state, {'status': 'loading', 'id': msg['id']}));
             break;
 
           case MsgType.command:

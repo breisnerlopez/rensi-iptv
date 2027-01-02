@@ -230,6 +230,11 @@ class _CastingScreenState extends State<CastingScreen> {
         ],
       );
     }
+    final pinUntil = c.tvPinUntil;
+    if (pinUntil != null) {
+      return _PinOnTv(
+          until: pinUntil, device: device, onCancel: c.stopCasting);
+    }
     if (c.isAsking) {
       return _Notice(
         title: loc.cst_still_title,
@@ -527,6 +532,48 @@ class _CastingScreenState extends State<CastingScreen> {
     if (!await c.loadSubtitleFile(path)) {
       messenger?.showSnackBar(SnackBar(content: Text(failed)));
     }
+  }
+}
+
+/// La TV pide su PIN para lo enviado: dónde escribirlo y cuánto queda.
+class _PinOnTv extends StatefulWidget {
+  const _PinOnTv(
+      {required this.until, required this.device, required this.onCancel});
+  final DateTime until;
+  final String device;
+  final VoidCallback onCancel;
+
+  @override
+  State<_PinOnTv> createState() => _PinOnTvState();
+}
+
+class _PinOnTvState extends State<_PinOnTv> {
+  late final Timer _tick =
+      Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+
+  @override
+  void initState() {
+    super.initState();
+    _tick; // arranca la cuenta atrás
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    final left = widget.until.difference(DateTime.now()).inSeconds;
+    return _Notice(
+      title: loc.pta_pin_on_tv_title(widget.device),
+      body: loc.pta_pin_on_tv_body(left < 0 ? 0 : left),
+      actions: [
+        TextButton(onPressed: widget.onCancel, child: Text(loc.cst_stop)),
+      ],
+    );
   }
 }
 

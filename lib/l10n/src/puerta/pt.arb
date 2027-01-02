@@ -1,0 +1,9 @@
+{
+  "pta_pin_asked": "{who} quer reproduzir aqui «{title}». Introduza o PIN para permitir.",
+  "pta_pin_asked_protected": "{who} quer reproduzir aqui conteúdo protegido. Introduza o PIN para permitir.",
+  "pta_pin_on_tv_title": "Introduza o PIN em {device}",
+  "pta_pin_on_tv_body": "Essa TV protege este conteúdo com o seu PIN. Faltam {seconds} s.",
+  "pta_refused_parental": "O PIN não foi introduzido na TV. Nada foi enviado.",
+  "pta_refused_locked": "A app da TV está bloqueada com PIN. Abra-a lá primeiro.",
+  "pta_refused_busy": "A conta não tem ligações livres na TV."
+}
