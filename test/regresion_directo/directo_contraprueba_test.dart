@@ -25,14 +25,23 @@ void main() {
       late Medida m;
       for (var i = 0; i < 5; i++) {
         m = await d.mira(3);
-        if (m.avance >= 2 && m.imagen >= 0.8 && m.conVideo) break;
+        // (Al deshacerla el motor tira de golpe las imágenes que tenía a
+        // medias: se espera a un rato limpio.)
+        if (m.avance >= 2 &&
+            m.imagen >= 0.8 &&
+            m.conVideo &&
+            m.descartes <= m.avance * m.fps * 0.1) {
+          break;
+        }
       }
       d.seVe(m);
       expect(m.avance, greaterThanOrEqualTo(2));
     }
 
     final bien = await d.mira(4);
-    d.cumple(bien);
+    // (Solo el instrumento: lo demás de `cumple` lo exigen los otros.)
+    d.seVe(bien);
+    expect(d.error(), isFalse);
     r['bien'] = '${bien.cuadros} imágenes, ${bien.imagen.toStringAsFixed(2)}';
     expect(bien.imagen, inInclusiveRange(0.9, 1.1),
         reason: 'sano, pasan todas: ni una de más ni una de menos');
