@@ -113,14 +113,16 @@ class TvPlayerController extends ChangeNotifier {
   /// El reloj de esta capa (el inyectado en pruebas), para [alma].
   DateTime Function() get wallClock => _now;
 
-  /// [alma] solo si los detalles están encendidos y no es directo.
+  /// [alma] solo si los detalles están encendidos (la regla única de
+  /// cimientos: interruptor y app sin bloquear) y no es directo.
   Alma? get clock =>
-      AlmaSwitches.now.detalles && !_snap.isLive ? alma : null;
+      !_snap.isLive && AlmaDetalle.shows(AlmaPieza.detalles) ? alma : null;
 
   /// Hay una hora de fin a la vista con el vídeo en pausa: el único caso en
   /// que la vista monta su temporizador de un minuto.
   bool get pauseClockNeeded =>
       _snap.paused &&
+      !_inBackground &&
       clock != null &&
       delegate.phase == PlayerPhase.ready &&
       (raiseSubtitles ||
@@ -1828,6 +1830,12 @@ class TvPlayerController extends ChangeNotifier {
       var step = 1;
       if (repeat && p.rows.length > 30 && _moveRepeats > 12) step = 3;
       level.index = p.move(level.index, forward ? step : -step, wrap: !repeat);
+      // Las horas de reloj de estos menús envejecen: al mover el foco se
+      // recalculan (sin temporizador).
+      if (clock != null &&
+          (p.kind == TvPanelKind.speed || p.kind == TvPanelKind.sleep)) {
+        _panelData = null;
+      }
       _onPanelFocus();
     }
     _arm();
@@ -1972,8 +1980,11 @@ class TvPlayerController extends ChangeNotifier {
   /// capa cerrar el vídeo, aunque un título sin audio se dé por terminado.
   set inBackground(bool value) {
     if (value == _inBackground) return;
+    final ticking = pauseClockNeeded;
     _inBackground = value;
     _applyAutoAdvance();
+    // Detrás del lanzador no hay tic de pausa; al volver, horas nuevas.
+    if (ticking || pauseClockNeeded) refreshClock();
   }
 
   void _applyAutoAdvance() {

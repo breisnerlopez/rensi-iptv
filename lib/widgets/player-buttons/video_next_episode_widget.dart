@@ -116,7 +116,7 @@ class NextEpisodePromptLabel extends StatelessWidget {
       context.loc.next_episode,
       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
     );
-    final clock = AlmaSwitches.now.detalles
+    final clock = AlmaDetalle.shows(AlmaPieza.detalles)
         ? Alma.of(context)
             .nextEpisode(next?.duration, remaining: remaining, speed: speed)
         : null;
@@ -128,12 +128,14 @@ class NextEpisodePromptLabel extends StatelessWidget {
         title,
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 220),
-          child: Text(
-            clock,
-            key: const ValueKey('touch_next_clock'),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          child: AlmaVisible(
+            child: Text(
+              clock,
+              key: const ValueKey('touch_next_clock'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
           ),
         ),
       ],

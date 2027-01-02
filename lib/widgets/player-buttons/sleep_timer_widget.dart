@@ -65,7 +65,7 @@ class SleepTimerWidget extends StatelessWidget {
 
   void _openSheet(BuildContext context) {
     // Con los detalles, cada opción dice a qué hora se apaga (nunca en directo).
-    final alma = AlmaSwitches.now.detalles &&
+    final alma = AlmaDetalle.shows(AlmaPieza.detalles) &&
             PlayerState.currentContent?.contentType != ContentType.liveStream
         ? Alma.of(context)
         : null;
@@ -75,7 +75,12 @@ class SleepTimerWidget extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      builder: (sheetContext) => SafeArea(
+      // Las horas envejecen con la hoja abierta: al tocarla se recalculan
+      // (sin temporizador).
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refresh) => Listener(
+          onPointerDown: alma == null ? null : (_) => refresh(() {}),
+          child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
@@ -133,9 +138,13 @@ class SleepTimerWidget extends StatelessWidget {
                     style: const TextStyle(color: Colors.white),
                   ),
                   subtitle: switch (alma?.sleepAt(preset)) {
-                    final at? => Text(
-                        at,
-                        style: const TextStyle(color: Colors.white70),
+                    final at? => AlmaVisible(
+                        child: Text(
+                          at,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70),
+                        ),
                       ),
                     null => null,
                   },
@@ -146,6 +155,8 @@ class SleepTimerWidget extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );

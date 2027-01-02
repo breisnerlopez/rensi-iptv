@@ -32,6 +32,11 @@ import 'touch_gestures.dart';
 /// Controles del reproductor para teléfono y tableta: gestos, barras, bloqueo,
 /// giro e imagen en imagen. En TV no se monta (ver `video_widget.dart`).
 class TouchPlayerLayer extends StatefulWidget {
+  /// Cuántas veces se ha escrito la frase de hora de fin (pruebas: no se
+  /// escribe en cada tic de posición).
+  @visibleForTesting
+  static int endsFormats = 0;
+
   const TouchPlayerLayer({
     super.key,
     required this.player,
@@ -87,6 +92,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   bool _autoPip = false;
   bool _dimmed = false;
   bool _couldSeek = false;
+  bool _front = true;
   final GlobalKey _bottomKey = GlobalKey();
   Timer? _hide, _hudHide;
   double? _rateBefore;
@@ -135,19 +141,40 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     _couldSeek = _seekable;
     unawaited(_preparePip());
     // Los interruptores de «Detalles con alma»: tres lecturas de memoria.
-    unawaited(AlmaSwitches.read().then((_) => _rebuild(), onError: (_) {}));
+    final shown = AlmaDetalle.shows(AlmaPieza.detalles);
+    unawaited(AlmaSwitches.read().then((_) {
+      // Solo repinta si lo leído cambia lo que se ve.
+      if (AlmaDetalle.shows(AlmaPieza.detalles) != shown) _rebuild();
+    }, onError: (_) {}));
   }
 
   /// La hora de fin bajo la línea de tiempo; en pausa, «si sigues ahora…».
   /// Null con los detalles apagados. El 2× de mantener pulsado no cuenta: es
   /// pasajero.
+  ///
+  /// La posición llega varias veces por segundo y, reproduciendo, la hora de
+  /// fin no cambia: la frase solo se vuelve a escribir cuando cambia el minuto
+  /// en que acaba, el día, la velocidad, el idioma o pausa/marcha.
   String? _endsAt(Alma alma, Duration left) {
-    if (!AlmaSwitches.now.detalles) return null;
-    final rate = _rateBefore ?? _p.state.rate;
-    return _p.state.playing
+    if (!AlmaDetalle.shows(AlmaPieza.detalles)) return null;
+    if (left <= Duration.zero) return null;
+    final before = _rateBefore ?? _p.state.rate;
+    final rate = before > 0 ? before : 1.0;
+    final playing = _p.state.playing;
+    final now = alma.now();
+    final at = now.add(left * (1 / rate));
+    final key = Object.hash(at.millisecondsSinceEpoch ~/ 60000, now.day, rate,
+        playing, alma.loc.localeName);
+    if (key == _endsKey) return _endsText;
+    _endsKey = key;
+    TouchPlayerLayer.endsFormats++;
+    return _endsText = playing
         ? alma.endsAt(left, speed: rate)
         : alma.pauseEnd(left, speed: rate);
   }
+
+  int? _endsKey;
+  String? _endsText;
 
   @override
   void dispose() {
@@ -176,7 +203,10 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   /// porque el dedo ya no está.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) holdSpeed(false);
+    final front = state == AppLifecycleState.resumed;
+    if (!front) holdSpeed(false);
+    // Con la app detrás no hay tic de pausa; al volver, la hora se recalcula.
+    if (front != _front && mounted) setState(() => _front = front);
   }
 
   // --- Reproducción ------------------------------------------------------------
@@ -721,8 +751,9 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
         // barras están a la vista. Al reanudar u ocultarlas se desmonta.
         if (!_live &&
             _seekable &&
+            _front &&
             !_p.state.playing &&
-            AlmaSwitches.now.detalles)
+            AlmaDetalle.shows(AlmaPieza.detalles))
           PauseClock(onMinute: _rebuild),
         // En los móviles más estrechos se desplaza en vez de recortarse.
         LayoutBuilder(
@@ -896,15 +927,17 @@ class _TouchTimelineState extends State<_TouchTimeline> {
                 padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s2),
                 child: Align(
                   alignment: AlignmentDirectional.centerEnd,
-                  child: Text(
-                    ends,
-                    key: const ValueKey('touch_ends_at'),
-                    maxLines: 2,
-                    textAlign: TextAlign.end,
-                    overflow: TextOverflow.ellipsis,
-                    style: RensiType.of(context)
-                        .caption
-                        .copyWith(color: c.text2),
+                  child: AlmaVisible(
+                    child: Text(
+                      ends,
+                      key: const ValueKey('touch_ends_at'),
+                      maxLines: 2,
+                      textAlign: TextAlign.end,
+                      overflow: TextOverflow.ellipsis,
+                      style: RensiType.of(context)
+                          .caption
+                          .copyWith(color: c.text2),
+                    ),
                   ),
                 ),
               ),

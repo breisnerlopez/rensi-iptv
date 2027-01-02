@@ -1,7 +1,7 @@
 {
   "rep_alma_finish": "{day, select, tomorrow{Fertig morgen um {time}} other{Fertig um {time}}}",
   "rep_alma_next": "{day, select, tomorrow{Als Nächstes: {duration} · fertig morgen um {time}} other{Als Nächstes: {duration} · fertig um {time}}}",
-  "rep_alma_pause_end": "{day, select, tomorrow{Wenn du jetzt weiterschaust, bist du morgen um {time} fertig} other{Wenn du jetzt weiterschaust, bist du um {time} fertig}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{Jetzt weiter: fertig morgen um {time}} other{Jetzt weiter: fertig um {time}}}",
   "rep_alma_sleep_at": "Schaltet sich um {time} aus",
   "rep_alma_speed": "{day, select, tomorrow{{speed} · fertig morgen um {time}} other{{speed} · fertig um {time}}}",
   "rep_toast_not_here": "Für dieses Video nicht verfügbar",

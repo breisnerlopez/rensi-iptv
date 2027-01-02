@@ -2,6 +2,7 @@
 // único temporizador), velocidad y apagado con horas de reloj, y siguiente
 // episodio con duración y hora. Apagado = exactamente como antes.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
@@ -77,6 +78,8 @@ void main() {
       await send(t, [ok]); // pausa y abre el transporte
       expect(d.paused, isTrue);
       expect(find.byKey(_ends), findsNothing);
+      expect(find.byType(AlmaVisible), findsNothing);
+      // La hora de fin que ya existía se muestra siempre.
       expect(find.textContaining('Termina a las'), findsOneWidget);
       expect(find.textContaining('Si sigues ahora'), findsNothing);
       expect(PauseClock.alive, 0);
@@ -203,7 +206,87 @@ void main() {
     });
   });
 
+  group('el tic de pausa', () {
+    test('lo que falta hasta el cambio de minuto', () {
+      expect(PauseClock.untilNextMinute(DateTime(2027, 1, 5, 22, 0, 0)),
+          const Duration(minutes: 1));
+      expect(PauseClock.untilNextMinute(DateTime(2027, 1, 5, 22, 0, 40)),
+          const Duration(seconds: 20));
+      expect(PauseClock.untilNextMinute(DateTime(2027, 1, 5, 23, 59, 59, 500)),
+          const Duration(milliseconds: 500));
+    });
+
+    testWidgets('salta al cambiar el minuto, no 60 s después de pausar',
+        (t) async {
+      detalles(true);
+      final d = FakeControlsDelegate();
+      final h = await ControlsHarness.pump(t, d);
+      // A mitad de minuto.
+      final into = t.binding.clock.now().second;
+      await t.pump(Duration(seconds: (60 + 40 - into) % 60));
+      await send(t, [ok]);
+      expect(PauseClock.alive, 1);
+      var avisos = 0;
+      h.c.addListener(() => avisos++);
+      final falta = PauseClock.untilNextMinute(t.binding.clock.now());
+      expect(falta, lessThan(const Duration(seconds: 21)));
+      await t.pump(falta - const Duration(milliseconds: 50));
+      expect(avisos, 0);
+      await t.pump(const Duration(milliseconds: 60));
+      expect(avisos, 1, reason: 'al empezar el minuto siguiente');
+      expect(t.binding.clock.now().second, 0);
+      await t.pump(_min);
+      expect(avisos, 2);
+      expect(PauseClock.alive, 1);
+      await h.close();
+      expect(PauseClock.alive, 0);
+    });
+
+    testWidgets('con la app detrás del lanzador se corta; al volver, sigue',
+        (t) async {
+      detalles(true);
+      final d = FakeControlsDelegate();
+      final h = await ControlsHarness.pump(t, d);
+      await send(t, [ok]);
+      expect(PauseClock.alive, 1);
+      final antes = text(t, _ends);
+      h.c.inBackground = true;
+      await t.pump();
+      expect(PauseClock.alive, 0);
+      await t.pump(_min * 2);
+      h.c.inBackground = false;
+      await t.pump();
+      expect(PauseClock.alive, 1);
+      expect(text(t, _ends), isNot(antes), reason: 'al volver se recalcula');
+      expect(text(t, _ends),
+          'Si sigues ahora, acabas a las ${hora(t, _min * 90)}');
+      await h.close();
+    });
+  });
+
   group('menús con horas de reloj', () {
+    testWidgets(
+        'reproduciendo con el menú abierto no hay temporizador: las horas se '
+        'recalculan al mover el foco', (t) async {
+      detalles(true);
+      final d = FakeControlsDelegate();
+      final h = await ControlsHarness.pump(t, d);
+      h.c.openPanel(TvPanelKind.sleep);
+      await t.pump(const Duration(milliseconds: 300));
+      String fila() =>
+          h.c.panel!.rows.firstWhere((r) => r.id == 'sleep_30').detail;
+      final antes = fila();
+      await t.pump(_min * 3);
+      expect(PauseClock.alive, 0);
+      expect(h.c.layer, TvPlayerLayer.panel);
+      expect(fila(), antes, reason: 'sin tocar nada no se trabaja');
+      await send(t, [LogicalKeyboardKey.arrowDown]);
+      expect(fila(), isNot(antes));
+      expect(fila(), 'Se apaga a las ${hora(t, _min * 30)}');
+      expect(find.text(fila()), findsOneWidget);
+      await h.close();
+    });
+
     testWidgets('velocidad: cada fila dice a qué hora acabas', (t) async {
       detalles(true);
       final d = FakeControlsDelegate(); // quedan 90 min
@@ -318,6 +401,34 @@ void main() {
         }
         await h.close();
       });
+    }
+  });
+
+  group('la cabecera no cambia de alto al pausar', () {
+    for (final l in AppLocalizations.supportedLocales) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('$l ×$scale', (t) async {
+          detalles(true);
+          // Quedan 24 h justas: siempre «mañana», la variante más larga.
+          final d = FakeControlsDelegate(
+              position: Duration.zero, duration: const Duration(hours: 24));
+          final h =
+              await ControlsHarness.pump(t, d, locale: l, textScale: scale);
+          await send(t, [up]);
+          RenderParagraph frase() => t.renderObject<RenderParagraph>(
+              find.descendant(
+                  of: find.byKey(_ends), matching: find.byType(RichText)));
+          final alto = frase().size.height;
+          expect(frase().didExceedMaxLines, isFalse);
+          await send(t, [ok]);
+          expect(d.paused, isTrue);
+          expect(frase().didExceedMaxLines, isFalse,
+              reason: frase().text.toPlainText());
+          expect(frase().size.height, alto);
+          expect(t.takeException(), isNull);
+          await h.close();
+        });
+      }
     }
   });
 

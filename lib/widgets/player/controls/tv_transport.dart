@@ -74,16 +74,20 @@ class TvPlayerHeader extends StatelessWidget {
                           ? alma.pauseEnd(left, speed: speed)
                           : alma.endsAt(left, speed: speed))
                       case final text?)
+                    // Una sola línea, como la de siempre: la cabecera no
+                    // cambia de alto al pausar.
                     ConstrainedBox(
                       key: const ValueKey('player_ends_at'),
-                      constraints: const BoxConstraints(maxWidth: 440),
-                      child: Text(
-                        text,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: PlayerTokens.label
-                            .copyWith(color: PlayerTokens.text2),
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: AlmaVisible(
+                        child: Text(
+                          text,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: PlayerTokens.label
+                              .copyWith(color: PlayerTokens.text2),
+                        ),
                       ),
                     )
                   else

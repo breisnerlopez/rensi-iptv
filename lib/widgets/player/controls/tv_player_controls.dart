@@ -163,7 +163,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
         Positioned(
           left: 0,
           top: 0,
-          child: PauseClock(onMinute: c.refreshClock),
+          child: PauseClock(onMinute: c.refreshClock, now: c.wallClock),
         ),
       if (layer == TvPlayerLayer.pauseInfo && widget.pauseInfoBuilder != null)
         TvFadeIn(
@@ -584,13 +584,15 @@ class _NextEpisodeCard extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 8),
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          text,
-                          key: const ValueKey('player_next_clock'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: PlayerTokens.caption
-                              .copyWith(color: PlayerTokens.text2),
+                        child: AlmaVisible(
+                          child: Text(
+                            text,
+                            key: const ValueKey('player_next_clock'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: PlayerTokens.caption
+                                .copyWith(color: PlayerTokens.text2),
+                          ),
                         ),
                       ),
                     ),
