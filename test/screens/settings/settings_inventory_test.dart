@@ -91,6 +91,7 @@ const _elsewhere = {
   'recent.searches': 'búsqueda',
   'tmdb.wishlist': 'ficha de búsqueda',
   'tmdb.matches': 'ficha: corregir la coincidencia de TMDb',
+  'grupos_privado': 'reproductor: incógnito activado a mitad de un título',
   'discovery_dismissed': 'Inicio → «Siguiente por ver», al quitar una obra',
   'backup_auto_target': 'pantalla de copia de seguridad',
   'parental_scope': 'filas parental_scope_*',
