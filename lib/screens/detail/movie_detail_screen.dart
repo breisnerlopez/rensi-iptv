@@ -8,6 +8,7 @@ import 'package:rensi_iptv/utils/provider_title.dart'
 import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/input/input.dart';
@@ -391,7 +392,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     } else {
       final total = _watch.total > Duration.zero
           ? _watch.total
-          : _movie.duration ?? const Duration(hours: 1);
+          : _movie.duration ?? kUnknownDurationDetail;
       await changeHistory(
         save: [
           WatchHistory(
@@ -588,15 +589,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     final h = _history;
     final byHand = AlmaHechos.markedByHand(h?.watchDuration, h?.totalDuration);
     // La duración de una fila de «Marcar vista» es simbólica (1 h, o 1 min en
-    // el catálogo): con ella la hora de fin sería falsa.
-    final total = w.total > Duration.zero && !byHand
-        ? w.total
-        : _movie.duration;
+    // el catálogo): con ella la hora de fin sería falsa. Sin duración en la
+    // ficha, tampoco se fía de un total clavado en una de las simbólicas.
+    final known = _movie.duration;
+    final own =
+        w.total > Duration.zero &&
+        !byHand &&
+        (known != null || !isSymbolicDuration(w.total));
+    final total = own ? w.total : known;
     return _almaClock.of(context).fichaPelicula(
       watched: w.isWatched,
       resume: w.canResume,
       // Vista y no a medias: el botón la empieza de cero.
-      left: w.canResume ? w.remaining : total,
+      left: w.canResume ? (own ? w.remaining : null) : total,
       lastWatched: w.lastWatched,
       watchedAt: h?.watchedAt,
       byHand: byHand,

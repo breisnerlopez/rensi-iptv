@@ -380,8 +380,11 @@ botón y el reloj de pruebas `debugDetailAlmaNow`). Una sola línea por ficha.
 ### Límite conocido: no se sabe si algo se vio o se marcó
 
 No hay columna de origen del «visto». La única pista de «Marcar vista» es
-posición == duración, y se pierde en cuanto el título se vuelve a abrir unos segundos
-(la fila pasa a tener otra posición y conserva `watchedAt`). Por eso:
+posición == duración; al reabrir el título la posición cambia y `watchedAt` se
+conserva. La duración simbólica que escribe el gesto (`kUnknownDurationCatalogMs`,
+`kUnknownDurationDetail` en `lib/utils/resume_position.dart`) no llega a dar una hora
+falsa: el reproductor la sustituye por la real de mpv en su primer guardado y, por si
+acaso, sin duración en la ficha un total exactamente simbólico no se usa. Por eso:
 
 - la película no dice «La viste hace…» sino **«Marcada como vista hace…»**, que es
   verdad en los dos casos; y con la pista a la vista no dice nada (solo la hora);

@@ -1049,7 +1049,7 @@ class CatalogRepository implements CatalogReader {
 
   /// Duración simbólica cuando no se conoce la real: el reproductor la corrige
   /// en cuanto se vea de verdad.
-  static const _unknownDurationMs = 60000;
+  static const _unknownDurationMs = kUnknownDurationCatalogMs;
 
   // --------------------------------------------------------- Filas antiguas
 

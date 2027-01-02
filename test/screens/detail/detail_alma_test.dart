@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
 import 'package:rensi_iptv/screens/detail/detail_alma.dart';
@@ -274,6 +275,27 @@ void main() {
         await _openMovie(tester, _movie(duration: false)..rows['m1'] = row);
         expect(find.text('Volver a ver'), findsOneWidget);
         expect(find.byKey(_line), findsNothing, reason: '$minutes min');
+        await tearDownDetail();
+      }
+      // Reabierta unos segundos: la posición ya no delata el marcado, pero
+      // sin duración en la ficha un total clavado en el simbólico no da hora.
+      for (final total in const [60, 1]) {
+        final row = WatchHistory(
+          playlistId: 'lista',
+          contentType: ContentType.vod,
+          streamId: 'm1',
+          title: 'm1',
+          watchDuration: const Duration(seconds: 40),
+          totalDuration: Duration(minutes: total),
+          lastWatched: DateTime(2027, 1, 5, 19),
+        )..watchedAt = at;
+        await _openMovie(tester, _movie(duration: false)..rows['m1'] = row);
+        // Puede decir desde cuándo consta como vista; la hora, nunca.
+        expect(
+          _text(tester) ?? '',
+          isNot(contains('termina')),
+          reason: 'total $total min',
+        );
         await tearDownDetail();
       }
       // Con duración real de la ficha (2 h 5 min), la hora sale de ella.

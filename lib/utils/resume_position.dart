@@ -18,3 +18,14 @@ bool isFinished(int watchedMs, int totalMs) =>
 /// conocida, se reanuda donde estaba.
 int resumeStartMs(int watchedMs, int totalMs) =>
     isFinished(watchedMs, totalMs) ? 0 : watchedMs;
+
+/// Duración simbólica que «Marcar vista» escribe cuando no se conoce la real:
+/// un minuto desde el catálogo, una hora desde la ficha de película. El
+/// reproductor la sustituye por la real en su primer guardado.
+const int kUnknownDurationCatalogMs = 60000;
+const Duration kUnknownDurationDetail = Duration(hours: 1);
+
+/// [total] es exactamente una de las simbólicas: no vale para calcular horas.
+bool isSymbolicDuration(Duration total) =>
+    total.inMilliseconds == kUnknownDurationCatalogMs ||
+    total == kUnknownDurationDetail;
