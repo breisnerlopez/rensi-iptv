@@ -15,6 +15,7 @@ import 'package:rensi_iptv/services/cast/cast_receiver_server.dart';
 import 'package:rensi_iptv/services/cast/cast_sender_channel.dart';
 import 'package:rensi_iptv/services/cast/cast_tls.dart';
 import 'package:rensi_iptv/services/cast/handoff_client.dart';
+import 'package:rensi_iptv/services/cast/handoff_pending.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/event_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/handoff_commands.dart';
@@ -121,10 +122,14 @@ class _Device {
       helloBuilder: v1
           ? null
           : () => CastHello(
-              name: name, deviceId: id, caps: {if (on) CastCap.commands}),
+              name: name,
+              deviceId: id,
+              senderId: 'emisor-$id',
+              caps: {if (on) CastCap.commands}),
     );
     commands
-      ..registerAll(handoffCommands(this.host, enabled: () => on))
+      ..registerAll(handoffCommands(this.host,
+          enabled: () => on, selfId: () => 'emisor-$id'))
       ..registerAll(eventCommands(events));
     events.define(HubTopic.player, (c) => on && c.can('bring'));
     feed = PlayerFeed(events, (_) => this.host.playing?.toJson(),
@@ -137,6 +142,7 @@ class _Device {
                   role: role,
                   face: CommandFace.tv,
                   deviceName: e.peer.name,
+                  deviceId: e.peer.hello?.deviceId ?? '',
                   urlKey: e.urlKey,
                   connection: e.peer.socket,
                   send: (ev, d) => server.sendEvent(e.peer.socket, ev, d)),
@@ -417,6 +423,50 @@ void main() {
         expect(wire.contains(secret), isFalse, reason: secret);
       }
       c.dispose();
+    });
+  });
+
+  group('envíos cruzados', () {
+    setUp(HandoffOutgoing.reset);
+
+    test('A→B y B→A a la vez acaban en UN flujo: sigue el del aparato de id '
+        'menor; el otro recibe «busy» y se queda con lo que le llegó',
+        () async {
+      final d = dormitorio.client(), s = salon.client();
+      expect(await d.connect(salon.asDevice), HandoffLink.needsPin);
+      expect(await d.pair('111111'), HandoffLink.ready);
+      expect(await s.connect(dormitorio.asDevice), HandoffLink.needsPin);
+      expect(await s.pair('222222'), HandoffLink.ready);
+      expect(d.peerSenderId, 'emisor-tv-salon',
+          reason: 'el receptor dice con qué id envía él');
+
+      // 'emisor-tv-dormitorio' < 'emisor-tv-salon': sigue el del dormitorio.
+      final both =
+          await Future.wait([d.push(_movie('4711')), s.push(_movie('9'))]);
+      expect(both[0].code, HandoffCode.opened);
+      expect(both[1].code, HandoffCode.busy);
+      expect(salon.host.opened.single.ref.id, '4711');
+      expect(dormitorio.host.opened, isEmpty,
+          reason: 'un solo flujo: en el dormitorio no se abrió nada');
+      expect(HandoffOutgoing.sendingTo('emisor-tv-salon'), isFalse);
+
+      // Sin cruce, el salón envía al dormitorio como siempre.
+      expect((await s.push(_movie('9'))).code, HandoffCode.opened);
+      expect(dormitorio.host.opened.single.ref.id, '9');
+      await d.close();
+      await s.close();
+    });
+
+    test('la regla, suelta: solo rechaza quien tiene el id menor y está '
+        'enviando justo a quien le envía', () {
+      HandoffOutgoing.begin('b');
+      expect(HandoffOutgoing.refusesFrom('b', 'a'), isTrue);
+      expect(HandoffOutgoing.refusesFrom('b', 'c'), isFalse, reason: 'cede');
+      expect(HandoffOutgoing.refusesFrom('x', 'a'), isFalse, reason: 'otro');
+      expect(HandoffOutgoing.refusesFrom('', 'a'), isFalse);
+      expect(HandoffOutgoing.refusesFrom('b', ''), isFalse);
+      HandoffOutgoing.end('b');
+      expect(HandoffOutgoing.refusesFrom('b', 'a'), isFalse);
     });
   });
 

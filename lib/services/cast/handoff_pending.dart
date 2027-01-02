@@ -33,7 +33,7 @@ class HandoffPendingBox {
   HandoffPendingBox({this.life = const Duration(seconds: 75), this.onChanged});
 
   /// Lo que dura una espera. Menos que lo que espera quien envía (90 s).
-  final Duration life;
+  Duration life;
 
   /// Cambió [current] (para repintar la cuenta atrás).
   void Function()? onChanged;
@@ -131,4 +131,36 @@ abstract class HandoffPendingHost {
   /// Retira ESE traspaso si aún espera: quita su pregunta o su pantalla sin
   /// sonar. No toca lo que este aparato esté viendo por su cuenta.
   Future<bool> cancelPending(String id);
+}
+
+/// A qué aparatos se está enviando algo ahora mismo desde este.
+///
+/// Dos envíos cruzados (A→B y B→A a la vez) tienen que acabar en UN flujo:
+/// sigue el del aparato de id MENOR. Ese rechaza el que le llega (`busy`) y
+/// continúa con el suyo; el de id mayor acepta el que le llega, y el suyo
+/// recibe ese `busy`.
+abstract final class HandoffOutgoing {
+  static final _targets = <String, int>{};
+
+  static void begin(String deviceId) {
+    if (deviceId.isEmpty) return;
+    _targets[deviceId] = (_targets[deviceId] ?? 0) + 1;
+  }
+
+  static void end(String deviceId) {
+    final n = (_targets[deviceId] ?? 0) - 1;
+    n > 0 ? _targets[deviceId] = n : _targets.remove(deviceId);
+  }
+
+  static bool sendingTo(String deviceId) => _targets.containsKey(deviceId);
+
+  /// Llega un envío de [from] a este aparato ([self]): ¿se rechaza porque el
+  /// nuestro hacia él es el que sigue?
+  static bool refusesFrom(String from, String self) =>
+      from.isNotEmpty &&
+      self.isNotEmpty &&
+      sendingTo(from) &&
+      self.compareTo(from) < 0;
+
+  static void reset() => _targets.clear();
 }

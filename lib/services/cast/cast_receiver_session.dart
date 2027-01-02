@@ -40,6 +40,8 @@ class CastReceiverSession {
     required CastReceiverServer server,
     required CastPlaybackPort port,
     this.resolveStart,
+    this.admit,
+    this.onAdmitDropped,
     this.playlistIdFor,
     this.hides,
     this.isPrivate,
@@ -261,7 +263,44 @@ class CastReceiverSession {
 
   // ── LOAD ──────────────────────────────────────────────────────────────────
 
+  /// La puerta de la TV para todo envío: null = adelante; si no, el código
+  /// con el que se rechaza (`CastLoadGate.admit`). Mientras decide (puede
+  /// estar pidiendo el PIN en la TV) lo que sonaba sigue sonando.
+  final Future<String?> Function(CastLoadRequest load)? admit;
+
+  /// Llegó un «parar» u otro envío mientras [admit] decidía: lo que estuviera
+  /// preguntando ya no hace falta.
+  final void Function()? onAdmitDropped;
+
+  int _admitGen = 0;
+  int _admitting = 0;
+
+  void _dropAdmission() {
+    _admitGen++;
+    if (_admitting > 0) onAdmitDropped?.call();
+  }
+
   Future<void> _onLoad(CastLoadRequest load) async {
+    final gate = admit;
+    if (gate != null) {
+      _dropAdmission();
+      final mine = _admitGen;
+      _admitting++;
+      String? refused;
+      try {
+        refused = await gate(load);
+      } catch (_) {
+        refused = CastErrorCode.rejected;
+      } finally {
+        _admitting--;
+      }
+      if (mine != _admitGen) return; // otro envío o un «parar» mientras tanto
+      if (refused != null) {
+        _server.sendMessage(
+            MsgType.error, {'e': 'load', 'code': refused});
+        return;
+      }
+    }
     final gen = ++_loadGen;
     if (isActive) _endCurrent(CastEndReason.replaced, notify: false);
     _cancelTimers();
@@ -815,6 +854,7 @@ class CastReceiverSession {
   }
 
   void stop() {
+    _dropAdmission();
     _port.close();
     // Puede no haber nada abierto aún: la sesión acaba igual, y con ella
     // cualquier apertura en curso.
@@ -912,6 +952,8 @@ class CastReceiverSession {
       return;
     }
     if (!isActive) {
+      // «Parar» mientras la TV aún pregunta su PIN: se retira la pregunta.
+      if (m['c'] == CmdType.stop) _dropAdmission();
       // Un móvil que cree que seguimos: que salga del modo casting.
       if (m['c'] == CmdType.getState) _reply(from, MsgType.ended, const {});
       return;

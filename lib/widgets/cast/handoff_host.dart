@@ -327,8 +327,12 @@ class AppHandoffHost implements HandoffHost, HandoffPendingHost {
   /// Traspasos que aún no reproducen (PIN pendiente, o abiertos sin sonar).
   /// Las pantallas pintan la cuenta atrás con [pending].
   static final ValueNotifier<PendingHandoff?> pending = ValueNotifier(null);
-  late final HandoffPendingBox _box = HandoffPendingBox()
-    ..onChanged = () => pending.value = _box.current;
+
+  /// Una sola espera a la vez en el aparato, venga de un traspaso o de un
+  /// envío del teléfono (`CastReceiverRuntime`).
+  static final HandoffPendingBox box = HandoffPendingBox()
+    ..onChanged = () => pending.value = box.current;
+  HandoffPendingBox get _box => box;
 
   @override
   PendingHandoff? get pendingHandoff => _box.current;
@@ -337,7 +341,7 @@ class AppHandoffHost implements HandoffHost, HandoffPendingHost {
   Future<bool> cancelPending(String id) async => _box.cancel(id);
 
   /// La ruta de arriba ahora mismo (para volver a ella quitando lo de encima).
-  static Route<Object?>? _top(NavigatorState nav) {
+  static Route<Object?>? topOf(NavigatorState nav) {
     Route<Object?>? top;
     nav.popUntil((r) {
       top ??= r;
@@ -376,6 +380,7 @@ class AppHandoffHost implements HandoffHost, HandoffPendingHost {
     this.catalog = const HandoffCatalog(),
     this.castSessionActive,
     this.noticeFor = const Duration(seconds: 12),
+    this.screenBuilder,
   }) : _navigator = navigator ?? (() => appNavigatorKey.currentState);
 
   static AppHandoffHost instance = AppHandoffHost();
@@ -385,6 +390,10 @@ class AppHandoffHost implements HandoffHost, HandoffPendingHost {
 
   final NavigatorState? Function() _navigator;
   final HandoffCatalog catalog;
+
+  /// Solo pruebas: la pantalla que se abre en vez del reproductor.
+  @visibleForTesting
+  final Widget Function(HandoffResolved resolved, int posMs)? screenBuilder;
 
   /// Lo que suena lo envió un teléfono con su cuenta: no es de esta lista.
   final bool Function()? castSessionActive;
@@ -452,14 +461,16 @@ class AppHandoffHost implements HandoffHost, HandoffPendingHost {
       // El PIN se escribe aquí, delante de este aparato; quien envía no espera.
       // La pregunta caduca sola: un PIN puesto cuando quien envió ya siguió
       // con lo suyo dejaría dos aparatos reproduciendo.
-      final under = _top(nav);
+      // La pregunta sale en el navegador de arriba del todo: de ahí se quita.
+      final root = Navigator.of(nav.context, rootNavigator: true);
+      final under = topOf(root);
       final waiting = _box.start(
           from: from,
           title: item.name,
           asksPin: true,
           withdraw: () {
-            if (under != null && under.isActive && nav.mounted) {
-              nav.popUntil((route) => identical(route, under));
+            if (under != null && under.isActive && root.mounted) {
+              root.popUntil((route) => identical(route, under));
             }
           });
       unawaited(_openAfterPin(nav, r, posMs, from, before, waiting.id));
@@ -497,7 +508,9 @@ class AppHandoffHost implements HandoffHost, HandoffPendingHost {
     final live = item.contentType == ContentType.liveStream;
     final route = MaterialPageRoute<void>(
       settings: const RouteSettings(name: 'handoff'),
-      builder: (_) => live
+      builder: (_) => screenBuilder != null
+          ? screenBuilder!(r, posMs)
+          : live
           // Con su lista de canales y su zapping, como al abrirlo a mano.
           ? LiveStreamScreen(content: item)
           : Scaffold(

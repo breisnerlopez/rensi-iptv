@@ -45,6 +45,7 @@ List<AppCommand> handoffCommands(
   HandoffHost host, {
   bool Function()? enabled,
   String Function()? unknownDevice,
+  String Function()? selfId,
 }) {
   // De una en una, venga por la puerta que venga: dos a la vez dejarían dos
   // reproductores y dos preguntas de PIN apiladas.
@@ -70,6 +71,10 @@ List<AppCommand> handoffCommands(
         final ref = HandoffRef.fromJson(wireMap(a['ref']));
         if (ref == null) return const CommandResult.error(CommandError.bad);
         if (opening) return const CommandResult.error(HandoffCode.busy);
+        // Envíos cruzados: el nuestro hacia ese aparato es el que sigue.
+        if (HandoffOutgoing.refusesFrom(c.deviceId, selfId?.call() ?? '')) {
+          return const CommandResult.error(HandoffCode.busy);
+        }
         final now = DateTime.now();
         opens.removeWhere(
             (t) => now.difference(t) > const Duration(minutes: 1));

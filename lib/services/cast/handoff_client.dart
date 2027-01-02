@@ -4,6 +4,7 @@ import '../commands/app_commands.dart';
 import '../commands/areas/handoff_commands.dart';
 import '../local_hub/hub_client.dart';
 import 'cast_handoff.dart';
+import 'handoff_pending.dart';
 
 export '../local_hub/hub_client.dart';
 
@@ -34,6 +35,19 @@ extension HandoffCalls on HubClient {
     Duration every = const Duration(milliseconds: 500),
   }) async {
     if (!ref.isValid) return const HandoffReply(HandoffCode.rejected);
+    // Mientras dura, este aparato «está enviando a ese»: si ese le envía a la
+    // vez, se decide cuál de los dos envíos sigue (HandoffOutgoing).
+    final target = peerSenderId;
+    HandoffOutgoing.begin(target);
+    try {
+      return await _push(ref, posMs, confirmWithin, every);
+    } finally {
+      HandoffOutgoing.end(target);
+    }
+  }
+
+  Future<HandoffReply> _push(
+      HandoffRef ref, int posMs, Duration confirmWithin, Duration every) async {
     final opened = HandoffReply.fromResult(await call(HandoffCommands.open, {
       'ref': ref.toJson(),
       if (posMs > 0) 'pos': posMs,

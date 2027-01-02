@@ -265,15 +265,14 @@ a sonar porque la app estaba en segundo plano. Eso **caduca solo a los 75 s**
   `{id, from, title, deadline, asksPin}`). La base no la pinta: es de las
   pantallas de TV.
 
-### Decidido y aún sin hacer
+### Envíos cruzados, y enviar mientras se graba (este último, sin hacer)
 
-- **Dos envíos cruzados** (A→B y B→A a la vez) deben acabar en UN flujo: gana
-  el aparato de identificador menor: rechaza el envío entrante con `busy` y
-  sigue con el suyo; el de id mayor acepta el entrante y abandona el suyo.
-  No está hecho: hoy quien pide se identifica con su `deviceId` y el destino
-  se conoce por su `tvId`, que son espacios distintos, así que un aparato no
-  puede saber que «quien me envía es a quien yo estoy enviando». Hace falta
-  que el saludo del receptor lleve también su `deviceId` (anotado desde B3).
+- **Dos envíos cruzados** (A→B y B→A a la vez) acaban en UN flujo: sigue el
+  del aparato de identificador menor. HECHO (`HandoffOutgoing`): quien recibe
+  dice en su saludo `sdid`, el id con el que se presenta cuando envía él; al
+  llegar un `item.open` de un aparato al que se está enviando, el de id menor
+  lo rechaza con `busy` y sigue con el suyo; el de id mayor lo acepta, y su
+  propio envío recibe ese `busy`.
 - **Enviar mientras el origen graba**: el envío no suma conexiones al
   terminar (el origen suelta la suya), pero mientras el destino abre hay una
   de más. Regla: si grabaciones en curso + 2 supera el tope de la cuenta (3),
@@ -337,15 +336,33 @@ nuevos se guardan siempre con su lista escrita, así que no se vuelven a migrar.
   casa; y tras 5 pruebas falladas esa conexión ya no casa con nada (no sirve
   para probar claves). Con una TV anterior (2.24.1) las credenciales viajan
   directamente; un teléfono anterior manda las suyas y valen.
-  Lo que sigue igual que en la versión publicada, y queda por decidir: un
-  LOAD del teléfono (con credenciales o con prueba) NO pasa por las reglas
-  parentales de la TV; las de `item.open`, sí.
 - **La huella `castSourceKey`** (saludo y LOAD, del protocolo publicado) es un
   SHA-256 sin sal de dirección y usuario: igual en todas las casas y
-  comprobable por quien los adivine. No es anónima. Se mantiene por
-  compatibilidad con la 2.24.1 (sincronía de historial) y nada nuevo decide
-  con ella; sustituirla por una derivada de la clave del emparejamiento
-  rompe esa compatibilidad y queda pendiente de decisión.
+  comprobable por quien los adivine. **No es anónima.** Se queda como en la
+  versión publicada por compatibilidad con la 2.24.1 (sincronía de historial)
+  y nada decide con ella; se retirará cuando la 2.24.1 deje de existir.
+- **La puerta de todo LOAD** (`lib/services/cast/cast_load_gate.dart`,
+  `CastReceiverSession.admit`): todo envío del teléfono, traiga credenciales
+  o prueba, pasa por las reglas de LA TV antes de tocar lo que suena:
+  1. app cerrada con su PIN → rechazado (`locked`);
+  2. la TV tiene esa lista y ya ocupa las conexiones de la cuenta (descargas;
+     el reproductor no cuenta, es lo que se sustituye) → `busy`;
+  3. sin PIN parental en la TV, o dado hace poco → se reproduce como siempre;
+  4. con PIN: si algo de lo enviado está en una categoría oculta o con
+     candado, es un canal con candado, o la TV no lo sabe clasificar (no tiene
+     esa lista, no encuentra el título, es un archivo del teléfono) → se pide
+     el PIN **en la TV**. Es la misma espera de los traspasos: caduca a los
+     75 s, y «parar» u otro envío la retiran. Sin PIN bueno no arranca nada
+     (`parental`). Lo que sonaba sigue sonando mientras se decide.
+  Quien envía recibe `error {e: load, code: parental, ttl: 75}` al empezar la
+  pregunta y `error {e: load, code: parental|locked|busy|rejected}` si no se
+  reproduce. **Un teléfono 2.24.1** recibe el mismo trato pero no entiende
+  esos avisos: se queda como mientras espera a que la TV arranque
+  («cargando») hasta que alguien da el PIN en la TV o él cancela; no se le ha
+  encontrado un plazo propio. El emisor nuevo aún no pinta estos avisos (es
+  de las pantallas del envío).
+  Consecuencia a saber: en una TV con PIN parental, un envío desde un
+  teléfono con OTRA lista pide el PIN de la TV (una vez por plazo de gracia).
 
 ## Puerta HTTP (navegadores)
 

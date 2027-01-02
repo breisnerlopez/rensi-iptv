@@ -39,6 +39,10 @@ import '../../services/commands/areas/handoff_commands.dart';
 import '../../services/cast/cast_history_link.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/cast/cast_lan_address.dart';
+import '../../services/cast/cast_load_gate.dart';
+import '../../services/live/live_connections.dart';
+import '../../services/live/live_rules.dart';
+import '../../services/parental_service.dart';
 import '../../services/cast/cast_privacy.dart';
 import '../../services/cast/cast_receiver_background.dart';
 import '../../services/cast/cast_protocol.dart';
@@ -60,6 +64,7 @@ import 'player_widget_cast_port.dart';
 import '../parental_pin_dialog.dart';
 import '../../services/trakt/trakt_service.dart';
 import '../../models/content_type.dart';
+import '../../models/playlist_content_model.dart';
 
 /// Live state of the LAN receiver, surfaced to the TV UI so a silent mDNS
 /// failure stops being invisible.
@@ -176,6 +181,9 @@ class CastReceiverRuntime extends ChangeNotifier {
   /// aparatos para enviar lo usa para no ofrecerse a sí mismo.
   String get tvId => _tvId;
   String _tvId = '';
+
+  /// El id con el que este aparato se presenta cuando es él quien envía.
+  String senderId = '';
 
   /// «Enviar y traer entre aparatos», leído en cada uso: se apaga en Ajustes
   /// sin reiniciar nada.
@@ -450,6 +458,9 @@ class CastReceiverRuntime extends ChangeNotifier {
       await _tearDown();
       _name = await _resolveName(fallbackName);
       final tls = useTls ? await _loadOrCreateCert() : null;
+      try {
+        senderId = await UserPreferences.getCastDeviceId();
+      } catch (_) {/* sin preferencias: no se sabrá deshacer un cruce */}
       var tvId = '';
       var tokensLoadedOk = false;
       try {
@@ -493,6 +504,7 @@ class CastReceiverRuntime extends ChangeNotifier {
         helloBuilder: () => CastHello(
           name: _name,
           deviceId: tvId,
+          senderId: senderId,
           // Apagado no se anuncia: el otro aparato ni lo intenta.
           caps: {
             ...port.caps,
@@ -507,6 +519,8 @@ class CastReceiverRuntime extends ChangeNotifier {
         server: service,
         port: port,
         resolveStart: _resolveStart,
+        admit: (loadGate ?? _loadGate).admit,
+        onAdmitDropped: AppHandoffHost.box.cancelAny,
         // Vacío si la TV no tiene esa lista: así no se declara capaz de
         // registrar un título que no puede identificar.
         playlistIdFor: (load) => _sourceOf(load)?.id ?? '',
@@ -530,7 +544,9 @@ class CastReceiverRuntime extends ChangeNotifier {
       _commands
         ..unregister([...HandoffCommands.names, ...EventCommands.names])
         ..registerAll(handoffCommands(_handoffHost,
-            enabled: () => handoffOn, unknownDevice: _unknownDevice))
+            enabled: () => handoffOn,
+            unknownDevice: _unknownDevice,
+            selfId: () => senderId))
         ..registerAll(eventCommands(_events));
       areas.forEach(_commands.install);
       _feed?.dispose();
@@ -1126,6 +1142,120 @@ class CastReceiverRuntime extends ChangeNotifier {
       await migrateCastPartition(
           WatchHistoryService(), load.deviceId, source.id);
     } catch (_) {/* se reintenta en el próximo envío */}
+  }
+
+  // ── La puerta de los envíos del teléfono ───────────────────────────────────
+
+  /// Solo pruebas: otra puerta (hechos y pregunta de mentira).
+  @visibleForTesting
+  CastLoadGate? loadGate;
+
+  late final CastLoadGate _loadGate = CastLoadGate(
+    facts: _loadFacts,
+    askPin: _askLoadPin,
+    // Quien envió sabe que la TV está preguntando, y cuánto va a esperar.
+    onAsking: (_) => _service?.sendMessage(MsgType.error, {
+      'e': 'load',
+      'code': CastErrorCode.parental,
+      'ttl': AppHandoffHost.box.life.inSeconds,
+    }),
+  );
+
+  /// Lo que esta TV sabe de lo enviado: con SUS reglas, no con las del
+  /// teléfono. Lo que no encuentra en su lista queda sin clasificar.
+  Future<LoadFacts> _loadFacts(CastLoadRequest load) async {
+    final appLocked = await AppLock.blocksPlayback();
+    final pinSet = await ParentalService.instance.hasPin();
+    final unlocked = ParentalService.instance.isUnlocked;
+    final source = load.contentType == 'file'
+        ? null
+        : matchCastSource(_playlists,
+            source: castLoadSource(load), providerId: load.providerId);
+    int? max;
+    var inUse = 0;
+    if (source != null) {
+      max = await LiveConnections.max(source);
+      final player = PlayerState.isPlayerActive || PlayerState.replacing;
+      inUse = await LiveConnections.inUse() - (player ? 1 : 0);
+    }
+    var classified = source != null;
+    var protected = false;
+    if (source != null && pinSet && !unlocked) {
+      final hidden = (await UserPreferences.getHiddenCategories()).toSet();
+      final locked = (await UserPreferences.getLockedCategories()).toSet();
+      bool closed(String? category) =>
+          hidden.contains(category) || locked.contains(category);
+      final db = getIt<AppDatabase>();
+      final queue = load.effectiveQueue;
+      if (queue.length > kCastMaxQueue) classified = false;
+      if (load.contentType == 'series') {
+        final series = load.seriesId.isEmpty
+            ? null
+            : await db.findSeriesById(load.seriesId, source.id);
+        if (series == null) {
+          classified = false;
+        } else {
+          protected = closed(series.categoryId);
+        }
+      } else {
+        for (final item in queue.take(kCastMaxQueue)) {
+          if (protected || !classified) break;
+          if (load.contentType == 'live') {
+            final l = await db.findLiveStreamById(item.id, source.id);
+            if (l == null) {
+              classified = false;
+            } else {
+              protected = closed(l.categoryId) ||
+                  await LiveRules.asksPinForKey(
+                      source.id,
+                      LiveRules.keyOf(ContentItem(l.streamId, l.name,
+                          l.streamIcon, ContentType.liveStream,
+                          liveStream: l)));
+            }
+          } else {
+            final v = await db.findMovieById(item.id, source.id);
+            if (v == null) {
+              classified = false;
+            } else {
+              protected = closed(v.categoryId);
+            }
+          }
+        }
+      }
+    }
+    return LoadFacts(
+      appLocked: appLocked,
+      pinSet: pinSet,
+      unlocked: unlocked,
+      classified: classified,
+      protected: protected,
+      maxConnections: max,
+      connectionsInUse: inUse,
+    );
+  }
+
+  /// La pregunta del PIN, en la TV. Caduca sola (75 s) y se retira si quien
+  /// envió dice «parar» o llega otro envío; entonces no arranca nada.
+  Future<bool> _askLoadPin(CastLoadRequest load) async {
+    final nav = _navigator();
+    if (nav == null || !nav.mounted) return false;
+    // La pregunta sale en el navegador de arriba del todo: de ahí se quita.
+    final root = Navigator.of(nav.context, rootNavigator: true);
+    final under = AppHandoffHost.topOf(root);
+    final box = AppHandoffHost.box;
+    final waiting = box.start(
+        from: '',
+        title: load.effectiveQueue[load.queueIndex].title,
+        asksPin: true,
+        withdraw: () {
+          if (under != null && under.isActive && root.mounted) {
+            root.popUntil((route) => identical(route, under));
+          }
+        });
+    final ok = await showParentalPinDialog(nav.context);
+    if (!box.alive(waiting.id)) return false; // caducó o la retiraron
+    box.settle(waiting.id);
+    return ok;
   }
 
   Future<bool> _hides(CastLoadRequest load, CastQueueItem item) =>

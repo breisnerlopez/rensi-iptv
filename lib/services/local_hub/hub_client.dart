@@ -85,6 +85,9 @@ class HubClient {
   /// Nombre que dice tener el otro, ya emparejado.
   String get peerName => _channel?.peerHello?.name ?? '';
 
+  /// El id con el que el otro aparato se presenta cuando envía él.
+  String get peerSenderId => _channel?.peerHello?.senderId ?? '';
+
   /// Abre el canal con [device] y, si ya es de confianza, se empareja solo.
   Future<HubLink> connect(CastDevice device) async {
     await close();

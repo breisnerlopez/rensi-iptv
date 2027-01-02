@@ -66,6 +66,13 @@ class CastErrorCode {
   /// LOAD sin credenciales cuya prueba no casa con ninguna lista de la TV:
   /// quien envía lo repite con ellas, como siempre.
   static const needCreds = 'need_creds';
+  /// La TV no reproduce el envío: pide su PIN parental y no se dio (o se
+  /// está pidiendo: viene con `ttl`), la app está cerrada con PIN, la cuenta
+  /// no tiene conexiones libres, o no pudo comprobarlo.
+  static const parental = 'parental';
+  static const locked = 'locked';
+  static const busy = 'busy';
+  static const rejected = 'rejected';
   static const unknown = 'unknown';
 
   /// Clasifica el texto de error del motor (libmpv/ffmpeg) o de HTTP.
@@ -125,7 +132,13 @@ class CastHello {
   /// Sesión en curso en la TV, o null.
   final CastSessionInfo? session;
 
+  /// Solo de quien recibe: el id con el que ESTE aparato se presenta cuando
+  /// es él quien envía (su `did` de entonces). Así el otro sabe que «a quien
+  /// envío» y «quien me envía» son el mismo aparato (envíos cruzados).
+  final String senderId;
+
   const CastHello({
+    this.senderId = '',
     this.version = kCastProtocolVersion,
     this.caps = const {},
     this.name = '',
@@ -147,6 +160,7 @@ class CastHello {
           deviceId: deviceId,
           trakt: trakt,
           source: source,
+          senderId: senderId,
           session: CastSessionInfo(id: session!.id),
         );
 
@@ -157,6 +171,7 @@ class CastHello {
         if (deviceId.isNotEmpty) 'did': deviceId,
         'trakt': trakt,
         if (source.isNotEmpty) 'src': source,
+        if (senderId.isNotEmpty) 'sdid': senderId,
         if (session != null) 'ses': session!.toJson(),
       };
 
@@ -168,6 +183,7 @@ class CastHello {
       caps: caps is List ? caps.whereType<String>().take(64).toSet() : const {},
       name: _cap(wireString(j['name']), 80),
       deviceId: _cap(wireString(j['did']), 80),
+      senderId: _cap(wireString(j['sdid']), 80),
       trakt: wireBool(j['trakt']),
       source: _cap(wireString(j['src']), 80),
       session: ses == null ? null : CastSessionInfo.fromJson(ses),
