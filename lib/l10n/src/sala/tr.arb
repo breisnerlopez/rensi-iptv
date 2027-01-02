@@ -1,6 +1,6 @@
 {
   "jue_name": "Yer Gösterici",
-  "jue_tagline": "Salon karanlık. Bir Spoilerci'ye yakalanmadan seansın biletlerini topla. Seri uzadıkça her bilet daha değerli olur; spoilersiz bir seans bir pil geri verir.",
+  "jue_tagline": "Salon karanlık. Bir Spoilerci'ye yakalanmadan biletleri topla: seri uzadıkça her bilet daha değerli olur.",
   "jue_rules": "Yön tuşları: hareket. OK: “Sessizlik!”, Spoilerciler susar ve durur. Geri: duraklat.",
   "jue_rules_touch": "Kaydır: hareket. Dokun: “Sessizlik!”, Spoilerciler susar ve durur.",
   "jue_play": "Oyna",
@@ -9,7 +9,6 @@
   "jue_over": "Fenerin pili bitti",
   "jue_score": "Puan",
   "jue_best": "En iyi skor",
-  "jue_new_best": "Yeni en iyi skor!",
   "jue_level": "Seans {n}",
   "jue_level_done": "Herkes yerinde!",
   "jue_clean": "Tek bir spoiler yok: +{n}",

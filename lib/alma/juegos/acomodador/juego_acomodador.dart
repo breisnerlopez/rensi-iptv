@@ -68,7 +68,6 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
   Motor? _motor;
   List<String> _titulos = const [];
   int _record = 0;
-  bool _nuevaMarca = false;
   _Vista _vista = _Vista.portada;
   Duration _antes = Duration.zero;
   Offset _arrastre = Offset.zero;
@@ -149,7 +148,6 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
       titulos: _titulos,
     );
     _motor = m;
-    _nuevaMarca = false;
     _publicar(m);
     _seguir();
   }
@@ -170,8 +168,7 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
 
   void _terminar(Motor m) {
     _ticker.stop();
-    _nuevaMarca = m.puntos > _record;
-    if (_nuevaMarca) {
+    if (m.puntos > _record) {
       _record = m.puntos;
       unawaited(almaAcomodadorRecord.write(m.puntos).catchError((Object _) {}));
     }
@@ -273,9 +270,7 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
                       _JuegoPanel(
                         titulo: loc.jue_over,
                         lineas: ['${loc.jue_score}: ${m.puntos}'],
-                        destacado: _nuevaMarca
-                            ? loc.jue_new_best
-                            : '${loc.jue_best}: $_record',
+                        destacado: '${loc.jue_best}: $_record',
                         principal: loc.jue_again,
                         onPrincipal: _empezar,
                         boton: _primero,

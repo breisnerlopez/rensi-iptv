@@ -298,7 +298,7 @@ class _TuAnioResumen extends StatelessWidget {
                 // algunos idiomas) se queda con todo el ancho.
                 if (first != null)
                   info(
-                    first.years > 0 ? loc.sor_first_today : loc.sor_first,
+                    loc.sor_first,
                     subtitle: '${first.row.title} · '
                         '${dates.formatCompactDate(first.row.at)}',
                   ),

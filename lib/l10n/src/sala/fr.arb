@@ -1,6 +1,6 @@
 {
   "jue_name": "L'Ouvreur",
-  "jue_tagline": "La salle est dans le noir. Ramasse les billets de la séance sans te faire rattraper par un Divulgâcheur. Plus la série est longue, plus chacun rapporte ; une séance sans divulgâchage rend une pile.",
+  "jue_tagline": "La salle est dans le noir. Ramasse les billets sans te faire rattraper par un Divulgâcheur : plus la série est longue, plus chacun rapporte.",
   "jue_rules": "Croix directionnelle : se déplacer. OK : « Silence ! », les Divulgâcheurs se taisent et s'arrêtent. Retour : pause.",
   "jue_rules_touch": "Glisse : se déplacer. Touche : « Silence ! », les Divulgâcheurs se taisent et s'arrêtent.",
   "jue_play": "Jouer",
@@ -9,7 +9,6 @@
   "jue_over": "La lampe n'a plus de piles",
   "jue_score": "Score",
   "jue_best": "Meilleur score",
-  "jue_new_best": "Nouveau meilleur score !",
   "jue_level": "Séance {n}",
   "jue_level_done": "Salle placée !",
   "jue_clean": "Sans un seul divulgâchage : +{n}",

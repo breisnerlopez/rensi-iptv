@@ -1,6 +1,6 @@
 {
   "jue_name": "The Usher",
-  "jue_tagline": "The house lights are down. Collect the tickets for the screening without letting a Spoiler catch you. The longer your run, the more each is worth; a screening with no spoilers gives a battery back.",
+  "jue_tagline": "The house lights are down. Collect the tickets without letting a Spoiler catch you: the longer your run, the more each is worth.",
   "jue_rules": "D-pad: move. OK: “Quiet!” and the Spoilers fall silent and still. Back: pause.",
   "jue_rules_touch": "Swipe: move. Tap: “Quiet!” and the Spoilers fall silent and still.",
   "jue_play": "Play",
@@ -9,7 +9,6 @@
   "jue_over": "The flashlight ran out of batteries",
   "jue_score": "Score",
   "jue_best": "Best score",
-  "jue_new_best": "New best score!",
   "jue_level": "Screening {n}",
   "@jue_level": {
     "placeholders": {

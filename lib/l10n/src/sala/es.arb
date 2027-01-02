@@ -1,6 +1,6 @@
 {
   "jue_name": "El Acomodador",
-  "jue_tagline": "La sala está a oscuras. Recoge las entradas de la sesión sin que te alcance un Destripe. Cuantas más seguidas, más valen; una sesión sin destripes devuelve una pila.",
+  "jue_tagline": "La sala está a oscuras. Recoge las entradas sin que te alcance un Destripe: cuantas más seguidas, más valen.",
   "jue_rules": "Cruceta: moverte. OK: «¡silencio!», los Destripes se quedan callados y quietos. Atrás: pausa.",
   "jue_rules_touch": "Desliza: moverte. Toca: «¡silencio!», los Destripes se quedan callados y quietos.",
   "jue_play": "Jugar",
@@ -9,7 +9,6 @@
   "jue_over": "La linterna se quedó sin pilas",
   "jue_score": "Puntos",
   "jue_best": "Mejor marca",
-  "jue_new_best": "¡Nueva mejor marca!",
   "jue_level": "Sesión {n}",
   "jue_level_done": "¡Sala acomodada!",
   "jue_clean": "Sin un solo destripe: +{n}",

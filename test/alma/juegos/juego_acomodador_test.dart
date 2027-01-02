@@ -193,7 +193,7 @@ void main() {
     expect(find.text(loc.jue_over), findsOneWidget);
     await tester.pumpAndSettle();
     expect(_pintando, isFalse, reason: 'acabada la partida no se pinta');
-    expect(find.text(loc.jue_new_best), findsOneWidget);
+    expect(find.textContaining('${loc.jue_best}: '), findsOneWidget);
     expect(
         focoEn(tester, find.widgetWithText(RensiButton, loc.jue_again)), isTrue);
     late int guardada;

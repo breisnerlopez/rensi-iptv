@@ -1,6 +1,6 @@
 {
   "jue_name": "Der Platzanweiser",
-  "jue_tagline": "Im Saal ist es dunkel. Sammle die Karten der Vorstellung ein, ohne dass dich ein Spoiler erwischt. Je länger die Serie, desto mehr zählt jede; eine Vorstellung ohne Spoiler bringt eine Batterie zurück.",
+  "jue_tagline": "Im Saal ist es dunkel. Sammle die Karten ein, ohne dass dich ein Spoiler erwischt: Je länger die Serie, desto mehr zählt jede.",
   "jue_rules": "Steuerkreuz: bewegen. OK: „Ruhe!“, die Spoiler verstummen und bleiben stehen. Zurück: Pause.",
   "jue_rules_touch": "Wischen: bewegen. Tippen: „Ruhe!“, die Spoiler verstummen und bleiben stehen.",
   "jue_play": "Spielen",
@@ -9,7 +9,6 @@
   "jue_over": "Die Taschenlampe ist leer",
   "jue_score": "Punkte",
   "jue_best": "Bestleistung",
-  "jue_new_best": "Neue Bestleistung!",
   "jue_level": "Vorstellung {n}",
   "jue_level_done": "Alle sitzen!",
   "jue_clean": "Kein einziger Spoiler: +{n}",

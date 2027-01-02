@@ -160,15 +160,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('las sorpresas: primer recuerdo, búho; y el aniversario el día '
-      'que toca', (tester) async {
+  testWidgets('las sorpresas: lo más antiguo del historial y la última sesión '
+      'de búhos', (tester) async {
     await montar(tester, _pantalla());
     final loc = textos(tester);
     await tester.scrollUntilVisible(find.text(loc.sor_owl), 200,
         scrollable: find.byType(Scrollable).last);
-    // Hoy (2 de enero de 2027) hace dos años del primer recuerdo.
-    expect(find.text(loc.sor_first_today), findsOneWidget);
-    expect(find.text(loc.sor_first), findsNothing);
+    expect(find.text(loc.sor_first), findsOneWidget);
     expect(find.textContaining('Vieja · '), findsOneWidget);
     expect(find.textContaining(RegExp(r'^Beta · .* · 3:12$')), findsOneWidget);
     expect(find.byType(AlmaVisible), findsOneWidget);
@@ -311,7 +309,7 @@ void main() {
           loc.anio_moments.toUpperCase(), loc.anio_last,
           loc.anio_marathon, loc.anio_best_month,
           '${loc.anio_local} ${loc.anio_private}',
-          loc.sor_title.toUpperCase(), loc.sor_first_today,
+          loc.sor_title.toUpperCase(), loc.sor_first,
           loc.sor_owl, loc.movies, loc.anio_episodes, loc.series_plural,
         };
         final lista = find.byType(Scrollable).last;

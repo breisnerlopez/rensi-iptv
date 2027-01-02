@@ -26,23 +26,13 @@ void main() {
   group('recuerdos', () {
     final now = DateTime(2027, 3, 14, 21);
 
-    test('lo más antiguo del historial, y su aniversario solo el día que toca',
-        () {
+    test('lo más antiguo que queda en el historial', () {
       final filas = [
         _v('Segunda', DateTime(2025, 6, 1)),
         _v('Primera', DateTime(2025, 3, 14, 23)),
       ];
-      final hoy = AlmaSorpresas.of(filas, now);
-      expect(hoy.first!.row.title, 'Primera');
-      expect(hoy.first!.years, 2);
-      final otroDia = AlmaSorpresas.of(filas, DateTime(2027, 3, 15));
-      expect(otroDia.first!.years, 0);
-      // El mismo día del primer recuerdo no es un aniversario.
-      expect(
-          AlmaSorpresas.of([_v('Hoy', DateTime(2027, 3, 14, 10))], now)
-              .first!
-              .years,
-          0);
+      expect(AlmaSorpresas.of(filas, now).first!.row.title, 'Primera');
+      expect(AlmaSorpresas.of(const [], now).first, isNull);
     });
 
     test('el 29 de febrero solo cumple en bisiesto', () {

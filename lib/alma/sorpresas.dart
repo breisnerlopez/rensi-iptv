@@ -14,11 +14,8 @@ import 'anio.dart';
 /// Un recuerdo con fecha.
 @immutable
 class AlmaRecuerdo {
-  const AlmaRecuerdo(this.row, {this.years = 0});
+  const AlmaRecuerdo(this.row);
   final AlmaVisto row;
-
-  /// Años cumplidos HOY (el aniversario es hoy); 0 si hoy no lo es.
-  final int years;
 }
 
 /// Lo que «Tu año» enseña en su grupo de sorpresas. Solo lo que el historial
@@ -71,7 +68,7 @@ class AlmaSorpresas {
       if (distinct.length >= n) milestone = n;
     }
     return AlmaSorpresas(
-      first: AlmaRecuerdo(first, years: anniversary(first.at, now)),
+      first: AlmaRecuerdo(first),
       milestone: milestone,
       owl: owl == null ? null : AlmaRecuerdo(owl),
     );

@@ -12,12 +12,11 @@
   "anio_last": "The last thing you finished",
   "anio_marathon": "Most episodes of one series finished in a day",
   "anio_best_month": "Month with the most finished titles",
-  "anio_note": "Each movie and episode counts once, on the day you finished it. If you finish something again, it moves to the new date.",
+  "anio_note": "Each title counts once, on the day you finished it; finish it again and it moves to the new date.",
   "anio_local": "Made only from this device's history: nothing leaves it.",
   "anio_months": "Finished titles, month by month",
   "sor_title": "Surprises",
   "sor_first": "The oldest thing in your history",
-  "sor_first_today": "The oldest thing in your history has its anniversary today",
   "sor_milestone": "More than {n} titles in your history already",
   "@sor_milestone": {
     "placeholders": {
