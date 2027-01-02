@@ -440,7 +440,13 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
     final c = RensiColors.of(context);
     final m = RensiMetrics.of(context);
     final t = RensiType.of(context);
-    final text = _inDetail ? _focused?.help?.call(context.loc) : null;
+    final entry = _inDetail ? _focused : null;
+    Widget line(BuildContext context) => Text(
+        entry?.help?.call(context.loc) ?? '',
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: t.label.copyWith(color: c.text2));
+    final changes = entry?.helpChanges;
     return Container(
       key: const ValueKey('ajustes:ayuda'),
       height: 62 + m.marginV,
@@ -449,10 +455,12 @@ class _TwoPaneSettingsState extends State<TwoPaneSettings> {
       alignment: AlignmentDirectional.topStart,
       decoration:
           BoxDecoration(border: Border(top: BorderSide(color: c.hairline))),
-      child: Text(text ?? '',
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: t.label.copyWith(color: c.text2)),
+      // Una ayuda que cambia sola (dónde se guarda ahora) repinta solo esta
+      // línea: la lista y el foco del mando no se enteran.
+      child: changes == null
+          ? line(context)
+          : ListenableBuilder(
+              listenable: changes, builder: (context, _) => line(context)),
     );
   }
 }

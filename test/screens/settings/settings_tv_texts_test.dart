@@ -101,6 +101,10 @@ void main() {
             StoreStatus(kind: StoreKind.memory, why: why),
           ],
           const StoreStatus(kind: StoreKind.internal, adopted: true),
+          const StoreStatus(
+              kind: StoreKind.internal, why: StoreWhy.usbSlow, probing: true),
+          const StoreStatus(
+              kind: StoreKind.memory, why: StoreWhy.usbSlow, probing: true),
         ])
           storeStatusLabel(l, status),
       ];
@@ -115,6 +119,47 @@ void main() {
       }
     }
     expect(cut, isEmpty, reason: 'línea cortada');
+  });
+
+  testWidgets('«Dónde guardar…» con Ajustes abierto: «Comprobando la '
+      'velocidad del USB…» pasa solo al texto final cuando se acaba de medir, '
+      'sin reentrar y sin mover el foco', (tester) async {
+    addTearDown(LiveStore.debugReset);
+    LiveStore.status.value = const StoreStatus(
+        kind: StoreKind.internal, why: StoreWhy.usbSlow, probing: true);
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Reproducción');
+    await downTo(tester, 'Dónde guardar el retroceso');
+    String help() => tester
+        .renderObject<RenderParagraph>(find.descendant(
+            of: find.byKey(const ValueKey('ajustes:ayuda')),
+            matching: find.byType(RichText)))
+        .text
+        .toPlainText();
+    expect(help(),
+        'Guardando en: memoria interna. Comprobando la velocidad del USB…');
+    final focus = FocusManager.instance.primaryFocus;
+
+    // Veredicto: era una racha. Nadie toca el mando.
+    LiveStore.status.value = const StoreStatus(kind: StoreKind.internal);
+    await tester.pump();
+    expect(help(), isNot(contains('Comprobando')));
+    expect(help(), contains('memoria interna'));
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(focusedLabel(), 'Dónde guardar el retroceso');
+    expectFocused();
+
+    // Y el otro final: lento de verdad.
+    LiveStore.status.value = const StoreStatus(
+        kind: StoreKind.internal, why: StoreWhy.usbSlow, probing: true);
+    await tester.pump();
+    expect(help(), contains('Comprobando'));
+    LiveStore.status.value =
+        const StoreStatus(kind: StoreKind.internal, why: StoreWhy.usbSlow);
+    await tester.pump();
+    expect(help(), contains('demasiado despacio'));
+    expect(FocusManager.instance.primaryFocus, same(focus));
   });
 
   test('el tamaño usa el separador decimal del idioma', () {
