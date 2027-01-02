@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/repositories/catalog_repository.dart';
 import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/database/database.dart';
@@ -352,6 +353,139 @@ String watchCaption(BuildContext context, WatchHistory h, EpisodeLabel? e) {
   ].join(' · ');
 }
 
+/// Lo que queda por ver de [h]; null si no se sabe (la misma regla que
+/// «Quedan 34 min»: sin duración, o con la posición en el final o más allá).
+Duration? watchRemaining(WatchHistory h) {
+  final total = h.totalDuration;
+  if (remainingMinutes(h.watchDuration, total) == null) return null;
+  final pos = h.watchDuration;
+  return total! - (pos == null || pos.isNegative ? Duration.zero : pos);
+}
+
+/// «Termina a las 23:47», si se siguiera ahora. Solo con los detalles
+/// encendidos (`AlmaPieza.hora`: el bloqueo de la app no la calla) y cuando también se dice cuánto queda. Se calcula al enfocar la
+/// tarjeta o al rehacer la fila, nunca por fotograma.
+String? watchEnds(Alma alma, WatchHistory h) {
+  // La compuerta (interruptor de detalles) va dentro de `endsAt`.
+  final left = watchRemaining(h);
+  return left == null ? null : alma.endsAt(left);
+}
+
+/// Lo que se averiguó del primer «Seguir viendo» para poder saludar: de qué
+/// fila se habla, su categoría (una consulta de una fila, hecha por la
+/// pantalla después de pintar y solo en la TV) y la regla de privacidad con el
+/// filtro que Inicio ya tenía.
+@immutable
+class HomeHello {
+  const HomeHello(this.playlistId, this.type, this.streamId, this.categoryId,
+      this.privacy);
+
+  HomeHello.of(WatchHistory h, this.categoryId, this.privacy)
+      : playlistId = h.playlistId,
+        type = h.contentType,
+        streamId = h.streamId;
+
+  final String playlistId;
+  final ContentType type;
+  final String streamId;
+
+  /// Null: la fila ya no está en el catálogo (o no se preguntó), y entonces
+  /// no se nombra.
+  final String? categoryId;
+  final AlmaPrivacy privacy;
+
+  /// El veredicto es de ESTA fila: la película 123 de otra lista, o el
+  /// episodio 123, son otra cosa.
+  bool isFor(WatchHistory h) =>
+      h.playlistId == playlistId &&
+      h.contentType == type &&
+      h.streamId == streamId;
+}
+
+/// Por donde llega [HomeHello] a la cabecera de «Seguir viendo» y al
+/// destacado sin repintar Inicio entero. [tick] avisa de que ha corrido el
+/// reloj (se volvió de segundo plano, cambió el minuto al mover el foco): las
+/// frases con hora se rehacen.
+class HomeHelloNotifier extends ValueNotifier<HomeHello?> {
+  HomeHelloNotifier() : super(null);
+  void tick() => notifyListeners();
+}
+
+/// El saludo útil de Inicio: «Buenas noches. Te da tiempo a acabar Dune».
+/// Función pura del reloj de [alma], sin azar, con el saludo de su franja.
+///
+/// Regla sobria: solo habla cuando decirlo sirve de algo.
+///  - De noche (de 20:00 a 0:30), si lo que queda acaba antes de la 1:00.
+///  - De 7:00 a 0:30, si quedan 45 minutos o menos.
+/// El resto del día calla. También calla con los detalles apagados, mientras
+/// no se sabe de quién se puede hablar ([hello] es de otra fila), con la app
+/// bloqueada o una sesión en incógnito, y sin duración fiable. El saludo solo,
+/// sin dato, sería relleno.
+///
+/// No da hora: la exacta ya está en la franja del enfocado («Termina a las
+/// 22:34»), y dos horas para lo mismo confunden.
+///
+/// El título sale solo con [named] y si pasa por [AlmaPrivacy]; si no, «tu
+/// película» o «tu episodio». En el teléfono va sin título: está justo debajo.
+String? homeHello(Alma alma, WatchHistory first, EpisodeLabel? episode,
+    HomeHello? hello,
+    {bool named = true}) {
+  if (!Alma.permite(AlmaPieza.titulo) ||
+      hello == null ||
+      !hello.isFor(first) ||
+      hello.privacy.silent) {
+    return null;
+  }
+  final left = watchRemaining(first);
+  if (left == null) return null;
+  final end = alma.end(left);
+  if (end == null) return null;
+  final now = alma.now();
+  final late = now.hour == 0 && now.minute <= 30;
+  if (left <= const Duration(minutes: 45)) {
+    // De madrugada «te da tiempo» no se refiere a nada.
+    if (now.hour < 7 && !late) return null;
+  } else {
+    final night = now.hour >= 20 || late;
+    // La 1:00 de esta noche: de mañana si aún no son las doce.
+    final one = DateTime(now.year, now.month, now.day + (now.hour >= 20 ? 1 : 0), 1);
+    if (!night || !end.at.isBefore(one)) return null;
+  }
+
+  final series = first.contentType == ContentType.series;
+  // De una serie solo se nombra la serie: el título suelto de un episodio no
+  // dice nada, y «acabar la serie» sería mentira.
+  final shown = series ? episode?.series : first.title;
+  final names = named &&
+      shown != null &&
+      hello.privacy.canMention(
+        playlistId: first.playlistId,
+        type: first.contentType,
+        categoryId: hello.categoryId,
+        title: shown,
+        hasCover: (first.imagePath ?? '').isNotEmpty,
+      ) &&
+      // También el título con el que se guardó.
+      hello.privacy.canMention(
+        playlistId: first.playlistId,
+        type: first.contentType,
+        categoryId: hello.categoryId,
+        title: first.title,
+        hasCover: true,
+      );
+  final kind =
+      names ? (series ? 't2' : 't1') : (series ? 'episode' : 'p1');
+
+  final loc = alma.loc;
+  final greeting = now.hour >= 5 && now.hour < 12
+      ? loc.greeting_morning
+      : now.hour >= 12 && now.hour < 20
+          ? loc.greeting_afternoon
+          : loc.greeting_evening;
+  return loc.nav_home_hello(
+      greeting, kind, names ? cleanProviderTitle(shown) : '');
+}
+
 /// Un año de cuatro cifras dentro de una fecha del proveedor.
 String? yearOf(String? date) =>
     date == null ? null : RegExp(r'(19|20)\d\d').firstMatch(date)?.group(0);
@@ -371,6 +505,7 @@ class HomeSpotlight {
     required this.title,
     this.rating,
     this.meta = const [],
+    this.ends,
     this.synopsis,
     this.backdrop,
     this.tmdbId,
@@ -451,6 +586,31 @@ class HomeSpotlight {
   final String? rating, synopsis, backdrop;
   final List<String> meta;
 
+  /// «Termina a las 23:47», tal como era al enfocar. Va aparte de [meta]: es
+  /// lo único que cambia con el reloj, y no debe hacer que se vuelva a buscar
+  /// la sinopsis o el fondo.
+  final String? ends;
+
+  /// Lo que se lee en la línea de datos: [ends] va tras lo que queda.
+  List<String> get facts => ends == null
+      ? meta
+      : [...meta.take(1), ends!, ...meta.skip(1)];
+
+  /// El mismo título con la hora de fin de ahora.
+  HomeSpotlight withEnds(String? ends) => HomeSpotlight(
+        id: id,
+        title: title,
+        rating: rating,
+        meta: meta,
+        ends: ends,
+        synopsis: synopsis,
+        backdrop: backdrop,
+        tmdbId: tmdbId,
+        series: series,
+        movie: movie,
+        lookup: lookup,
+      );
+
   /// Título con ficha de TMDb: de ahí salen sinopsis y fondo si faltan.
   final int? tmdbId;
   final bool series;
@@ -467,6 +627,7 @@ class HomeSpotlight {
         title: title,
         rating: rating ?? found.rating,
         meta: meta.isEmpty ? found.meta : meta,
+        ends: ends,
         synopsis: synopsis ?? found.synopsis,
         backdrop: backdrop ?? found.backdrop,
         tmdbId: tmdbId ?? found.tmdbId,
@@ -484,6 +645,7 @@ class HomeSpotlight {
         title: title,
         rating: rating,
         meta: this.meta.isEmpty ? meta : this.meta,
+        ends: ends,
         synopsis: this.synopsis ?? synopsis,
         backdrop: this.backdrop ?? backdrop,
         tmdbId: this.tmdbId ?? tmdbId,

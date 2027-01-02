@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart' as ds show RensiColors;
 import 'package:rensi_iptv/design/design.dart' hide RensiColors;
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -37,6 +38,7 @@ class HomeTouch extends StatelessWidget {
     required this.shelves,
     required this.discovery,
     this.layout = const HomeLayout(),
+    this.hello,
     required this.onCustomize,
     required this.onOpenMine,
     required this.onResume,
@@ -57,6 +59,10 @@ class HomeTouch extends StatelessWidget {
   final HomeShelves shelves;
   final DiscoveryService discovery;
   final HomeLayout layout;
+
+  /// De quién puede hablar el saludo del destacado ([homeHello]). Solo lo
+  /// escucha el destacado.
+  final HomeHelloNotifier? hello;
   final VoidCallback onCustomize;
   final void Function(MyListCard) onOpenMine;
   final void Function(WatchHistory) onResume;
@@ -98,6 +104,7 @@ class HomeTouch extends StatelessWidget {
           (_) => _Hero(
                 resume: continueWatching.firstOrNull,
                 episode: episodes[continueWatching.firstOrNull?.streamId],
+                hello: hello,
                 items: featured,
                 onResume: onResume,
                 onOpen: onOpen,
@@ -422,6 +429,7 @@ class _Hero extends StatefulWidget {
   const _Hero({
     required this.resume,
     required this.episode,
+    this.hello,
     required this.items,
     required this.onResume,
     required this.onOpen,
@@ -430,6 +438,9 @@ class _Hero extends StatefulWidget {
 
   final WatchHistory? resume;
   final EpisodeLabel? episode;
+
+  /// De quién puede hablar el saludo ([homeHello]).
+  final HomeHelloNotifier? hello;
   final List<ContentItem> items;
   final void Function(WatchHistory) onResume;
   final void Function(ContentItem) onOpen, onPlay;
@@ -503,7 +514,16 @@ class _HeroState extends State<_Hero> {
               child: AnimatedSwitcher(
                 duration: RensiMotion.resolve(
                     context, const Duration(milliseconds: 400)),
-                child: _slide(context, resume, item),
+                // El veredicto del saludo y el paso del reloj solo rehacen
+                // el destacado, no Inicio.
+                child: resume == null || widget.hello == null
+                    ? _slide(context, resume, item)
+                    : ValueListenableBuilder(
+                        key: ValueKey(resume.streamId),
+                        valueListenable: widget.hello!,
+                        builder: (context, verdict, _) =>
+                            _slide(context, resume, item, verdict),
+                      ),
               ),
             ),
           ),
@@ -512,7 +532,8 @@ class _HeroState extends State<_Hero> {
     });
   }
 
-  Widget _slide(BuildContext context, WatchHistory? resume, ContentItem? item) {
+  Widget _slide(BuildContext context, WatchHistory? resume, ContentItem? item,
+      [HomeHello? verdict]) {
     final t = RensiType.of(context);
     // Sobre una imagen mandan siempre los tonos oscuros, también en tema claro.
     final d = ds.RensiColors.dark();
@@ -520,8 +541,18 @@ class _HeroState extends State<_Hero> {
     final info = item == null ? null : HomeSpotlight.item(item);
     final title =
         resume != null ? watchTitle(resume, widget.episode) : displayName(item!);
+    // Lo de «alma» se calcula aquí, al construir la portada: sin reloj propio.
+    final alma = resume == null ? null : Alma.of(context);
+    final ends = resume == null ? null : watchEnds(alma!, resume);
+    // Sin título: es el que va justo debajo, y así cabe entero.
+    final hello = resume == null
+        ? null
+        : homeHello(alma!, resume, widget.episode, verdict, named: false);
     final caption = resume != null
-        ? watchCaption(context, resume, widget.episode)
+        ? [
+            watchCaption(context, resume, widget.episode),
+            if (ends != null) ends,
+          ].where((s) => s.isNotEmpty).join(' · ')
         : [if (info!.rating != null) '★ ${info.rating}', ...info.meta]
             .join(' · ');
     return Stack(
@@ -556,6 +587,18 @@ class _HeroState extends State<_Hero> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              // Encima del título: lo de debajo no se mueve al llegar.
+              if (hello != null)
+                AlmaDetalle(
+                  builder: (_) => Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(hello,
+                        key: const ValueKey('home_hello'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.label.copyWith(color: d.text2)),
+                  ),
+                ),
               Flexible(
                 child: Text(title,
                     maxLines: 2,
