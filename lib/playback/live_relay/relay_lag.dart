@@ -47,6 +47,8 @@ class RelayLag {
 
   int? _pcr, _wall0, _peak;
   int _content = 0; // en 1/90000 s
+  int _gap = 0; // saltado por descontar, en 1/90000 s
+  int _cutGap = 0; // saltado desde el último corte, en ms
 
   final _reopens = <int>[];
   bool off = false;
@@ -86,13 +88,39 @@ class RelayLag {
       var d = (pcr - last) % _wrap;
       if (d > _wrap ~/ 2) d -= _wrap;
       if (d > 0 && d < _jump) {
+        // Lo que el empalme se saltó no se ha entregado: no es emisión ganada.
+        final gap = _gap < d ? _gap : d;
+        _gap -= gap;
+        d -= gap;
         _content += d;
         // La conexión nueva ya entrega emisión que no se tenía.
-        if (_cutAt != null) _backAt ??= now;
+        if (d > 0 && _cutAt != null) _backAt ??= now;
       }
     }
     final a = ahead(now)!;
     if (_peak == null || a > _peak!) _peak = a;
+  }
+
+  /// Durante [ms] no se leyó al proveedor porque quien no leía era el
+  /// reproductor (una pausa con lo guardado lleno): ese rato no es atraso de
+  /// la conexión. El reloj no lo cuenta y, si fue largo, lo perdido mientras
+  /// tanto tampoco: se mide de nuevo desde aquí.
+  void blocked(int ms, int now) {
+    final w0 = _wall0;
+    if (w0 == null || ms <= 0) return;
+    _wall0 = w0 + ms;
+    if (ms >= longBlock) _peak = ahead(now);
+  }
+
+  /// Una escritura bloqueada al menos esto reinicia la medida.
+  static const longBlock = 1000;
+
+  /// El empalme ha seguido [ms] más adelante de lo último entregado: emisión
+  /// que se ha SALTADO, no que se haya recuperado.
+  void skipped(int ms) {
+    if (ms <= 0) return;
+    _gap += ms * 90;
+    if (_cutAt != null) _cutGap += ms;
   }
 
   /// ¿Toca reabrir ya? No cambia nada: [cut] lo apunta.
@@ -106,6 +134,7 @@ class RelayLag {
   void cut(int now) {
     _reopens.add(now);
     _cutContent = _content;
+    _cutGap = 0;
     _cutAt = now;
     _backAt = null;
   }
@@ -114,8 +143,10 @@ class RelayLag {
   /// la emisión nueva que ha entregado la conexión nueva ([fresh], ms), cuánta
   /// de ella es ráfaga, o sea por encima de ir a 1× desde que empezó a
   /// entregar ([burst], ms), lo que tardó en empezar ([tookMs]) y si sirvió
-  /// ([burst] ≥ [worth]). Si no sirvió, [off] queda puesto.
-  ({int fresh, int burst, int tookMs, bool worthIt})? verdict(int now) {
+  /// ([burst] ≥ [worth]). Lo que el empalme se saltó ([gap], ms) no cuenta
+  /// como emisión nueva. Si no sirvió, [off] queda puesto.
+  ({int fresh, int burst, int tookMs, int gap, bool worthIt})? verdict(
+      int now) {
     final at = _cutAt, before = _cutContent;
     if (at == null || before == null) return null;
     final back = _backAt;
@@ -129,6 +160,12 @@ class RelayLag {
     // Desde aquí se mide de nuevo: lo perdido antes ya no se recupera.
     _peak = ahead(now);
     if (!ok) off = true;
-    return (fresh: fresh, burst: burst, tookMs: (back ?? now) - at, worthIt: ok);
+    return (
+      fresh: fresh,
+      burst: burst,
+      tookMs: (back ?? now) - at,
+      gap: _cutGap,
+      worthIt: ok,
+    );
   }
 }

@@ -7,7 +7,8 @@ class _Canal {
   final lag = RelayLag();
   int ahora = 0, pcr = 0;
   final reaperturas = <int>[];
-  final veredictos = <({int fresh, int burst, int tookMs, bool worthIt})>[];
+  final veredictos =
+      <({int fresh, int burst, int tookMs, int gap, bool worthIt})>[];
 
   /// Lo que trae una conexión nueva de golpe (ms de emisión).
   int alReabrir = 0;
@@ -103,6 +104,64 @@ void main() {
     expect(v.fresh, 0);
     expect(lag.off, isTrue);
     expect(lag.due(90000, longestPause: 0), isFalse);
+  });
+
+  test('el reproductor no lee 10 s (pausa con lo guardado lleno) y el relevo '
+      'no puede escribir: ese rato no es atraso de la conexión', () {
+    final lag = RelayLag();
+    var pcr = 0;
+    for (var t = 0; t <= 60000; t += 250) {
+      lag.delivered(pcr = t * 90, t);
+    }
+    // 10 s dentro de una escritura; al salir llega lo que esperaba (nada
+    // perdido) o nada (el proveedor lo tiró): en ningún caso toca reabrir.
+    lag.blocked(10000, 70000);
+    expect(lag.lag(70000), 0);
+    expect(lag.due(70000, longestPause: 0), isFalse);
+    lag.delivered(pcr += 250 * 90, 70250);
+    expect(lag.due(70250, longestPause: 0), isFalse);
+    for (var t = 70500; t <= 90000; t += 250) {
+      lag.delivered(pcr += 250 * 90, t);
+      expect(lag.due(t, longestPause: 0), isFalse, reason: 'a los $t ms');
+    }
+    // Sin descontarlo sí habría disparado: 10 s de reloj sin emisión.
+    final sin = RelayLag();
+    for (var t = 0; t <= 60000; t += 250) {
+      sin.delivered(t * 90, t);
+    }
+    sin.delivered(60250 * 90, 70250);
+    expect(sin.due(70250, longestPause: 0), isTrue);
+  });
+
+  test('lo que el empalme se salta no es emisión recuperada: una reapertura '
+      'que solo salta 6 s no «sirve»; una que trae 6 s de ráfaga, sí', () {
+    ({int fresh, int burst, int tookMs, int gap, bool worthIt}) reabre(
+        {required int salto, required int rafaga}) {
+      final lag = RelayLag();
+      var pcr = 0;
+      lag.delivered(0, 0);
+      lag.delivered(pcr = 30000 * 90, 30000);
+      // Se atrasa 9 s.
+      lag.delivered(pcr += 1000 * 90, 40000);
+      expect(lag.due(40000, longestPause: 0), isTrue);
+      lag.cut(40000);
+      if (salto > 0) lag.skipped(salto);
+      // La conexión nueva: sigue [salto] ms más adelante y trae [rafaga] ms.
+      lag.delivered(pcr += (salto + rafaga + 40) * 90, 41000);
+      for (var t = 41250; t <= 44000; t += 250) {
+        lag.delivered(pcr += 250 * 90, t);
+      }
+      return lag.verdict(44000)!;
+    }
+
+    final saltado = reabre(salto: 6000, rafaga: 0);
+    expect(saltado.gap, 6000);
+    expect(saltado.burst, lessThan(500));
+    expect(saltado.worthIt, isFalse);
+    final traido = reabre(salto: 0, rafaga: 6000);
+    expect(traido.gap, 0);
+    expect(traido.burst, greaterThanOrEqualTo(6000));
+    expect(traido.worthIt, isTrue);
   });
 
   test('un salto de reloj (otra emisión) no cuenta como adelanto ni atraso', () {

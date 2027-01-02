@@ -370,7 +370,14 @@ class _Channel {
   Socket? _down;
   bool _gone = false;
   int _sent = 0;
-  late final _splicer = TsSplicer(onEvent: _note);
+  late final _splicer = TsSplicer(onEvent: (event, data) {
+    // Lo que el empalme se salta no es emisión recuperada ([RelayLag]).
+    if (_reopenOn && event == 'empalme') {
+      final gap = data['hueco_ms'];
+      if (gap is int) _lag.skipped(gap);
+    }
+    _note(event, data);
+  });
   late final _fields = TsFieldProbe((interlaced, data) =>
       main.send(('fields', owner, url, interlaced, data)));
 
@@ -781,6 +788,7 @@ class _Channel {
       'nuevo_ms': v.fresh,
       'rafaga_ms': v.burst,
       'tarda_ms': v.tookMs,
+      'hueco_ms': v.gap,
       'sirve': v.worthIt ? 1 : 0,
       'n': _lag.reopens,
       if (_lag.off) 'apagado': 1,
@@ -870,9 +878,14 @@ class _Channel {
         final chunk = input.current;
         final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
         _look(bytes);
+        final sending = _alive.elapsedMilliseconds;
         await _send(_splicer.add(bytes));
         _learn();
         if (_reopenOn) {
+          // Lo que tardó en salir es del reproductor (no leía), no del
+          // proveedor: no cuenta como atraso de la conexión.
+          final now = _alive.elapsedMilliseconds;
+          _lag.blocked(now - sending, now);
           _lag.delivered(_splicer.clock, _alive.elapsedMilliseconds);
           if (_onLag()) break;
         }
