@@ -22,6 +22,8 @@ const _local = {
   // Lo suyo hacia la red va por LanListener; esto es solo 127.0.0.1.
   'lib/services/drive/drive_stream_proxy.dart': 2,
   'lib/services/drive/drive_consent_server.dart': 1,
+  // «Grabar»: sirve la grabación al reproductor del propio aparato.
+  'lib/services/dvr/recording_server.dart': 2,
 };
 
 /// La base.
@@ -65,6 +67,7 @@ void main() {
       'lib/playback/open/quick_open_server.dart',
       'lib/services/drive/drive_stream_proxy.dart',
       'lib/services/drive/drive_consent_server.dart',
+      'lib/services/dvr/recording_server.dart',
     ]) {
       expect(File(file).readAsStringSync(),
           contains('HttpServer.bind(InternetAddress.loopbackIPv4, 0)'),
