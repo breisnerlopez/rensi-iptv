@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/dispose_with_dialog.dart';
@@ -13,13 +14,6 @@ import 'package:rensi_iptv/widgets/tv/tv_pin_pad.dart';
 
 /// Shortest PIN accepted when creating one.
 const int parentalPinMinLength = 4;
-
-/// Cuántos diálogos del PIN parental hay abiertos. Lo mira `TvOnlyPrompts`
-/// (lib/widgets/tv_only_checks.dart): el PIN solo se teclea delante de la TV.
-abstract final class ParentalPinPrompt {
-  static int _open = 0;
-  static bool get open => _open > 0;
-}
 
 /// Prompts for the parental PIN to open locked content. Returns true when it is
 /// already unlocked, when no PIN is set (nothing to gate), or when the entered
@@ -33,7 +27,11 @@ Future<bool> showParentalPinDialog(BuildContext context,
   if (svc.isUnlocked && !always) return true;
   if (!await svc.hasPin()) return true; // can't gate without a PIN set
   if (!context.mounted) return false;
-  ParentalPinPrompt._open++;
+  // Pedido por una orden del asistente, solo se teclea delante de la TV. El
+  // PIN que pide la app por su cuenta acepta el mando del móvil, como siempre.
+  final prompt = TvOnlyPrompts.originating
+      ? TvOnlyPrompts.enter('PIN parental (asistente)')
+      : null;
   try {
     final ok = await showDialog<bool>(
       context: context,
@@ -42,7 +40,7 @@ Future<bool> showParentalPinDialog(BuildContext context,
     );
     return ok ?? false;
   } finally {
-    ParentalPinPrompt._open--;
+    if (prompt != null) TvOnlyPrompts.leave(prompt);
   }
 }
 

@@ -21,6 +21,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/widgets/cast/cast_receiver_runtime.dart';
+import 'package:rensi_iptv/services/commands/tv_only_prompts.dart';
 import 'package:rensi_iptv/widgets/cast/cast_remote_input.dart';
 import 'package:rensi_iptv/widgets/cast/cast_settings_section.dart';
 import 'package:rensi_iptv/widgets/cast/cast_tv_overlays.dart';
@@ -630,6 +631,35 @@ void main() {
     await t.pump();
     ch.sendRemoteKey('text', text: 'hola');
     await live(t, () => find.text('hola').evaluate().isNotEmpty, 'escribe');
+    await shutdown(t, ch);
+  });
+
+  testWidgets('modo Mando con una pregunta solo-TV en pantalla: la tecla del '
+      'móvil no se aplica y el móvil recibe el aviso; después vuelve a mandar',
+      (t) async {
+    var pressed = '';
+    TvOnlyPrompts.reset();
+    CastRemoteInput.debugForgetNotice();
+    addTearDown(TvOnlyPrompts.reset);
+    await boot(t,
+        home: FilledButton(
+            autofocus: true,
+            onPressed: () => pressed += 'A',
+            child: const Text('A')));
+    final ch = await phone(t);
+    var notices = 0;
+    final sub = ch.onRemoteBusy.listen((_) => notices++);
+    final prompt = TvOnlyPrompts.enter('pregunta del asistente');
+    ch.sendRemoteKey('ok');
+    ch.sendRemoteKey('ok');
+    await live(t, () => notices > 0, 'aviso al móvil');
+    expect(pressed, isEmpty, reason: 'la tecla no se aplicó');
+    expect(notices, 1, reason: 'un aviso, no uno por tecla');
+    TvOnlyPrompts.leave(prompt);
+    ch.sendRemoteKey('ok');
+    await live(t, () => pressed.isNotEmpty, 'vuelve a mandar');
+    expect((pressed, notices), ('A', 1));
+    unawaited(sub.cancel());
     await shutdown(t, ch);
   });
 

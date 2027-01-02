@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_app_host.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
@@ -106,7 +107,7 @@ void main() {
     await expectPhoneWorks(tester);
   });
 
-  for (final who in ['la app', 'el asistente']) {
+  for (final who in ['el asistente', 'una orden del asistente']) {
     testWidgets('PIN parental pedido por $who: el móvil no teclea ni acepta; '
         'el mando de la TV sí', (tester) async {
       final ctx = await mount(tester);
@@ -115,9 +116,11 @@ void main() {
       addTearDown(host.dispose);
 
       bool? ok;
-      unawaited((who == 'la app'
-              ? showParentalPinDialog(ctx, always: true)
-              : host.verifyPin())
+      unawaited((who == 'el asistente'
+              ? host.verifyPin()
+              // El PIN de la app (un título protegido) abierto por una orden.
+              : TvOnlyPrompts.originate(
+                  () => showParentalPinDialog(ctx, always: true)))
           .then((v) => ok = v));
       await letDataIn(tester);
       expect(find.byType(TvPinPad), findsOneWidget);
@@ -138,57 +141,101 @@ void main() {
     });
   }
 
-  testWidgets('confirmación destructiva de la app y «¿Recibir la '
-      'configuración?»: solo con el mando de la TV', (tester) async {
+  testWidgets('PIN parental que pide la app por su cuenta: el móvil lo maneja '
+      'como siempre', (tester) async {
     final ctx = await mount(tester);
-    for (final destructive in [true, false]) {
+    await setPin(tester, '1234');
+    bool? ok;
+    unawaited(showParentalPinDialog(ctx, always: true).then((v) => ok = v));
+    await letDataIn(tester);
+    expect(find.byType(TvPinPad), findsOneWidget);
+    expect(TvOnlyPrompts.active, isFalse, reason: 'no es una pregunta solo-TV');
+    expect(CastRemoteInput.owesBusyNotice(), isFalse);
+    // Las teclas del móvil llegan al teclado del PIN…
+    expect(await phone(tester, ['ok', 'right', 'ok']), everyElement(isTrue));
+    expect(pressed, 0, reason: 'las recibe el diálogo, no lo de debajo');
+    expect(await phone(tester, ['back']), [true]);
+    await systemBack(tester);
+    expect(ok, isFalse);
+  });
+
+  testWidgets('confirmación destructiva: la que abre la app la acepta el '
+      'móvil; la que abre una orden del asistente y «¿Recibir la '
+      'configuración?», solo el mando de la TV', (tester) async {
+    final ctx = await mount(tester);
+    Future<bool?> delete() =>
+        showRensiDialog<bool>(ctx, title: '¿Borrar la lista?', actions: const [
+          RensiDialogAction(label: 'Cancelar', value: false),
+          // Con el foco ya en «Borrar»: al móvil le basta un OK.
+          RensiDialogAction(
+              label: 'Borrar',
+              value: true,
+              autofocus: true,
+              style: RensiButtonStyle.destructive),
+        ]);
+
+    for (final which in ['orden', 'configuración']) {
       bool? answer;
-      final asked = destructive
-          ? showRensiDialog<bool>(ctx, title: '¿Borrar la lista?', actions: const [
-              RensiDialogAction(label: 'Cancelar', value: false),
-              // Con el foco ya en «Borrar»: al móvil le bastaría un OK.
-              RensiDialogAction(
-                  label: 'Borrar',
-                  value: true,
-                  autofocus: true,
-                  style: RensiButtonStyle.destructive),
-            ])
+      final asked = which == 'orden'
+          ? TvOnlyPrompts.originate(delete)
           : askReceiveConfig(Navigator.of(ctx, rootNavigator: true), 'móvil');
       unawaited(asked.then((v) => answer = v));
       await settle(tester);
-      expect(TvOnlyPrompts.active, isTrue);
+      expect(TvOnlyPrompts.active, isTrue, reason: which);
       expect(await phone(tester, ['right', 'down', 'ok', 'back']),
           everyElement(isFalse));
-      expect(answer, isNull);
-      if (!destructive) await dpad(tester, LogicalKeyboardKey.arrowRight);
+      expect(answer, isNull, reason: which);
+      if (which != 'orden') await dpad(tester, LogicalKeyboardKey.arrowRight);
       await dpad(tester, LogicalKeyboardKey.select);
-      expect(answer, isTrue);
+      expect(answer, isTrue, reason: which);
       expect(TvOnlyPrompts.active, isFalse);
     }
     await expectPhoneWorks(tester);
-  });
 
-  testWidgets('un aviso sin nada destructivo no es una pregunta solo-TV: el '
-      'móvil lo cierra', (tester) async {
-    final ctx = await mount(tester);
-    String? answer;
-    unawaited(showRensiDialog<String>(ctx, title: 'Hecho', actions: const [
-      RensiDialogAction(label: 'Vale', value: 'vale'),
-    ]).then((v) => answer = v));
+    // La persona borra algo con el móvil como mando: como siempre.
+    bool? own;
+    unawaited(delete().then((v) => own = v));
     await settle(tester);
     expect(TvOnlyPrompts.active, isFalse);
     expect(await phone(tester, ['ok']), [true]);
-    expect(answer, 'vale');
+    expect(own, isTrue);
   });
 
-  testWidgets('con la app cerrada por su PIN, el móvil no pulsa teclas',
-      (tester) async {
+  testWidgets('la app cerrada con su PIN no es una pregunta solo-TV: el móvil '
+      'sigue mandando como antes', (tester) async {
     await mount(tester);
     AppLock.set(true);
-    expect(await phone(tester, ['ok', 'back']), everyElement(isFalse));
-    expect(pressed, 0);
-    AppLock.set(false);
+    expect(TvOnlyPrompts.active, isFalse);
     await expectPhoneWorks(tester);
+  });
+
+  testWidgets('con una pregunta solo-TV, al móvil se le debe un aviso: uno, '
+      'no uno por tecla', (tester) async {
+    await mount(tester);
+    CastRemoteInput.debugForgetNotice();
+    final t0 = DateTime(2027, 1, 1, 12);
+    expect(CastRemoteInput.owesBusyNotice(now: t0), isFalse);
+    final prompt = TvOnlyPrompts.enter('pregunta del asistente');
+    expect(CastRemoteInput.owesBusyNotice(now: t0), isTrue);
+    expect(
+        CastRemoteInput.owesBusyNotice(
+            now: t0.add(const Duration(seconds: 1))),
+        isFalse);
+    expect(
+        CastRemoteInput.owesBusyNotice(
+            now: t0.add(CastRemoteInput.noticeEvery)),
+        isTrue);
+    TvOnlyPrompts.leave(prompt);
+    expect(
+        CastRemoteInput.owesBusyNotice(
+            now: t0.add(const Duration(minutes: 1))),
+        isFalse);
+    // El texto existe en los diez idiomas.
+    for (final locale in AppLocalizations.supportedLocales) {
+      final loc = await AppLocalizations.delegate.load(locale);
+      expect(loc.cst_answer_on_tv.trim(), isNotEmpty,
+          reason: locale.languageCode);
+    }
   });
 
   test('el arranque apunta las preguntas de la app, y repetirlo no duplica',
@@ -196,7 +243,7 @@ void main() {
     TvOnlyPrompts.reset();
     installTvOnlyChecks();
     final n = TvOnlyPrompts.checks.length;
-    expect(n, greaterThanOrEqualTo(3));
+    expect(n, greaterThanOrEqualTo(1));
     installTvOnlyChecks();
     expect(TvOnlyPrompts.checks, hasLength(n));
     expect(File('lib/main.dart').readAsStringSync(),

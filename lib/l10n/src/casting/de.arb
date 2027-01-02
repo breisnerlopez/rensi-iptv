@@ -115,5 +115,6 @@
   "cst_channel_receive": "Vom Handy empfangen",
   "cst_channel_receive_desc": "Hält den Fernseher für Handys erreichbar",
   "cst_sent_row": "Vom Handy gesendet",
-  "cst_receive_help": "Mit gekoppelten Handys bleibt der Fernseher erreichbar, auch wenn du eine andere App nutzt. Ausgeschaltet empfängt er nichts."
+  "cst_receive_help": "Mit gekoppelten Handys bleibt der Fernseher erreichbar, auch wenn du eine andere App nutzt. Ausgeschaltet empfängt er nichts.",
+  "cst_answer_on_tv": "Antworte am Fernseher, mit seiner Fernbedienung"
 }

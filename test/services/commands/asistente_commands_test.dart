@@ -209,6 +209,24 @@ void main() {
     });
   });
 
+  test('lo que la app pregunte durante una orden del asistente es solo-TV, y '
+      'solo mientras dura', () async {
+    final probe = _OriginProbe();
+    final box = AssistantToolbox(host: probe, database: db);
+    final own = AppCommands()..install(assistantArea(box));
+    box.beginRequest();
+    final found = await runAssistantOrder(
+        box, 'search_catalog', jsonEncode({'query': 'duna'}),
+        registry: own);
+    final ref = (found.result['items'] as List).first['ref'];
+    expect(TvOnlyPrompts.originating, isFalse);
+    await runAssistantOrder(box, 'play', jsonEncode({'ref': ref}),
+        registry: own);
+    expect(probe.during, [true],
+        reason: 'el PIN de un título protegido, pedido aquí, es solo-TV');
+    expect(TvOnlyPrompts.originating, isFalse, reason: 'al acabar, ya no');
+  });
+
   test('con la app cerrada por PIN, el registro no deja pasar ninguna',
       () async {
     registry.locked = () async => true;
@@ -278,4 +296,15 @@ void main() {
     expect(host.log, ['play:Duna']);
     expect(session.turns.single.cards, isNotEmpty);
   });
+}
+
+/// Apunta si, mientras el asistente reproduce, las preguntas son solo-TV.
+class _OriginProbe extends FakeHost {
+  final during = <bool>[];
+
+  @override
+  Future<HostResult> play(AssistantItem item, {int? season, int? episode}) {
+    during.add(TvOnlyPrompts.originating);
+    return super.play(item, season: season, episode: episode);
+  }
 }

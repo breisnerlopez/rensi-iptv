@@ -51,6 +51,24 @@ class CastRemoteInput {
     return true;
   }
 
+  static DateTime? _noticed;
+
+  /// Hay una pregunta solo-TV y toca decírselo al móvil que acaba de pulsar:
+  /// una vez cada pocos segundos, no por cada tecla.
+  static bool owesBusyNotice({DateTime? now}) {
+    if (!TvOnlyPrompts.active) return false;
+    final t = now ?? DateTime.now();
+    final last = _noticed;
+    if (last != null && t.difference(last).abs() < noticeEvery) return false;
+    _noticed = t;
+    return true;
+  }
+
+  static const noticeEvery = Duration(seconds: 3);
+
+  @visibleForTesting
+  static void debugForgetNotice() => _noticed = null;
+
   static void _send(
       (PhysicalKeyboardKey, LogicalKeyboardKey, int) k, ui.KeyEventType type) {
     final (physical, logical, code) = k;

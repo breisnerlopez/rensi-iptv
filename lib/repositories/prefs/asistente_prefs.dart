@@ -51,7 +51,9 @@ const assistantRecent = PrefKey<List<String>>(
 );
 
 /// Topes de llamadas al servicio al día que se ofrecen; 0 es «sin tope».
-const assistantDailyCaps = [25, 50, 100, 200, 0];
+/// De fábrica 300: una petición corriente son unas tres llamadas, así que
+/// vienen a ser cien peticiones al día.
+const assistantDailyCaps = [25, 50, 100, 200, 300, 600, 0];
 
 int? _cap(int v) => assistantDailyCaps.contains(v) ? v : null;
 
@@ -60,7 +62,7 @@ int? _cap(int v) => assistantDailyCaps.contains(v) ? v : null;
 /// llegar, el asistente lo dice y no pide.
 const assistantDailyCap = PrefKey<int>(
   'assistant_daily_cap',
-  defaultValue: 100,
+  defaultValue: 300,
   normalize: _cap,
 );
 

@@ -199,6 +199,12 @@ class CastSenderChannel {
   /// La cola de la TV (`qi`, `items`).
   Stream<Map<String, dynamic>> get onQueue => _queueController.stream;
 
+  final _remoteBusyController = StreamController<void>.broadcast();
+
+  /// La TV no aplicó una tecla del modo Mando: tiene una pregunta que solo
+  /// se contesta delante de ella.
+  Stream<void> get onRemoteBusy => _remoteBusyController.stream;
+
   /// Resultado de [sendConfig] (`ok`).
   Stream<Map<String, dynamic>> get onConfigResult => _configController.stream;
 
@@ -585,6 +591,9 @@ class CastSenderChannel {
       case MsgType.configResult:
         _configController.add(msg);
         break;
+      case MsgType.remoteBusy:
+        _remoteBusyController.add(null);
+        break;
       case MsgType.historySync:
         // La TV respondió con sus deltas de `__cast__`. Parseo DEFENSIVO (capa
         // + tolera tipos del wire): un lote gigante/mal formado no debe tumbar
@@ -605,6 +614,7 @@ class CastSenderChannel {
     await _itemEndController.close();
     await _queueController.close();
     await _configController.close();
+    await _remoteBusyController.close();
     await _eventController.close();
   }
 }

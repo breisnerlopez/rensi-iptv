@@ -115,5 +115,6 @@
   "cst_channel_receive": "Receber do telemóvel",
   "cst_channel_receive_desc": "Mantém a TV disponível para os telemóveis",
   "cst_sent_row": "Enviado do telemóvel",
-  "cst_receive_help": "Com telemóveis emparelhados, a TV continua disponível mesmo que use outra app. Desligado, não recebe nada."
+  "cst_receive_help": "Com telemóveis emparelhados, a TV continua disponível mesmo que use outra app. Desligado, não recebe nada.",
+  "cst_answer_on_tv": "Responda na TV, com o controle dela"
 }

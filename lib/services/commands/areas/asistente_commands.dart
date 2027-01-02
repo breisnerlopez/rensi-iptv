@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import '../../assistant/assistant_tools.dart';
 import '../app_commands.dart';
+import '../tv_only_prompts.dart';
 
 abstract final class AssistantCommands {
   static const prefix = 'assistant.';
@@ -41,7 +42,10 @@ List<AppCommand> assistantCommands(AssistantToolbox toolbox) => [
           // de emparejar, el PIN): el asistente no actúa por detrás de ella.
           yieldsToPrompts: level != CommandLevel.read,
           run: (_, args) async {
-            final ran = await toolbox.run(tool, jsonEncode(args));
+            // Lo que la app pregunte por esta orden (el PIN de un título
+            // protegido, una confirmación) es solo-TV.
+            final ran = await TvOnlyPrompts.originate(
+                () => toolbox.run(tool, jsonEncode(args)));
             // Se tapa ANTES de que el resultado llegue a la última barrera
             // del registro: un título del proveedor con una dirección pegada
             // («Duna http://anuncio…») sale limpio y la orden sirve, en vez

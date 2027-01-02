@@ -21,6 +21,7 @@ import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/assistant/assistant_key_relay.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
+import 'package:rensi_iptv/services/assistant/assistant_session.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 
 import '../../../tool/fake_assistant/fake_assistant.dart';
@@ -452,7 +453,13 @@ void main() {
 
     test('un tope que no es de los ofrecidos no se guarda', () async {
       await expectLater(assistantDailyCap.write(7), throwsArgumentError);
-      expect(await assistantDailyCap.read(), 100);
+      expect(await assistantDailyCap.read(), 300);
+      // De fábrica, unas cien peticiones corrientes (tres llamadas cada una)
+      // y sitio de sobra para una en su peor caso.
+      expect(assistantDailyCap.defaultValue, 300);
+      expect(assistantDailyCaps, contains(300));
+      expect(assistantDailyCap.defaultValue,
+          greaterThan(10 * AssistantSession.worstCaseCalls));
     });
   });
 }

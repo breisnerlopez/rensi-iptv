@@ -82,6 +82,10 @@ class MsgType {
   /// Móvil → TV: tecla o texto del modo Mando.
   static const remoteKey = 'key';
 
+  /// TV → móvil: la tecla de [remoteKey] no se aplicó porque en la TV hay una
+  /// pregunta que solo se contesta con su mando.
+  static const remoteBusy = 'key_busy';
+
   /// Móvil → TV: copia de seguridad completa, cifrada con la clave de sesión.
   static const config = 'config';
 
