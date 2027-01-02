@@ -201,6 +201,23 @@ conexiones a la vez. `caida` lo mide por causa y exige
 hoy `tope = 12`; cuando el dueño decida el número, se cambia esa constante en
 `directo_caida_test.dart` (y el 12 de `html`, `estados` y `paron`).
 
+### Nada anclado al reloj del servidor desde su arranque
+
+Con la máquina cargada el reproductor puede tardar 5–6 s en llegar al
+proveedor. Un escenario no puede depender de eso:
+
+- el reloj del simulador arranca con la **primera petición**, así que lo
+  programado «en el segundo N» (la pausa larga de `tirones`, el cambio de
+  formato de `caudal`) queda a N s de que el cliente llegó;
+- lo demás se dispara desde la prueba después de un hecho del cliente
+  (`empieza()` ya tiene imagen; `mira(listo: …)`), nunca «a los N s de abrir
+  el servidor».
+
+Para comprobarlo en cualquier escenario: `RENSI_APERTURA_TARDA=6` retrasa la
+apertura a propósito, y `RENSI_RELOJ_DESDE_ARRANQUE=1` devuelve el vicio
+antiguo (con los dos, `tirones` y `caudal` fallan como fallaron en el tren;
+solo con el primero, pasan).
+
 ## Cómo añadir un escenario
 
 1. Un archivo nuevo, `test/regresion_directo/directo_<nombre>_test.dart`. **Uno

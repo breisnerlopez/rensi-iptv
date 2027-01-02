@@ -217,6 +217,15 @@ class CanalSimulado extends DirectoDePrueba {
     await tester.runAsync(proveedor.abre);
     addTearDown(proveedor.cierra);
     if (tvConPlano) _ponPlano();
+    // Apertura lenta a propósito (`RENSI_APERTURA_TARDA=<segundos>`): lo que
+    // pasa en una máquina cargada. Ningún escenario debe depender de cuánto
+    // tarda el reproductor en llegar al proveedor.
+    final tarda =
+        double.tryParse(Platform.environment['RENSI_APERTURA_TARDA'] ?? '');
+    if (tarda != null && tarda > 0) {
+      await tester.runAsync(() => Future<void>.delayed(
+          Duration(milliseconds: (tarda * 1000).round())));
+    }
     await abre();
     // media_kit deja el vídeo apagado hasta que alguien lo pinta, y aquí no
     // hay pantalla: se enciende desde el principio con una salida nula, para

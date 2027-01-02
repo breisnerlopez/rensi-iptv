@@ -606,6 +606,12 @@ class ProveedorSimulado {
   HttpServer? _entrada, _flujo;
   final _abiertas = <_Conexion>{};
   final _reloj = Stopwatch();
+
+  /// El vicio antiguo, solo para demostrarlo: el reloj corre desde [abre], así
+  /// que con una apertura lenta lo programado «en el segundo N» le pilla al
+  /// cliente a medias o ya pasado. `RENSI_RELOJ_DESDE_ARRANQUE=1`.
+  final bool relojDesdeElArranque =
+      Platform.environment['RENSI_RELOJ_DESDE_ARRANQUE'] == '1';
   Timer? _tic;
   bool _cerrado = false;
   int _fichas = 0;
@@ -632,7 +638,7 @@ class ProveedorSimulado {
           _flujo = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
           _flujo!.listen(_atiende);
         }
-        _reloj.start();
+        if (relojDesdeElArranque) _reloj.start();
         _tic = Timer.periodic(const Duration(milliseconds: 20), (_) => _entrega());
       });
 
@@ -652,6 +658,10 @@ class ProveedorSimulado {
       r.response.close().ignore();
       return;
     }
+    // El reloj del servidor echa a andar con la PRIMERA petición: todo lo que
+    // va «en el segundo N» (una pausa, un cambio de formato) queda a N s de
+    // que el cliente llegó, tarde lo que tarde en abrir.
+    if (!_reloj.isRunning) _reloj.start();
     peticiones++;
     final tramos = r.uri.pathSegments;
     final canal = tramos.isEmpty ? '' : tramos.last;

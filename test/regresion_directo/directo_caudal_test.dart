@@ -10,8 +10,9 @@ void main() {
       'caudal alto (16 Mbps) y cambio de resolución a mitad (720p → 1080 '
           'entrelazado): la imagen sigue, sin recargar el canal ni abrir otra '
           'conexión, y el relevo avisa del cambio de formato', (t, r) async {
-    // El cambio cae 6 s después de donde empieza a verse (la ráfaga arranca
-    // 10 s antes del directo, que al abrir va por el segundo 60 y pico).
+    // El cambio cae 8 s después de donde empieza a verse: la ráfaga arranca
+    // 10 s antes del directo, que cuando llega el reproductor va por el
+    // segundo 60 (el reloj del simulador arranca con la primera petición).
     final p = ProveedorSimulado(
         programa: Programa.cambiaA1080i(largo ? 90 : 58, mbps: 16), rafaga: 10);
     final d = CanalSimulado(t, p);

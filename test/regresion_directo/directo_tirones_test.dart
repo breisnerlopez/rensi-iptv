@@ -13,7 +13,9 @@ void main() {
           'una vez antes de aprender', (t, r) async {
     final p = ProveedorSimulado(
         rafaga: 14,
-        // La pausa más larga, nada más empezar: la prueba corta también la ve.
+        // La pausa más larga, a los 4 s de que el reproductor llegue al
+        // proveedor (el reloj del simulador arranca con la primera petición):
+        // la prueba corta también la ve, y entera, tarde lo que tarde en abrir.
         tirones: Tirones(maxima: largo ? 7.7 : 7.0, maximaEn: 4));
     final d = CanalSimulado(t, p);
     await d.empieza();
