@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_store.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/screens/settings/settings_screen.dart';
@@ -168,9 +169,10 @@ void main() {
     expect(FocusManager.instance.primaryFocus, same(focus));
   });
 
-  testWidgets('«Retroceso en directo»: el tamaño de la fila es cierto. Donde '
-      'se recorta, una estimación («≈»); en un USB sin trozos, el tope real; '
-      'y cambia solo al cambiar el destino, sin mover el foco', (tester) async {
+  testWidgets('«Retroceso en directo»: donde se recorta, la fila da una '
+      'estimación («≈»); en un USB sin trozos dice solo los minutos y el tope '
+      'real va, tranquilo, en la ayuda; cambia solo con el destino, sin mover '
+      'el foco, y la ayuda cabe en los 10 idiomas', (tester) async {
     const mb = 1024 * 1024;
     addTearDown(LiveStore.debugReset);
     // En la memoria interna (se recorta): lo que ocupa un canal corriente.
@@ -180,41 +182,76 @@ void main() {
     await pumpTv(tester, const SettingsScreen());
     await enterSection(tester, 'Reproducción');
     await downTo(tester, 'Retroceso en directo');
+    RenderParagraph help() => tester.renderObject<RenderParagraph>(
+        find.descendant(
+            of: find.byKey(const ValueKey('ajustes:ayuda')),
+            matching: find.byType(RichText)));
+    final es = lookupAppLocalizations(const Locale('es'));
     expect(find.text('15 min · ≈0,7 GB'), findsOneWidget);
-    expect(find.textContaining('≤'), findsNothing);
+    expect(help().text.toPlainText(), es.ret_setting_help);
     final focus = FocusManager.instance.primaryFocus;
 
-    // El canal siguiente se guarda en un USB FAT32: el archivo crece hasta
-    // su tope, y eso es lo que se dice.
+    // El canal siguiente se guarda en un USB NTFS (no devuelve trozos): el
+    // archivo crece mientras se siga en el canal. La fila no suelta un
+    // «hasta 14,4 GB»; lo cuenta la ayuda, con el número de verdad.
     LiveStore.status.value = const StoreStatus(
         kind: StoreKind.usb,
         label: 'Pendrive',
         holes: false,
-        freeBytes: 58 * 1024 * mb,
-        budgetBytes: 3584 * mb);
+        freeBytes: 58961 * mb,
+        budgetBytes: 14740 * mb);
     await tester.pump();
-    expect(find.text('15 min · hasta 3,5 GB en el USB'), findsOneWidget);
+    expect(find.text('15 min'), findsOneWidget);
     expect(find.text('15 min · ≈0,7 GB'), findsNothing);
+    expect(find.textContaining('hasta 14,4 GB en el USB'), findsNothing);
+    expect(
+        help().text.toPlainText(),
+        'Guarda lo último del canal para pausar, retroceder y adelantar. '
+        'Mientras ves un canal puede ocupar hasta 14,4 GB del USB; se libera '
+        'al cambiar de canal.');
+    expect(help().didExceedMaxLines, isFalse);
     expect(FocusManager.instance.primaryFocus, same(focus));
     expect(focusedLabel(), 'Retroceso en directo');
     expectFocused();
+
+    // Cabe entera en los 10 idiomas, con holgura (como las demás ayudas).
+    final shown = help();
+    final width = shown.constraints.maxWidth * 0.82;
+    final cut = <String>[];
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l = lookupAppLocalizations(locale);
+      final text =
+          liveShiftHelp(l, null, LiveStore.status.value);
+      expect(text, contains(RegExp(r'14[.,٫]4')), reason: '$locale');
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: shown.text.style),
+        maxLines: shown.maxLines,
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: width);
+      if (painter.didExceedMaxLines) cut.add('$locale');
+      painter.dispose();
+    }
+    expect(cut, isEmpty, reason: 'ayuda del USB cortada');
 
     // Un USB que sí devuelve trozos se recorta como la interna.
     LiveStore.status.value = const StoreStatus(
         kind: StoreKind.usb, label: 'Disco', budgetBytes: 2850 * mb);
     await tester.pump();
     expect(find.text('15 min · ≈0,7 GB'), findsOneWidget);
+    expect(help().text.toPlainText(), es.ret_setting_help);
 
     // Y de vuelta a la interna (se sacó el USB).
     LiveStore.status.value = const StoreStatus(
         kind: StoreKind.internal, why: StoreWhy.noUsb);
     await tester.pump();
     expect(find.text('15 min · ≈0,7 GB'), findsOneWidget);
+    expect(help().text.toPlainText(), es.ret_setting_help);
     expect(FocusManager.instance.primaryFocus, same(focus));
   });
 
-  test('el tamaño de cada opción, en los 10 idiomas: «≈» donde se recorta y '
-      'el tope donde no', () {
+  test('en los 10 idiomas: «≈» donde se recorta; en un USB sin trozos, la '
+      'opción sin número y el tope en la ayuda; si guarda menos, eso manda',
+      () {
     const mb = 1024 * 1024;
     const fat = StoreStatus(
         kind: StoreKind.usb, holes: false, budgetBytes: 3584 * mb);
@@ -223,12 +260,18 @@ void main() {
       final typical = liveShiftOptionLabel(l, 60, null);
       expect(typical, contains('≈'), reason: '$locale');
       expect(typical, isNot(contains('≤')), reason: '$locale');
-      final capped = liveShiftOptionLabel(l, 60, fat);
-      expect(capped, isNot(contains('≈')), reason: '$locale');
-      expect(capped, contains(RegExp('USB|U 盘')),
-          reason: '$locale');
-      expect(capped, contains(RegExp(r'3[.,٫]5')), reason: '$locale $capped');
-      expect(capped, contains('60'), reason: '$locale');
+      final plain = liveShiftOptionLabel(l, 60, fat);
+      expect(plain, contains('60'), reason: '$locale');
+      expect(plain, isNot(contains(RegExp('[≈≤·]|GB|Go|ГБ|USB'))),
+          reason: '$locale $plain');
+      expect(typical, startsWith(plain), reason: '$locale');
+      final help = liveShiftHelp(l, null, fat);
+      expect(help, contains(RegExp(r'3[.,٫]5')), reason: '$locale $help');
+      expect(help, contains(RegExp('USB|U 盘')), reason: '$locale');
+      expect(liveShiftHelp(l, null, null), l.ret_setting_help);
+      expect(liveShiftHelp(l, LiveShiftLimit.noSpace, fat), l.ret_limit_space);
+      expect(
+          liveShiftHelp(l, LiveShiftLimit.noPunch, fat), l.ret_limit_storage);
     }
   });
 

@@ -29,11 +29,8 @@ final liveShiftLevel = PrefKey<int>(
     section: SettingSection.playback,
     title: (l) => l.ret_setting,
     // Si en este aparato guarda menos de lo elegido, aquí se dice por qué.
-    subtitle: (l) => switch (liveShiftLimit.value) {
-      LiveShiftLimit.noSpace => l.ret_limit_space,
-      LiveShiftLimit.noPunch => l.ret_limit_storage,
-      null => l.ret_setting_help,
-    },
+    subtitle: (l) =>
+        liveShiftHelp(l, liveShiftLimit.value, LiveStore.status.value),
     order: 40,
     options: [
       SettingOption(0, (l) => l.ret_off),
@@ -41,7 +38,7 @@ final liveShiftLevel = PrefKey<int>(
         SettingOption(
             i, (l) => liveShiftOptionLabel(l, m, LiveStore.status.value)),
     ],
-    // El tamaño que se enseña depende de dónde se guarda ahora.
+    // El tamaño que se enseña (y la ayuda) depende de dónde se guarda ahora.
     changes: LiveStore.status,
   ),
 );
@@ -83,21 +80,41 @@ final storePlace = PrefKey<String>(
   normalize: (v) => StorePref.values.any((p) => p.name == v) ? v : null,
 );
 
+/// El tope del archivo en un USB que no devuelve trozos (ahí el archivo crece
+/// mientras se siga en el canal); null en cualquier otro sitio.
+int? _usbCap(StoreStatus? status) =>
+    status != null && status.kind == StoreKind.usb && !status.holes
+        ? status.budgetBytes
+        : null;
+
 /// «15 min · ≈0,7 GB»: lo que ocupa esa ventana con un canal HD corriente,
 /// que es una estimación (donde el archivo se recorta). En un USB que no
-/// devuelve trozos el archivo crece mientras se siga en el canal, hasta su
-/// tope: ahí se dice el tope de verdad, «15 min · hasta 3,5 GB en el USB».
+/// devuelve trozos no hay un número así que sea cierto: la fila dice solo
+/// «15 min», y el tope de verdad va, explicado, en la ayuda
+/// ([liveShiftHelp]): un «hasta 14,4 GB» suelto asusta a quien eligió 15 min.
 String liveShiftOptionLabel(
     AppLocalizations l, int minutes, StoreStatus? status) {
-  final cap = status?.budgetBytes;
-  if (status != null &&
-      status.kind == StoreKind.usb &&
-      !status.holes &&
-      cap != null) {
-    return l.ret_option_cap(minutes, gbLabel(cap, l.localeName));
-  }
+  if (_usbCap(status) != null) return l.ret_option_plain(minutes);
   return l.ret_option(
       minutes, gbLabel(liveShiftTypicalBytes(minutes), l.localeName));
+}
+
+/// La ayuda de «Retroceso en directo». Si en este aparato guarda menos de lo
+/// elegido, por qué; en un USB que no devuelve trozos, lo más que puede
+/// llegar a ocupar mientras se ve un canal (y que se libera al cambiar).
+String liveShiftHelp(
+    AppLocalizations l, LiveShiftLimit? limit, StoreStatus? status) {
+  switch (limit) {
+    case LiveShiftLimit.noSpace:
+      return l.ret_limit_space;
+    case LiveShiftLimit.noPunch:
+      return l.ret_limit_storage;
+    case null:
+      final cap = _usbCap(status);
+      return cap == null
+          ? l.ret_setting_help
+          : l.ret_help_usb(gbLabel(cap, l.localeName));
+  }
 }
 
 /// La línea de Ajustes: dónde se guarda de verdad ahora mismo y por qué.
