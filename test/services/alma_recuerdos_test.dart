@@ -143,7 +143,6 @@ void main() {
     expect(publica.genres, ['Drama', 'Comedia']);
     expect(publica.watched, const Duration(minutes: 100),
         reason: 'lo que dura, no hasta dónde se llegó');
-    expect(publica.finished, isFalse);
     expect(publica.done, isNull);
     expect(publica.at, DateTime(2026, 5, 1, 21));
     expect(publica.byHand, isFalse);
@@ -151,22 +150,25 @@ void main() {
     expect(filas.firstWhere((r) => r.title == 'Marcada').byHand, isTrue);
   });
 
-  test('cuándo se terminó: lo apuntado; en filas antiguas, la última vez',
-      () async {
+  test('cuándo se terminó: solo lo apuntado; una fila antigua sin fecha no '
+      'se fecha por su última vez, y sin duración no suma', () async {
     await peli('t1', 'Con fecha', 'c-libre');
     await peli('t2', 'Antigua', 'c-libre');
+    await peli('t3', 'Sin duración', 'c-libre');
     // Terminada en marzo y puesta otra vez, sin acabar, en mayo.
     await visto(ContentType.vod, 't1', fin: DateTime(2026, 3, 9, 23));
     await visto(ContentType.vod, 't2',
         pos: const Duration(minutes: 97), cuando: DateTime(2026, 4, 2, 20));
+    await visto(ContentType.vod, 't3',
+        total: Duration.zero, fin: DateTime(2026, 3, 10, 23));
     final filas = await cargar();
     final conFecha = filas.firstWhere((r) => r.title == 'Con fecha');
-    expect(conFecha.finished, isTrue);
     expect(conFecha.done, DateTime(2026, 3, 9, 23));
     expect(conFecha.at, DateTime(2026, 5, 1, 21));
-    final antigua = filas.firstWhere((r) => r.title == 'Antigua');
-    expect(antigua.finished, isTrue);
-    expect(antigua.done, DateTime(2026, 4, 2, 20));
+    expect(filas.firstWhere((r) => r.title == 'Antigua').done, isNull);
+    final sinDuracion = filas.firstWhere((r) => r.title == 'Sin duración');
+    expect(sinDuracion.watched, Duration.zero);
+    expect(sinDuracion.done, isNotNull);
   });
 
   test('app cerrada con PIN o incógnito en marcha: nada', () async {
@@ -260,6 +262,7 @@ void main() {
                 imagePath: 'https://img.example/c.jpg',
                 watchDuration: const Duration(minutes: 88),
                 totalDuration: const Duration(minutes: 90),
+                watchedAt: DateTime(2021).add(Duration(hours: 9 * i)),
               ).toDriftCompanion());
           if (serie && i % 6 != 0) {
             b.insert(
@@ -323,7 +326,8 @@ void main() {
       expect(datos.sorpresas.milestone, 2500);
     });
 
-    test('con poco historial no se arranca otro hilo', () async {
+    test('con poco historial no se arranca otro hilo (y con menos de diez '
+        'terminados no hay resumen)', () async {
       await db.delete(db.watchHistories).go();
       await visto(ContentType.vod, '1', fin: DateTime(2026, 5, 1, 22));
       final antes = AlmaRecuerdos.debugEnOtroHilo;
@@ -334,8 +338,8 @@ void main() {
           filter: filtro,
           privacy: reglas());
       expect(AlmaRecuerdos.debugEnOtroHilo, antes);
-      expect(datos.resumen(2026)!.movies, 1);
-      expect(datos.sorpresas.first, isNull);
+      expect(datos.periods, isEmpty);
+      expect(datos.resumen(2026), isNull);
     });
   });
 

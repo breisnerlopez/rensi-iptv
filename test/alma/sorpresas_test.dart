@@ -42,16 +42,17 @@ void main() {
       expect(AlmaSorpresas.anniversary(then, DateTime(2028, 2, 29)), 4);
     });
 
-    test('el hito cuenta títulos distintos y no señala a ninguno', () {
+    test('«más de 100»: hacen falta 101 títulos distintos', () {
       final filas = [
-        for (var i = 0; i < 99; i++)
+        for (var i = 0; i < 100; i++)
           _v('T$i', DateTime(2026, 1, 1).add(Duration(hours: i * 7))),
-        // Diez episodios de una serie: un solo título.
+        // Diez episodios de una serie: un solo título (el 101).
         for (var i = 0; i < 10; i++)
           _v('Serie', DateTime(2026, 6, 1, 10 + i), key: 'serie'),
       ];
       expect(AlmaSorpresas.of(filas, now).milestone, 100);
-      expect(AlmaSorpresas.of(filas.take(99), now).milestone, 0);
+      expect(AlmaSorpresas.of(filas.take(100), now).milestone, 0,
+          reason: 'con 100 justos no hay «más de 100»');
     });
 
     test('con 260 títulos, el hito es el 250', () {
@@ -62,7 +63,7 @@ void main() {
       expect(AlmaSorpresas.of(filas, now).milestone, 250);
     });
 
-    test('la última sesión de búhos: de 2:00 a 4:59, la más reciente', () {
+    test('sesión de búhos: de 2:00 a 4:59, la más reciente del historial', () {
       final s = AlmaSorpresas.of([
         _v('Tarde', DateTime(2026, 5, 1, 1, 59)),
         _v('Búho 1', DateTime(2026, 5, 2, 3, 12)),
@@ -97,7 +98,7 @@ void main() {
         watchedAt: DateTime(2025, 3, 14, 23),
       );
       expect(frases.first,
-          'Tal día como hoy de 2025 estaba en tu pantalla · si empiezas ahora, termina a las 23:10');
+          'Tal día como hoy de 2025 la terminaste · si empiezas ahora, termina a las 23:10');
       // La hora de fin sola sigue detrás: nunca se tapa.
       expect(frases[1], 'Si empiezas ahora, termina a las 23:10');
     });

@@ -3,7 +3,7 @@
 // foco está donde estaba. Apagado, la versión es una fila de información.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
-import 'package:rensi_iptv/alma/juegos/acomodador/juego_acomodador.dart';
+import 'package:rensi_iptv/alma/juegos/laberinto/juego_laberinto.dart';
 import 'package:rensi_iptv/alma/sala.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/screens/alma/tu_anio_screen.dart';
@@ -50,7 +50,7 @@ void main() {
     await letDataIn(tester);
     expect(find.byType(TuAnioScreen), findsOneWidget);
     // Sin historial sembrado: lo dice, con «Cerrar» enfocado.
-    expect(find.text('Aún no hay nada que contar'), findsOneWidget);
+    expect(find.text('Aún es pronto'), findsOneWidget);
     expectFocused();
     await systemBack(tester);
     expect(find.byType(TuAnioScreen), findsNothing);
@@ -58,7 +58,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Ayuda y acerca de › Versión: OK cinco veces abre «El Acomodador»; '
+  testWidgets('Ayuda y acerca de › Versión: OK cinco veces abre «A oscuras»; '
       'ATRÁS vuelve a la versión', (tester) async {
     await seedSource(tester);
     await pumpTv(tester, const SettingsScreen());
@@ -69,11 +69,11 @@ void main() {
       await ok(tester);
     }
     await letDataIn(tester);
-    expect(find.byType(JuegoAcomodador), findsOneWidget);
-    expect(find.text('El Acomodador'), findsOneWidget);
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
+    expect(find.text('A oscuras'), findsOneWidget);
     expectFocused();
     await systemBack(tester);
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     expectSinJuegos(tester);
     expect(focusedLabel(), 'Versión de la app');
     await _sinAvisos(tester);
@@ -91,7 +91,7 @@ void main() {
       await ok(tester);
     }
     await settle(tester);
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     expect(find.text('Sigue pulsando…'), findsNothing);
     expect(focusedLabel(), 'Versión de la app');
   });

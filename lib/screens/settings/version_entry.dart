@@ -52,7 +52,7 @@ class _VersionRowState extends State<_VersionRow> {
   int _toques = 0;
 
   void _toque() {
-    if (!Alma.permite(AlmaPieza.juego)) return;
+    if (!salaDisponible(context)) return;
     _toques++;
     if (_toques == salaPista) {
       RensiToast.show(context, context.loc.jue_hint);

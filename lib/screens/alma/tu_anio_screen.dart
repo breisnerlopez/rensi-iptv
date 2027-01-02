@@ -4,8 +4,18 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/alma_recuerdos.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
-/// «Tu año»: lo que se vio en este aparato, por año y por mes.
+/// Abre «Tu año». Enseña hábitos de quien ve (cuánto y cuándo): si hay PIN,
+/// lo pide antes, con el mismo diálogo y la misma gracia que el resto de la
+/// app. Sin PIN configurado, entra sin más.
+Future<void> abrirTuAnio(BuildContext context) async {
+  if (!await showParentalPinDialog(context) || !context.mounted) return;
+  await Navigator.of(context)
+      .push<void>(MaterialPageRoute(builder: (_) => const TuAnioScreen()));
+}
+
+/// «Tu año»: lo que se terminó, por año y por mes, según el historial.
 ///
 /// Se llega desde Ajustes › Apariencia › Pequeños detalles. Todo se calcula
 /// una vez al abrirla, con el historial local (`AlmaRecuerdos.anio`, que ya
@@ -102,8 +112,9 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
     } else if (summary == null) {
       body = RensiStateView.empty(
         title: loc.anio_empty_title,
-        // Dos frases enteras: qué falta y qué no entra nunca.
-        message: '${loc.anio_empty} ${loc.anio_private}',
+        // Dos frases enteras: cuánto falta y qué no entra nunca.
+        message: '${loc.anio_empty('${AlmaAnioDatos.minimo}')} '
+            '${loc.anio_private}',
         actionLabel: loc.dis_close,
         onAction: () => Navigator.of(context).maybePop(),
       );
@@ -284,8 +295,9 @@ class _TuAnioResumen extends StatelessWidget {
                 subtitle: '${marathon.title} · ${day(marathon.day)}',
                 value: '${marathon.n}'),
           if (best != null)
+            // El mes va debajo: el rótulo se queda con todo el ancho.
             info(loc.anio_best_month,
-                value: dates.formatMonthYear(DateTime(s.year, best))),
+                subtitle: dates.formatMonthYear(DateTime(s.year, best))),
         ]),
         if (!sorpresas.isEmpty)
           AlmaDetalle(

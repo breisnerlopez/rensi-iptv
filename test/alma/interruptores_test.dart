@@ -46,7 +46,7 @@ void main() {
       // Nada a medias: la única llave es `awaitingConsumer`
       // (external_entries.dart). `alma_detalles`: relojes, fichas, Inicio y
       // «Tu año»; `alma_huevos`: las sorpresas de la ficha y de «Tu año»;
-      // `alma_juegos`: la sala de atrás, con «El Acomodador».
+      // `alma_juegos`: la sala de atrás, con «A oscuras».
       expect(awaitingConsumer, isNot(contains(name)));
       expect(SettingsRegistry.entries.where((e) => e.id == name), hasLength(1),
           reason: name);
@@ -54,7 +54,7 @@ void main() {
   });
 
   test('la mejor marca del juego se queda en el aparato y no tiene fila', () {
-    final key = PrefsRegistry.find('alma_acomodador_record')!;
+    final key = PrefsRegistry.find('alma_laberinto_record')!;
     expect(key.scope, PrefScope.device);
     expect(key.scope.travels, isFalse);
     expect(key.reason, isNotEmpty);

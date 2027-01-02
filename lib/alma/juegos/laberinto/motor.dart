@@ -1,21 +1,21 @@
-/// «El Acomodador»: las reglas, sin pantalla. Ni widgets, ni reloj, ni azar
-/// sin semilla. Quien lo mueve le dice cuánto tiempo ha pasado
-/// ([Motor.avanza]); con la misma semilla y las mismas órdenes, la partida es
-/// la misma (así se prueba).
+/// «A oscuras» (nombre provisional; en el código, «laberinto»): las reglas,
+/// sin pantalla. Ni widgets, ni reloj, ni azar sin semilla. Quien lo mueve le
+/// dice cuánto tiempo ha pasado ([Motor.avanza]); con la misma semilla y las
+/// mismas órdenes, la partida es la misma (así se prueba).
 ///
-/// El juego: eres el acomodador de una sala a oscuras, con tu linterna, y
-/// recorres los pasillos recogiendo las entradas de la sesión (cada una lleva
-/// una letra del título que se proyecta). Cuantas más recoges seguidas, más
-/// sube la CADENCIA (×1 a ×5) y más vale cada una. De vez en cuando entra en
-/// la sala un Destripe, de los que cuentan el final: primero se anuncia,
-/// luego te persigue. Si te alcanza, la linterna pierde una pila y tú la
-/// cadencia, y la sala se despeja. Un «¡silencio!» (OK) los deja callados y
-/// quietos unos segundos. Con todas las entradas, la sala queda acomodada; si
-/// fue sin un solo destripe, recuperas una pila. Sin pilas, se acabó.
+/// El juego: vas con una linterna por una sala de cine a oscuras, recogiendo
+/// las entradas de la sesión (cada una lleva una letra del título que se
+/// proyecta). Cuantas más recoges seguidas, más sube la CADENCIA (×1 a ×5) y
+/// más vale cada una. De vez en cuando entra en la sala un Destripe, de los
+/// que cuentan el final: primero se anuncia, luego te persigue. Si te
+/// alcanza, la linterna pierde una pila y tú la cadencia, y la sala se
+/// despeja. Un «¡silencio!» (OK) los deja callados y quietos unos segundos.
+/// Con todas las entradas, la sala queda lista; si fue sin un solo destripe,
+/// recuperas una pila. Sin pilas, se acabó.
 ///
-/// Diferencias con el diseño de producto («El Acomodador», C2): aquel es por
-/// turnos, con niebla y entradas en orden de visionado; este es en tiempo
-/// real y se recoge todo. Ver `docs/dev/detalles-con-alma.md`.
+/// NO es «El Acomodador» del diseño de producto (C2: por turnos, con niebla y
+/// entradas en orden); ese nombre queda reservado. Ver
+/// `docs/dev/detalles-con-alma.md`.
 library;
 
 import 'dart:math' as math;
@@ -184,7 +184,7 @@ class Motor {
   /// Lo que tarda en anunciarse un destripe antes de moverse.
   static const double anuncio = 1.2;
 
-  /// Un destripe nunca aparece más cerca que esto del acomodador (en casillas).
+  /// Un destripe nunca aparece más cerca que esto de la linterna (en casillas).
   static const int lejos = 6;
 
   /// Más cerca que esto, un destripe te alcanza (en casillas).
@@ -248,7 +248,7 @@ class Motor {
   late Actor yo;
   final List<Actor> destripes = [];
 
-  /// Hacia dónde mira el acomodador (lo último hacia donde se movió).
+  /// Hacia dónde mira la linterna (lo último hacia donde se movió).
   Rumbo mira = Rumbo.derecha;
   Rumbo? _quiere;
 
@@ -326,7 +326,7 @@ class Motor {
     versionMarcos++;
   }
 
-  /// Aparece un destripe, anunciándose, lejos del acomodador.
+  /// Aparece un destripe, anunciándose, lejos de la linterna.
   void _aparece() {
     final px = yo.px.round(), py = yo.py.round();
     final sitios = <int>[];

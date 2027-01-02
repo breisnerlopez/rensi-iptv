@@ -8,7 +8,7 @@
 //
 // Un ajuste sencillo —una preferencia y su fila— no pasa por aquí: basta con
 // `setting:` en el `PrefKey` de `lib/repositories/prefs/<flujo>_prefs.dart`.
-import 'package:flutter/material.dart' show MaterialPageRoute, Navigator, Widget;
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart' show RensiToast;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -58,7 +58,7 @@ const awaitingConsumer = <String>{
   // hace falta para que aparezca (y regenerar docs/SETTINGS-INVENTORY.md).
   // Las tres se enseñan ya: `alma_detalles` (relojes, fichas, Inicio, «Tu
   // año»), `alma_huevos` (sorpresas de la ficha y de «Tu año») y `alma_juegos`
-  // (la sala de atrás, con «El Acomodador»).
+  // (la sala de atrás, con «A oscuras»).
   'companion_control', // «Conectar el móvil»: la fila la pone la cara app
   'companion_web', // la página del navegador: la fila la pone la cara web
 };
@@ -100,8 +100,7 @@ final externalEntries = <SettingsEntry>[
     opens: true,
     visibleWhen: (s) =>
         s.value(almaDetalles.name, almaDetalles.defaultValue) == true,
-    onPressed: (context, _) => Navigator.of(context).push<void>(
-        MaterialPageRoute(builder: (_) => const TuAnioScreen())),
+    onPressed: (context, _) => abrirTuAnio(context),
   ),
   CardEntry(
     id: 'trakt',

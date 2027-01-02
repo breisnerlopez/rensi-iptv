@@ -7,9 +7,9 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
-import 'package:rensi_iptv/utils/resume_position.dart' as finished;
 
-/// El historial de ESTE aparato, listo para «Tu año», las sorpresas y el
+/// El historial que hay en este aparato (lo visto aquí y lo que la sincronía
+/// trajo de otros: no se distinguen), listo para «Tu año», las sorpresas y el
 /// juego: solo lo que se puede nombrar (`AlmaPrivacy`) y con el nombre de la
 /// serie en lugar del título del episodio.
 ///
@@ -213,8 +213,7 @@ abstract final class AlmaRecuerdos {
       title: title,
       at: DateTime.fromMillisecondsSinceEpoch(h.at * 1000),
       serie: serie,
-      watched: Duration(milliseconds: h.d > 0 ? h.d : h.w),
-      finished: fin != null || finished.isFinished(h.w, h.d),
+      watched: Duration(milliseconds: h.d > 0 ? h.d : 0),
       finishedAt:
           fin == null ? null : DateTime.fromMillisecondsSinceEpoch(fin * 1000),
       // «Marcar vista» deja la posición exactamente en la duración.

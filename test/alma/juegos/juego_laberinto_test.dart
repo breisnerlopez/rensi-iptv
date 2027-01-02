@@ -3,8 +3,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/alma/juegos/acomodador/juego_acomodador.dart';
-import 'package:rensi_iptv/alma/juegos/acomodador/motor.dart';
+import 'package:rensi_iptv/alma/juegos/laberinto/juego_laberinto.dart';
+import 'package:rensi_iptv/alma/juegos/laberinto/motor.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
@@ -16,7 +16,7 @@ import '../cero_impacto.dart';
 const _semilla = 1;
 
 Widget _juego({List<String> titulos = const ['Uno', 'Dos']}) =>
-    JuegoAcomodador(semilla: _semilla, titulos: () async => titulos);
+    JuegoLaberinto(semilla: _semilla, titulos: () async => titulos);
 
 /// Una pantalla con un botón que abre el juego, como hará la sala.
 Widget _conPuerta() => Builder(
@@ -46,7 +46,7 @@ Finder _dice(String etiqueta) => find.byWidgetPredicate(
     (w) => w is Semantics && w.properties.label == etiqueta);
 
 AppLocalizations _loc(WidgetTester tester) =>
-    AppLocalizations.of(tester.element(find.byType(JuegoAcomodador)))!;
+    AppLocalizations.of(tester.element(find.byType(JuegoLaberinto)))!;
 
 /// La primera salida abierta desde la casilla de salida, como tecla.
 (Rumbo, dynamic) _salida() {
@@ -83,7 +83,7 @@ void main() {
     expect(find.byType(Image), findsNothing);
   });
 
-  testWidgets('OK empieza; la cruceta mueve el acomodador y suma puntos',
+  testWidgets('OK empieza; la cruceta mueve la linterna y suma puntos',
       (tester) async {
     await montar(tester, _juego());
     final loc = _loc(tester);
@@ -129,7 +129,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     await tester.pump();
-    expect(find.byType(JuegoAcomodador), findsOneWidget,
+    expect(find.byType(JuegoLaberinto), findsOneWidget,
         reason: 'ATRÁS jugando no saca del juego');
     expect(find.text(loc.jue_paused), findsOneWidget);
     await tester.pumpAndSettle(); // la placa del foco del botón
@@ -137,7 +137,7 @@ void main() {
     expect(
         focoEn(tester, find.widgetWithText(RensiButton, loc.dia_continue)),
         isTrue);
-    // En pausa la cruceta ya no mueve el acomodador: recorre los botones.
+    // En pausa la cruceta ya no mueve la linterna: recorre los botones.
     await pulsar(tester, derecha);
     expectConFoco();
     await pulsar(tester, izquierda);
@@ -162,7 +162,7 @@ void main() {
     await tester.pump();
     await tester.binding.handlePopRoute(); // salir
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     expectSinJuegos(tester);
     expect(_pintando, isFalse);
     expect(focoEn(tester, find.widgetWithText(TextButton, 'puerta')), isTrue);
@@ -172,10 +172,10 @@ void main() {
     await montar(tester, _conPuerta());
     await pulsar(tester, ok);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsOneWidget);
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     expectSinJuegos(tester);
   });
 
@@ -199,7 +199,7 @@ void main() {
     late int guardada;
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      guardada = await almaAcomodadorRecord.read();
+      guardada = await almaLaberintoRecord.read();
     });
     expect(guardada, greaterThanOrEqualTo(1));
     expect(find.text('${loc.jue_score}: $guardada'), findsOneWidget);
@@ -212,9 +212,9 @@ void main() {
   });
 
   testWidgets('la mejor marca guardada sale en la portada', (tester) async {
-    SharedPreferences.setMockInitialValues({'alma_acomodador_record': 1230});
+    SharedPreferences.setMockInitialValues({'alma_laberinto_record': 1230});
     await tester.runAsync(() async {
-      await almaAcomodadorRecord.read();
+      await almaLaberintoRecord.read();
     });
     await montar(tester, _juego());
     await tester.runAsync(
@@ -228,7 +228,7 @@ void main() {
       (tester) async {
     await montar(
         tester,
-        JuegoAcomodador(
+        JuegoLaberinto(
             semilla: _semilla,
             titulos: () async => throw StateError('sin base')));
     await pulsar(tester, ok);

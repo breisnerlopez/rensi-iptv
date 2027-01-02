@@ -1,7 +1,7 @@
 {
   "anio_title": "Senin yılın",
-  "anio_empty_title": "Henüz anlatacak bir şey yok",
-  "anio_empty": "Bir şeyi bitirdiğinde özetin burada görünür.",
+  "anio_empty_title": "Henüz erken",
+  "anio_empty": "{n} film veya bölüm bitirdiğinde özetin burada görünür.",
   "anio_private": "Gizlenenler, PIN ile korunanlar, elle işaretlenenler ve gizli modda izlenenler dahil değildir.",
   "anio_figures": "Bitirdiklerin",
   "anio_episodes": "Bölümler",
@@ -10,14 +10,14 @@
   "anio_moments": "Anlar",
   "anio_last": "Son bitirdiğin",
   "anio_marathon": "Bir günde bir diziden bitirilen en çok bölüm",
-  "anio_best_month": "En çok içerik bitirilen ay",
-  "anio_note": "Her içerik, bitirdiğin gün bir kez sayılır; yeniden bitirirsen tarihi değişir.",
-  "anio_local": "Yalnızca bu cihazın geçmişiyle hazırlandı: hiçbir şey cihazdan çıkmaz.",
-  "anio_months": "Bitirilenler, ay ay",
+  "anio_best_month": "En çok bitirdiğin ay",
+  "anio_note": "Her film ve her bölüm, bitirdiğin gün bir kez sayılır; yeniden bitirirsen tarihi değişir.",
+  "anio_local": "Burada, geçmişinle hesaplanır: hiçbir şey cihazdan çıkmaz.",
+  "anio_months": "Bitirilen film ve bölümler, ay ay",
   "sor_title": "Sürprizler",
   "sor_first": "Geçmişindeki en eski içerik",
   "sor_milestone": "Geçmişinde artık {n} içerikten fazlası var",
-  "sor_owl": "Son gece kuşu seansın",
+  "sor_owl": "Geçmişindeki en yeni gece kuşu seansı",
   "sor_owl_session": "Gece kuşu seansı",
-  "sor_anniversary": "{year} yılında bugün ekranındaydı"
+  "sor_anniversary": "{year} yılında bugün bitirmiştin"
 }

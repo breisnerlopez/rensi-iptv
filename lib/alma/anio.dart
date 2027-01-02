@@ -9,7 +9,7 @@
 /// **Lo que el historial sabe y lo que no.** Hay UNA fila por película y una
 /// por episodio, con la última vez que se puso, hasta dónde se llegó, cuánto
 /// dura y cuándo se terminó. No hay registro de sesiones. Por eso aquí solo
-/// se cuenta lo TERMINADO, en la fecha en que se terminó (si se termina otra
+/// se cuenta lo TERMINADO con fecha apuntada, en esa fecha (si se termina otra
 /// vez, cambia de fecha: lo dice la pantalla junto a las cifras), y no hay
 /// rachas, ni días con algo, ni «lo más visto» por tiempo: serían inventados.
 /// Lo que se marcó visto a mano no entra (su fecha es la del gesto).
@@ -27,7 +27,6 @@ class AlmaVisto {
     required this.at,
     this.serie = false,
     this.watched = Duration.zero,
-    this.finished = false,
     this.finishedAt,
     this.byHand = false,
     this.genres = const [],
@@ -45,18 +44,16 @@ class AlmaVisto {
   /// Es un episodio.
   final bool serie;
 
-  /// Lo que dura; si no se sabe, hasta dónde se llegó.
+  /// Lo que dura; cero si no se sabe (entonces no suma).
   final Duration watched;
 
-  /// Se vio hasta el final.
-  final bool finished;
-
-  /// Cuándo se terminó, si la base lo apuntó (hora local).
+  /// Cuándo se terminó (hora local); null si no se ha terminado o si la base
+  /// no lo apuntó (filas anteriores al esquema 20: no se fechan por su última
+  /// vez, que puede ser de otro día).
   final DateTime? finishedAt;
 
-  /// Cuándo se terminó: lo apuntado o, en filas antiguas terminadas, la
-  /// última vez. Null si no se terminó.
-  DateTime? get done => finishedAt ?? (finished ? at : null);
+  /// Cuándo se terminó: lo que «Tu año» cuenta y fecha.
+  DateTime? get done => finishedAt;
 
   /// Tiene la pinta de «Marcar vista»: no se vio aquí.
   final bool byHand;
@@ -151,6 +148,9 @@ abstract final class AlmaAnios {
       }
     }
   }
+
+  /// Cuántas películas y episodios terminados hay en total.
+  static int terminados(Iterable<AlmaVisto> rows) => _valid(rows).length;
 
   /// Los periodos con algo: año → sus meses (1–12), del más reciente al más
   /// antiguo.

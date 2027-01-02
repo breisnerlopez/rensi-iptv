@@ -9,7 +9,7 @@ AlmaVisto _peli(String titulo, DateTime at,
       title: titulo,
       at: at,
       watched: Duration(minutes: min),
-      finished: true,
+      finishedAt: at,
       byHand: aMano,
       genres: generos,
     );
@@ -22,7 +22,7 @@ AlmaVisto _ep(String serie, DateTime at,
       at: at,
       serie: true,
       watched: Duration(minutes: min),
-      finished: true,
+      finishedAt: at,
       genres: generos,
     );
 
@@ -57,7 +57,7 @@ void main() {
     expect(s.time, const Duration(minutes: 100 + 90 + 6 * 40 + 120));
   });
 
-  test('solo cuenta lo terminado, en la fecha en que se terminó', () {
+  test('solo cuenta lo terminado con fecha apuntada, en esa fecha', () {
     final filas = [
       // A medias: no cuenta en ningún sitio.
       AlmaVisto(key: 'p|a', title: 'A medias', at: DateTime(2026, 2, 1)),
@@ -68,21 +68,30 @@ void main() {
           at: DateTime(2026, 4, 1),
           finishedAt: DateTime(2025, 11, 3, 22),
           watched: const Duration(minutes: 90)),
-      // Fila antigua terminada sin fecha apuntada: vale su última vez.
-      _peli('Antigua', DateTime(2026, 5, 5)),
+      _peli('Con fecha', DateTime(2026, 5, 5)),
     ];
     expect(AlmaAnios.periods(filas), {
       2026: [5],
       2025: [11],
     });
+    expect(AlmaAnios.terminados(filas), 2);
     final s = AlmaAnios.resumen(filas, 2026)!;
     expect(s.movies, 1);
-    expect(s.last.title, 'Antigua');
+    expect(s.last.title, 'Con fecha');
     final antes = AlmaAnios.resumen(filas, 2025)!;
     expect(antes.movies, 1);
     expect(antes.last.title, 'Repetida');
     expect(antes.lastAt, DateTime(2025, 11, 3, 22));
     expect(antes.time, const Duration(minutes: 90));
+  });
+
+  test('lo que no se sabe cuánto dura no suma', () {
+    final s = AlmaAnios.resumen([
+      _peli('Con duración', DateTime(2026, 1, 1), min: 95),
+      _peli('Sin duración', DateTime(2026, 1, 2), min: 0),
+    ], 2026)!;
+    expect(s.movies, 2);
+    expect(s.time, const Duration(minutes: 95));
   });
 
   test('lo marcado a mano no entra: ni título, ni tiempo, ni mes', () {

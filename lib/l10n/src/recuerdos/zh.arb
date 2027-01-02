@@ -1,7 +1,7 @@
 {
   "anio_title": "你的一年",
-  "anio_empty_title": "还没有可以讲的故事",
-  "anio_empty": "看完内容后，你的回顾会出现在这里。",
+  "anio_empty_title": "现在还早",
+  "anio_empty": "看完 {n} 部电影或剧集后，你的回顾会出现在这里。",
   "anio_private": "已隐藏、受 PIN 保护、手动标记以及无痕观看的内容不计入。",
   "anio_figures": "你看完的内容",
   "anio_episodes": "集数",
@@ -10,14 +10,14 @@
   "anio_moments": "时刻",
   "anio_last": "你最近看完的",
   "anio_marathon": "一天内看完同一部剧的最多集数",
-  "anio_best_month": "看完内容最多的月份",
-  "anio_note": "每部作品只计一次，计在你看完的那一天；再次看完，日期会随之改变。",
-  "anio_local": "仅根据本设备的观看记录生成：任何数据都不会离开设备。",
-  "anio_months": "每月看完的内容",
+  "anio_best_month": "你看完最多的月份",
+  "anio_note": "每部电影和每一集只计一次，计在你看完的那一天；再次看完，日期会随之改变。",
+  "anio_local": "在本机根据你的观看记录计算：任何数据都不会离开设备。",
+  "anio_months": "每月看完的电影和剧集",
   "sor_title": "小惊喜",
   "sor_first": "你观看记录里最早的一条",
   "sor_milestone": "你的观看记录里已超过 {n} 部作品",
-  "sor_owl": "你最近一次夜猫子专场",
+  "sor_owl": "你观看记录里最近的一次夜猫子专场",
   "sor_owl_session": "夜猫子专场",
-  "sor_anniversary": "{year} 年的今天，它在你的屏幕上"
+  "sor_anniversary": "{year} 年的今天，你看完了它"
 }

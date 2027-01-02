@@ -1,7 +1,7 @@
 {
   "anio_title": "O teu ano",
-  "anio_empty_title": "Ainda não há nada para contar",
-  "anio_empty": "Quando terminares alguma coisa, o teu resumo aparece aqui.",
+  "anio_empty_title": "Ainda é cedo",
+  "anio_empty": "O teu resumo aparece quando tiveres terminado {n} filmes ou episódios.",
   "anio_private": "Não entra o que está oculto, protegido por PIN, marcado à mão ou visto em modo anónimo.",
   "anio_figures": "O que terminaste",
   "anio_episodes": "Episódios",
@@ -10,14 +10,14 @@
   "anio_moments": "Momentos",
   "anio_last": "O último que terminaste",
   "anio_marathon": "Mais episódios de uma série terminados num dia",
-  "anio_best_month": "O mês com mais títulos terminados",
-  "anio_note": "Cada título conta uma vez, no dia em que o terminaste; se o terminares outra vez, muda de data.",
-  "anio_local": "Feito só com o histórico deste aparelho: nada sai dele.",
-  "anio_months": "Títulos terminados, mês a mês",
+  "anio_best_month": "O mês em que mais terminaste",
+  "anio_note": "Cada filme e cada episódio conta uma vez, no dia em que o terminaste; se o terminares outra vez, muda de data.",
+  "anio_local": "É calculado aqui, com o teu histórico: nada sai do aparelho.",
+  "anio_months": "Filmes e episódios terminados, mês a mês",
   "sor_title": "Surpresas",
   "sor_first": "O mais antigo do teu histórico",
   "sor_milestone": "Já há mais de {n} títulos no teu histórico",
-  "sor_owl": "A tua última sessão de corujas",
+  "sor_owl": "A sessão de corujas mais recente do teu histórico",
   "sor_owl_session": "Sessão de corujas",
-  "sor_anniversary": "Neste dia em {year} estava no teu ecrã"
+  "sor_anniversary": "Neste dia em {year} terminaste-o"
 }

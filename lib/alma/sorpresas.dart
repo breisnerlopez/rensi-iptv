@@ -28,7 +28,7 @@ class AlmaSorpresas {
   /// El recuerdo más antiguo que queda en el historial (por su última vez).
   final AlmaRecuerdo? first;
 
-  /// El último hito superado (100, 250…): hay al menos tantos títulos
+  /// El último hito superado (100, 250…): hay MÁS de tantos títulos
   /// distintos en el historial. 0 si ninguno.
   final int milestone;
 
@@ -65,7 +65,7 @@ class AlmaSorpresas {
     if (first == null) return const AlmaSorpresas();
     var milestone = 0;
     for (final n in milestones) {
-      if (distinct.length >= n) milestone = n;
+      if (distinct.length > n) milestone = n;
     }
     return AlmaSorpresas(
       first: AlmaRecuerdo(first),
@@ -93,6 +93,10 @@ class AlmaAnioDatos {
   final Map<int, AlmaAnio> resumenes;
   final AlmaSorpresas sorpresas;
 
+  /// Con menos películas y episodios terminados que esto no hay resumen:
+  /// cuatro cifras sueltas no son «tu año».
+  static const int minimo = 10;
+
   static int clave(int year, int? month) => year * 100 + (month ?? 0);
 
   AlmaAnio? resumen(int year, [int? month]) => resumenes[clave(year, month)];
@@ -100,6 +104,7 @@ class AlmaAnioDatos {
   /// [sorpresas] a falso: sin ellas (`alma_huevos` apagado).
   static AlmaAnioDatos preparar(List<AlmaVisto> rows, DateTime now,
       {required bool sorpresas}) {
+    if (AlmaAnios.terminados(rows) < minimo) return const AlmaAnioDatos();
     final periods = AlmaAnios.periods(rows);
     // Una pasada reparte las filas por año; cada resumen mira solo las suyas.
     final porAnio = <int, List<AlmaVisto>>{};

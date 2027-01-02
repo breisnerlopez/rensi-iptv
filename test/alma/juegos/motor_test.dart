@@ -1,7 +1,7 @@
 // «Sin destripes»: las reglas, sin pantalla. Mismo reloj y misma semilla, misma
 // partida.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/alma/juegos/acomodador/motor.dart';
+import 'package:rensi_iptv/alma/juegos/laberinto/motor.dart';
 
 /// Casillas alcanzables desde la salida.
 Set<(int, int)> _alcanzables(Laberinto lab, (int, int) desde) {
@@ -24,7 +24,7 @@ void _pasa(Motor m, double segundos) {
   }
 }
 
-/// Lleva al acomodador, sin destripes que estorben, a recoger todo el nivel.
+/// Lleva a la linterna, sin destripes que estorben, a recoger todo el nivel.
 void _recogeTodo(Motor m) {
   final nivel = m.nivel;
   var pasos = 0;
@@ -119,7 +119,7 @@ void main() {
       expect(m.quedan, greaterThan(60));
     });
 
-    test('sin tocar nada, el acomodador no se mueve', () {
+    test('sin tocar nada, la linterna no se mueve', () {
       final m = Motor(semilla: 1);
       _pasa(m, 0.2);
       expect((m.yo.px, m.yo.py), (9.0, 5.0));
@@ -237,7 +237,7 @@ void main() {
       m.hielo = 0;
       for (var i = 0; i < 40 && m.fase == Fase.jugando; i++) {
         for (final c in m.destripes) {
-          c.a(1, 1); // lejos del acomodador
+          c.a(1, 1); // lejos de la linterna
         }
         _pasa(m, 0.5);
       }

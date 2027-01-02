@@ -7,7 +7,10 @@ import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/screens/alma/tu_anio_screen.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../alma/alma2_harness.dart';
 import '../../alma/cero_impacto.dart';
@@ -17,7 +20,7 @@ AlmaVisto _peli(String titulo, DateTime at, {int min = 100}) => AlmaVisto(
       title: titulo,
       at: at,
       watched: Duration(minutes: min),
-      finished: true,
+      finishedAt: at,
       genres: const ['Drama'],
     );
 
@@ -27,7 +30,7 @@ AlmaVisto _ep(String serie, DateTime at) => AlmaVisto(
       at: at,
       serie: true,
       watched: const Duration(minutes: 40),
-      finished: true,
+      finishedAt: at,
       genres: const ['Intriga'],
     );
 
@@ -39,6 +42,8 @@ final _filas = [
   _ep('Gama', DateTime(2026, 3, 16, 20)),
   _peli('Épsilon', DateTime(2026, 12, 31, 23, 30), min: 120),
   _peli('Vieja', DateTime(2025, 1, 2, 21), min: 80),
+  // Con esta son diez terminados: el mínimo para que haya resumen.
+  _peli('Otra vieja', DateTime(2025, 1, 20, 21), min: 80),
 ];
 
 final _ahora = DateTime(2027, 1, 2, 21);
@@ -226,7 +231,8 @@ void main() {
     final loc = AppLocalizations.of(
         tester.element(find.byType(TuAnioScreen)))!;
     expect(find.text(loc.anio_empty_title), findsOneWidget);
-    expect(find.text('${loc.anio_empty} ${loc.anio_private}'), findsOneWidget);
+    expect(
+        find.text('${loc.anio_empty('10')} ${loc.anio_private}'), findsOneWidget);
     expectConFoco();
     await pulsar(tester, ok);
     await tester.pumpAndSettle();
@@ -268,6 +274,90 @@ void main() {
             .sorpresas
             .first,
         isNull);
+  });
+
+  testWidgets('con menos de diez terminados no hay cifras: «Aún es pronto», '
+      'con «Cerrar» enfocado', (tester) async {
+    await montar(tester, _pantalla(filas: _filas.take(9).toList()));
+    final loc = textos(tester);
+    expect(find.text(loc.anio_empty_title), findsOneWidget);
+    expect(
+        find.text('${loc.anio_empty('10')} ${loc.anio_private}'), findsOneWidget);
+    expect(find.text(loc.anio_figures.toUpperCase()), findsNothing);
+    expect(find.byType(RensiListRow), findsNothing);
+    expect(focoEn(tester, find.widgetWithText(RensiButton, loc.dis_close)),
+        isTrue);
+    expect(AlmaAnioDatos.minimo, 10);
+    expect(
+        AlmaAnioDatos.preparar(_filas.take(9).toList(), _ahora, sorpresas: true)
+            .periods,
+        isEmpty);
+    expect(
+        AlmaAnioDatos.preparar(_filas, _ahora, sorpresas: true).periods,
+        isNotEmpty);
+  });
+
+  group('con PIN', () {
+    late BuildContext puerta;
+    Future<void> montarPuerta(WidgetTester tester) => montar(
+        tester,
+        Builder(builder: (c) {
+          puerta = c;
+          return const Scaffold();
+        }));
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+    tearDown(() async {
+      FlutterSecureStorage.setMockInitialValues({});
+      ParentalService.instance.relock();
+    });
+
+    testWidgets('sin PIN configurado, «Tu año» se abre sin preguntar',
+        (tester) async {
+      await montarPuerta(tester);
+      abrirTuAnio(puerta);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(RensiModalFocus), findsNothing);
+      expect(find.byType(TuAnioScreen), findsOneWidget);
+    });
+
+    testWidgets('con PIN, lo pide antes de abrir; sin darlo no se abre ni se '
+        'lee nada', (tester) async {
+      await tester.runAsync(() => ParentalService.instance.setPin('1234'));
+      ParentalService.instance.relock();
+      await montarPuerta(tester);
+      final abierta = abrirTuAnio(puerta);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.byType(RensiModalFocus), findsOneWidget);
+      expect(find.byType(TuAnioScreen), findsNothing);
+      Navigator.of(tester.element(find.byType(RensiModalFocus))).pop();
+      await tester.pumpAndSettle();
+      await abierta;
+      expect(find.byType(TuAnioScreen), findsNothing);
+    });
+
+    testWidgets('con el PIN recién dado (gracia) entra, como el resto de la '
+        'app', (tester) async {
+      // `setPin` deja la sesión desbloqueada.
+      await tester.runAsync(() => ParentalService.instance.setPin('1234'));
+      expect(ParentalService.instance.isUnlocked, isTrue);
+      await montarPuerta(tester);
+      abrirTuAnio(puerta);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(RensiModalFocus), findsNothing);
+      expect(find.byType(TuAnioScreen), findsOneWidget);
+    });
   });
 
   testWidgets('si leer el historial falla, no rompe: lo trata como vacío',

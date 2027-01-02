@@ -1,4 +1,4 @@
-/// «El Acomodador»: la pantalla. Las reglas están en `motor.dart`.
+/// «A oscuras»: la pantalla. Las reglas están en `motor.dart`.
 ///
 /// Todo se dibuja por código con los colores del tema: ni imágenes, ni sonido,
 /// ni red. Nada de esto existe hasta que la sala de atrás empuja la ruta, y al
@@ -7,7 +7,7 @@
 ///
 /// Tres capas, cada una en su `RepaintBoundary`: los pasillos (se pintan una
 /// vez por sesión), las entradas (solo cuando se recoge una) y los actores
-/// (cada fotograma: la linterna del acomodador y hasta cinco Destripes). El
+/// (cada fotograma: la linterna y hasta cinco Destripes). El
 /// marcador es texto normal y solo se rehace cuando cambia un número. En
 /// pausa, en la portada y al acabar, el motor de fotogramas está parado: no
 /// se pinta nada.
@@ -39,8 +39,8 @@ typedef _Hud = ({
   bool limpio,
 });
 
-class JuegoAcomodador extends StatefulWidget {
-  const JuegoAcomodador({super.key, this.titulos, this.semilla});
+class JuegoLaberinto extends StatefulWidget {
+  const JuegoLaberinto({super.key, this.titulos, this.semilla});
 
   /// Los títulos que dan tema a los niveles (ya filtrados por privacidad).
   /// Sin ellos, o si falla, se juega con el tema genérico.
@@ -50,10 +50,10 @@ class JuegoAcomodador extends StatefulWidget {
   final int? semilla;
 
   @override
-  State<JuegoAcomodador> createState() => _JuegoAcomodadorState();
+  State<JuegoLaberinto> createState() => _JuegoLaberintoState();
 }
 
-class _JuegoAcomodadorState extends State<JuegoAcomodador>
+class _JuegoLaberintoState extends State<JuegoLaberinto>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
   final _pulso = _Pulso();
@@ -84,7 +84,7 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
 
   Future<void> _cargar() async {
     try {
-      final record = await almaAcomodadorRecord.read();
+      final record = await almaLaberintoRecord.read();
       if (mounted) setState(() => _record = record);
     } catch (_) {
       // Sin preferencias: se juega sin marca guardada.
@@ -170,7 +170,7 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
     _ticker.stop();
     if (m.puntos > _record) {
       _record = m.puntos;
-      unawaited(almaAcomodadorRecord.write(m.puntos).catchError((Object _) {}));
+      unawaited(almaLaberintoRecord.write(m.puntos).catchError((Object _) {}));
     }
     setState(() => _vista = _Vista.fin);
     _alBoton();
@@ -353,7 +353,7 @@ class _JuegoAcomodadorState extends State<JuegoAcomodador>
                                     silencio: c.gold,
                                     // Los destripes, en los tonos neutros
                                     // del texto: no se confunden con el
-                                    // acomodador, que lleva el acento.
+                                    // linterna, que lleva el acento.
                                     destripes: [c.text, c.text2],
                                   ),
                                 ),
@@ -500,9 +500,9 @@ class _PintaMarcos extends CustomPainter {
       old.m != m || old.marco != marco || old.silencio != silencio;
 }
 
-/// El acomodador: un círculo de luz con visera, y delante el haz de su
+/// La linterna: un círculo de luz con visera, y delante el haz de su
 /// linterna. El del tablero y el del emblema de la portada.
-void _pintaAcomodador(Canvas canvas, Offset centro, double r, double angulo,
+void _pintaLinterna(Canvas canvas, Offset centro, double r, double angulo,
     Color color) {
   final pincel = Paint()..color = color.withValues(alpha: 0.28);
   canvas
@@ -576,7 +576,7 @@ void _pintaArco(Canvas canvas, Offset centro, double radio, double desde,
   );
 }
 
-/// El acomodador y los Destripes.
+/// La linterna y los Destripes.
 class _PintaActores extends CustomPainter {
   _PintaActores(this.m, Listenable pulso,
       {required this.yo, required this.silencio, required this.destripes})
@@ -617,7 +617,7 @@ class _PintaActores extends CustomPainter {
       // Te alcanzó un Destripe: un aro gira sobre ti.
       _pintaArco(canvas, donde, lado * 0.46, m.reloj * 9, 4.4, lado * 0.08, yo);
     } else if (m.hielo > 0) {
-      // Lo que queda de silencio, alrededor del acomodador.
+      // Lo que queda de silencio, alrededor de la linterna.
       _pintaArco(
           canvas,
           donde,
@@ -627,7 +627,7 @@ class _PintaActores extends CustomPainter {
           lado * 0.06,
           silencio);
     }
-    _pintaAcomodador(
+    _pintaLinterna(
       canvas,
       donde,
       lado * 0.28,
@@ -771,7 +771,7 @@ class _JuegoAviso extends StatelessWidget {
   }
 }
 
-/// El emblema de la portada: el acomodador y su linterna, dentro de un aro.
+/// El emblema de la portada: la linterna y su linterna, dentro de un aro.
 class _PintaEmblema extends CustomPainter {
   const _PintaEmblema({required this.yo, required this.rueda});
   final Color yo, rueda;
@@ -781,7 +781,7 @@ class _PintaEmblema extends CustomPainter {
     final r = size.shortestSide / 2;
     final centro = size.center(Offset.zero);
     _pintaArco(canvas, centro, r * 0.86, -0.6, 4.6, r * 0.16, rueda);
-    _pintaAcomodador(canvas, centro, r * 0.4, 0, yo);
+    _pintaLinterna(canvas, centro, r * 0.4, 0, yo);
   }
 
   @override

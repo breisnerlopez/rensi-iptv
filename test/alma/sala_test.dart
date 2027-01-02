@@ -5,8 +5,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:flutter/semantics.dart';
-import 'package:rensi_iptv/alma/juegos/acomodador/juego_acomodador.dart';
-import 'package:rensi_iptv/alma/juegos/acomodador/motor.dart';
+import 'package:rensi_iptv/alma/juegos/laberinto/juego_laberinto.dart';
+import 'package:rensi_iptv/alma/juegos/laberinto/motor.dart';
 import 'package:rensi_iptv/alma/sala.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -15,7 +15,11 @@ import 'package:rensi_iptv/screens/settings/registry/settings_entry.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:rensi_iptv/screens/settings/settings_store.dart';
 import 'package:rensi_iptv/screens/settings/version_entry.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/cast/cast_events.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'alma2_harness.dart';
@@ -54,6 +58,7 @@ Future<void> _sinAvisos(WidgetTester tester) async {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     AlmaSwitches.debugSet(
         const AlmaSwitches(detalles: true, sorpresas: true, juegos: true));
     AppLock.set(false);
@@ -72,10 +77,10 @@ void main() {
     expect(find.text(loc.jue_hint), findsNothing);
     await pulsar(tester, ok);
     expect(find.text(loc.jue_hint), findsOneWidget);
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     await pulsar(tester, ok, veces: 2);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsOneWidget);
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
     expect(find.text(loc.jue_name), findsOneWidget);
     await _sinAvisos(tester);
   });
@@ -86,10 +91,10 @@ void main() {
     await _aLaVersion(tester);
     await pulsar(tester, ok, veces: salaToques);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsOneWidget);
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     expectSinJuegos(tester);
     expect(focoEn(tester, _version), isTrue);
     expect(SchedulerBinding.instance.transientCallbackCount, 0);
@@ -105,8 +110,82 @@ void main() {
     await pulsar(tester, abajo);
     await pulsar(tester, ok);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     await _sinAvisos(tester);
+  });
+
+  testWidgets('con algo reproduciéndose (o un envío en marcha) la sala no se '
+      'abre: ni pista, ni juego', (tester) async {
+    addTearDown(() {
+      PlayerState.isPlayerActive = false;
+      CastEvents.sessionActive = false;
+    });
+    await montar(tester, _ajustes());
+    final loc = textos(tester);
+    await _aLaVersion(tester);
+    for (final ocupar in <void Function(bool)>[
+      (v) => PlayerState.isPlayerActive = v,
+      (v) => CastEvents.sessionActive = v,
+    ]) {
+      ocupar(true);
+      expect(
+          salaDisponible(tester.element(find.byType(VersionEntry.fila))), isFalse);
+      await pulsar(tester, ok, veces: salaToques + 1);
+      await tester.pumpAndSettle();
+      expect(find.text(loc.jue_hint), findsNothing);
+      expect(find.byType(JuegoLaberinto), findsNothing);
+      ocupar(false);
+    }
+    expect(salaDisponible(tester.element(find.byType(VersionEntry.fila))), isTrue);
+    // Si empieza a sonar algo entre el cuarto OK y el quinto, tampoco.
+    await pulsar(tester, ok, veces: salaToques - 1);
+    PlayerState.isPlayerActive = true;
+    await pulsar(tester, ok);
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoLaberinto), findsNothing);
+    PlayerState.isPlayerActive = false;
+    await _sinAvisos(tester);
+  });
+
+  testWidgets('con PIN, la sala lo pide antes de enseñar títulos; sin darlo, '
+      'se juega con las palabras del juego', (tester) async {
+    addTearDown(ParentalService.instance.relock);
+    await tester.runAsync(() => ParentalService.instance.setPin('1234'));
+    ParentalService.instance.relock();
+    await montar(tester, _ajustes());
+    final loc = textos(tester);
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: salaToques);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.byType(RensiModalFocus), findsOneWidget);
+    expect(find.byType(JuegoLaberinto), findsNothing);
+    Navigator.of(tester.element(find.byType(RensiModalFocus))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
+    await pulsar(tester, ok); // Jugar
+    expect(find.text('${loc.jue_level('1')} · ${Motor.neutros.first}'),
+        findsOneWidget);
+    await _sinAvisos(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('con los detalles apagados no hay títulos que proteger: no se '
+      'pide el PIN', (tester) async {
+    addTearDown(ParentalService.instance.relock);
+    await tester.runAsync(() => ParentalService.instance.setPin('1234'));
+    ParentalService.instance.relock();
+    AlmaSwitches.debugSet(
+        const AlmaSwitches(detalles: false, sorpresas: true, juegos: true));
+    await montar(tester, _ajustes());
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: salaToques);
+    await tester.pumpAndSettle();
+    expect(find.byType(RensiModalFocus), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
+    await _sinAvisos(tester);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('con «Pequeños detalles» apagado el juego no nombra el '
@@ -163,7 +242,7 @@ void main() {
     await _aLaVersion(tester);
     await pulsar(tester, ok, veces: 8);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     expect(find.text(loc.jue_hint), findsNothing);
     expectAlmaApagada(tester);
     // Ningún temporizador pendiente: si lo hubiera, la prueba fallaría al
@@ -176,7 +255,7 @@ void main() {
     AppLock.set(true);
     await pulsar(tester, ok, veces: 8);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
     expect(find.text(textos(tester).jue_hint), findsNothing);
   });
 
@@ -186,7 +265,7 @@ void main() {
     await montar(tester, _ajustes());
     await abrirSala(tester.element(_version));
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoAcomodador), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
   });
 
   test('Ajustes: la versión es la puerta, y «Tu año» y los tres interruptores '
@@ -199,7 +278,7 @@ void main() {
       expect(entradas[id], isA<ToggleEntry>(), reason: id);
     }
     // La mejor marca no es un ajuste: no tiene fila.
-    expect(entradas.containsKey('alma_acomodador_record'), isFalse);
+    expect(entradas.containsKey('alma_laberinto_record'), isFalse);
   });
 
   testWidgets('«Tu año» solo se ofrece con los detalles encendidos',
