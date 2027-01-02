@@ -240,15 +240,13 @@ extension AlmaFichas on Alma {
     final e = _end(left);
     if (e == null) return null;
     return resume
-        ? loc.fic_alma_resume(_day(e), _h(e), e.time)
-        : loc.fic_alma_start(_day(e), _h(e), e.time);
+        ? loc.fic_alma_resume(_day(e), e.form, e.time)
+        : loc.fic_alma_start(_day(e), e.form, e.time);
   }
 
   static String _day(AlmaEnd e) => e.tomorrow ? 'tomorrow' : 'today';
 
-  /// «a la 1:05», no «a las 1:05»: lo necesitan español y portugués.
-  static String _h(AlmaEnd e) =>
-      RegExp(r'^0?1\D').hasMatch(e.time) ? 'one' : 'other';
+  bool get _titulos => Alma.permite(AlmaPieza.titulo);
 
   AlmaEnd? _end(Duration? left) =>
       left == null || left < AlmaHechos.minDuration ? null : end(left);
@@ -267,7 +265,7 @@ extension AlmaFichas on Alma {
     final e = _end(left);
     return [
       if (ago != null && e != null)
-        loc.fic_alma_left_ends(ago, _day(e), _h(e), e.time),
+        loc.fic_alma_left_ends(ago, _day(e), e.form, e.time),
       if (e != null) startEnds(left, resume: true)!,
       if (ago != null && e == null) ago,
     ];
@@ -286,11 +284,13 @@ extension AlmaFichas on Alma {
     if (resume) return _resume(lastWatched, left);
     final ends = startEnds(left);
     if (!watched) return [?ends];
-    final seen = watchedAt == null || byHand ? null : markedAgo(watchedAt);
+    final seen = watchedAt == null || byHand || !_titulos
+        ? null
+        : markedAgo(watchedAt);
     final e = _end(left);
     return [
       if (seen != null && e != null)
-        loc.fic_alma_seen_ends(seen, _day(e), _h(e), e.time),
+        loc.fic_alma_seen_ends(seen, _day(e), e.form, e.time),
       ?ends,
       if (seen != null && ends == null) seen,
     ];
@@ -299,6 +299,8 @@ extension AlmaFichas on Alma {
   /// Ficha de serie, a partir de [AlmaHechos.serie].
   List<String> fichaSerie(AlmaSerie? s) {
     if (s == null) return const [];
+    // Con la app cerrada solo queda la hora.
+    if (!_titulos) return [?startEnds(s.nextLeft, resume: s.resume)];
     if (s.listDone) return [loc.fic_alma_series_done];
     final left = s.seasonLeft;
     if (left != null) {

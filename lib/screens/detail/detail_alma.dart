@@ -4,8 +4,9 @@ import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 
 /// Toda la línea de la ficha (también la hora de fin) obedece al interruptor
-/// «Detalles sobre lo que ves» y calla con la app cerrada con PIN.
-bool get detailAlmaOn => AlmaDetalle.shows(AlmaPieza.detalles);
+/// «Detalles sobre lo que ves». Con la app cerrada con PIN, `Alma` calla lo
+/// que habla del título y deja la hora.
+bool get detailAlmaOn => Alma.permite(AlmaPieza.hora);
 
 /// El reloj de las frases de la ficha. Solo las pruebas lo cambian.
 @visibleForTesting

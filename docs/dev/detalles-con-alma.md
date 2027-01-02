@@ -359,9 +359,10 @@ botón y el reloj de pruebas `debugDetailAlmaNow`). Una sola línea por ficha.
   lista, de la más completa a la más corta, y `DetailAlmaLine.fit` pinta la primera que
   cabe entera en su ancho y sus líneas (1 en película de TV; 2 en el resto). Si no
   caben las dos cosas, queda la hora. Nunca puntos suspensivos si hay una más corta.
-- **Toda la línea, hora de fin incluida, obedece a `alma_detalles`** (`detailAlmaOn`) y
-  calla con la app cerrada con PIN. Es la excepción a «los relojes no miran ningún
-  interruptor»: decisión del coordinador para que apagado sea la ficha de siempre.
+- **Toda la línea, hora de fin incluida, obedece a `alma_detalles`**
+  (`Alma.permite(AlmaPieza.hora)`): apagado, la ficha de siempre. Con la app cerrada
+  con PIN solo queda la hora (`AlmaPieza.titulo` calla lo demás). «A la 1:05» sale de
+  `AlmaEnd.form`, sin regla propia.
 - Encendido, reserva su alto haya frase o no. Los interruptores se leen **antes** que
   el historial (`readDetailAlma`) para que el hueco esté desde el primer momento.
 - **Sin temporizador.** La hora se calcula al pintar y se refresca cuando el botón
