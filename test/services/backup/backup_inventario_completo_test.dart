@@ -102,7 +102,8 @@ const _clavesQueNoViajan = <String, String>{
   'drive_sync_journal': 'bajas aún sin sincronizar de aquí',
   'drive_sync_origins': 'qué recibió ESTE aparato de los demás',
   'drive_sync_state': 'cómo le fue a ESTE aparato la última vez',
-  'drive_sync_unfit': 'lo que no vale en ESTE aparato',
+  'drive_sync_settings_ask': 'una pregunta pendiente en ESTE aparato',
+  'drive_sync_settings_basic': 'qué comparte ESTE aparato se decide en él',
   // Se reconstruye solo.
   'lastSync_': 'fecha del catálogo de aquí',
   'empty_answer:': 'respuesta vacía del servidor, se aclara sola',

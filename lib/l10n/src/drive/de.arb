@@ -182,7 +182,7 @@
   "drv_dev_forget_body": "Es erscheint hier nicht mehr und das von ihm Gespeicherte wird aus deinem Drive gelöscht. Bereits Empfangenes bleibt. Wird es mit diesem Konto wieder genutzt, erscheint es erneut.",
   "drv_dev_forgotten": "{name} gehört nicht mehr zu deinen Geräten.",
   "drv_dev_privacy": "Mit PIN Gesperrtes wird nicht mit anderen Geräten geteilt.",
-  "drv_dev_settings_note": "Deine Einstellungen wandern auch auf deine anderen Geräte.",
+  "drv_dev_settings_note": "Deine persönlichen Einstellungen (Untertitel, Wiedergabe, Aussehen) wandern auf deine anderen Geräte. Bild-, Ton- und Speichereinstellungen jedes Geräts nicht.",
   "drv_dev_connect_first": "Verbinde zuerst dein Google Drive: Code mit dem Telefon scannen, nichts tippen.",
   "drv_from_device": "Von {device} · {ago}",
   "drv_ago_now": "gerade eben",
@@ -190,5 +190,8 @@
   "drv_ago_h": "vor {n} Std.",
   "drv_ago_days": "vor {n} T.",
   "drv_dev_forgetting": "Gerät wird aus deinem Drive entfernt…",
-  "drv_dev_unfit": "Eine Videoeinstellung eines anderen Geräts passt hier nicht: Dieses Gerät behält seine eigene."
+  "drv_set_toggle": "Auch meine Einstellungen mitnehmen",
+  "drv_set_ask_title": "Deine Einstellungen können mitreisen",
+  "drv_set_ask_body": "Bisher wurden nur Sprache und Aussehen geteilt. Ab dieser Version können auch deine übrigen Einstellungen (Untertitel, Wiedergabe, Steuerung…) mitwandern. Was zu jedem Gerät gehört, ändert sich nicht.",
+  "drv_set_not_now": "Jetzt nicht"
 }

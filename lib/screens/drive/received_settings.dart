@@ -6,7 +6,9 @@ import 'package:rensi_iptv/controllers/locale_provider.dart';
 import 'package:rensi_iptv/controllers/theme_provider.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/sync/sync_collections.dart';
@@ -17,24 +19,54 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 /// se leen cada vez que se usan.
 abstract final class ReceivedSettings {
   static StreamSubscription<void>? _listening;
-  static StreamSubscription<void>? _unfit;
 
   static void listen() {
     _listening ??= EventBus()
         .on<dynamic>(SettingsSync.receivedEvent)
         .listen((_) => unawaited(refresh()));
-    _unfit ??= EventBus()
-        .on<dynamic>(SettingsSync.unfitEvent)
-        .listen((_) => warnUnfit());
   }
 
-  /// Una vez por ajuste: lo de otro aparato no vale aquí y se mantiene lo de
-  /// aquí. Después queda a la vista en la ficha de ese aparato.
-  @visibleForTesting
-  static void warnUnfit([BuildContext? from]) {
+  static bool _asking = false;
+
+  /// Quien ya tenía la función encendida en la 2.24.1 solo compartía seis
+  /// ajustes. Antes de que viajen los demás se le pregunta, una vez; con
+  /// «Ahora no» se queda como estaba. Hasta que conteste, también.
+  static Future<void> askScope([BuildContext? from]) async {
+    if (_asking || !await driveSyncSettingsAsk.read()) return;
     final context = from ?? appNavigatorKey.currentContext;
     if (context == null || !context.mounted) return;
-    RensiToast.show(context, context.loc.drv_dev_unfit);
+    _asking = true;
+    try {
+      final l = context.loc;
+      final yes = await showRensiDialog<bool>(
+        context,
+        title: l.drv_set_ask_title,
+        message: l.drv_set_ask_body,
+        actions: [
+          RensiDialogAction(
+              label: l.drv_set_not_now, value: false, autofocus: true),
+          RensiDialogAction(label: l.drv_accept, value: true),
+        ],
+      );
+      // Cerrar sin elegir no es contestar: se volverá a preguntar.
+      if (yes == null) return;
+      await driveSyncSettingsBasic.write(!yes);
+      await driveSyncSettingsAsk.remove();
+    } finally {
+      _asking = false;
+    }
+  }
+
+  /// Al arrancar aún no hay pantalla: espera a que la haya.
+  static Future<void> askScopeWhenReady() async {
+    for (var i = 0; i < 60; i++) {
+      if (!await driveSyncSettingsAsk.read()) return;
+      final context = appNavigatorKey.currentContext;
+      if (context != null && context.mounted && !AppLock.locked.value) {
+        return askScope(context);
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
   }
 
   @visibleForTesting

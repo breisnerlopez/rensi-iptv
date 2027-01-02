@@ -25,9 +25,19 @@ Google y con la misma fuente añadida.
 - **Cuánto tarda.** Al pausar o salir de un título sube en unos segundos. El otro
   aparato lo recoge en menos de un minuto si tiene Rensi abierta y no está
   reproduciendo; si está viendo algo, al salir del reproductor.
-- **Qué viaja.** Lo visto de películas y series, favoritos, Mi lista y tus ajustes
-  personales. No viajan tus fuentes ni sus claves, ni lo que en ese aparato esté en
-  una categoría oculta, bloqueada con PIN o de adultos.
+- **Qué viaja.** Lo visto de películas y series, favoritos, Mi lista y, si quieres
+  («Llevar también mis ajustes»), tus ajustes personales: subtítulos, reproducción,
+  apariencia. Los de pantalla, sonido y almacenamiento de cada aparato no viajan.
+- **Dónde se guarda y qué se ve.** Cada aparato guarda un archivo
+  `rensi-sync-….json` en la carpeta **«Rensi IPTV» de tu Drive, a la vista y sin
+  cifrar**. Quien pueda abrir tu Drive puede leer en él: los **títulos** de lo que
+  has visto y de tus favoritos, por dónde ibas, cuándo, una huella de cada fuente
+  (no su dirección) y el nombre que le diste al aparato. **No** lleva la dirección,
+  el usuario ni la clave de tus fuentes, ni tu PIN.
+- **Lo bloqueado.** Lo que en un aparato está en una categoría oculta, con PIN o de
+  adultos, o es un canal oculto o con candado, ni sale de él ni entra en él. Si
+  tienes algo bloqueado y un título aún no se puede clasificar (el catálogo se está
+  cargando), espera a poder hacerlo.
 - **Todos los aparatos, en la misma versión.** La 2.24.1 y anteriores no entienden
   lo que guardan las versiones nuevas: no dan error, simplemente no lo muestran.
   Actualiza todos los aparatos.

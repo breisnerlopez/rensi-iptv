@@ -182,7 +182,7 @@
   "drv_dev_forget_body": "Burada görünmez olur ve kaydettikleri Drive'ından silinir. Daha önce aldıkların kalır. Bu hesapla yeniden kullanılırsa tekrar görünür.",
   "drv_dev_forgotten": "{name} artık cihazların arasında değil.",
   "drv_dev_privacy": "PIN ile kilitlenenler diğer cihazlarla paylaşılmaz.",
-  "drv_dev_settings_note": "Ayarların da diğer cihazlarına taşınır.",
+  "drv_dev_settings_note": "Kişisel ayarların (altyazı, oynatma, görünüm) diğer cihazlarına geçer. Her cihazın ekran, ses ve depolama ayarları geçmez.",
   "drv_dev_connect_first": "Önce Google Drive'ını bağla: kodu telefonla tara, yazmak gerekmez.",
   "drv_from_device": "{device} cihazından · {ago}",
   "drv_ago_now": "az önce",
@@ -190,5 +190,8 @@
   "drv_ago_h": "{n} sa önce",
   "drv_ago_days": "{n} gün önce",
   "drv_dev_forgetting": "Cihaz Drive'ından kaldırılıyor…",
-  "drv_dev_unfit": "Başka bir cihazın video ayarı bu cihazda geçerli değil: buradaki ayar korunuyor."
+  "drv_set_toggle": "Ayarlarımı da taşı",
+  "drv_set_ask_title": "Ayarların da taşınabilir",
+  "drv_set_ask_body": "Şimdiye kadar yalnızca dil ve görünüm paylaşılıyordu. Bu sürümden itibaren diğer ayarların da (altyazı, oynatma, kontroller…) geçebilir. Her cihaza özgü olanlar değişmez.",
+  "drv_set_not_now": "Şimdi değil"
 }

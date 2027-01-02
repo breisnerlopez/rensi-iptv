@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rensi_iptv/repositories/prefs/drive_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
@@ -100,7 +101,17 @@ class DriveService extends ChangeNotifier {
       unawaited(s.refreshSource());
       // La sincronización fue una vista previa con su propio interruptor:
       // quien la tenía encendida la conserva, y el aviso ya no existe.
+      final prefs = await SharedPreferences.getInstance();
+      final fromPreview = prefs.containsKey(drivePreview.name);
+      final wasOn = await UserPreferences.getDriveSyncEnabled();
       await drivePreview.remove();
+      // Quien ya la usaba compartía seis ajustes: los demás no empiezan a
+      // viajar sin que lo sepa. Hasta que conteste, sigue con esos seis.
+      if (fromPreview && wasOn) {
+        await driveSyncSettingsBasic.write(true);
+        await driveSyncSettingsAsk.write(true);
+      }
+      unawaited(ReceivedSettings.askScopeWhenReady());
       await s.sync.load();
       await HistoryOrigin.load();
       ReceivedSettings.listen();

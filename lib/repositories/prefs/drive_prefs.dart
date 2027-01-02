@@ -59,13 +59,22 @@ const driveSyncOrigins = PrefKey<String>(
   reason: 'qué recibió ESTE aparato de los demás: en otro no sería verdad',
 );
 
-/// Ajustes de vídeo de otro aparato que en este no valen (clave → aparato):
-/// JSON. Para avisar una vez y dejarlo a la vista en su ficha.
-const driveSyncUnfit = PrefKey<String>(
-  'drive_sync_unfit',
-  defaultValue: '',
+/// Solo cruzan los seis ajustes que cruzaban en la 2.24.1 (idioma, idiomas
+/// de audio y subtítulos, apariencia): el usuario dijo «Ahora no» al resto.
+const driveSyncSettingsBasic = PrefKey<bool>(
+  'drive_sync_settings_basic',
+  defaultValue: false,
   scope: PrefScope.device,
-  reason: 'lo que no vale en ESTE aparato: en otro no sería verdad',
+  reason: 'qué comparte ESTE aparato se decide en él',
+);
+
+/// Falta preguntar, una vez, a quien ya sincronizaba en la 2.24.1 si sus
+/// demás ajustes pasan también a viajar.
+const driveSyncSettingsAsk = PrefKey<bool>(
+  'drive_sync_settings_ask',
+  defaultValue: false,
+  scope: PrefScope.device,
+  reason: 'una pregunta pendiente en ESTE aparato',
 );
 
 /// Cómo fue la última sincronización y qué aparatos había: JSON.
@@ -100,7 +109,8 @@ final drivePrefs = PrefsFragment(
     driveDeviceName,
     driveSyncState,
     driveSyncOrigins,
-    driveSyncUnfit,
+    driveSyncSettingsBasic,
+    driveSyncSettingsAsk,
     driveSyncJournal,
   ],
   secrets: const [

@@ -503,4 +503,91 @@ void main() {
       expect(accepted, greaterThan(20), reason: 'la prueba no ejercita nada');
     });
   });
+
+  group('ajustes al juntarse dos aparatos', () {
+    SyncObservation see(Map<String, dynamic> data, SyncMemory memory) =>
+        observeLocal(
+          previous: memory,
+          current: {'tema': (data: data, at: null)},
+          now: 1000,
+          firstSeenAt: 1,
+        );
+
+    test('lo que ninguno ha cambiado no se mezcla: cada uno conserva lo suyo, '
+        'pasada tras pasada, y un cambio de verdad sí llega', () {
+      // El desempate (alfabético) daría la razón al otro.
+      const mine = {'v': 'claro'}, theirs = {'v': 'oscuro'};
+      var memory = const SyncMemory();
+      final other = {'tema': const SyncRecord(at: 1, data: theirs)};
+      for (var pass = 0; pass < 3; pass++) {
+        final local = see(mine, memory);
+        final merged = mergeRecords([local.records, other]);
+        final kept = <String>{};
+        final changes = changesToApply(
+          merged: merged,
+          local: local,
+          current: {'tema': (data: mine, at: null)},
+          firstSeenAt: 1,
+          kept: kept,
+        );
+        expect(changes, isEmpty, reason: 'pasada $pass');
+        expect(kept, {'tema'});
+        memory = memoryAfter(
+          merged: merged,
+          local: local,
+          changes: {for (final k in kept) k: merged[k]!},
+          applied: const {},
+        );
+        expect(memory.records['tema']!.data, mine,
+            reason: 'lo de aquí no pasa por un cambio nuevo');
+        expect(memory.records['tema']!.at, 1);
+      }
+      // El otro lo cambia de verdad: ahora sí.
+      final changed = {'tema': const SyncRecord(at: 900, data: theirs)};
+      final local = see(mine, memory);
+      final changes = changesToApply(
+        merged: mergeRecords([local.records, changed]),
+        local: local,
+        current: {'tema': (data: mine, at: null)},
+        firstSeenAt: 1,
+      );
+      expect(changes['tema']!.data, theirs);
+    });
+
+    test('sin esa regla (historial, favoritos) el empate se sigue resolviendo',
+        () {
+      const mine = {'v': 'a'}, theirs = {'v': 'b'};
+      final local = observeLocal(
+        previous: const SyncMemory(),
+        current: {'k': (data: mine, at: 5)},
+        now: 1000,
+      );
+      final changes = changesToApply(
+        merged: mergeRecords([
+          local.records,
+          {'k': const SyncRecord(at: 5, data: theirs)},
+        ]),
+        local: local,
+        current: {'k': (data: mine, at: 5)},
+      );
+      expect(changes['k']!.data, theirs);
+    });
+  });
+
+  test('fechas de otro aparato más allá de «ahora + un día» no son un registro',
+      () {
+    const now = 1800000000000;
+    const day = 24 * 60 * 60 * 1000;
+    for (final field in ['a', 'x', 'r']) {
+      Map<String, dynamic> raw(int t) =>
+          {'a': now, 'd': const {'v': 1}, field: t};
+      expect(SyncRecord.tryParse(raw(now + day), latest: now + day), isNotNull,
+          reason: field);
+      expect(SyncRecord.tryParse(raw(now + day + 1), latest: now + day), isNull,
+          reason: field);
+      expect(
+          SyncRecord.tryParse(raw(4070908800000), latest: now + day), isNull,
+          reason: '$field en 2099');
+    }
+  });
 }

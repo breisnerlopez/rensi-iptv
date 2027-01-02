@@ -26,6 +26,7 @@ import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/sync/sync_journal.dart';
 import 'package:rensi_iptv/services/watch_history_service.dart';
@@ -48,6 +49,17 @@ const _fast = DriveSyncTiming(
   retryMax: Duration(milliseconds: 160),
 );
 
+/// Cuenta cuántas veces se relee el historial.
+class _CountingHistory extends HistorySync {
+  int reads = 0;
+
+  @override
+  Future<SyncContents> read(SyncSources sources) {
+    reads++;
+    return super.read(sources);
+  }
+}
+
 /// Un aparato entero: base de datos, preferencias y almacén seguro propios. La
 /// app los usa como globales, así que solo hay uno «encendido» cada vez.
 class _Device {
@@ -68,6 +80,7 @@ class _Device {
   DriveSyncTiming timing = const DriveSyncTiming();
   bool busy = false;
   Duration retryDelay = Duration.zero;
+  List<SyncCollection>? collections;
 
   static _Device? on;
 
@@ -95,6 +108,7 @@ class _Device {
       auth: auth,
       store: DriveSyncStore(directory: dir),
       device: () async => DriveDevice(id: id, name: name),
+      collections: collections,
       retryDelay: retryDelay,
       timing: timing,
       isBusy: () => busy,
@@ -424,6 +438,7 @@ void main() {
       await cuarto.use();
       await source('b');
       await movie(cuarto, 'b', '2', 'Con PIN aquí', category: '7');
+      await movie(cuarto, 'b', '1', 'Abierta');
       await UserPreferences.setLockedCategories(['7']);
       await cuarto.run();
       expect(await minutes('b', '1'), 10);
@@ -615,6 +630,113 @@ void main() {
       await watch('a', '2', 40);
       await sala.run();
       expect(uploaded('tv-sala'), contains('|2"'));
+    });
+
+    Future<void> show(_Device d, String list, String id, String name,
+            {String category = '1'}) =>
+        d.db.customStatement(
+          'INSERT INTO series_streams (series_id, name, playlist_id, '
+          'category_id) VALUES (?, ?, ?, ?)',
+          [id, name, list, category],
+        );
+
+    test('un episodio de una serie bloqueada AQUÍ no se guarda aunque esa '
+        'serie nunca se haya abierto en este aparato', () async {
+      // La sala, sin candados, ve un episodio.
+      await sala.use();
+      await source('a');
+      await watch('a', 'e1', 12, type: ContentType.series, series: 'S');
+      await watch('a', 'e9', 15, type: ContentType.series, series: 'T');
+      await sala.run();
+      // El cuarto tiene la serie S bloqueada y ninguna fila en `episodes`.
+      await cuarto.use();
+      await source('b');
+      await show(cuarto, 'b', 'S', 'Serie con PIN', category: '7');
+      await show(cuarto, 'b', 'T', 'Serie abierta');
+      await UserPreferences.setLockedCategories(['7']);
+      await cuarto.run();
+      expect(await minutes('b', 'e1'), isNull);
+      expect(await minutes('b', 'e9'), 15, reason: 'la abierta sí llega');
+      expect(await WatchHistoryService().getContinueWatching('b'),
+          hasLength(1));
+      // Y no lo intenta en cada pasada.
+      later();
+      await cuarto.run();
+      drive.log.clear();
+      later();
+      await cuarto.run();
+      expect(count('alt=media'), 0);
+      expect(count('/upload/'), 0);
+    });
+
+    test('con algo bloqueado AQUÍ, lo que llega y no se puede clasificar no '
+        'se guarda; cuando el catálogo lo dice, entra', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '5', 40);
+      await watch('a', 'e2', 12, type: ContentType.series, series: 'Z');
+      await sala.db.insertFavorite(Favorite(
+        id: 'f5',
+        playlistId: 'a',
+        contentType: ContentType.vod,
+        streamId: '5',
+        name: 'Cinco',
+        createdAt: clock,
+        updatedAt: clock,
+      ));
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await UserPreferences.setHiddenCategories(['8']);
+      await cuarto.run();
+      expect(await minutes('b', '5'), isNull, reason: 'falla en cerrado');
+      expect(await minutes('b', 'e2'), isNull);
+      expect(await cuarto.db.getAllFavorites(), isEmpty);
+      // En la sala no se ha borrado nada.
+      await sala.run();
+      expect(await minutes('a', '5'), 40);
+      expect(await sala.db.getAllFavorites(), hasLength(1));
+      // Llega el catálogo al cuarto: eran de categorías abiertas.
+      await cuarto.use();
+      await movie(cuarto, 'b', '5', 'Cinco');
+      await show(cuarto, 'b', 'Z', 'Zeta');
+      later(const Duration(minutes: 31));
+      await cuarto.run();
+      expect(await minutes('b', '5'), 40);
+      expect(await minutes('b', 'e2'), 12);
+      expect(await cuarto.db.getAllFavorites(), hasLength(1));
+    });
+
+    test('un canal oculto o con candado de uno en uno no sale como favorito '
+        'ni se crea al recibirlo', () async {
+      Favorite channelFav(String list, String id, String name) => Favorite(
+            id: '$list-$id',
+            playlistId: list,
+            contentType: ContentType.liveStream,
+            streamId: id,
+            name: name,
+            createdAt: clock,
+            updatedAt: clock,
+          );
+      await sala.use();
+      await source('a');
+      for (final id in ['30', '31', '32']) {
+        await channel(sala, 'a', id, 'Canal $id');
+        await sala.db.insertFavorite(channelFav('a', id, 'Canal $id'));
+      }
+      await LiveRules.setLocked('a', ['30'], true);
+      await LiveRules.setHidden('a', ['31'], true);
+      await sala.run();
+      expect(uploaded('tv-sala'), contains('Canal 32'));
+      expect(uploaded('tv-sala'), isNot(contains('Canal 30')));
+      expect(uploaded('tv-sala'), isNot(contains('Canal 31')));
+      // Y al revés: el cuarto tiene el 32 con candado.
+      await cuarto.use();
+      await source('b');
+      await channel(cuarto, 'b', '32', 'Canal 32');
+      await LiveRules.setLocked('b', ['32'], true);
+      await cuarto.run();
+      expect(await cuarto.db.getAllFavorites(), isEmpty);
     });
 
     test('con la app cerrada con PIN no sube ni baja nada', () async {
@@ -874,62 +996,94 @@ void main() {
       expect(sala.sync.failures, 0);
     });
 
-    test('un ajuste de vídeo de otro aparato que aquí no se puede validar: '
-        'se mantiene el de aquí, se avisa UNA vez, queda apuntado a ese '
-        'aparato y no se reenvía como propio', () async {
+    test('una fecha de mañana o de 2099 en el archivo de otro no pisa el '
+        'avance de aquí', () async {
       await seeded();
-      await SharedPreferences.getInstance()
-          .then((p) => p.setString('video_decoder_mode', 'hw'));
-      final at = clock.millisecondsSinceEpoch;
-      var warned = 0;
-      final sub = EventBus()
-          .on<dynamic>(SettingsSync.unfitEvent)
-          .listen((_) => warned++);
-      addTearDown(sub.cancel);
-      void other(String decoder) => foreign('otro', content: {
-            'v': 4,
-            'records': {
-              'settings': {
-                'video_decoder_mode': {
-                  'a': clock.millisecondsSinceEpoch,
-                  'd': {'v': decoder},
-                },
-                'autoplay_next': {'a': at, 'd': {'v': false}},
-              },
-            },
-          }, marks: {'rensi_device_name': 'Tele del cuarto'});
-      other('software');
+      final src = castSourceKey(url: 'http://panel.example.org', username: 'u');
+      Map<String, dynamic> at(DateTime when, int minutes) => {
+            'a': when.millisecondsSinceEpoch,
+            'd': {'t': 1, 'n': 'X', 'p': minutes * 60000, 'd': 6000000},
+          };
+      foreign('adelantado', content: {
+        'v': 4,
+        'records': {
+          'history': {
+            '$src|7': at(DateTime(2099), 1),
+            '$src|8': at(clock.add(const Duration(days: 2)), 2),
+            '$src|9': at(clock.add(const Duration(hours: 12)), 3),
+          },
+        },
+      });
       later();
       await sala.run();
-      var p = await SharedPreferences.getInstance();
-      expect(p.getString('video_decoder_mode'), 'hw', reason: 'lo de aquí');
-      expect(p.getBool('autoplay_next'), isFalse, reason: 'lo demás llega');
-      expect(await SettingsSync.unfit(),
-          {'video_decoder_mode': 'Tele del cuarto'});
+      expect(await minutes('a', '7'), 40, reason: 'el 2099 no gana');
+      expect(await minutes('a', '8'), isNull);
+      expect(await minutes('a', '9'), 3, reason: 'medio día de desfase, sí');
+      expect(sala.sync.devices.firstWhere((d) => d.id == 'adelantado').state,
+          SyncDeviceState.damaged);
+      expect(utf8.decode(fileOf('tv-sala').bytes),
+          isNot(contains('${DateTime(2099).millisecondsSinceEpoch}')));
+    });
+
+    test('ajustes, primera vez que se juntan dos aparatos: lo que ninguno ha '
+        'cambiado no se mezcla; un cambio de verdad sí cruza', () async {
+      Future<Map<String, Object?>> settings() async {
+        final p = await SharedPreferences.getInstance();
+        return {
+          for (final k in ['theme_mode', 'autoplay_next', 'seek_step_s'])
+            k: p.get(k),
+        };
+      }
+
+      sala.prefs = {
+        'drive_sync_enabled': true,
+        'theme_mode': 'dark',
+        'autoplay_next': true,
+        'seek_step_s': 10,
+      };
+      cuarto.prefs = {
+        'drive_sync_enabled': true,
+        'theme_mode': 'light',
+        'autoplay_next': false,
+        'seek_step_s': 30,
+      };
+      final salaBefore = {...sala.prefs}..remove('drive_sync_enabled');
+      final cuartoBefore = {...cuarto.prefs}..remove('drive_sync_enabled');
       for (var i = 0; i < 3; i++) {
         later();
         await sala.run();
+        expect(await settings(), salaBefore, reason: 'sala, vuelta $i');
+        await cuarto.run();
+        expect(await settings(), cuartoBefore, reason: 'cuarto, vuelta $i');
       }
-      await wait(20);
-      expect(warned, 1, reason: 'avisa una vez, no en cada pasada');
-      p = await SharedPreferences.getInstance();
-      expect(p.getString('video_decoder_mode'), 'hw');
-      // El otro conserva su preferencia: desde aquí no sube nada encima.
-      final mine = jsonDecode(utf8.decode(fileOf('tv-sala').bytes)) as Map;
-      final sent = (mine['records'] as Map)['settings'] as Map? ?? {};
-      final stamp = (sent['video_decoder_mode'] as Map?)?['a'] as int? ?? 0;
-      expect(stamp, lessThan(at), reason: 'lo de aquí no gana al otro');
-      // Cuando el otro vuelve a «Automático», deja de constar.
-      drive.files.remove('archivo-otro');
+      // La sala cambia uno a propósito: ese llega; los demás siguen suyos.
       later();
-      other('auto');
+      await sala.use();
+      await (await SharedPreferences.getInstance()).setInt('seek_step_s', 20);
+      await sala.run();
+      later();
+      await cuarto.run();
+      expect(await settings(), {...cuartoBefore, 'seek_step_s': 20});
       later();
       await sala.run();
-      expect(await SettingsSync.unfit(), isEmpty);
+      expect(await settings(), {...salaBefore, 'seek_step_s': 20});
+      // Uno que nadie había tocado nunca y se pone ahora: también es un
+      // cambio de verdad, y cruza aunque el otro tenga el suyo de antes.
+      await cuarto.use();
+      await (await SharedPreferences.getInstance()).setBool('zap_invert', true);
+      await cuarto.run();
+      later();
+      await sala.use();
+      await (await SharedPreferences.getInstance())
+          .setString('subtitle_track', 'fr');
+      await sala.run();
+      expect((await SharedPreferences.getInstance()).getBool('zap_invert'),
+          isTrue);
+      later();
+      await cuarto.run();
       expect(
-          (await SharedPreferences.getInstance())
-              .getString('video_decoder_mode'),
-          'auto');
+          (await SharedPreferences.getInstance()).getString('subtitle_track'),
+          'fr');
     });
 
     test('ajustes que aquí no cruzan (volumen, retraso del sonido…) recibidos de '
@@ -1484,6 +1638,111 @@ void main() {
       expect(drive.log, isEmpty, reason: 'en segundo plano va a la ronda larga');
     });
 
+    test('si el guardado de la pausa llega DESPUÉS de su aviso, sube igual '
+        'de pronto', () async {
+      await started(sala);
+      await source('a');
+      sala.busy = true;
+      EventBus().emit(DriveSync.pausedEvent, null);
+      await wait(60);
+      await watch('a', '7', 40);
+      final sw = Stopwatch()..start();
+      EventBus().emit('history_changed', null);
+      await until(() => syncFiles().isNotEmpty, why: 'no subió');
+      expect(sw.elapsedMilliseconds, lessThan(600),
+          reason: 'volvió a la calma larga (700 ms)');
+    });
+
+    test('una pasada forzada con el reproductor abierto solo SUBE: lo ajeno '
+        'no se baja ni se aplica hasta cerrarlo', () async {
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await sala.run();
+      // El cuarto está viendo otra cosa y pausa.
+      later();
+      await cuarto.use();
+      cuarto.busy = true;
+      await watch('b', '9', 20);
+      drive.log.clear();
+      expect(await cuarto.sync.run(force: true), isTrue);
+      expect(count('alt=media'), 0, reason: 'no baja con el vídeo abierto');
+      expect(await minutes('b', '7'), isNull, reason: 'ni aplica lo ajeno');
+      expect(utf8.decode(fileOf('tv-cuarto').bytes), contains('|9"'),
+          reason: 'lo propio sí sube');
+      // Cierra el reproductor: ahora sí.
+      cuarto.busy = false;
+      later();
+      expect(await cuarto.sync.run(), isTrue);
+      expect(await minutes('b', '7'), 40);
+      expect(await minutes('b', '9'), 20);
+      await sala.run();
+      expect(await minutes('a', '9'), 20);
+    });
+
+    test('ronda en reposo: se queda en la consulta, sin releer el historial; '
+        'un cambio vuelve a leerlo', () async {
+      final history = _CountingHistory();
+      sala.collections = [
+        history,
+        FavoritesSync(),
+        WishlistSync(),
+        SettingsSync(),
+      ];
+      sala.timing = const DriveSyncTiming(
+        start: Duration(hours: 1),
+        interval: Duration(hours: 1),
+        poll: Duration(milliseconds: 40),
+        quiet: Duration(milliseconds: 20),
+      );
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      sala.sync.start();
+      addTearDown(sala.sync.stop);
+      EventBus().emit('history_changed', null);
+      await until(() => syncFiles().isNotEmpty);
+      await until(() => sala.sync.idleRounds >= 1);
+      // Antes: una lectura completa por ronda. Ahora: ninguna.
+      final reads = history.reads, rounds = sala.sync.idleRounds;
+      drive.log.clear();
+      await until(() => sala.sync.idleRounds >= rounds + 5);
+      expect(history.reads, reads, reason: 'releyó el historial en reposo');
+      expect(count('/upload/'), 0);
+      expect(count('alt=media'), 0);
+      expect(drive.log.every((l) => l.startsWith('GET ')), isTrue);
+      // Un ajuste cambiado (no avisa) y un título visto sí la despiertan.
+      await (await SharedPreferences.getInstance()).setInt('seek_step_s', 25);
+      await until(() => history.reads > reads, why: 'no vio el ajuste');
+      await until(() =>
+          utf8.decode(fileOf('tv-sala').bytes).contains('seek_step_s'));
+      final again = history.reads;
+      await watch('a', '8', 10);
+      EventBus().emit('history_changed', null);
+      await until(() => history.reads > again);
+      await until(
+          () => utf8.decode(fileOf('tv-sala').bytes).contains('|8"'));
+      // Lo de otro aparato también: se baja y se aplica.
+      foreign('otro', content: {
+        'v': 4,
+        'records': {
+          'history': {
+            '${castSourceKey(url: 'http://panel.example.org', username: 'u')}|9': {
+              'a': clock.millisecondsSinceEpoch,
+              'd': {'t': 1, 'n': 'Nueve', 'p': 600000, 'd': 6000000},
+            },
+          },
+        },
+      });
+      for (var i = 0; i < 300 && await minutes('a', '9') == null; i++) {
+        await wait(10);
+      }
+      expect(await minutes('a', '9'), 10);
+    });
+
     test('la ronda periódica sigue sin molestar con un vídeo en marcha',
         () async {
       await sala.use();
@@ -1597,6 +1856,76 @@ void main() {
       expect(utf8.decode(fileOf('tv-sala').bytes), contains('"p":2400000'));
     });
 
+    test('la ronda corta no acorta la espera creciente tras un fallo',
+        () async {
+      sala.timing = const DriveSyncTiming(
+        start: Duration(hours: 1),
+        interval: Duration(hours: 1),
+        poll: Duration(milliseconds: 30),
+        retry: Duration(milliseconds: 600),
+        retryMax: Duration(seconds: 2),
+      );
+      await sala.use();
+      await source('a');
+      sala.sync.start();
+      addTearDown(sala.sync.stop);
+      for (var i = 0; i < 60; i++) {
+        drive.failures.add(('/drive/v3/files', FakeResponse(0, const [])));
+      }
+      drive.log.clear();
+      expect(await sala.sync.run(), isFalse);
+      final first = drive.failures.length;
+      // Diez rondas después sigue sin haber vuelto a intentarlo.
+      await wait(300);
+      expect(drive.failures.length, first,
+          reason: 'la ronda reintentó antes de tiempo');
+      sala.sync.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await wait(50);
+      expect(drive.failures.length, first, reason: 'volver a la app, tampoco');
+      // Pasada la espera, sí.
+      await until(() => drive.failures.length < first);
+    });
+
+    test('«demasiadas peticiones»: una sola petición, sin ráfaga; se obedece '
+        'el Retry-After y nadie lo acorta', () async {
+      sala.timing = const DriveSyncTiming(
+        start: Duration(hours: 1),
+        interval: Duration(hours: 1),
+        poll: Duration(milliseconds: 30),
+        quiet: Duration(milliseconds: 20),
+        retry: Duration(milliseconds: 40),
+        retryMax: Duration(milliseconds: 160),
+      );
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      sala.sync.start();
+      addTearDown(sala.sync.stop);
+      drive.failures.add((
+        '/drive/v3/files',
+        FakeResponse.json(429, {
+          'error': {
+            'errors': [
+              {'reason': 'rateLimitExceeded'}
+            ]
+          }
+        }, headers: {'retry-after': '1'}),
+      ));
+      drive.log.clear();
+      final sw = Stopwatch()..start();
+      expect(await sala.sync.run(force: true), isFalse);
+      expect(sala.sync.error, DriveError.rateLimited);
+      expect(count('/drive/v3/files'), 1, reason: 'reintentó en ráfaga');
+      // Ni la ronda ni un cambio del usuario vuelven antes de lo que pidió.
+      EventBus().emit('history_changed', null);
+      await wait(500);
+      expect(count('/drive/v3/files'), 1);
+      await until(() => syncFiles().isNotEmpty, why: 'no volvió');
+      expect(sw.elapsedMilliseconds, greaterThanOrEqualTo(950));
+      await until(() => !sala.sync.isRunning);
+      expect(sala.sync.error, isNull);
+    });
+
     test('el error se recuerda con la última vez que fue bien', () async {
       await sala.use();
       await source('a');
@@ -1704,6 +2033,32 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey('drive_preview'), isFalse);
       expect(await UserPreferences.getDriveSyncEnabled(), isTrue);
+      // Sus demás ajustes no empiezan a viajar sin preguntarle.
+      expect(await driveSyncSettingsBasic.read(), isTrue);
+      expect(await driveSyncSettingsAsk.read(), isTrue);
+      await prefs.setInt('seek_step_s', 20);
+      await prefs.setString('locale', 'fr');
+      await until(() => !sala.sync.isRunning);
+      expect(await sala.sync.run(force: true), isTrue);
+      final sent = (jsonDecode(utf8.decode(fileOf('tv-sala').bytes))
+          as Map)['records']['settings'] as Map;
+      expect(sent.keys, ['locale']);
+      // Al arrancar otra vez no se repite la marca.
+      await driveSyncSettingsAsk.remove();
+      await DriveService.startAutoBackup();
+      expect(await driveSyncSettingsAsk.read(), isFalse);
+    });
+
+    test('quien la enciende por primera vez no ve esa pregunta: comparte '
+        'todos sus ajustes personales', () async {
+      sala.prefs = {'drive_sync_enabled': true};
+      await sala.use();
+      DriveService.debugInstance = service(sala);
+      addTearDown(() => DriveService.debugInstance = null);
+      await DriveService.startAutoBackup();
+      addTearDown(sala.sync.stop);
+      expect(await driveSyncSettingsBasic.read(), isFalse);
+      expect(await driveSyncSettingsAsk.read(), isFalse);
     });
 
     test('de fábrica está apagada, y arrancar no la enciende', () async {

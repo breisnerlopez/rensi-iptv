@@ -182,7 +182,7 @@
   "drv_dev_forget_body": "Il n'apparaît plus ici et ce qu'il a enregistré est supprimé de votre Drive. Ce que vous avez déjà reçu reste. S'il est réutilisé avec ce compte, il réapparaîtra.",
   "drv_dev_forgotten": "{name} ne fait plus partie de vos appareils.",
   "drv_dev_privacy": "Ce qui est verrouillé par code PIN n'est pas partagé avec les autres appareils.",
-  "drv_dev_settings_note": "Vos réglages voyagent aussi vers vos autres appareils.",
+  "drv_dev_settings_note": "Vos réglages personnels (sous-titres, lecture, apparence) passent à vos autres appareils. Ceux d'écran, de son et de stockage de chaque appareil, non.",
   "drv_dev_connect_first": "Connectez d'abord votre Google Drive : scannez le code avec le téléphone, rien à saisir.",
   "drv_from_device": "Depuis {device} · {ago}",
   "drv_ago_now": "à l'instant",
@@ -190,5 +190,8 @@
   "drv_ago_h": "il y a {n} h",
   "drv_ago_days": "il y a {n} j",
   "drv_dev_forgetting": "Suppression de l'appareil de votre Drive…",
-  "drv_dev_unfit": "Un réglage vidéo d'un autre appareil ne convient pas à celui-ci : il garde le sien."
+  "drv_set_toggle": "Emporter aussi mes réglages",
+  "drv_set_ask_title": "Vos réglages peuvent aussi voyager",
+  "drv_set_ask_body": "Jusqu'ici, seuls la langue et l'apparence étaient partagés. Désormais vos autres réglages (sous-titres, lecture, commandes…) peuvent aussi passer. Ce qui est propre à chaque appareil ne change pas.",
+  "drv_set_not_now": "Pas maintenant"
 }

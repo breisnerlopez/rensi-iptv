@@ -268,7 +268,10 @@ void main() {
       await key(tester, _up);
       await key(tester, _up);
       await key(tester, _up);
+      await key(tester, _up);
       expect(focused(), toggle);
+      await key(tester, _down);
+      expect(focused(), 'f:drive-aparatos:ajustes');
       await key(tester, _down);
       expect(focused(), now);
       await key(tester, _down);
@@ -318,6 +321,7 @@ void main() {
       await enable(tester);
       await show(tester, DriveDevicesScreen(service: service), tvSurface);
       await idle(tester);
+      await key(tester, _down);
       await key(tester, _down);
       await key(tester, _down);
       await key(tester, _down);
@@ -386,6 +390,7 @@ void main() {
       await idle(tester);
       await key(tester, _down);
       await key(tester, _down);
+      await key(tester, _down);
       expect(focused(), mine);
       await key(tester, _ok);
       expect(find.text('¿Dónde está esta tele?'), findsOneWidget);
@@ -422,6 +427,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         drive.failures.add(('/drive/v3/files', FakeResponse(0, const [])));
       }
+      await key(tester, _down);
       await key(tester, _down);
       expect(focused(), now);
       await key(tester, _ok);
@@ -616,28 +622,71 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('la ficha de un aparato dice si un ajuste de vídeo suyo no vale '
-      'aquí', (tester) async {
-    otherTv();
+  testWidgets('quien viene de la 2.24.1 ve UNA vez la pregunta; «Ahora no» '
+      'deja solo los seis ajustes de antes y el interruptor lo dice',
+      (tester) async {
     await grant();
     await enable(tester);
-    await driveSyncUnfit.write('{"video_decoder_mode":"Tele del cuarto"}');
+    await driveSyncSettingsBasic.write(true);
+    await driveSyncSettingsAsk.write(true);
     await show(tester, DriveDevicesScreen(service: service), tvSurface);
     await idle(tester);
-    await tester.tap(row(other));
+    await tester.pump(const Duration(milliseconds: 500));
+    await idle(tester);
+    await settle(tester);
+    expect(find.text('Tus ajustes también pueden viajar'), findsOneWidget);
+    expect(focused(), 'f:dialogo:0', reason: 'el foco nace en «Ahora no»');
+    await key(tester, _ok);
+    await idle(tester);
+    expect(find.text('Tus ajustes también pueden viajar'), findsNothing);
+    expect(await driveSyncSettingsBasic.read(), isTrue);
+    expect(await driveSyncSettingsAsk.read(), isFalse);
+    expect(find.textContaining('Tus ajustes personales'), findsNothing);
+    // No se vuelve a preguntar.
+    await tester.runAsync(() => ReceivedSettings.askScope(
+        tester.element(find.byType(DriveDevicesScreen))));
+    await settle(tester);
+    expect(find.text('Tus ajustes también pueden viajar'), findsNothing);
+    // Y se puede cambiar de idea en el interruptor.
+    await tester.tap(row('f:drive-aparatos:ajustes'));
     await settle(tester);
     await idle(tester);
-    expect(find.byKey(const ValueKey('drive-aparato:no-vale')), findsOneWidget);
-    expect(
-        find.text('Un ajuste de vídeo de otro aparato no vale en este: '
-            'se mantiene el de aquí.'),
-        findsOneWidget);
+    expect(await driveSyncSettingsBasic.read(), isFalse);
+    expect(find.textContaining('Tus ajustes personales'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await finish(tester);
   });
 
+  testWidgets('«Aceptar» en la pregunta hace viajar los demás ajustes; ATRÁS '
+      'no contesta por él', (tester) async {
+    await grant();
+    await enable(tester);
+    await driveSyncSettingsBasic.write(true);
+    await driveSyncSettingsAsk.write(true);
+    await show(tester, DriveDevicesScreen(service: service), tvSurface);
+    await idle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await idle(tester);
+    await settle(tester);
+    expect(find.text('Tus ajustes también pueden viajar'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(await driveSyncSettingsAsk.read(), isTrue,
+        reason: 'cerrar no es contestar');
+    expect(await driveSyncSettingsBasic.read(), isTrue);
+    final asking = ReceivedSettings.askScope(
+        tester.element(find.byType(DriveDevicesScreen)));
+    await settle(tester);
+    await tester.tap(find.text('Aceptar'));
+    await settle(tester);
+    await tester.runAsync(() => asking);
+    expect(await driveSyncSettingsBasic.read(), isFalse);
+    expect(await driveSyncSettingsAsk.read(), isFalse);
+    await finish(tester);
+  });
+
   testWidgets('tema, color e idioma recibidos de otro aparato se ven sin '
-      'reabrir la app; el aviso de «no vale» sale como mensaje',
+      'reabrir la app',
       (tester) async {
     final theme = ThemeProvider();
     final locale = LocaleProvider();
@@ -669,10 +718,6 @@ void main() {
     expect(theme.accent.id, AppThemes.accents.last.id);
     expect(locale.locale, const Locale('fr'));
 
-    ReceivedSettings.warnUnfit(inside);
-    await tester.pump();
-    expect(find.textContaining('no vale en este'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 10));
     await finish(tester);
   });
 
@@ -740,7 +785,10 @@ void main() {
       loc.drv_dev_forget_body,
       loc.drv_dev_forgotten('x'),
       loc.drv_dev_forgetting,
-      loc.drv_dev_unfit,
+      loc.drv_set_toggle,
+      loc.drv_set_ask_title,
+      loc.drv_set_ask_body,
+      loc.drv_set_not_now,
       loc.drv_dev_privacy,
       loc.drv_dev_settings_note,
       loc.drv_dev_connect_first,

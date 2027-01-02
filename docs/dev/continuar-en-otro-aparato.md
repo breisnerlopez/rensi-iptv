@@ -45,8 +45,20 @@ El filtro de lo bloqueado se aplica al subir y al recibir (`SyncPrivacy`) en el 
 propio: lo que no entra no está para pintarse.
 
 Un título que no está en el catálogo (se está recargando) no tiene categoría. Si el usuario no oculta ni bloquea
-nada, sale. Si oculta o bloquea algo, **no sale** hasta poder clasificarlo; lo ya subido no se retira y nada se
-borra en los demás. Al recibir sí se acepta: quien lo envió ya lo filtró con sus reglas.
+nada, sale y entra. Si oculta o bloquea algo (categorías o canales sueltos), **ni sale ni se guarda al recibirlo**
+hasta poder clasificarlo: falla en cerrado y se reintenta; lo ya subido no se retira y nada se borra en los
+demás. Un episodio se clasifica por su serie aunque esa serie nunca se haya abierto en el aparato.
+
+Fechas: lo de otro aparato fechado más allá de «ahora + 1 día» no se acepta (un 2099 ganaría para siempre).
+
+### Dónde está el archivo y qué alternativa hay
+
+Va en la carpeta visible «Rensi IPTV» del Drive del usuario, sin cifrar, con títulos en claro (la ayuda lo
+dice). Alternativa sin hacer: la carpeta oculta de la app (`appDataFolder`). Gana que no se ve ni se toca por
+error desde Drive. Cuesta: otro permiso de Google (`drive.appdata`), así que quien ya conectó tendría que volver
+a dar permiso; leer de los dos sitios durante la transición y mover lo existente; y el usuario deja de poder ver
+o borrar el archivo por sí mismo (solo «borrar datos ocultos de la app» en su cuenta). Sigue sin cifrar: quien
+tenga la cuenta lo lee con la API. Estimación: un día de trabajo más pruebas con Drive real, que aquí no hay.
 
 Un registro mal tipado en el archivo de otro aparato se salta él solo (`SyncCollection.rejected`) y ese aparato
 queda marcado como «no se puede leer lo que guardó»; lo demás sigue.
@@ -57,10 +69,42 @@ convierte (`SyncSources.current`). Una lista sin dirección conserva la anterior
 ### Ajustes
 
 Salen del registro de preferencias, no de una lista propia (`docs/AJUSTES-ENTRE-APARATOS.md`): cruza toda clave
-que la copia lleva a cualquier aparato (`PrefScope.backup`) y que sea un valor suelto, ni familia ni cuenta.
-Hoy son 85, fijadas en `test/services/sync/synced_settings_test.dart`: una clave nueva del registro obliga a
-decidirlo. No cruzan las de `SettingsSync.notPersonal` (38, cada una con su porqué): datos atados a una lista o
-a un título de ese aparato, control parental, direcciones, Trakt y copia automática, y la instalación.
+que la copia lleva a cualquier aparato (`PrefScope.backup`) y que sea un valor suelto, ni familia ni cuenta,
+salvo dos listas de excepciones. Hoy cruzan **67**, fijadas en `test/services/sync/synced_settings_test.dart`:
+una clave nueva del registro obliga a decidirlo.
+
+**Primera vez que se juntan dos aparatos.** Lo que ninguno ha cambiado desde entonces no se mezcla: cada uno
+conserva lo suyo. Cruza lo que el usuario cambie a partir de ahí (`changesToApply`, `firstSeenAt`).
+
+**Quien ya usaba la vista previa de la 2.24.1** compartía seis (`SettingsSync.basic`). Sigue con esos seis hasta
+contestar, una vez, a «Tus ajustes también pueden viajar»; «Ahora no» lo deja así. Se cambia cuando se quiera
+con «Llevar también mis ajustes». Tema, color e idioma recibidos se ven sin reabrir la app (`ReceivedSettings`).
+
+**Atados al aparato** (`SettingsSync.deviceTied`, 18): siguen en la copia de seguridad, no en la sincronía
+continua. Una copia se restaura a sabiendas; esto pasaría solo.
+
+| Clave | Por qué no cruza |
+|---|---|
+| `video_decoder_mode` | Decodificador de cada aparato |
+| `video_surface` | Salida de vídeo de cada aparato |
+| `interlaced_copy` | Decodificador de cada aparato |
+| `index_ahead` | Decodificador de cada aparato |
+| `audio_passthrough` | Equipo de sonido de cada aparato |
+| `afr_mode` | Pantalla de cada aparato |
+| `afr_scope` | Pantalla de cada aparato |
+| `tv_overscan` | Pantalla de cada aparato |
+| `launch_on_boot` | Arranque de cada aparato |
+| `cast_receive` | Qué aparato recibe envíos |
+| `external_player_default` | Apps instaladas en cada aparato |
+| `dl_quota_gb` | Almacenamiento de cada aparato |
+| `live_shift_level` | Almacenamiento de cada aparato |
+| `live_buffer_seconds` | Memoria de cada aparato |
+| `tv_home_publish_movies` | Lanzador de cada tele |
+| `tv_home_publish_series` | Lanzador de cada tele |
+| `tv_home_publish_live` | Lanzador de cada tele |
+| `tv_home_watch_next` | Lanzador de cada tele |
+
+**No son una preferencia de la persona** (`SettingsSync.notPersonal`, 38):
 
 | Clave | Por qué no cruza |
 |---|---|
@@ -103,15 +147,6 @@ a un título de ese aparato, control parental, direcciones, Trakt y copia autom�
 | `tv_standalone_allowed` | Permiso dado en este aparato |
 | `dvr_experimental_enabled` | Función experimental activada en este aparato |
 
-«Decodificación de vídeo» y «Salida de vídeo» cruzan, y el aparato que las recibe las valida (`DeviceFit`). Si
-aquí no valen o el aparato no sabe decir qué es, **se queda con lo suyo** (no se fuerza «Automático»): así no
-consta como cambio de este aparato y el otro conserva su preferencia. Avisa una vez («Un ajuste de vídeo de
-otro aparato no vale en este: se mantiene el de aquí.») y queda a la vista en la ficha de ese aparato hasta que
-el otro lo cambie (`SettingsSync.unfit`).
-
-Un aparato que se suma adopta los ajustes de los demás; no impone los suyos. Tema, color e idioma recibidos se
-ven sin reabrir la app (`ReceivedSettings`).
-
 ## Cuándo sube y baja
 
 | Momento | Espera |
@@ -124,13 +159,22 @@ ven sin reabrir la app (`ReceivedSettings`).
 | Al volver a la app | ya |
 | Ronda, con la app a la vista y sin reproducir | cada 45 s |
 | Ronda, en segundo plano | cada 5 min |
-| Con el reproductor abierto | no baja nada; lo pendiente de subir conserva su temporizador |
+| Con el reproductor abierto | solo sube (pausar, salir); no baja ni aplica lo ajeno hasta cerrarlo |
+| Tras «demasiadas peticiones» (403/429) | una sola petición, sin ráfaga; espera lo que diga `Retry-After` (hasta 1 h) |
 | Tras un fallo de red | 30 s, 1 min, 2 min… hasta 15 min |
 
 Mientras se ve algo el avance se guarda cada 20 s y espera una calma de 30 s que se renueva con cada guardado;
 pausar la acorta a 2 s. Pausar en una tele → visible en otra abierta y sin reproducir: 2 s + 45 s + lo que tarden
 una subida y una bajada, por debajo del minuto (`drive_sync_devices_test.dart`, a escala 1:20 con temporizadores
 reales; no hay reloj simulado porque la pasada escribe en disco y en la base de datos).
+
+La espera tras un fallo no la acortan ni la ronda ni volver a la app; sí lo que pide el usuario (pausar,
+«Actualizar ahora»), salvo que el fallo sea de cuota.
+
+**Coste de la ronda.** En reposo se queda en la consulta: no relee historial ni favoritos ni recalcula nada
+(`DriveSync._idle`; los ajustes sí se miran, están en memoria). Vuelve a leerlo todo cuando la app avisa de un
+cambio, cuando cambia el archivo de otro aparato y, como mucho, cada 5 min (lo que no avisa: bloquear una
+categoría, añadir una lista).
 
 **Cuota de Drive.** Cifras oficiales (https://developers.google.com/workspace/drive/api/guides/limits, leídas
 el 2027-01-01): la cuota se mide en unidades por minuto, 1.000.000 por proyecto y 325.000 por usuario y

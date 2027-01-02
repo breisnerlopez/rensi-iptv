@@ -106,19 +106,26 @@ class DriveClient {
     required this.auth,
     required DriveGrant this.grant,
     this.retryDelay = const Duration(seconds: 1),
+    this.patient = true,
   });
 
   /// Sin cuenta: solo ve lo compartido con «cualquiera que tenga el enlace».
   DriveClient.byLink({
     required this.auth,
     this.retryDelay = const Duration(seconds: 1),
-  }) : grant = null;
+  })  : grant = null,
+        patient = true;
 
   final DriveAuth auth;
 
   /// Null → clave de API en vez de cuenta.
   final DriveGrant? grant;
   final Duration retryDelay;
+
+  /// Ante «demasiadas peticiones» espera y repite aquí mismo. Quien ya tiene
+  /// su propio retroceso (la sincronización, que pregunta cada poco) lo pone
+  /// a false: repetir en ráfaga con la cuota agotada multiplica la carga.
+  final bool patient;
 
   /// Solo el permiso de las copias escribe. El de los vídeos (`drive.file`)
   /// también dejaría cambiar o borrar lo elegido: Rensi no lo hace, y aquí se
@@ -482,7 +489,12 @@ class DriveClient {
           rejected = token;
           continue;
         }
-        error = DriveException.fromResponse(r.statusCode, r.body);
+        final parsed = DriveException.fromResponse(r.statusCode, r.body);
+        final wait = int.tryParse(r.headers['retry-after'] ?? '');
+        error = wait == null || wait < 0
+            ? parsed
+            : DriveException(
+                parsed.error, parsed.detail, Duration(seconds: wait));
       } on TimeoutException {
         error = const DriveException(DriveError.offline, 'timeout');
       } on SocketException {
@@ -495,7 +507,8 @@ class DriveClient {
       // Crear una carpeta no es idempotente: ante un corte no se repite a
       // ciegas (el servidor pudo haberla creado).
       final retriable = switch (error.error) {
-        DriveError.rateLimited || DriveError.server => true,
+        DriveError.rateLimited => patient,
+        DriveError.server => true,
         DriveError.offline => method != 'POST',
         _ => false,
       };

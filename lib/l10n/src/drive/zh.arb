@@ -182,7 +182,7 @@
   "drv_dev_forget_body": "它将不再显示在这里，它保存的内容会从你的 Drive 中删除。你已收到的内容会保留。如果它再次用此账号使用，会重新出现。",
   "drv_dev_forgotten": "{name} 已不在你的设备中。",
   "drv_dev_privacy": "用 PIN 锁定的内容不会与其他设备共享。",
-  "drv_dev_settings_note": "你的设置也会同步到其他设备。",
+  "drv_dev_settings_note": "你的个人设置（字幕、播放、外观）会同步到其他设备。各设备的屏幕、声音和存储设置不会。",
   "drv_dev_connect_first": "请先连接 Google Drive：用手机扫描二维码，无需输入。",
   "drv_from_device": "来自 {device} · {ago}",
   "drv_ago_now": "刚刚",
@@ -190,5 +190,8 @@
   "drv_ago_h": "{n} 小时前",
   "drv_ago_days": "{n} 天前",
   "drv_dev_forgetting": "正在从你的 Drive 中移除该设备…",
-  "drv_dev_unfit": "另一台设备的某项视频设置不适用于本设备：本设备保留自己的设置。"
+  "drv_set_toggle": "同时携带我的设置",
+  "drv_set_ask_title": "你的设置也可以同步",
+  "drv_set_ask_body": "此前只共享语言和外观。从此版本起，你的其他设置（字幕、播放、控制等）也可以同步。各设备自身的设置不会改变。",
+  "drv_set_not_now": "暂不"
 }

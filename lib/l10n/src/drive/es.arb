@@ -182,7 +182,7 @@
   "drv_dev_forget_body": "Deja de salir aquí y se borra de tu Drive lo que guardó. Lo que ya recibiste se queda. Si vuelve a usarse con esta cuenta, aparecerá de nuevo.",
   "drv_dev_forgotten": "{name} ya no está en tus aparatos.",
   "drv_dev_privacy": "Lo bloqueado con PIN no se comparte con otros aparatos.",
-  "drv_dev_settings_note": "Tus ajustes también viajan a tus otros aparatos.",
+  "drv_dev_settings_note": "Tus ajustes personales (subtítulos, reproducción, apariencia) pasan a tus otros aparatos. Los de pantalla, sonido y almacenamiento de cada aparato no.",
   "drv_dev_connect_first": "Primero conecta tu Google Drive: escanea el código con el teléfono, sin escribir nada.",
   "drv_from_device": "Desde {device} · {ago}",
   "drv_ago_now": "ahora mismo",
@@ -190,5 +190,8 @@
   "drv_ago_h": "hace {n} h",
   "drv_ago_days": "hace {n} d",
   "drv_dev_forgetting": "Quitando el aparato de tu Drive…",
-  "drv_dev_unfit": "Un ajuste de vídeo de otro aparato no vale en este: se mantiene el de aquí."
+  "drv_set_toggle": "Llevar también mis ajustes",
+  "drv_set_ask_title": "Tus ajustes también pueden viajar",
+  "drv_set_ask_body": "Hasta ahora se compartían el idioma y la apariencia. Desde esta versión pueden pasar también tus demás ajustes (subtítulos, reproducción, controles…). Lo propio de cada aparato no cambia.",
+  "drv_set_not_now": "Ahora no"
 }

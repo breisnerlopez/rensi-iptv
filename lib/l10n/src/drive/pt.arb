@@ -182,7 +182,7 @@
   "drv_dev_forget_body": "Deixa de aparecer aqui e o que guardou é apagado do teu Drive. O que já recebeste fica. Se voltar a ser usado com esta conta, aparece de novo.",
   "drv_dev_forgotten": "{name} já não está nos teus aparelhos.",
   "drv_dev_privacy": "O que está bloqueado com PIN não é partilhado com outros aparelhos.",
-  "drv_dev_settings_note": "As tuas definições também viajam para os teus outros aparelhos.",
+  "drv_dev_settings_note": "As tuas definições pessoais (legendas, reprodução, aspeto) passam para os teus outros aparelhos. As de ecrã, som e armazenamento de cada aparelho, não.",
   "drv_dev_connect_first": "Primeiro liga o teu Google Drive: lê o código com o telefone, sem escrever nada.",
   "drv_from_device": "De {device} · {ago}",
   "drv_ago_now": "agora mesmo",
@@ -190,5 +190,8 @@
   "drv_ago_h": "há {n} h",
   "drv_ago_days": "há {n} d",
   "drv_dev_forgetting": "A retirar o aparelho do teu Drive…",
-  "drv_dev_unfit": "Uma definição de vídeo de outro aparelho não serve neste: mantém-se a deste."
+  "drv_set_toggle": "Levar também as minhas definições",
+  "drv_set_ask_title": "As tuas definições também podem viajar",
+  "drv_set_ask_body": "Até agora partilhavam-se o idioma e o aspeto. A partir desta versão as tuas outras definições (legendas, reprodução, controlos…) também podem passar. O que é próprio de cada aparelho não muda.",
+  "drv_set_not_now": "Agora não"
 }

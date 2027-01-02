@@ -10,11 +10,11 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/screens/drive/drive_ago.dart';
 import 'package:rensi_iptv/screens/drive/drive_connect_screen.dart';
 import 'package:rensi_iptv/screens/drive/drive_ui.dart';
+import 'package:rensi_iptv/screens/drive/received_settings.dart';
 import 'package:rensi_iptv/services/drive/drive_device.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_service.dart';
 import 'package:rensi_iptv/services/drive/drive_sync.dart';
-import 'package:rensi_iptv/services/sync/sync_collections.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
 /// Una línea para Ajustes y para la cabecera: apagado, al día o qué falla.
@@ -60,6 +60,7 @@ class DriveDevicesScreen extends StatefulWidget {
 class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
   bool _loaded = false;
   bool _on = false;
+  bool _settings = true;
   DriveDevice? _device;
 
   DriveService get _service => widget.service;
@@ -85,13 +86,30 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
     await _sync.load();
     await _load();
     if (_on && _service.backupConnected) unawaited(_sync.run());
+    // Con la pantalla ya pintada y su foco puesto: si no, el foco inicial de
+    // la lista se lo quita al diálogo.
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (_on && mounted) {
+      await ReceivedSettings.askScope(context);
+      await _load();
+    }
+  }
+
+  /// Si además de lo visto y los favoritos viajan los ajustes.
+  Future<void> _setSettings(bool on) async {
+    await driveSyncSettingsBasic.write(!on);
+    await driveSyncSettingsAsk.remove();
+    await _load();
+    unawaited(_sync.run(force: true));
   }
 
   Future<void> _load() async {
     final on = await UserPreferences.getDriveSyncEnabled();
     final device = await DriveDevice.current();
+    final settings = !await driveSyncSettingsBasic.read();
     if (!mounted) return;
     setState(() {
+      _settings = settings;
       _on = on;
       _device = device;
       _loaded = true;
@@ -217,6 +235,13 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
             onChanged: _toggle,
           ),
           if (on)
+            RensiListRow.toggle(
+              key: const ValueKey('f:drive-aparatos:ajustes'),
+              title: l.drv_set_toggle,
+              on: _settings,
+              onChanged: _setSettings,
+            ),
+          if (on)
             RensiListRow(
               key: const ValueKey('f:drive-aparatos:ahora'),
               title: l.drv_sync_now,
@@ -257,8 +282,11 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
           ),
         const SizedBox(height: RensiSpace.s4),
         Text(l.drv_dev_privacy, style: t.label.copyWith(color: c.text2)),
-        const SizedBox(height: RensiSpace.s1),
-        Text(l.drv_dev_settings_note, style: t.label.copyWith(color: c.text2)),
+        if (on && _settings) ...[
+          const SizedBox(height: RensiSpace.s1),
+          Text(l.drv_dev_settings_note,
+              style: t.label.copyWith(color: c.text2)),
+        ],
       ]);
     }
     return DrivePage(title: l.drv_sync, child: body);
@@ -286,20 +314,6 @@ class _OtherDeviceScreen extends StatefulWidget {
 
 class _OtherDeviceScreenState extends State<_OtherDeviceScreen> {
   bool _working = false;
-  bool _unfit = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_loadUnfit());
-  }
-
-  /// ¿Tiene este aparato un ajuste de vídeo que aquí no vale?
-  Future<void> _loadUnfit() async {
-    final noted = await SettingsSync.unfit();
-    if (!mounted || !noted.containsValue(widget.device.name)) return;
-    setState(() => _unfit = true);
-  }
 
   Future<void> _forget() async {
     final l = context.loc;
@@ -343,13 +357,6 @@ class _OtherDeviceScreenState extends State<_OtherDeviceScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: RensiSpace.s4),
               child: Text(widget.line, style: t.bodyLarge),
-            ),
-          if (_unfit)
-            Padding(
-              padding: const EdgeInsets.only(bottom: RensiSpace.s4),
-              child: Text(l.drv_dev_unfit,
-                  key: const ValueKey('drive-aparato:no-vale'),
-                  style: t.label.copyWith(color: c.text2)),
             ),
           RensiRowGroup(children: [
             RensiListRow(

@@ -17,26 +17,21 @@ void main() {
   /// `SettingsSync.notPersonal` con su porqué).
   const expected = {
     'accent_id',
-    'afr_mode',
-    'afr_scope',
     'amoled_enabled',
     'audio_dialogue_boost',
     'audio_night_mode',
-    'audio_passthrough',
     'audio_track',
     'auto_pip_on_home',
     'autoplay_next',
     'background_play',
     'brightness_gesture',
     'cast_auto_next',
-    'cast_receive',
     'cast_volume_keys',
     'catalog_view_movies',
     'catalog_view_series',
     'discovery_notify_episodes',
     'dl_delete_watched',
     'dl_max_parallel',
-    'dl_quota_gb',
     'dl_smart',
     'dl_tv_preview',
     'dl_wifi_only',
@@ -46,15 +41,9 @@ void main() {
     'epg_phone_list',
     'epg_preview',
     'epg_retention_days',
-    'external_player_default',
     'home_context_strip',
-    'index_ahead',
-    'interlaced_copy',
-    'launch_on_boot',
     'live_all_sources',
-    'live_buffer_seconds',
     'live_recents_count',
-    'live_shift_level',
     'locale',
     'long_press_ms',
     'next_episode_card_s',
@@ -88,17 +77,10 @@ void main() {
     'subtitle_track_second',
     'subtitle_word_spacing',
     'theme_mode',
-    'tv_home_publish_live',
-    'tv_home_publish_movies',
-    'tv_home_publish_series',
-    'tv_home_watch_next',
-    'tv_overscan',
     'tv_reduce_motion',
     'tv_text_scale',
-    'video_decoder_mode',
     'video_fit',
     'video_quality',
-    'video_surface',
     'volume_gesture',
     'zap_invert',
   };
@@ -128,8 +110,8 @@ void main() {
     }
   });
 
-  test('lo físicamente del aparato no cruza; decodificador y salida sí, y '
-      'los valida quien los recibe', () {
+  test('lo físicamente del aparato no cruza, ni lo atado a lo que tiene '
+      'enchufado o instalado (decodificador, salida, pantalla, sonido…)', () {
     for (final name in [
       'volume',
       'audio_delay_ms.hdmi',
@@ -142,8 +124,41 @@ void main() {
     ]) {
       expect(SettingsSync.crosses(name), isFalse, reason: name);
     }
-    expect(SettingsSync.crosses('video_decoder_mode'), isTrue);
-    expect(SettingsSync.crosses('video_surface'), isTrue);
+    SettingsSync.deviceTied.forEach((name, reason) {
+      final key = PrefsRegistry.find(name);
+      expect(key, isNotNull, reason: '$name ya no existe: quítala');
+      expect(key!.scope, PrefScope.backup,
+          reason: '$name ya no viaja en la copia: sobra aquí');
+      expect(reason, isNotEmpty);
+      expect(SettingsSync.crosses(name), isFalse, reason: name);
+    });
+    expect(
+        SettingsSync.deviceTied.keys
+            .toSet()
+            .intersection(SettingsSync.notPersonal.keys.toSet()),
+        isEmpty);
+    expect(synced, hasLength(67));
+  });
+
+  test('los seis de la 2.24.1 siguen cruzando; con «Ahora no» solo ellos',
+      () async {
+    expect(synced.containsAll(SettingsSync.basic), isTrue);
+    SharedPreferences.setMockInitialValues({
+      'locale': 'es',
+      'autoplay_next': false,
+      'seek_step_s': 20,
+      'drive_sync_settings_basic': true,
+    });
+    final sync = SettingsSync();
+    expect((await sync.read(SyncSources(const []))).items.keys, ['locale']);
+    final applied = await sync.apply({
+      'theme_mode': const SyncRecord(at: 5, data: {'v': 'dark'}),
+      'zap_invert': const SyncRecord(at: 5, data: {'v': true}),
+    }, SyncSources(const []));
+    expect(applied, {'theme_mode'});
+    expect((await SharedPreferences.getInstance()).containsKey('zap_invert'),
+        isFalse);
+    expect(sync.belongs('zap_invert', SyncSources(const [])), isFalse);
   });
 
   test('las excepciones existen en el registro, viajan en la copia y dicen '
@@ -215,13 +230,14 @@ void main() {
       'seek_step_s': const SyncRecord(at: 5, data: {'v': 20}),
       'subtitle_forced': const SyncRecord(at: 5, data: {'v': 'sí'}),
       'volume': const SyncRecord(at: 5, data: {'v': 3.0}),
-      // Forzado a mano en otro aparato, y este no sabe decir qué es: no se
-      // fuerza a ciegas. «Automático» sí vale en cualquiera.
       'video_decoder_mode': const SyncRecord(at: 5, data: {'v': 'software'}),
       'video_surface': const SyncRecord(at: 5, data: {'v': 'auto'}),
+      'tv_overscan': const SyncRecord(at: 5, data: {'v': 3.0}),
       'hidden_categories': const SyncRecord(at: 5, data: {'v': 'x'}),
     }, SyncSources(const []));
-    expect(applied, {'autoplay_next', 'seek_step_s', 'video_surface'});
+    expect(applied, {'autoplay_next', 'seek_step_s'});
+    expect(prefs0.containsKey('video_surface'), isFalse);
+    expect(prefs0.containsKey('tv_overscan'), isFalse);
     expect(prefs0.containsKey('hidden_categories'), isFalse);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('autoplay_next'), isFalse);

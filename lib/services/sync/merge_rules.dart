@@ -88,11 +88,14 @@ class SyncRecord {
     return true;
   }
 
-  static SyncRecord? tryParse(Object? j) {
+  /// [latest]: la fecha más tardía creíble (ahora más un margen). Lo de otro
+  /// aparato fechado después no es un registro: ganaría a todo para siempre.
+  static SyncRecord? tryParse(Object? j, {int? latest}) {
     if (j is! Map) return null;
+    final limit = latest == null ? maxTime : min(latest, maxTime);
     int? time(String k) {
       final v = j[k] ?? 0;
-      return v is int && v >= 0 && v <= maxTime ? v : null;
+      return v is int && v >= 0 && v <= limit ? v : null;
     }
 
     final at = time('a'), del = time('x'), rev = time('r'), d = j['d'];
@@ -306,6 +309,8 @@ SyncRecords changesToApply({
   required Map<String, SyncLocalItem> current,
   bool returns = true,
   SyncSame same = _identical,
+  int? firstSeenAt,
+  Set<String>? kept,
 }) {
   final out = <String, SyncRecord>{};
   merged.forEach((key, r) {
@@ -319,6 +324,14 @@ SyncRecords changesToApply({
       out[key] = r;
     } else if (!same(r.data!, here.data)) {
       final at = local.localAt[key]!;
+      // Ninguno de los dos lo ha cambiado desde que se juntaron ([firstSeenAt]
+      // en ambos): no hay a quién dar la razón, y mezclarlos a suertes le
+      // cambiaría a cada uno la mitad de lo suyo. Cada cual conserva lo suyo
+      // hasta un cambio de verdad.
+      if (firstSeenAt != null && r.at == firstSeenAt && at == firstSeenAt) {
+        kept?.add(key);
+        return;
+      }
       // A igual fecha solo manda el otro si ganó el desempate.
       if (r.at > at ||
           (r.at == at && !same(r.data!, local.records[key]!.data!))) {

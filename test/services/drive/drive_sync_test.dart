@@ -839,6 +839,9 @@ void main() {
           if ((await PlaylistService.getPlaylists()).isEmpty) {
             await source('l-${d.id}');
           }
+          // Ya se conocen: lo que cambie un ajuste a partir de aquí es un
+          // cambio de verdad (lo que traían de antes no se mezcla).
+          await d.run();
         }
         for (var i = 0; i < 25; i++) {
           final d = all[random.nextInt(3)];

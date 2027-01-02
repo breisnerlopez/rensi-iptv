@@ -390,7 +390,7 @@
     }
   },
   "drv_dev_privacy": "Anything locked with a PIN is not shared with other devices.",
-  "drv_dev_settings_note": "Your settings also travel to your other devices.",
+  "drv_dev_settings_note": "Your personal settings (subtitles, playback, appearance) move to your other devices. Each device's screen, sound and storage settings do not.",
   "drv_dev_connect_first": "First connect your Google Drive: scan the code with your phone, nothing to type.",
   "drv_from_device": "From {device} · {ago}",
   "@drv_from_device": {
@@ -429,5 +429,8 @@
     }
   },
   "drv_dev_forgetting": "Removing the device from your Drive…",
-  "drv_dev_unfit": "A video setting from another device does not work on this one: this device keeps its own."
+  "drv_set_toggle": "Also carry my settings",
+  "drv_set_ask_title": "Your settings can travel too",
+  "drv_set_ask_body": "Until now only language and appearance were shared. From this version your other settings (subtitles, playback, controls…) can move across too. What belongs to each device does not change.",
+  "drv_set_not_now": "Not now"
 }

@@ -16,7 +16,10 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/device_fit.dart';
 import 'package:rensi_iptv/services/backup/source_references.dart';
 import 'package:rensi_iptv/services/cast/cast_protocol_v2.dart' show castSourceKey;
+import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
+import 'package:rensi_iptv/services/epg/epg_models.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
@@ -70,6 +73,11 @@ abstract class SyncCollection {
 
   /// Fecha de lo que se ve por primera vez y no debe imponerse a los demás.
   int? get firstSeenAt => null;
+
+  /// Qué abarca la colección ahora mismo. Si cambia (más ajustes que antes),
+  /// lo que aparece de golpe no son cambios del usuario: se trata como al
+  /// sumarse ([firstSeenAt]).
+  String get scope => '';
 
   /// De qué aparato viene cada cambio que se va a aplicar (clave → nombre).
   /// Lo pone la sincronización justo antes de [apply].
@@ -226,8 +234,8 @@ String _encode(String s) => Uri.encodeComponent(s);
 String _decode(String s) => Uri.decodeComponent(s);
 
 /// Lo que la privacidad dice de unos elementos: [private] no sale ni entra;
-/// [unknown] no se pudo clasificar habiendo categorías ocultas o bloqueadas,
-/// y por eso no sale (entrar sí: quien lo envió ya lo filtró con las suyas).
+/// [unknown] no se pudo clasificar habiendo algo oculto o bloqueado: ni sale
+/// ni entra hasta que se pueda (falla en cerrado; se vuelve a intentar).
 typedef SyncPrivate = ({Set<String> private, Set<String> unknown});
 
 /// Lo que no se cuenta a los otros aparatos ni se acepta de ellos: lo que
@@ -236,8 +244,8 @@ typedef SyncPrivate = ({Set<String> private, Set<String> unknown});
 ///
 /// Lo que no está en el catálogo (se está recargando) no tiene categoría. Si
 /// el usuario no oculta ni bloquea nada, no hay nada que proteger y sale. Si
-/// oculta o bloquea algo, no sale hasta que se pueda clasificar: que falte
-/// aquí no borra nada en los demás.
+/// oculta o bloquea algo, ni sale ni se guarda al recibirlo hasta que se
+/// pueda clasificar: que falte aquí no borra nada en los demás.
 class SyncPrivacy {
   final _known = <String, bool>{};
   String _signature = '';
@@ -259,21 +267,84 @@ class SyncPrivacy {
   Future<Set<String>> _categories() async {
     final hidden = await UserPreferences.getHiddenCategories();
     final locked = await UserPreferences.getLockedCategories();
-    final signature = jsonEncode([hidden, locked]);
+    // Canales ocultos o con candado de uno en uno (`LiveRules`).
+    final channels = [
+      await liveHiddenChannels.read(),
+      await liveLockedChannels.read(),
+    ];
+    final signature = jsonEncode([hidden, locked, channels]);
     final now = DateTime.now();
     if (signature != _signature || now.difference(_since) > _life) {
       _known.clear();
       _signature = signature;
       _since = now;
     }
-    _guarded = hidden.isNotEmpty || locked.isNotEmpty;
+    _guarded = hidden.isNotEmpty ||
+        locked.isNotEmpty ||
+        channels.any((c) => c.length > 2);
     return {...hidden, ...locked};
+  }
+
+  /// Categorías de adultos por su nombre: `lista|tipo|categoría`.
+  Future<Set<String>> _adultCategories() async => {
+        for (final r in await _db
+            .customSelect('SELECT playlist_id AS p, type AS t, '
+                'category_id AS c, category_name AS n FROM categories')
+            .get())
+          if (isAdultCategory(r.read<String>('n')))
+            '${r.read<String>('p')}|${r.read<String>('t')}|'
+                '${r.read<String>('c')}',
+      };
+
+  /// Un episodio cuya serie nunca se abrió aquí no está en `episodes`, pero
+  /// su serie sí está en el catálogo: se clasifica por ella.
+  Future<void> _bySeries(List<WatchHistory> rows, Set<String> closed) async {
+    final wanted = [
+      for (final h in rows)
+        if (h.contentType == ContentType.series &&
+            (h.seriesId ?? '').isNotEmpty &&
+            !_known.containsKey(rowKey(h)))
+          h,
+    ];
+    if (wanted.isEmpty) return;
+    final adult = await _adultCategories();
+    final byPlaylist = <String, List<WatchHistory>>{};
+    for (final h in wanted) {
+      (byPlaylist[h.playlistId] ??= []).add(h);
+    }
+    for (final MapEntry(key: pid, value: list) in byPlaylist.entries) {
+      final found = <String, bool>{};
+      final series = _db.seriesStreams, m3u = _db.m3uSeries;
+      for (final part in _chunks({for (final h in list) h.seriesId!})) {
+        final q = _db.selectOnly(series)
+          ..addColumns([series.seriesId, series.categoryId, series.name])
+          ..where(series.playlistId.equals(pid) & series.seriesId.isIn(part));
+        for (final r in await q.get()) {
+          final c = r.read(series.categoryId);
+          found[r.read(series.seriesId)!] = closed.contains(c) ||
+              adult.contains('$pid|series|$c') ||
+              isAdultTitle(r.read(series.name));
+        }
+        final q2 = _db.selectOnly(m3u)
+          ..addColumns([m3u.seriesId, m3u.categoryId, m3u.name])
+          ..where(m3u.playlistId.equals(pid) & m3u.seriesId.isIn(part));
+        for (final r in await q2.get()) {
+          final c = r.read(m3u.categoryId);
+          found[r.read(m3u.seriesId)!] = closed.contains(c) ||
+              adult.contains('$pid|series|$c') ||
+              isAdultTitle(r.read(m3u.name));
+        }
+      }
+      for (final h in list) {
+        if (found[h.seriesId] case final p?) _known[rowKey(h)] = p;
+      }
+    }
   }
 
   /// Historial: [rowKey] de cada fila.
   Future<SyncPrivate> history(List<WatchHistory> rows) async {
     if (rows.isEmpty) return (private: const <String>{}, unknown: const <String>{});
-    await _categories();
+    final closed = await _categories();
     final missing = [
       for (final h in rows)
         if (!_known.containsKey(rowKey(h))) h,
@@ -285,6 +356,7 @@ class SyncPrivacy {
       for (final e in await library.resolve(missing)) {
         _known[rowKey(e.row)] = e.id.private;
       }
+      await _bySeries(missing, closed);
     }
     final private = <String>{}, unknown = <String>{};
     for (final h in rows) {
@@ -304,15 +376,7 @@ class SyncPrivacy {
   Future<SyncPrivate> favorites(List<Favorite> rows) async {
     if (rows.isEmpty) return (private: const <String>{}, unknown: const <String>{});
     final closed = await _categories();
-    final adult = {
-      for (final r in await _db
-          .customSelect('SELECT playlist_id AS p, type AS t, '
-              'category_id AS c, category_name AS n FROM categories')
-          .get())
-        if (isAdultCategory(r.read<String>('n')))
-          '${r.read<String>('p')}|${r.read<String>('t')}|'
-              '${r.read<String>('c')}',
-    };
+    final adult = await _adultCategories();
     bool hides(String pid, Iterable<String> types, String? category,
             {String? name, String? group}) =>
         closed.contains(category) ||
@@ -330,6 +394,9 @@ class SyncPrivacy {
       (byPlaylist[f.playlistId] ??= []).add(f);
     }
     for (final MapEntry(key: pid, value: list) in byPlaylist.entries) {
+      // Canales ocultos o con candado de uno en uno.
+      final rules = await LiveRules.load(pid);
+      final channels = {...rules.hidden, ...rules.locked};
       Set<String> ids(ContentType type) => {
             for (final f in list)
               if (f.contentType == type) f.streamId,
@@ -343,9 +410,10 @@ class SyncPrivacy {
           ..addColumns([live.streamId, live.categoryId, live.name])
           ..where(live.playlistId.equals(pid) & live.streamId.isIn(part));
         for (final r in await q.get()) {
-          found[(ContentType.liveStream, r.read(live.streamId)!)] = hides(
-              pid, const ['live'], r.read(live.categoryId),
-              name: r.read(live.name));
+          final id = r.read(live.streamId)!;
+          found[(ContentType.liveStream, id)] = channels.contains(id) ||
+              hides(pid, const ['live'], r.read(live.categoryId),
+                  name: r.read(live.name));
         }
       }
       for (final part in _chunks(ids(ContentType.vod))) {
@@ -392,18 +460,21 @@ class SyncPrivacy {
             items.categoryId,
             items.groupTitle,
             items.groupName,
+            items.tvgId,
           ])
           ..where(items.playlistId.equals(pid) &
               (items.id.isIn(part) | items.url.isIn(part)));
         for (final r in await q.get()) {
-          final private = hides(
-            pid,
-            const ['live', 'vod', 'series'],
-            r.read(items.categoryId),
-            name: r.read(items.name),
-            group: '${r.read(items.groupTitle) ?? ''} '
-                '${r.read(items.groupName) ?? ''}',
-          );
+          final private = channels.contains(EpgChannelRef.m3uKey(
+                  r.read(items.tvgId), r.read(items.name))) ||
+              hides(
+                pid,
+                const ['live', 'vod', 'series'],
+                r.read(items.categoryId),
+                name: r.read(items.name),
+                group: '${r.read(items.groupTitle) ?? ''} '
+                    '${r.read(items.groupName) ?? ''}',
+              );
           for (final k in [r.read(items.id)!, r.read(items.url)!]) {
             byItem[k] = (byItem[k] ?? false) || private;
           }
@@ -411,6 +482,11 @@ class SyncPrivacy {
       }
       for (final f in list) {
         final key = favoriteKey(f);
+        // Aunque el canal ya no esté en el catálogo, su candado sigue dicho.
+        if (f.contentType == ContentType.liveStream &&
+            channels.contains(f.streamId)) {
+          note(key, true);
+        }
         if (found[(f.contentType, f.streamId)] case final p?) note(key, p);
         if (byItem[f.streamId] case final p?) note(key, p);
         if (byItem[f.m3uItemId] case final p?) note(key, p);
@@ -554,7 +630,7 @@ class HistorySync extends SyncCollection {
 
     // Lo que AQUÍ está oculto, bloqueado o es de adultos no se guarda, aunque
     // el otro aparato no lo sepa o sea de una versión que no filtra.
-    final private = (await _privacy.history([
+    final privacy = await _privacy.history([
       for (final k in keys)
         if (changes[k]!.data case final d? when changes[k]!.isAlive)
           if (d['t'] case final int t
@@ -568,8 +644,8 @@ class HistorySync extends SyncCollection {
                 lastWatched: DateTime.fromMillisecondsSinceEpoch(0),
                 title: _text(d['n']) ?? '',
               ),
-    ]))
-        .private;
+    ]);
+    final private = privacy.private;
     for (final k in keys) {
       // Un registro que no se entiende se salta él solo.
       try {
@@ -584,6 +660,13 @@ class HistorySync extends SyncCollection {
             private.contains('$playlistId|${d['t']}|$id')) {
           // Consta como visto, para no volver a intentarlo en cada pasada.
           done.add(k);
+          continue;
+        }
+        if (d != null &&
+            r.isAlive &&
+            privacy.unknown.contains('$playlistId|${d['t']}|$id')) {
+          // Con algo bloqueado aquí, lo que no se puede clasificar no se
+          // guarda: queda pendiente hasta que el catálogo lo diga.
           continue;
         }
         if (d == null || !r.isAlive) {
@@ -754,8 +837,8 @@ class FavoritesSync extends SyncCollection {
       }
     }
     // Lo que AQUÍ está oculto, bloqueado o es de adultos no se crea.
-    final private =
-        (await _privacy.favorites(incoming.values.toList())).private;
+    final privacy = await _privacy.favorites(incoming.values.toList());
+    final private = privacy.private;
     final done = <String>{};
     for (final k in keys) {
       if (rejected.contains(k)) continue;
@@ -778,6 +861,8 @@ class FavoritesSync extends SyncCollection {
           done.add(k);
           continue;
         }
+        // Sin poder clasificarlo y con algo bloqueado aquí: pendiente.
+        if (privacy.unknown.contains(SyncPrivacy.favoriteKey(saved))) continue;
         // Antes de guardarlo: quien lo vea ya sabe que no es de aquí.
         SavedReceived(favorites: [
           (row: _rowOf(saved), at: saved.createdAt, had: mine?.createdAt),
@@ -885,8 +970,9 @@ class WishlistSync extends SyncCollection {
 /// volumen, retraso del sonido, carpetas, nombre en la red), lo que aprende o
 /// mide (`device`) y las cuentas no cruzan.
 ///
-/// Quedan fuera, además, las claves de [notPersonal]: viajan en la copia pero
-/// no son una preferencia que tenga sentido en otro aparato encendido.
+/// Quedan fuera, además, las claves de [notPersonal] (viajan en la copia pero
+/// no son una preferencia que tenga sentido en otro aparato encendido) y las
+/// de [deviceTied] (atadas a lo que tiene cada aparato).
 class SettingsSync extends SyncCollection {
   @override
   String get name => 'settings';
@@ -940,6 +1026,41 @@ class SettingsSync extends SyncCollection {
     'dvr_experimental_enabled': 'función experimental activada en este aparato',
   };
 
+  /// Ajustes que la copia lleva a cualquier aparato pero que la sincronía
+  /// continua NO mueve: dependen de lo que tiene enchufado o instalado cada
+  /// aparato (su pantalla, su equipo de sonido, su almacenamiento, su
+  /// lanzador). Una copia se restaura a sabiendas; esto pasaría solo.
+  static const deviceTied = <String, String>{
+    'video_decoder_mode': 'decodificador de cada aparato',
+    'video_surface': 'salida de vídeo de cada aparato',
+    'interlaced_copy': 'decodificador de cada aparato',
+    'index_ahead': 'decodificador de cada aparato',
+    'audio_passthrough': 'equipo de sonido de cada aparato',
+    'afr_mode': 'pantalla de cada aparato',
+    'afr_scope': 'pantalla de cada aparato',
+    'tv_overscan': 'pantalla de cada aparato',
+    'launch_on_boot': 'arranque de cada aparato',
+    'cast_receive': 'qué aparato recibe envíos',
+    'external_player_default': 'apps instaladas en cada aparato',
+    'dl_quota_gb': 'almacenamiento de cada aparato',
+    'live_shift_level': 'almacenamiento de cada aparato',
+    'live_buffer_seconds': 'memoria de cada aparato',
+    'tv_home_publish_movies': 'lanzador de cada tele',
+    'tv_home_publish_series': 'lanzador de cada tele',
+    'tv_home_publish_live': 'lanzador de cada tele',
+    'tv_home_watch_next': 'lanzador de cada tele',
+  };
+
+  /// Los seis que ya cruzaban en la 2.24.1.
+  static const basic = {
+    'locale',
+    'audio_track',
+    'subtitle_track',
+    'theme_mode',
+    'amoled_enabled',
+    'accent_id',
+  };
+
   /// Si el ajuste [name] cruza entre aparatos.
   static bool crosses(String name) {
     final key = PrefsRegistry.find(name);
@@ -947,66 +1068,42 @@ class SettingsSync extends SyncCollection {
         key.scope == PrefScope.backup &&
         !key.family &&
         !key.isAccount &&
-        !notPersonal.containsKey(key.name);
+        !notPersonal.containsKey(key.name) &&
+        !deviceTied.containsKey(key.name);
   }
+
+  /// El usuario dejó solo los de [basic]. Se lee en cada pasada.
+  bool _basicOnly = false;
+
+  @override
+  String get scope => md5
+      .convert(utf8.encode([
+        _basicOnly,
+        ...[
+          for (final k in PrefsRegistry.keys)
+            if (_mine(k.name)) k.name,
+        ]..sort(),
+      ].join('|')))
+      .toString();
+
+  bool _mine(String name) =>
+      crosses(name) && (!_basicOnly || basic.contains(name));
 
   static bool _scalar(Object? v) => v is bool || v is num || v is String;
 
-  /// Se emite la primera vez que un ajuste de otro aparato no vale en este.
-  static const unfitEvent = 'settings_unfit';
-
-  /// Ajustes de vídeo de otro aparato que aquí no valen y por eso se mantiene
-  /// el de aquí: clave → nombre del aparato que lo tiene puesto.
-  static Future<Map<String, String>> unfit() async {
-    try {
-      final raw = await driveSyncUnfit.read();
-      if (raw.isEmpty) return {};
-      return {
-        for (final e in (jsonDecode(raw) as Map).entries)
-          '${e.key}': '${e.value}',
-      };
-    } catch (_) {
-      return {};
-    }
-  }
-
-  /// Apunta lo que no vale y olvida lo que ya vale. Avisa una sola vez por
-  /// ajuste.
-  Future<void> _noteUnfit(Set<String> arrived, Set<String> bad) async {
-    final noted = await unfit();
-    var changed = false, fresh = false;
-    for (final key in DeviceFit.keys) {
-      if (!arrived.contains(key)) continue;
-      if (bad.contains(key)) {
-        final from = origins[key] ?? noted[key] ?? '';
-        fresh = fresh || !noted.containsKey(key);
-        if (noted[key] != from) {
-          noted[key] = from;
-          changed = true;
-        }
-      } else if (noted.remove(key) != null) {
-        changed = true;
-      }
-    }
-    if (changed) {
-      noted.isEmpty
-          ? await driveSyncUnfit.remove()
-          : await driveSyncUnfit.write(jsonEncode(noted));
-    }
-    if (fresh) EventBus().emit(unfitEvent, null);
-  }
-
-  /// Un aparato que se suma adopta los ajustes de los demás en vez de
-  /// imponerles los suyos.
+  /// Un aparato que se suma adopta lo que los demás CAMBIARON, sin imponerles
+  /// lo suyo. Lo que nadie ha cambiado desde que se juntaron no se mezcla:
+  /// cada uno conserva lo suyo hasta que el usuario lo toque.
   @override
   int get firstSeenAt => 1;
 
   @override
   Future<SyncContents> read(SyncSources sources) async {
+    _basicOnly = await driveSyncSettingsBasic.read();
     final all = await UserPreferences.exportSettings();
     return SyncContents({
       for (final MapEntry(key: k, value: v) in all.entries)
-        if (crosses(k) && _scalar(v) && SourcePrivacy.setting(v) != null)
+        if (_mine(k) && _scalar(v) && SourcePrivacy.setting(v) != null)
           k: (at: null, data: {'v': v}),
     });
   }
@@ -1014,7 +1111,7 @@ class SettingsSync extends SyncCollection {
   /// Lo que otro aparato (de otra versión) publique y aquí no cruza no se
   /// guarda ni se reenvía desde este.
   @override
-  bool belongs(String key, SyncSources sources) => crosses(key);
+  bool belongs(String key, SyncSources sources) => _mine(key);
 
   /// Quien pinta con ajustes leídos al arrancar (tema, idioma) se entera.
   static const receivedEvent = 'settings_received';
@@ -1026,18 +1123,14 @@ class SettingsSync extends SyncCollection {
   Future<Set<String>> apply(SyncRecords changes, SyncSources sources) async {
     final values = <String, Object>{
       for (final MapEntry(:key, :value) in changes.entries)
-        if (crosses(key))
+        if (_mine(key))
           if (value.data?['v'] case final Object v when _scalar(v)) key: v,
     };
     final before = await UserPreferences.exportSettings();
-    // «Cómo se decodifica» y «por dónde sale el vídeo» elegidos a mano en
-    // otro aparato pueden dejar este sin imagen: si aquí no valen (o no se
-    // puede saber), este aparato se queda con lo suyo. No consta como puesto
-    // y tampoco pasa por un cambio de aquí, así que el otro conserva su
-    // preferencia.
-    final unfit = await DeviceFit.apply({...values}, current: before);
-    await _noteUnfit(values.keys.toSet(), unfit.toSet());
-    unfit.forEach(values.remove);
+    // Hoy no cruzan ([deviceTied]); si algún día cruzaran, lo elegido a mano
+    // en otro aparato no se fuerza aquí sin validarlo.
+    (await DeviceFit.apply({...values}, current: before))
+        .forEach(values.remove);
     await UserPreferences.importSettings(values);
     // Una versión distinta de la app puede no admitir un valor: entonces no
     // consta como puesto, y el de aquí no pasa por un cambio nuevo.

@@ -31,7 +31,10 @@ enum DriveError {
 }
 
 class DriveException implements Exception {
-  const DriveException(this.error, [this.detail]);
+  const DriveException(this.error, [this.detail, this.retryAfter]);
+
+  /// Cuánto pide Drive esperar antes de volver (`Retry-After`), si lo dijo.
+  final Duration? retryAfter;
 
   final DriveError error;
 
