@@ -159,6 +159,18 @@ void main() {
     }
   }
 
+  /// Desmonta todo dentro de la prueba y deja vencer lo que quede armado
+  /// (avisos, la cuenta atrás de «enviar a la tele», el cierre del envío).
+  Future<void> close(WidgetTester t) async {
+    if (cast.isCasting) await t.runAsync(cast.stopCasting);
+    await t.pumpWidget(const SizedBox());
+    for (var i = 0; i < 6; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(seconds: 6));
+    }
+  }
+
   Future<void> toGate(WidgetTester t) async {
     await open(t);
     for (var i = 0; i < 10; i++) {
@@ -190,6 +202,7 @@ void main() {
     expect(stopped, isEmpty);
     expect(find.text('¿Enviar esto a tu TV?'), findsOneWidget,
         reason: 'la elección sigue ahí');
+    await close(t);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets('«Enviar a la TV» grabando, «Parar y cambiar»: cierra la '
@@ -204,7 +217,7 @@ void main() {
     expect(dvr.isRecording, isFalse);
     expect(find.byType(TextField), findsOneWidget,
         reason: 'el envío sigue: pide el PIN de la tele');
-    await t.pump(const Duration(seconds: 12));
+    await close(t);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets('«Enviar a la TV» grabando, con sitio en la cuenta: «Seguir '
@@ -219,7 +232,7 @@ void main() {
     expect(dvr.isRecording, isTrue);
     expect(stopped, isEmpty);
     expect(find.byType(TextField), findsOneWidget);
-    await t.pump(const Duration(seconds: 12));
+    await close(t);
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets('ya enviando a la tele, abrir otro título grabando: pregunta '
@@ -252,7 +265,7 @@ void main() {
         reason: 'se vuelve a donde se estaba');
     expect(dvr.isRecording, isTrue);
     expect(stopped, isEmpty);
-    await t.pump(const Duration(seconds: 12));
+    await close(t);
   }, timeout: const Timeout(Duration(seconds: 90)));
 
   testWidgets('cerrar el reproductor del canal que se graba: la grabación '
@@ -270,6 +283,6 @@ void main() {
         find.text('Sigue grabando Canal de Prueba. Para pararla, entra en '
             '«Grabaciones».'),
         findsOneWidget);
-    await t.pump(const Duration(seconds: 12));
+    await close(t);
   }, timeout: const Timeout(Duration(seconds: 60)));
 }
