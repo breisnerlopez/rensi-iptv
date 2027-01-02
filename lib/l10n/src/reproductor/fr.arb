@@ -12,7 +12,7 @@
   "rep_online_downloading": "Téléchargement…",
   "rep_online_saved": "Enregistré",
   "rep_online_ai": "Traduction automatique",
-  "rep_online_left": "{count} téléchargements restants",
+  "rep_online_left": "{count, plural, =1{{count} téléchargement restant} other{{count} téléchargements restants}}",
   "rep_online_daily": "5 téléchargements par jour",
   "rep_video_bad": "L’image est mauvaise ?",
   "rep_video_bad_help": "Essayer un autre mode de lecture",

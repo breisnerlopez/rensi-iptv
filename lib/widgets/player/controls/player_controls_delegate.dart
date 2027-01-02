@@ -501,7 +501,10 @@ abstract class PlayerControlsDelegate {
   int? queueIndexOfNumber(int number);
 
   /// Programa en emisión y siguientes; vacío si no hay guía.
-  Future<List<PlayerProgramme>> programmesFor(int queueIndex);
+  /// [wanted]: se vuelve a preguntar justo antes de gastar una consulta que
+  /// tuvo que esperar; si ya no, no sale.
+  Future<List<PlayerProgramme>> programmesFor(int queueIndex,
+      {bool Function()? wanted});
   Future<PlayerStreamInfo> streamInfo();
 
   // --- Órdenes -------------------------------------------------------------

@@ -162,4 +162,82 @@ void main() {
     expect(connections, 1);
     LiveRelay.closeOwner(owner);
   }, timeout: const Timeout(Duration(seconds: 60)));
+
+  // El remedio de la cadencia (`live_cadence.dart`) con el libmpv de verdad:
+  // ponerlo y anclar con el canal abierto no corta ni reabre nada.
+  test('re-temporizar con el canal abierto: sigue la imagen a su cadencia, con '
+      'una sola conexión, y se puede quitar', () async {
+    final server = await canal('directo_16s.ts');
+    var connections = 0;
+    final counting = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => counting.close(force: true));
+    counting.listen((r) async {
+      connections++;
+      final c = HttpClient();
+      final up = await (await c.getUrl(
+              Uri.parse('http://127.0.0.1:${server.port}/u/p/1')))
+          .close();
+      r.response.headers.contentType = ContentType('video', 'mp2t');
+      r.response.bufferOutput = false;
+      try {
+        await r.response.addStream(up);
+      } catch (_) {
+      } finally {
+        c.close(force: true);
+      }
+    });
+    final url = 'http://127.0.0.1:${counting.port}/u/p/1';
+    final owner = LiveRelay.newOwner();
+    MediaKit.ensureInitialized();
+    final player = Player();
+    addTearDown(player.dispose);
+    final mpv = player.platform as NativePlayer;
+    await mpv.setProperty('ao', 'null');
+    await mpv.setProperty('vo', 'null');
+    await mpv.setProperty('hwdec', 'no');
+    await player.open(Media(LiveRelay.urlFor(url, owner: owner)), play: true);
+    await mpv.setProperty('vid', 'auto');
+    Future<double> lee(String name) async =>
+        double.tryParse(await MpvProperties.read(player, name)) ?? -1;
+    Future<void> hasta(Future<bool> Function() ok, String que) async {
+      for (var i = 0; i < 200; i++) {
+        if (await ok()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      fail('no llegó: $que');
+    }
+
+    await hasta(() async => await lee('time-pos') > 0.5, 'imagen');
+    final fps = await lee('container-fps');
+    expect(fps, 5, reason: 'la cadencia con la que mpv creó el decodificador');
+
+    // Lo que hace el reproductor al saber la cabecera.
+    await mpv.command(['set', 'correct-pts', 'no']);
+    expect(await MpvProperties.read(player, 'correct-pts'), 'no');
+    final before = await lee('time-pos');
+    await hasta(() async => await lee('time-pos') > before + 1,
+        'la imagen sigue en caliente');
+    // Volver a anclar: conmutar, sin saltos.
+    await mpv.command(['set', 'correct-pts', 'yes']);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await mpv.command(['set', 'correct-pts', 'no']);
+    final anchored = await lee('time-pos');
+    await hasta(() async => await lee('time-pos') > anchored + 1,
+        'la imagen sigue tras anclar');
+    expect(await MpvProperties.read(player, 'seeking'), 'no');
+    final clock = Stopwatch()..start();
+    final from = await lee('time-pos');
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final advanced = await lee('time-pos') - from;
+    expect(advanced, closeTo(clock.elapsedMilliseconds / 1000, 0.6),
+        reason: 're-temporizado va a tiempo real');
+    expect(await lee('estimated-vf-fps'), closeTo(fps, 0.05));
+
+    // Y al quitarlo (otro canal): sigue.
+    await mpv.command(['set', 'correct-pts', 'yes']);
+    final after = await lee('time-pos');
+    await hasta(() async => await lee('time-pos') > after + 1, 'sigue al quitarlo');
+    expect(connections, 1, reason: 'nada de esto vuelve a pedir al proveedor');
+    LiveRelay.closeOwner(owner);
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }

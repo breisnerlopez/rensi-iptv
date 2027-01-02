@@ -12,7 +12,7 @@
   "rep_online_downloading": "डाउनलोड हो रहा है…",
   "rep_online_saved": "सहेजा गया",
   "rep_online_ai": "मशीनी अनुवाद",
-  "rep_online_left": "{count} डाउनलोड शेष",
+  "rep_online_left": "{count, plural, other{{count} डाउनलोड शेष}}",
   "rep_online_daily": "प्रतिदिन 5 डाउनलोड",
   "rep_video_bad": "क्या चित्र ठीक नहीं दिख रहा?",
   "rep_video_bad_help": "चलाने का दूसरा तरीका आज़माएँ",

@@ -11,6 +11,7 @@
   "nav_exit_again": "Press BACK again to exit",
   "nav_remaining_min": "{minutes} min left",
   "nav_remaining_h": "{hours} h {minutes} min left",
+  "nav_remaining_hours": "{hours} h left",
   "nav_resume": "Resume",
   "nav_live_favorites": "Favourites",
   "nav_live_recents": "Recent",
@@ -33,6 +34,13 @@
         "type": "int"
       },
       "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "@nav_remaining_hours": {
+    "placeholders": {
+      "hours": {
         "type": "int"
       }
     }

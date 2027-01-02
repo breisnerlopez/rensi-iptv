@@ -10,7 +10,8 @@ String gbLabel(int bytes, String locale) =>
 
 /// Cuánto de un canal en directo se guarda para retroceder: posición en
 /// [liveShiftChoices] (0 = apagado, 1 = 15 min, 2 = 30 min, 3 = 60 min).
-/// Depende de la memoria del aparato: no se aplica en otro modelo.
+/// Viaja a cualquier aparato: si en el de destino no cabe lo elegido, guarda
+/// menos y lo dice ([liveShiftLimit]); eso se mide allí y no viaja.
 ///
 /// De fábrica, ENCENDIDO (15 min). Quien nunca tocó el ajuste no tiene la
 /// clave guardada y pasa a encendido; quien eligió «Apagado» tiene un 0
@@ -21,7 +22,6 @@ const liveShiftDefaultLevel = 1;
 final liveShiftLevel = PrefKey<int>(
   'live_shift_level',
   defaultValue: liveShiftDefaultLevel,
-  scope: PrefScope.backupPerModel,
   normalize: (v) => v >= 0 && v < liveShiftChoices.length ? v : null,
   setting: SettingDescriptor<int>.choice(
     section: SettingSection.playback,
@@ -57,7 +57,7 @@ Future<int> liveShiftMinutes({bool withRemote = true}) async {
 }
 
 /// Carpeta donde se guardan las grabaciones; vacío = la de la app en la
-/// memoria interna. Es una ruta de este aparato.
+/// memoria interna. Es una ruta de este aparato: solo vuelve a él.
 const recordingsLocation = PrefKey<String>(
   'rec_location',
   defaultValue: '',

@@ -241,9 +241,10 @@ void main() {
               'también).');
     });
 
-    test('lo aprendido por un decodificador no cruza a otro aparato', () {
+    test('lo aprendido por un decodificador no cruza a otro aparato; la '
+        'preferencia sí', () {
       for (final (name, scope) in [
-        ('video_decoder_mode', PrefScope.backupPerModel),
+        ('video_decoder_mode', PrefScope.backup),
         ('video_decoder_auto_memory', PrefScope.device),
         ('decoder_matrix_v1', PrefScope.cache),
       ]) {
@@ -251,20 +252,29 @@ void main() {
       }
     });
 
-    test('pantalla, sonido y carpetas: el valor es de cada modelo', () {
-      expect(PrefsRegistry.find('volume')?.scope, PrefScope.backupPerModel);
-      // Aún no existen todas: se comprueban cuando su flujo las declare.
+    test('pantalla y sonido son ajustes de la aplicación; las carpetas y el '
+        'nombre en la red, de cada aparato', () {
+      // docs/AJUSTES-ENTRE-APARATOS.md
       for (final name in [
         'video_surface',
         'afr_mode',
         'afr_scope',
         'audio_passthrough',
-        'dl_location',
         'tv_overscan',
         'launch_on_boot',
       ]) {
-        expect(PrefsRegistry.find(name)?.scope,
-            anyOf(isNull, PrefScope.backupPerModel), reason: name);
+        expect(PrefsRegistry.find(name)?.scope, PrefScope.backup,
+            reason: name);
+      }
+      for (final name in [
+        'dl_location',
+        'rec_location',
+        'cast_tv_name',
+        'volume',
+        'audio_delay_ms.',
+      ]) {
+        expect(PrefsRegistry.find(name)?.scope, PrefScope.backupPerModel,
+            reason: name);
       }
     });
 
@@ -382,7 +392,7 @@ void main() {
 
     test('device-local keys never leave the device', () async {
       await UserPreferences.getCastDeviceId(); // generates and stores one
-      await UserPreferences.setVideoDecoder('hw_direct');
+      await UserPreferences.setVideoDecoderMemory('tv', {'hevc': 'hw_copy'});
       final exported = await UserPreferences.exportSettings();
       for (final key in UserPreferences.deviceLocalKeys) {
         expect(exported.containsKey(key), isFalse, reason: key);

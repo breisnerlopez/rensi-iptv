@@ -113,7 +113,8 @@
       }
     }
   },
-  "bak_other_model_note": "It comes from another device model. Settings that depend on the screen or the video hardware are kept but not applied here.",
+  "bak_other_model_note": "It comes from another device. Your settings apply here too; the recordings folder, the downloads folder and the TV name belong to each device and do not change.",
+  "bak_fit_note": "The video decoding or video output chosen on the other device does not work on this one: it has been left on “Automatic”.",
   "bak_old_format_note": "It comes from an older version, which did not save the PIN, locked categories or the order of favorites. Check them after restoring.",
   "bak_mode_title": "What to do with what is already here",
   "bak_mode_merge": "Combine",

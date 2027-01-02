@@ -217,8 +217,9 @@ const List<String> videoDecoderPreferences = [
 /// Qué modo usar. Determinista: solo depende de sus argumentos. [forTexture]: se va
 /// a pintar en una textura.
 ///
-/// [preference] es el ajuste del usuario, siempre elegido en este aparato: la
-/// copia de seguridad lo lleva por modelo y en otro queda inactivo.
+/// [preference] es el ajuste del usuario. Puede venir de otro aparato (copia
+/// de seguridad, sincronización): quien lo recibe lo valida antes de
+/// guardarlo (`DeviceFit`).
 DecoderChoice chooseDecoder({
   required DeviceVideoFacts? facts,
   String preference = 'auto',

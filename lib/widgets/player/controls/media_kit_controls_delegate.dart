@@ -537,17 +537,19 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   // --- Guía ----------------------------------------------------------------------
 
   @override
-  Future<List<PlayerProgramme>> programmesFor(int queueIndex) {
+  Future<List<PlayerProgramme>> programmesFor(int queueIndex,
+      {bool Function()? wanted}) async {
     final q = queue();
     final item = q != null && queueIndex >= 0 && queueIndex < q.length
         ? q[queueIndex]
         : content();
-    return programmesOf(item);
+    return programmesOf(item, wanted: wanted);
   }
 
   /// La guía de [item] desde ahora (también sin controles de TV: el
   /// reproductor táctil la usa para poner nombre a una grabación).
-  static Future<List<PlayerProgramme>> programmesOf(ContentItem item) async {
+  static Future<List<PlayerProgramme>> programmesOf(ContentItem item,
+      {bool Function()? wanted}) async {
     // Primero la guía completa (XMLTV) si está cargada: no cuesta red.
     final channelId = item.liveStream?.epgChannelId ?? item.m3uItem?.tvgId ?? '';
     final playlistId = AppState.currentPlaylist?.id;
@@ -576,7 +578,7 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       _epg = EpgService(repo.getShortEpg);
     }
     return [
-      for (final e in await _epg!.entriesFor(item.id))
+      for (final e in await _epg!.entriesFor(item.id, wanted: wanted))
         PlayerProgramme(
             title: e.title, start: e.start, end: e.end, description: e.description),
     ];

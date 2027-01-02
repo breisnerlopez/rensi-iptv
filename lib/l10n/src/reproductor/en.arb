@@ -12,11 +12,11 @@
   "rep_online_downloading": "Downloading…",
   "rep_online_saved": "Saved",
   "rep_online_ai": "Machine translation",
-  "rep_online_left": "{count} downloads left",
+  "rep_online_left": "{count, plural, =1{1 download left} other{{count} downloads left}}",
   "@rep_online_left": {
     "placeholders": {
       "count": {
-        "type": "String"
+        "type": "int"
       }
     }
   },

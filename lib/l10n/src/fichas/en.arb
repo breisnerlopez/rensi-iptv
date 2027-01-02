@@ -12,9 +12,12 @@
   },
   "fic_from_start": "From the beginning",
   "fic_watch_again": "Watch again",
-  "fic_time_left": "{time} left",
+  "fic_time_left": "{n, plural, other{{time} left}}",
   "@fic_time_left": {
     "placeholders": {
+      "n": {
+        "type": "int"
+      },
       "time": {
         "type": "String"
       }
@@ -241,9 +244,12 @@
       }
     }
   },
-  "fic_resume_left": "Resume · {time} left",
+  "fic_resume_left": "{n, plural, other{Resume · {time} left}}",
   "@fic_resume_left": {
     "placeholders": {
+      "n": {
+        "type": "int"
+      },
       "time": {
         "type": "String"
       }

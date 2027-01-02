@@ -106,6 +106,7 @@ Con `"type": "m3u"` bastan `url` y `name`.
 | `--es qa_pref 'clave=valor,…'` | preferencias; tipo deducido, `s:` fuerza texto |
 | `--es qa_pref qa_letras=false` | remedio automático de letras en blanco (de fábrica, solo en TV MediaTek); `true` o `false` lo fuerzan desde el siguiente arranque, y `s:aviso` detecta sin recrear. Logcat: `RENSI_LETRAS sanas`, `detectado`, `curado` o `sin-curar` |
 | `--es qa_pref 'qa_entrelazado_filtro=mezcla'` | con un canal entrelazado que va por copia (`docs/PLANO-VIDEO.md`, regla 20), sombreador que quita el peine: `mezcla` (media con las líneas vecinas) o `campo` (un solo campo); vacío, ninguno. `interlaced_copy=false` apaga el cambio de camino. Logcat: `RENSI_LIVE campos …` y `RENSI_LIVE entrelazado modo=…` |
+| `--es qa_pref 'qa_cadence_remedy=nada'` | remedio de la cadencia del directo (`docs/PLANO-VIDEO.md`, regla 21): `nada` lo apaga; `copia`, `ritmo` o `retemporiza` lo fuerzan; vacío (`qa_cadence_remedy=`), el de fábrica. Se lee al crear el reproductor: salir y volver a entrar. Logcat: `RENSI_QA_CADENCIA remedio=… camino=…` al abrir, y `RENSI_LIVE cadencia remedio=…` / `cadencia reancla=… resultado=…` |
 | `--es qa_pref qa_free_mb=900` | espacio libre **fingido** (MB) para el retroceso en directo: con menos de 1174 (1 GB + 150 MB) el canal guarda solo en memoria; `-1` vuelve al de verdad. Vale desde el siguiente canal abierto |
 | `--es qa_pref qa_letras_rotas=true` | cada arranque empieza con la hoja de control rota, para ver actuar el remedio; no toca lo que guarda el motor |
 | `--es qa_pref qa_letras_perder=400` | el motor pierde **de verdad** las letras que suba en los primeros 400 ms de cada arranque: faltan en pantalla. Con `0`, solo deja listo `glyphs-lose`. Logcat: `RENSI_QA_LETRAS: enganche=2` |
@@ -194,6 +195,40 @@ sin usuario ni clave.
 `null`) ha presentado un fotograma nuevo; se mide cada 100 ms. `stalled`: mpv
 lleva 2 s sin contestar (la sonda lee desde otro isolate, así que no congela la
 app). `no_video` significa que el sonido avanza y no hay imagen.
+
+## Apertura de un canal en directo, por fases
+
+`adb logcat -s RENSI_LIVE | grep 'apertura fases'`: una línea por canal abierto
+(también en la app real, y en el registro de diagnóstico):
+
+```
+apertura fases n=1 frio=1 motivo=inicio fin=imagen total_ms=1840 t_ajustes=20
+t_relevo=30 t_salida=700 t_cola=705 t_sonido=706 t_abrir=706 t_pedido=760
+t_respuesta=1400 t_dato=1410 t_video=1650 t_imagen=1840 relevo_arranque_ms=7
+estado=200 conexion_ms=12+15 espera_ms=610 conexiones=2
+hilo_max_ms=48 panel_antes=0 panel_durante=0
+```
+
+- `n`: aperturas del proceso; `frio=1`, la primera. `motivo`: `inicio`, `zapeo` o
+  `reapertura`. `fin`: `imagen`, `plazo` (15 s sin ella), `sin_video`, `otra`
+  (se eligió otro canal antes) o `cierre`.
+- `t_…`: ms desde que se eligió el canal. Hasta `t_abrir` es la app (ajustes,
+  salida de vídeo, cola de sonido); `t_pedido`, el motor llamando al relevo;
+  `t_respuesta`, las cabeceras del proveedor; `t_dato`, el primer trozo hacia el
+  motor; `t_video`, el decodificador sabe qué vídeo es; `t_imagen`, avanza.
+- `conexion_ms` va por conexión (`+` si el proveedor redirige) e incluye
+  resolver el nombre;
+  `espera_ms` es lo que calla el proveedor con la conexión ya hecha.
+- `hilo_max_ms`: mayor retraso del hilo principal durante la apertura.
+- `panel_antes` / `panel_durante`: consultas de programación al panel en curso
+  al empezar o lanzadas durante la apertura (esperan a la imagen, salvo en una
+  `reapertura` o tras 20 s seguidos zapeando; después salen de una en una).
+  `epg pedida ms_desde_apertura=` y `epg respuesta ms=` dicen cuándo se pidió y
+  cuánto tardó el proveedor.
+
+En banco, `scripts/fake_panel.py --redirect --epg-lock 3` imita a un proveedor
+que atiende a la cuenta de una en una: mientras contesta a la programación
+(3 s), el canal espera.
 
 ## Panel falso y clips
 

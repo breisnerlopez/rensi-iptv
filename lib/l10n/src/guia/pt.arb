@@ -41,7 +41,7 @@
   "epg_starts_in": "Começa em {minutes} min",
   "epg_starts_now": "Começa agora",
   "epg_not_now": "Agora não",
-  "epg_minutes_left": "faltam {minutes} min",
+  "epg_minutes_left": "{minutes, plural, =1{falta 1 min} other{faltam {minutes} min}}",
   "epg_keys_hint": "OK ver · Segure OK: opções · Esquerda no canal: grupos",
   "epg_load_error": "Não foi possível ler os canais",
   "epg_no_channels": "Não há canais aqui",

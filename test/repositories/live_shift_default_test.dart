@@ -116,14 +116,14 @@ void main() {
       expect(await liveShiftMinutes(), 0);
     });
 
-    test('depende del aparato: en otro modelo el «Apagado» no se impone, y '
-        'vuelve al regresar al suyo', () async {
+    test('es un ajuste de la aplicación: el «Apagado» viaja también a otro '
+        'modelo, y de vuelta', () async {
       await liveShiftLevel.write(0);
       final fromTv = await BackupService.exportBackupBytes();
       await env.wipe();
       DeviceModel.override = 'Pixel 9';
       await BackupService.importBackupBytes(fromTv);
-      expect(await liveShiftMinutes(), 15);
+      expect(await liveShiftMinutes(), 0);
       final fromPhone = await BackupService.exportBackupBytes();
       await env.wipe();
       DeviceModel.override = 'Hisense 65';

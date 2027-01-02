@@ -27,6 +27,15 @@ const qaFreeMb = PrefKey<int>(
   reason: 'solo la app de pruebas: espacio libre fingido',
 );
 
+/// Remedio de la cadencia del directo (`live_cadence.dart`): vacío (el de
+/// fábrica), `nada`, `copia`, `ritmo` o `retemporiza`.
+const qaCadenceRemedy = PrefKey<String>(
+  'qa_cadence_remedy',
+  defaultValue: '',
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: opciones que se están midiendo',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -35,6 +44,7 @@ const qaPrefs = PrefsFragment(
     qaLavf,
     qaEntrelazadoFiltro,
     qaFreeMb,
+    qaCadenceRemedy,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',
