@@ -3,9 +3,12 @@ import 'pref_key.dart';
 /// Servicios que se ofrecen en Ajustes › Asistente. El orden es el de la lista.
 const assistantProviderIds = ['deepseek', 'openai'];
 
-/// El interruptor de Ajustes › Cuentas. Apagado de fábrica: mientras lo
-/// esté no hay entrada en el menú ni botón, no se lee la clave del almacén
-/// seguro y no se crea nada del asistente. La fila está en
+/// El interruptor de Ajustes › Cuentas. Apagado de fábrica, y el asistente
+/// está apagado hasta que se pone la clave: guardar una clave válida lo
+/// enciende, quitarla lo apaga y entre medias manda la fila de Ajustes
+/// (`AssistantSettings`). Encendido sin clave no cuenta. Mientras esté
+/// apagado no hay entrada en el menú ni botón, no se lee la clave del almacén
+/// seguro al arrancar y no se crea nada del asistente. La fila está en
 /// `external_entries.dart`.
 const assistantOn = PrefKey<bool>('assistant_on', defaultValue: false);
 

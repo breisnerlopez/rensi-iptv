@@ -8,12 +8,12 @@
   "asi_key_none": "Girilmedi",
   "asi_key_ends": "Sonu: …{end}",
   "asi_key_remove": "Anahtarı kaldır",
-  "asi_key_removed": "Anahtar kaldırıldı",
+  "asi_key_removed": "Anahtar kaldırıldı. Asistan artık kapalı",
   "asi_key_paste": "Anahtarı yapıştır",
   "asi_key_type": "Anahtarı yaz",
   "asi_key_scan": "Telefonla gir",
   "asi_key_empty_clipboard": "Kopyalanmış bir anahtar yok",
-  "asi_key_saved": "Anahtar kaydedildi. Sonu: …{end}",
+  "asi_key_saved": "Anahtar kaydedildi ve asistan açıldı. Sonu: …{end}",
   "asi_key_saved_no_balance": "Anahtar kaydedildi ama {service} hesabında bakiye yok",
   "asi_key_checking": "Anahtar denetleniyor…",
   "asi_test": "Çalıştığını denetle",
@@ -134,5 +134,6 @@
   "asi_diag_cap": "Bugünkü sınır: {n}",
   "asi_confirm_history_all": "Gizli veya PIN korumalı kategorilerde izlediklerin de buna dahil.",
   "asi_switch_title": "Asistanı kullan",
-  "asi_switch_help": "İstediğini bulan ve oynatan bir yapay zekâ asistanı; bir yapay zekâ hizmetine ait kendi anahtarınla çalışır. Kapalıyken uygulamada görünmez ve hiçbir şey okumaz."
+  "asi_switch_help": "İstediğini bulan ve oynatan bir yapay zekâ asistanı; bir yapay zekâ hizmetine ait kendi anahtarınla çalışır. Anahtarı girene kadar kapalıdır: anahtarı kaydedince kendiliğinden açılır, buradan da kapatabilirsin. Kapalıyken uygulamada görünmez ve hiçbir şey okumaz.",
+  "asi_switch_needs_key": "Önce hemen aşağıdan anahtarı gir: kaydedince asistan kendiliğinden açılır"
 }

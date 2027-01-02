@@ -14,10 +14,15 @@ import 'package:rensi_iptv/services/assistant/openai_compatible_provider.dart';
 /// Ajustes › Asistente: qué servicio contesta y su clave. La clave guardada
 /// nunca se enseña: solo cómo termina.
 class AssistantSettingsCard extends StatefulWidget {
-  const AssistantSettingsCard({super.key, this.settings, this.providerFor});
+  const AssistantSettingsCard(
+      {super.key, this.settings, this.providerFor, this.onPower});
 
   final AssistantSettings? settings;
   final AssistantProvider Function(AssistantConfig config)? providerFor;
+
+  /// El asistente se ha encendido o apagado (al guardar o quitar la clave):
+  /// Ajustes repinta el interruptor.
+  final VoidCallback? onPower;
 
   @override
   State<AssistantSettingsCard> createState() => _AssistantSettingsCardState();
@@ -34,14 +39,18 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
   void initState() {
     super.initState();
     _settings.revision.addListener(_load);
+    _settings.on.addListener(_power);
     _load();
   }
 
   @override
   void dispose() {
     _settings.revision.removeListener(_load);
+    _settings.on.removeListener(_power);
     super.dispose();
   }
+
+  void _power() => widget.onPower?.call();
 
   Future<void> _load() async {
     final config = await _settings.load();
@@ -179,7 +188,8 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
           key: const ValueKey('f:ajustes:asistente-clave'),
           title: loc.asi_qr_title(service),
           subtitle: loc.asi_privacy(service),
-          subtitleLines: 3,
+          // En un teléfono estrecho son hasta seis líneas: no se corta.
+          subtitleLines: 6,
           value: config.hasKey
               ? loc.asi_key_ends(_ending(config.apiKey))
               : loc.asi_key_none,

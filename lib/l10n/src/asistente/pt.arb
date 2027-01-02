@@ -8,12 +8,12 @@
   "asi_key_none": "Não definida",
   "asi_key_ends": "Termina em …{end}",
   "asi_key_remove": "Remover chave",
-  "asi_key_removed": "Chave removida",
+  "asi_key_removed": "Chave removida. O assistente ficou desligado",
   "asi_key_paste": "Colar chave",
   "asi_key_type": "Digitar a chave",
   "asi_key_scan": "Informar pelo celular",
   "asi_key_empty_clipboard": "Não há nenhuma chave copiada",
-  "asi_key_saved": "Chave salva. Termina em …{end}",
+  "asi_key_saved": "Chave salva e assistente ligado. Termina em …{end}",
   "asi_key_saved_no_balance": "Chave salva, mas sua conta do {service} está sem saldo",
   "asi_key_checking": "Verificando a chave…",
   "asi_test": "Verificar se funciona",
@@ -134,5 +134,6 @@
   "asi_diag_cap": "Limite de hoje: {n}",
   "asi_confirm_history_all": "Inclui o que você assistiu em categorias ocultas ou protegidas por PIN.",
   "asi_switch_title": "Usar o assistente",
-  "asi_switch_help": "Um assistente de IA que procura e reproduz o que você pedir, com a sua própria chave de um serviço de IA. Desligado, não aparece no app nem lê nada."
+  "asi_switch_help": "Um assistente de IA que procura e reproduz o que você pedir, com a sua própria chave de um serviço de IA. Fica desligado até você definir a chave: ao salvá-la, ele liga sozinho, e aqui você pode desligá-lo. Desligado, não aparece no app nem lê nada.",
+  "asi_switch_needs_key": "Defina primeiro a chave, logo abaixo: ao salvá-la, o assistente liga sozinho"
 }

@@ -8,12 +8,12 @@
   "asi_key_none": "未设置",
   "asi_key_ends": "末尾为 …{end}",
   "asi_key_remove": "移除密钥",
-  "asi_key_removed": "密钥已移除",
+  "asi_key_removed": "密钥已移除，助手已关闭",
   "asi_key_paste": "粘贴密钥",
   "asi_key_type": "手动输入密钥",
   "asi_key_scan": "用手机输入",
   "asi_key_empty_clipboard": "没有已复制的密钥",
-  "asi_key_saved": "密钥已保存，末尾为 …{end}",
+  "asi_key_saved": "密钥已保存，助手已开启，末尾为 …{end}",
   "asi_key_saved_no_balance": "密钥已保存，但你的 {service} 账户没有余额",
   "asi_key_checking": "正在检查密钥…",
   "asi_test": "检查能否使用",
@@ -134,5 +134,6 @@
   "asi_diag_cap": "今天的上限：{n}",
   "asi_confirm_history_all": "其中包括你在隐藏或受 PIN 保护的分类中看过的内容。",
   "asi_switch_title": "使用助手",
-  "asi_switch_help": "一个 AI 助手，用你自己的 AI 服务密钥查找并播放你想看的内容。关闭后，它不会出现在应用中，也不会读取任何内容。"
+  "asi_switch_help": "一个 AI 助手，用你自己的 AI 服务密钥查找并播放你想看的内容。设置密钥之前它保持关闭：保存密钥后会自动开启，也可以在这里关闭。关闭后，它不会出现在应用中，也不会读取任何内容。",
+  "asi_switch_needs_key": "请先在下方设置密钥：保存后助手会自动开启"
 }

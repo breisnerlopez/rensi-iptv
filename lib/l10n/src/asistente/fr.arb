@@ -8,12 +8,12 @@
   "asi_key_none": "Non définie",
   "asi_key_ends": "Se termine par …{end}",
   "asi_key_remove": "Retirer la clé",
-  "asi_key_removed": "Clé retirée",
+  "asi_key_removed": "Clé retirée. L'assistant est désactivé",
   "asi_key_paste": "Coller la clé",
   "asi_key_type": "Saisir la clé",
   "asi_key_scan": "La saisir avec le téléphone",
   "asi_key_empty_clipboard": "Aucune clé copiée",
-  "asi_key_saved": "Clé enregistrée. Se termine par …{end}",
+  "asi_key_saved": "Clé enregistrée et assistant activé. Se termine par …{end}",
   "asi_key_saved_no_balance": "Clé enregistrée, mais ton compte {service} n'a pas de crédit",
   "asi_key_checking": "Vérification de la clé…",
   "asi_test": "Vérifier que ça marche",
@@ -134,5 +134,6 @@
   "asi_diag_cap": "Limite du jour : {n}",
   "asi_confirm_history_all": "Cela inclut ce que tu as vu dans les catégories masquées ou protégées par PIN.",
   "asi_switch_title": "Utiliser l'assistant",
-  "asi_switch_help": "Un assistant IA qui cherche et lance ce que tu demandes, avec ta propre clé d'un service d'IA. Désactivé, il n'apparaît pas dans l'app et ne lit rien."
+  "asi_switch_help": "Un assistant IA qui cherche et lance ce que tu demandes, avec ta propre clé d'un service d'IA. Il reste désactivé tant que tu n'as pas saisi la clé : il s'active tout seul quand tu l'enregistres, et tu peux le désactiver ici. Désactivé, il n'apparaît pas dans l'app et ne lit rien.",
+  "asi_switch_needs_key": "Saisis d'abord la clé, juste en dessous : l'assistant s'active tout seul quand tu l'enregistres"
 }
