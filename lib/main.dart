@@ -6,7 +6,9 @@ import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
+import 'package:rensi_iptv/input/key_bindings.dart';
 import 'package:rensi_iptv/input/remote_key_interceptor.dart';
+import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
@@ -84,6 +86,8 @@ Future<void> main() async {
   // El asistente propio: apagado de fábrica. Solo con su interruptor
   // encendido mira si hay clave (almacén seguro) antes de pintar el menú.
   unawaited(AssistantSettings.instance.start());
+  // Apagado, su acción tampoco se ofrece al asignar teclas del mando.
+  KeyBindings.unavailable = assistantUnavailableActions;
   // Botón «Enviar a la TV» de la barra superior y del raíl de tableta.
   if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.

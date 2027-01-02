@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/input/input.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
@@ -21,6 +22,7 @@ import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:rensi_iptv/screens/settings/settings_store.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
+import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/commands/app_commands.dart';
 
 import '../../navigation/nav_harness.dart';
@@ -163,6 +165,42 @@ void main() {
       expect(settings.enabled.value, isFalse);
     });
 
+    test('restaurar una copia con el interruptor en otra posición lo aplica '
+        'sin reiniciar', () async {
+      await setUpHarness();
+      RestoreHooks.debugReset();
+      settings.debugForgetStart();
+      addTearDown(() {
+        RestoreHooks.debugReset();
+        settings.debugForgetStart();
+      });
+      final calls = _watchSecureStore(
+          {'assistant.api_key.deepseek': 'sk-prueba-0123456789'});
+      await settings.start();
+      expect(settings.on.value, isFalse);
+      var changed = 0;
+      void count() => changed++;
+      settings.on.addListener(count);
+      addTearDown(() => settings.on.removeListener(count));
+
+      // Lo que hace una restauración: escribe la preferencia y avisa.
+      await assistantOn.write(true);
+      await RestoreHooks.markRestored();
+      await RestoreHooks.notify();
+      expect(settings.on.value, isTrue, reason: 'el menú lo ve al momento');
+      expect(settings.enabled.value, isTrue);
+      expect(changed, 1);
+
+      // Y al revés: una copia con él apagado lo quita.
+      calls.clear();
+      await assistantOn.write(false);
+      await RestoreHooks.markRestored();
+      await RestoreHooks.notify();
+      expect(settings.on.value, isFalse);
+      expect(settings.enabled.value, isFalse);
+      expect(calls, isEmpty);
+    });
+
     test('main.dart arranca por start(), no leyendo la clave', () async {
       await setUpHarness();
       final main = await rootBundleFreeRead('lib/main.dart');
@@ -241,6 +279,28 @@ void main() {
       expect(ids, isNot(contains(assistantOn.name)));
       expect(await host.applySetting(assistantOn.name, false), isFalse);
       expect(settings.on.value, isTrue);
+    });
+  });
+
+  group('el mando', () {
+    test('apagado, «Asistente» no está entre las acciones asignables; '
+        'encendido, sí', () {
+      final before = KeyBindings.unavailable;
+      addTearDown(() => KeyBindings.unavailable = before);
+      KeyBindings.unavailable = assistantUnavailableActions;
+      bool offered() => RemoteContext.values.any((c) =>
+          KeyBindings.actionsFor(c).contains(RensiAction.goAssistant));
+      settings.on.value = false;
+      expect(offered(), isFalse);
+      // Lo demás sigue ahí.
+      expect(
+          RemoteContext.values.any((c) =>
+              KeyBindings.actionsFor(c).contains(RensiAction.goSearch)),
+          isTrue);
+      settings.on.value = true;
+      expect(offered(), isTrue);
+      expect(File('lib/main.dart').readAsStringSync(),
+          contains('KeyBindings.unavailable = assistantUnavailableActions;'));
     });
   });
 

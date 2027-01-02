@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/services/assistant/assistant_key_relay.dart';
+import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 
 /// En qué se diferencian los servicios que hablan «chat completions».
 enum AssistantDialect {
@@ -136,6 +137,20 @@ class AssistantSettings {
   /// Al arrancar la app. Con el interruptor apagado solo lee esa
   /// preferencia: el almacén seguro ni se toca.
   Future<void> start() async {
+    if (!_hooked) {
+      _hooked = true;
+      // Una copia restaurada puede traer el interruptor en otra posición:
+      // el menú la sigue al momento, sin reiniciar, como los demás ajustes.
+      await RestoreHooks.register('assistant', (_) => _sync());
+    }
+    await _sync();
+  }
+
+  bool _hooked = false;
+
+  /// Vuelve a leer el interruptor guardado y se pone como diga.
+  Future<void> _sync() async {
+    final before = on.value;
     try {
       on.value = await assistantOn.read();
     } catch (_) {
@@ -143,10 +158,18 @@ class AssistantSettings {
     }
     if (!on.value) {
       enabled.value = false;
+      if (before) {
+        revision.value++;
+        await AssistantKeyRelay.stopAll();
+      }
       return;
     }
     await load();
+    if (!before) revision.value++;
   }
+
+  @visibleForTesting
+  void debugForgetStart() => _hooked = false;
 
   /// Enciende o apaga el asistente (la fila de Ajustes).
   Future<void> setOn(bool value) async {

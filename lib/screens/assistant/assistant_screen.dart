@@ -17,10 +17,16 @@ import 'package:rensi_iptv/screens/settings/settings_dialogs.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/assistant/assistant_provider.dart';
+import 'package:rensi_iptv/input/rensi_action.dart';
 import 'package:rensi_iptv/services/assistant/assistant_session.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+
+/// Para `KeyBindings.unavailable`: con el asistente apagado en Ajustes, su
+/// acción no se ofrece en la lista de teclas asignables del mando.
+Set<RensiAction> assistantUnavailableActions() =>
+    _assistantOn ? const {} : const {RensiAction.goAssistant};
 
 /// El interruptor de Ajustes: apagado, ninguna de estas puertas abre nada.
 bool get _assistantOn => AssistantSettings.instance.on.value;
