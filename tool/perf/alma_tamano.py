@@ -1,30 +1,28 @@
 #!/usr/bin/env python3
 """Presupuesto de tamaño de «Detalles con alma».
 
-    python3 -I tool/perf/alma_tamano.py RAMA.apk [BASE.apk] [MAX_KB] [ALARMA_KB]
+    python3 -I tool/perf/alma_tamano.py RAMA.apk BASE.apk [MAX_KB] [ALARMA_KB]
 
-RAMA es el APK **release, armeabi-v7a** de la rama con los cambios.
+RAMA es el APK **release, armeabi-v7a** con los cambios; BASE, **obligatorio**,
+el del tren sobre el que se integra, construido igual y del mismo sabor (la
+compilación QA de ese tren). No hay cifra fija: la base cambia con cada tren
+(tren 0102: 48 624 705 bytes; tanda B, 02dbe90d02: 48 772 185).
 
-- Si es el **APK de pruebas (sabor QA)**, se compara con la base fija del
-  diseño: 48 624 705 bytes (`rensi-qa-armeabi-v7a.apk`, tren 0102, 79efe23b).
-- Si es el de **producción**, esa cifra no vale (es de otro sabor): hay que dar
-  BASE.apk, el de producción de la rama de partida construido igual. Sin él,
-  el guion lo dice y falla.
+Falla (salida 1) si RAMA pesa más de MAX_KB (250, es decir 256 000 bytes) sobre
+BASE;
+avisa a partir de ALARMA_KB (200). También falla si un APK no es solo de
+armeabi-v7a (otra ABI, o universal), si RAMA y BASE no son del mismo sabor, si
+hay un recurso de Flutter nuevo o si alguno de los que había CRECE.
 
-Falla (salida 1) si RAMA pesa más de MAX_KB (250) sobre su base; avisa a partir
-de ALARMA_KB (200). También falla si un APK no es solo de armeabi-v7a (otra
-ABI, o universal), o si RAMA y BASE no son del mismo sabor.
-
-Con BASE.apk compara además archivo a archivo: falla si hay un recurso de
-Flutter nuevo o si alguno de los que había CRECE, y dice cuánto cambian las
-bibliotecas. No instala ni ejecuta nada: solo lee los archivos.
+Dice además cuánto cambia cada biblioteca y, de `libapp.so`, cuánto es código
+(.text) y cuánto datos (.rodata, los textos), y cuánto falta para bajar un
+escalón: el archivo crece a saltos del alineamiento de cada segmento. No
+instala ni ejecuta nada: solo lee los archivos.
 """
 import os
 import sys
 import zipfile
 
-BASE_QA_BYTES = 48624705
-BASE_QA = "rensi-qa-armeabi-v7a.apk, tren 0102 (79efe23b)"
 ABI = "armeabi-v7a"
 RECURSOS = "assets/flutter_assets/"
 # Los genera la herramienta y cambian con cualquier compilación.
@@ -50,68 +48,87 @@ def generado(nombre):
     return os.path.basename(nombre).startswith(GENERADOS)
 
 
+def segmentos(datos):
+    """(nombre, tamaño, alineamiento) de los segmentos que se cargan de un ELF
+    de 32 bits: el de solo lectura (.rodata) y el de código (.text)."""
+    import struct
+    if datos[:4] != b"\x7fELF" or datos[4] != 1:
+        return []
+    phoff, = struct.unpack_from("<I", datos, 28)
+    phentsize, phnum = struct.unpack_from("<HH", datos, 42)
+    out = []
+    for i in range(phnum):
+        tipo, _off, _va, _pa, filesz, _memsz, flags, align = struct.unpack_from(
+            "<8I", datos, phoff + i * phentsize)
+        if tipo == 1:  # PT_LOAD
+            nombre = "código (.text)" if flags & 1 else "datos (.rodata)" if not flags & 2 else None
+            if nombre:
+                out.append((nombre, filesz, align))
+    return out
+
+
+def libapp(ruta):
+    with zipfile.ZipFile(ruta) as z:
+        for n in z.namelist():
+            if n.endswith("/libapp.so"):
+                return segmentos(z.read(n))
+    return []
+
+
 def main(argv):
     rutas = [a for a in argv[1:] if not a.isdigit()]
     cifras = [int(a) for a in argv[1:] if a.isdigit()]
-    if not rutas or len(rutas) > 2:
+    if len(rutas) != 2:
         print(__doc__)
+        print("FALLA: hacen falta RAMA.apk y BASE.apk (la base es obligatoria)")
         return 2
     tope = cifras[0] if cifras else 250
     alarma = cifras[1] if len(cifras) > 1 else 200
     fallos = []
 
-    def abi(nombre, ruta, abis):
-        if abis != [ABI]:
-            fallos.append("%s (%s) no es un APK solo de %s: lleva %s"
-                          % (nombre, ruta, ABI, ", ".join(abis) or "ninguna biblioteca"))
-
-    def medir(contra, bytes_base):
-        extra = os.path.getsize(rutas[0]) - bytes_base
-        print("Contra %s (%d bytes): %+d bytes (%+.1f KB); tope +%d KB, alarma +%d KB"
-              % (contra, bytes_base, extra, extra / 1024, tope, alarma))
-        if extra > tope * 1024:
-            fallos.append("supera el tope de +%d KB sobre %s" % (tope, contra))
-        elif extra > alarma * 1024:
-            print("AVISO: por encima de la alarma de +%d KB sobre %s" % (alarma, contra))
-
     rama, abis, qa = leer(rutas[0])
+    base, abis_base, qa_base = leer(rutas[1])
+    for nombre, ruta, lleva in (("RAMA", rutas[0], abis), ("BASE", rutas[1], abis_base)):
+        if lleva != [ABI]:
+            fallos.append("%s (%s) no es un APK solo de %s: lleva %s"
+                          % (nombre, ruta, ABI, ", ".join(lleva) or "ninguna biblioteca"))
     print("RAMA: %s, %d bytes, sabor %s" % (rutas[0], os.path.getsize(rutas[0]), sabor(qa)))
-    abi("RAMA", rutas[0], abis)
-    if qa:
-        medir("la base fija de QA [%s]" % BASE_QA, BASE_QA_BYTES)
-    elif len(rutas) == 1:
-        fallos.append("RAMA es de producción y la base fija (%d bytes) es del APK de QA: "
-                      "no son comparables. Pasa el APK de QA, o da BASE.apk de producción "
-                      "como segundo argumento" % BASE_QA_BYTES)
+    print("BASE: %s, %d bytes, sabor %s" % (rutas[1], os.path.getsize(rutas[1]), sabor(qa_base)))
+    if qa_base != qa:
+        fallos.append("RAMA es de %s y BASE de %s: no son comparables"
+                      % (sabor(qa), sabor(qa_base)))
     else:
-        print("RAMA es de producción: la base fija de QA no se usa; manda BASE.apk.")
+        extra = os.path.getsize(rutas[0]) - os.path.getsize(rutas[1])
+        limite = tope * 1024
+        print("Diferencia: %+d bytes (%+.1f KB); tope +%d KB (%d bytes), alarma +%d KB"
+              % (extra, extra / 1024, tope, limite, alarma))
+        if extra > limite:
+            fallos.append("supera el tope de +%d KB sobre BASE.apk por %d bytes"
+                          % (tope, extra - limite))
+        elif extra > alarma * 1024:
+            print("AVISO: por encima de la alarma de +%d KB" % alarma)
 
-    if len(rutas) == 2:
-        base, abis_base, qa_base = leer(rutas[1])
-        abi("BASE", rutas[1], abis_base)
-        if qa_base != qa:
-            fallos.append("RAMA es de %s y BASE de %s: no son comparables"
-                          % (sabor(qa), sabor(qa_base)))
-        else:
-            medir("BASE.apk", os.path.getsize(rutas[1]))
-        for nombre in sorted(set(base) | set(rama)):
-            if nombre.endswith(".so"):
-                a, b = base.get(nombre, (0, 0)), rama.get(nombre, (0, 0))
-                if a != b:
-                    print("  %s: %+d bytes (%+d comprimido)" % (nombre, b[0] - a[0], b[1] - a[1]))
-        for nombre in sorted(rama):
-            if not nombre.startswith(RECURSOS) or nombre.endswith("/") or generado(nombre):
-                continue
-            if nombre not in base:
-                print("  RECURSO NUEVO: %s (%d bytes)" % (nombre, rama[nombre][0]))
-                fallos.append("recurso nuevo: %s" % nombre)
-            elif rama[nombre][0] > base[nombre][0]:
-                print("  RECURSO QUE CRECE: %s (%+d bytes)"
-                      % (nombre, rama[nombre][0] - base[nombre][0]))
-                fallos.append("recurso que crece: %s" % nombre)
-    else:
-        print("Sin BASE.apk no se comparan los recursos uno a uno "
-              "(lo vigila test/alma/presupuesto_test.dart).")
+    for nombre in sorted(set(base) | set(rama)):
+        if nombre.endswith(".so"):
+            a, b = base.get(nombre, (0, 0)), rama.get(nombre, (0, 0))
+            if a != b:
+                print("  %s: %+d bytes (%+d comprimido)" % (nombre, b[0] - a[0], b[1] - a[1]))
+    antes = dict((n, t) for n, t, _ in libapp(rutas[1]))
+    for nombre, tam, alin in libapp(rutas[0]):
+        sobra = tam % alin or alin
+        print("    libapp.so, %s: %+d bytes; quitando más de %d baja un escalón de %d"
+              % (nombre, tam - antes.get(nombre, 0), sobra, alin))
+
+    for nombre in sorted(rama):
+        if not nombre.startswith(RECURSOS) or nombre.endswith("/") or generado(nombre):
+            continue
+        if nombre not in base:
+            print("  RECURSO NUEVO: %s (%d bytes)" % (nombre, rama[nombre][0]))
+            fallos.append("recurso nuevo: %s" % nombre)
+        elif rama[nombre][0] > base[nombre][0]:
+            print("  RECURSO QUE CRECE: %s (%+d bytes)"
+                  % (nombre, rama[nombre][0] - base[nombre][0]))
+            fallos.append("recurso que crece: %s" % nombre)
 
     for f in fallos:
         print("FALLA: " + f)
