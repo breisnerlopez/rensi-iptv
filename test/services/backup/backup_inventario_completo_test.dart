@@ -57,6 +57,9 @@ const _clavesQueNoViajan = <String, String>{
   'focus_memory': 'foco',
   'last_section': 'sección abierta al cerrar',
   'live_last_channel': 'último canal de este aparato',
+  // Inicio de la TV (docs/FILA-INICIO-TV.md): ninguna es un ajuste.
+  'tv_home_app_locked': 'reflejo para el lado nativo del PIN de este aparato',
+  'tv_home_private_titles': 'rastro de un incógnito: no debe salir del aparato',
   'cast_last_tv': 'última TV a la que envió este teléfono',
   'cast_active_session': 'envío en curso',
   // Identidad y emparejamientos.

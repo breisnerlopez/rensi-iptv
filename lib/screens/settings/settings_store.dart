@@ -136,7 +136,19 @@ class SettingsStore extends ChangeNotifier {
   Future<void> reloadSecurity() => _fact(() async {
         hasPin = await ParentalService.instance.hasPin();
         parentalScope = await parentalScopePref.read();
+        // Con la app entera tras el PIN no queda nada en el Inicio de la TV, y
+        // vuelve al quitarlo: sin esperar a la siguiente publicación.
+        final locked =
+            hasPin && parentalScope.contains(ParentalScope.app.name);
+        final before = _homeScreenLocked;
+        _homeScreenLocked = locked;
+        if (before != null && before != locked) {
+          unawaited(TvHomeService.instance.privacyChanged());
+        }
       });
+
+  /// Lo último que se supo de [TvHomeService.homeScreenLocked]; null sin leer.
+  bool? _homeScreenLocked;
 
   /// Un dato que falla no deja sin pintar a los demás.
   Future<void> _fact(Future<void> Function() read) async {

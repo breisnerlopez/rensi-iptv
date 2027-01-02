@@ -1,7 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:collection';
 import 'dart:io' show Platform;
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -30,7 +31,12 @@ import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/epg/epg_models.dart';
+import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/repositories/prefs/core_prefs.dart';
+import 'package:rensi_iptv/services/live/live_favorites.dart';
+import 'package:rensi_iptv/services/live/live_recents.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
@@ -192,7 +198,14 @@ class TvHomePayloads {
   static const maxResume = 6;
 
   /// …and how many to live channels when films and series could fill the rest.
-  static const maxLiveInMix = 4;
+  static const maxLiveInMix = 6;
+
+  /// How many of the channels watched last go before the favourites, which
+  /// would otherwise be pushed out of the row by a long evening of zapping.
+  static const maxRecentLiveFirst = 3;
+
+  /// How many favourite channels are looked up at most.
+  static const maxLiveFavourites = 60;
 
   /// What the ids of those unfinished titles start with, before the colon.
   static const resumeIdPrefix = 'wn';
@@ -238,6 +251,12 @@ class TvHomePayloads {
   /// ([withArt]), so unlike `poster` it may carry the subscription.
   static const artKey = 'art';
 
+  /// Key of what a channel is known by in the user's rules ([LiveRules.keyOf]):
+  /// with it the native side takes a hidden or locked channel off the home
+  /// screen at once, and leaves it off when it puts the cards back on its own.
+  /// Not shown anywhere.
+  static const channelKey = 'channel';
+
   /// Key of the group of an M3U title that has no category to go by. Only for
   /// [forAdults]; it is not published either.
   static const groupKey = 'group';
@@ -269,37 +288,78 @@ class TvHomePayloads {
           },
       ];
 
-  /// One row for the launchers that show a single one: what the user was
-  /// watching ([resume]), then the newest films and series alternating, and a
-  /// few channels at the end. A list that runs out leaves its places to the
-  /// others, and a title being watched is not repeated as new.
+  /// One row for the launchers that show a single one, in the order the owner
+  /// of the TV asked for: what the user was watching ([resume], newest first),
+  /// then live TV ([live], already in the order of [liveFirst]), then the
+  /// newest films and then the newest series. A list that runs out leaves its
+  /// places to the others, and nothing is there twice: a title being watched
+  /// is not repeated as new.
   static List<Map<String, Object?>> combined({
     List<Map<String, Object?>> resume = const [],
     required List<Map<String, Object?>> movies,
     required List<Map<String, Object?>> series,
     required List<Map<String, Object?>> live,
   }) {
-    final first = resume.take(maxResume).toList();
-    final shown = {for (final card in first) card['about']};
-    final lists = [
-      for (final list in [movies, series])
-        [for (final card in list) if (!shown.contains(card['id'])) card],
-    ];
+    final first = _distinct(resume).take(maxResume).toList();
+    final shown = {
+      for (final card in first) ...[card['id'], card['about']],
+    };
+    List<Map<String, Object?>> fresh(List<Map<String, Object?>> list) => [
+          for (final card in _distinct(list))
+            if (shown.add(card['id'])) card,
+        ];
+    final channels = fresh(live), films = fresh(movies), shows = fresh(series);
     final free = maxCards - first.length;
-    final vod = lists[0].length + lists[1].length;
+    final vod = films.length + shows.length;
     final liveCount = [
-      live.length,
+      channels.length,
       // The reserved places, or all that films and series leave empty.
       vod >= free - maxLiveInMix ? maxLiveInMix : free - vod,
     ].reduce(min);
     final vodCount = min(vod, free - liveCount);
-    final mixed = <Map<String, Object?>>[];
-    for (var i = 0; mixed.length < vodCount; i++) {
-      for (final list in lists) {
-        if (i < list.length && mixed.length < vodCount) mixed.add(list[i]);
-      }
-    }
-    return [...first, ...mixed, ...live.take(liveCount)];
+    // Half each, films first; what one can't fill goes to the other.
+    final filmCount = min(
+      films.length,
+      max((vodCount + 1) ~/ 2, vodCount - shows.length),
+    );
+    return [
+      ...first,
+      ...channels.take(liveCount),
+      ...films.take(filmCount),
+      ...shows.take(vodCount - filmCount),
+    ];
+  }
+
+  static Iterable<Map<String, Object?>> _distinct(
+    Iterable<Map<String, Object?>> cards,
+  ) {
+    final seen = <Object?>{};
+    return [
+      for (final card in cards)
+        if (seen.add(card['id'])) card,
+    ];
+  }
+
+  /// The live channels of the home screen, at most [limit]: the last ones
+  /// watched ([recents], newest first) and the favourites ([favourites], in
+  /// the user's order), each once. The first [maxRecentLiveFirst] recents go
+  /// ahead, then the favourites, then the older recents.
+  ///
+  /// Only a user with neither gets the first channels of the list ([provider]),
+  /// so that a new installation has something to show: next to a favourite
+  /// they would be noise (many lists start with separators and test channels).
+  static List<Map<String, Object?>> liveFirst({
+    required List<Map<String, Object?>> recents,
+    required List<Map<String, Object?>> favourites,
+    required List<Map<String, Object?>> provider,
+    int limit = maxCards,
+  }) {
+    final chosen = _distinct([
+      ...recents.take(maxRecentLiveFirst),
+      ...favourites,
+      ...recents.skip(maxRecentLiveFirst),
+    ]);
+    return (chosen.isEmpty ? _distinct(provider) : chosen).take(limit).toList();
   }
 
   /// The name of a title for the launcher (`setContentId`): the same one in the
@@ -352,6 +412,7 @@ class TvHomePayloads {
         'type': 'live',
         'playlist': playlist.id,
         'category': l.categoryId,
+        channelKey: l.streamId,
         'title': scrubTitle(l.name),
         'poster': safePoster(l.streamIcon, playlist),
         artKey: _art(l.streamIcon),
@@ -371,6 +432,8 @@ class TvHomePayloads {
       'type': type,
       'playlist': playlist.id,
       'category': item.categoryId,
+      if (type == 'live')
+        channelKey: EpgChannelRef.m3uKey(item.tvgId, item.name),
       'title': scrubTitle(item.name ?? ''),
       'poster': safePoster(item.tvgLogo, playlist),
       artKey: _art(item.tvgLogo),
@@ -587,6 +650,9 @@ class TvHomeService {
   Timer? _playbackSync;
   DateTime? _lastPlaybackSync;
 
+  /// What the next of those has to bring up to date.
+  bool _playbackRows = false, _playbackWatchNext = false;
+
   /// Whether the app may be used right now; completes when it is unlocked, with
   /// false if the user gave up. For a PIN asked for on opening the app: whoever
   /// has one sets this (`appUnlocked = AppLock.opened`), and nothing that took a
@@ -696,8 +762,22 @@ class TvHomeService {
           .on<dynamic>('history_changed')
           .listen((_) {
         _historyEvents++;
-        _onHistoryChanged();
+        unawaited(_PrivateTitles.savedByPlayer());
+        _onWatched(watchNext: true);
       }),
+    );
+    // A channel was watched for a while: it opens the live part of the row.
+    // One more at every change of channel, so it waits like the saves above.
+    _subs.add(
+      EventBus()
+          .on<dynamic>(LiveRecents.changedEvent)
+          .listen((_) => _onWatched(rows: true)),
+    );
+    // A favourite channel was added, taken off or moved.
+    _subs.add(
+      EventBus()
+          .on<dynamic>('favorites_changed')
+          .listen((_) => scheduleSync(watchNext: false)),
     );
     _subs.add(
       EventBus()
@@ -711,8 +791,9 @@ class TvHomeService {
     _subs.add(
       EventBus()
           .on<dynamic>(LiveRules.changedEvent)
-          .listen((_) => scheduleSync(watchNext: false)),
+          .listen((id) => unawaited(_channelsChanged(id))),
     );
+    PlayerState.incognito.addListener(_onIncognito);
     // It may bring hidden or locked categories.
     _subs.add(
       EventBus()
@@ -736,8 +817,82 @@ class TvHomeService {
     return !_failed;
   }
 
-  void _onHistoryChanged() {
+  /// Like [categoriesChanged], for the channels hidden or locked one by one in
+  /// the playlist [playlistId]: they leave at once and natively, on record, so
+  /// that closing the app right away does not leave them there. The sync that
+  /// follows fills their places, or brings back the one that was given back.
+  ///
+  /// The same event follows a category locked from En vivo, so those go too;
+  /// and whoever sends it without saying which playlist means the active one.
+  Future<void> _channelsChanged(Object? playlistId) async {
     if (_supported != true) return;
+    final id = playlistId is String ? playlistId : AppState.currentPlaylist?.id;
+    if (id != null) {
+      final rules = await LiveRules.load(id);
+      final private = {...rules.hidden, ...rules.locked};
+      if (private.isNotEmpty) {
+        await _withdraw({'channelsOf': id, 'channels': [...private]});
+      }
+    }
+    final excluded = await _excludedCategories();
+    if (excluded.isNotEmpty) await _withdraw({'categories': [...excluded]});
+    scheduleSync(watchNext: false);
+  }
+
+  void _onIncognito() {
+    if (PlayerState.incognito.value) unawaited(incognitoStarted());
+  }
+
+  /// The player went private in the middle of something. What it had already
+  /// left behind is local and stays (the history saved so far), but nothing
+  /// of it may remain on the home screen of the TV, where it went seconds ago:
+  ///
+  ///  - a channel leaves «Recientes», which is where its card comes from (the
+  ///    ten seconds that put it there may have passed already);
+  ///  - a film or a show leaves the rows and Watch Next at once, and is not
+  ///    published again until the player saves some of it without incognito
+  ///    and is closed ([_PrivateTitles]).
+  ///
+  /// Not through [_onWatched]: with the player open that could wait minutes.
+  @visibleForTesting
+  Future<void> incognitoStarted() async {
+    final item = PlayerState.currentContent;
+    final playlist = AppState.currentPlaylist;
+    if (_supported != true || item == null || playlist == null) return;
+    if (item.contentType == ContentType.liveStream) {
+      // Under its own playlist, as it was saved: with every source together the
+      // channel may not be of the active one.
+      final own = item.liveStream?.playlistId ?? item.m3uItem?.playlistId;
+      await LiveRecents.remove(own ?? playlist.id, LiveRules.keyOf(item));
+      scheduleSync(watchNext: false, delay: Duration.zero);
+      return;
+    }
+    final seriesId = item.seriesStream?.seriesId ?? item.seriesId;
+    await _PrivateTitles.add(
+      playlist.id,
+      {item.id, ?item.m3uItem?.id},
+      seriesId,
+    );
+    await _withdraw({
+      'resume': await _resumeKeys(
+        WatchHistory(
+          playlistId: playlist.id,
+          contentType: item.contentType,
+          // As the player saves it.
+          streamId: item.m3uItem?.id ?? item.id,
+          seriesId: seriesId,
+          lastWatched: DateTime.now(),
+          title: '',
+        ),
+      ),
+    });
+    scheduleSync(delay: Duration.zero);
+  }
+
+  void _onWatched({bool rows = false, bool watchNext = false}) {
+    if (_supported != true) return;
+    _playbackRows |= rows;
+    _playbackWatchNext |= watchNext;
     final last = _lastPlaybackSync;
     final wait = !PlayerState.isPlayerActive || last == null
         ? Duration.zero
@@ -753,7 +908,9 @@ class TvHomeService {
     _playbackSync?.cancel();
     _playbackSync = null;
     _lastPlaybackSync = PlayerState.isPlayerActive ? DateTime.now() : null;
-    scheduleSync(rows: false, delay: delay);
+    final rows = _playbackRows, watchNext = _playbackWatchNext;
+    _playbackRows = _playbackWatchNext = false;
+    scheduleSync(rows: rows, watchNext: watchNext, delay: delay);
   }
 
   /// The position the player saves right now must not wait, nor anything that
@@ -780,6 +937,57 @@ class TvHomeService {
     final excluded = await _excludedCategories();
     if (excluded.isNotEmpty) await _withdraw({'categories': [...excluded]});
     scheduleSync();
+  }
+
+  /// The PIN, or what it protects, was changed. With the whole app behind it
+  /// ([homeScreenLocked]) nothing may stay on the home screen, and that does
+  /// not wait for the usual delay.
+  ///
+  /// Taken off natively and on record first: [sync] writes nothing without a
+  /// home on screen, and the record is what is put back when the app is not
+  /// running.
+  Future<void> privacyChanged() async {
+    if (_supported != true) return;
+    if (await homeScreenLocked()) {
+      _closedByLock = true;
+      await _withdraw({'everything': true});
+    }
+    await sync();
+  }
+
+  /// [privacyChanged] closed the native record, which refuses every card until
+  /// a playlist is opened again ([_playlistOpened]).
+  bool _closedByLock = false;
+
+  /// «Pedir el PIN al abrir Rensi» is on: whoever may not open the app must not
+  /// read on the home screen of the TV what is watched in it either. It does
+  /// not matter whether the PIN has been given in this session; the home screen
+  /// is there for everybody, also after the app is closed.
+  ///
+  /// Then nothing is published at all: no row cards and no Watch Next. A card
+  /// without its title would say nothing, and its artwork says the same.
+  ///
+  /// The answer is also left where the native side reads it ([tvHomeAppLocked]):
+  /// it puts the cards back without Flutter and can't read the PIN.
+  static Future<bool> homeScreenLocked() async {
+    final locked = await _appBehindPin();
+    if (await tvHomeAppLocked.readOrNull() != locked) {
+      await tvHomeAppLocked.write(locked);
+    }
+    return locked;
+  }
+
+  static Future<bool> _appBehindPin() async {
+    if (!(await parentalScopePref.read()).contains(ParentalScope.app.name)) {
+      return false;
+    }
+    try {
+      // Without a PIN the setting protects nothing (a restored backup).
+      return await ParentalService.instance.hasPin();
+    } catch (_) {
+      // Can't tell: better an empty row than a title where it should not be.
+      return true;
+    }
   }
 
   /// History was deleted: all of it, or just [one] title.
@@ -901,6 +1109,7 @@ class TvHomeService {
     _artRetries = 0;
     _playbackSync?.cancel();
     _playbackSync = null;
+    _playbackRows = _playbackWatchNext = false;
     _dueRows = _dueWatchNext = false;
     if (_supported == true) unawaited(_withdrawIfClosed());
   }
@@ -982,6 +1191,10 @@ class TvHomeService {
     required bool watchNext,
   }) async {
     if (!await isSupported()) return const {};
+    // First of all, and also when nothing is published below: it leaves the
+    // answer where the native side reads it (a backup restored with no home
+    // on screen may have put the app behind its PIN).
+    final locked = await homeScreenLocked();
     final playlist = AppState.currentPlaylist;
     // Without a home on screen, or under a throw-away playlist, there is no
     // statement about what the launcher should hold: leave it exactly as is.
@@ -994,6 +1207,10 @@ class TvHomeService {
     // Hidden, PIN-locked and adult categories never reach the launcher.
     final withdrawals = _withdrawals;
     final excluded = await _excludedCategories();
+    if (!locked && _closedByLock) {
+      _closedByLock = false;
+      await _playlistOpened();
+    }
     final catalogue = _Catalogue.of(playlist, excluded);
     final launcher = TvHomeLauncher.fromPackage(
       await channel.invokeMethod<String>('launcher'),
@@ -1001,7 +1218,7 @@ class TvHomeService {
     // What is being watched opens the single row: both change together.
     final withRows = rows || launcher.singleRow;
     final resume = watchNext || launcher.singleRow || launcher.resumeRow
-        ? await _resumeCards(catalogue)
+        ? await _resumeCards(catalogue, locked: locked)
         : const <Map<String, Object?>>[];
     final items = [
       ...resume.take(
@@ -1011,7 +1228,13 @@ class TvHomeService {
       ),
     ];
     final plan = withRows || launcher.resumeRow
-        ? await _planRows(catalogue, launcher, resume, only: !withRows)
+        ? await _planRows(
+            catalogue,
+            launcher,
+            resume,
+            only: !withRows,
+            locked: locked,
+          )
         : null;
 
     // Published right away with the artwork at hand (first Watch Next, because
@@ -1030,11 +1253,15 @@ class TvHomeService {
         loading |= art.loading;
         if (!mapEquals(art.images, nextImages)) {
           if (withdrawals != _withdrawals ||
-              !await _isCurrent(playlist, excluded)) {
+              !await _isCurrent(playlist, excluded, locked)) {
             return result;
           }
           nextImages = art.images;
-          result['watchNext'] = await _writeWatchNext(items, art.images);
+          result['watchNext'] = await _writeWatchNext(
+            items,
+            art.images,
+            purge: locked,
+          );
         }
       }
       if (plan != null) {
@@ -1044,7 +1271,7 @@ class TvHomeService {
         pending = art.pending;
         if (!mapEquals(art.images, rowImages)) {
           if (withdrawals != _withdrawals ||
-              !await _isCurrent(playlist, excluded)) {
+              !await _isCurrent(playlist, excluded, locked)) {
             return result;
           }
           rowImages = art.images;
@@ -1054,6 +1281,8 @@ class TvHomeService {
           _lastRows = {
             'at': _now(),
             'launcher': launcher.name,
+            'appLocked': locked,
+            'live': plan.live,
             'published': {...result}..remove('watchNext'),
             'images': art.images.length,
             'withoutArt': art.missing,
@@ -1078,16 +1307,22 @@ class TvHomeService {
   /// Whether what was read for [playlist] and [excluded] may still be published:
   /// a category can be locked, or the playlist changed, while artwork downloads.
   /// Whoever does that also asks for a new sync.
-  Future<bool> _isCurrent(Playlist playlist, Set<String> excluded) async =>
+  Future<bool> _isCurrent(
+    Playlist playlist,
+    Set<String> excluded,
+    bool locked,
+  ) async =>
       _homeOwner != null &&
       AppState.currentPlaylist?.id == playlist.id &&
-      setEquals(excluded, await _excludedCategories());
+      setEquals(excluded, await _excludedCategories()) &&
+      locked == await homeScreenLocked();
 
   Future<_RowsPlan> _planRows(
     _Catalogue catalogue,
     TvHomeLauncher launcher,
     List<Map<String, Object?>> resume, {
     required bool only,
+    bool locked = false,
   }) async {
     final own = launcher.resumeRow ? resume : null;
     // Playback moves nothing else.
@@ -1097,12 +1332,21 @@ class TvHomeService {
       TvHomeRow.series: await UserPreferences.getTvHomePublishSeries(),
       TvHomeRow.live: await UserPreferences.getTvHomePublishLive(),
     };
-    final cards = {
-      for (final row in TvHomeRow.values)
-        row: want[row] == true
-            ? await _presentable(catalogue, row)
-            : const <Map<String, Object?>>[],
-    };
+    var live = const <String, Object?>{};
+    final cards = <TvHomeRow, List<Map<String, Object?>>>{};
+    for (final row in TvHomeRow.values) {
+      // Behind the app's PIN the rows are emptied, not deleted: a row that is
+      // created again has to be accepted again by the user ([_writeRows]).
+      if (want[row] != true || locked) {
+        cards[row] = const [];
+      } else if (row == TvHomeRow.live) {
+        final chosen = await _liveCards(catalogue);
+        cards[row] = chosen.cards;
+        live = chosen.report;
+      } else {
+        cards[row] = await _presentable(catalogue, row);
+      }
+    }
     final mixed = launcher.singleRow
         ? TvHomePayloads.combined(
             resume: resume,
@@ -1111,7 +1355,45 @@ class TvHomeService {
             live: cards[TvHomeRow.live]!,
           )
         : null;
-    return _RowsPlan(want: want, cards: cards, mixed: mixed, resume: own);
+    return _RowsPlan(
+      want: want,
+      cards: cards,
+      mixed: mixed,
+      resume: own,
+      live: live,
+    );
+  }
+
+  /// The live channels to publish ([TvHomePayloads.liveFirst]) and, for
+  /// [diagnostics], how many of each kind were found: numbers, no names.
+  ///
+  /// Everything comes from what the app already has on the device: the
+  /// channels watched ([LiveRecents], which a private session never writes
+  /// to), the favourites and the local copy of the catalogue. The provider is
+  /// not asked for anything.
+  static Future<({List<Map<String, Object?>> cards, Map<String, Object?> report})>
+      _liveCards(_Catalogue catalogue) async {
+    List<Map<String, Object?>> fit(List<Map<String, Object?>> cards) => [
+          for (final card in cards)
+            if (!TvHomePayloads.forAdults(card)) card,
+        ];
+    final watched = await catalogue.watchedLive();
+    final recents = fit(watched.recents), favourites = fit(watched.favourites);
+    final provider = recents.isEmpty && favourites.isEmpty
+        ? await _presentable(catalogue, TvHomeRow.live)
+        : const <Map<String, Object?>>[];
+    return (
+      cards: TvHomePayloads.liveFirst(
+        recents: recents,
+        favourites: favourites,
+        provider: provider,
+      ),
+      report: {
+        'recents': recents.length,
+        'favourites': favourites.length,
+        'fromProvider': provider.length,
+      },
+    );
   }
 
   /// The cards of [row] without what is for adults, for the playlists that have
@@ -1239,13 +1521,19 @@ class TvHomeService {
       0;
 
   /// The titles to go on with, empty when the user switched that off.
-  Future<List<Map<String, Object?>>> _resumeCards(_Catalogue catalogue) async {
+  Future<List<Map<String, Object?>>> _resumeCards(
+    _Catalogue catalogue, {
+    bool locked = false,
+  }) async {
     final items = <Map<String, Object?>>[];
-    final enabled = await UserPreferences.getTvHomeWatchNext();
+    final enabled = !locked && await UserPreferences.getTvHomeWatchNext();
     var watched = 0, resumable = 0, dropped = 0;
     if (enabled) {
-      final history = await catalogue.linkedToShows(
-        await WatchHistoryService().getContinueWatching(catalogue.playlist.id),
+      final history = await _PrivateTitles.without(
+        await catalogue.linkedToShows(
+          await WatchHistoryService()
+              .getContinueWatching(catalogue.playlist.id),
+        ),
       );
       final candidates = TvHomePayloads.watchNextCandidates(history);
       watched = history.length;
@@ -1273,13 +1561,15 @@ class TvHomeService {
 
   Future<int> _writeWatchNext(
     List<Map<String, Object?>> items,
-    Map<String, String> images,
-  ) async {
+    Map<String, String> images, {
+    bool purge = false,
+  }) async {
     final written = (await channel.invokeMethod<int>('syncWatchNext', {
           'items': TvHomePayloads.withArt(items, images),
-          // Switched off: forget everything, including the entries the user
-          // removed by hand on the launcher (kept otherwise, see native).
-          'purge': !await UserPreferences.getTvHomeWatchNext(),
+          // Switched off, or the app went behind its PIN: forget everything,
+          // including the entries the user removed by hand on the launcher
+          // (kept otherwise, see native), which carry titles too.
+          'purge': purge || !await UserPreferences.getTvHomeWatchNext(),
         })) ??
         0;
     _lastWatchNext = {..._lastWatchNext, 'written': written};
@@ -1772,6 +2062,7 @@ class TvHomeService {
     _playbackSync?.cancel();
     _playbackSync = null;
     _lastPlaybackSync = null;
+    _playbackRows = _playbackWatchNext = false;
     _away = _failed = false;
     _exits = 0;
     _asked.clear();
@@ -1791,6 +2082,8 @@ class TvHomeService {
     final observer = _resumeObserver;
     if (observer != null) WidgetsBinding.instance.removeObserver(observer);
     _resumeObserver = null;
+    PlayerState.incognito.removeListener(_onIncognito);
+    _closedByLock = false;
     _supported = null;
     rowTitle = _defaultTitle;
   }
@@ -1804,6 +2097,105 @@ class TvHomeService {
 
   @visibleForTesting
   TvHomeLink? get pendingLinkForTest => _pendingLink;
+}
+
+/// Titles that went private in the middle ([TvHomeService.incognitoStarted]):
+/// nothing the history knows of them is published. Each is forgotten by rule
+/// only, never for lack of room: when the player itself saves some of it
+/// without incognito ([savedByPlayer]) and is then closed. History that comes
+/// from elsewhere (Trakt, a backup, another device) does not count, however
+/// new it says it is: nobody chose here to show that title again.
+abstract final class _PrivateTitles {
+
+  static List<Map<String, Object?>> _decode(String json) {
+    try {
+      return [
+        for (final e in jsonDecode(json) as List)
+          if (e is Map && e['p'] is String && e['at'] is int && e['ids'] is List)
+            {for (final f in e.entries) '${f.key}': f.value},
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> add(
+    String playlistId,
+    Set<String> ids,
+    String? seriesId,
+  ) async {
+    final all = _decode(await tvHomePrivateTitles.read());
+    final entry = {
+      'p': playlistId,
+      'ids': [...ids],
+      if (seriesId != null && seriesId.isNotEmpty) 's': seriesId,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    };
+    await tvHomePrivateTitles.write(
+      jsonEncode([
+        entry,
+        for (final e in all)
+          if (!_same(e, entry)) e,
+      ]),
+    );
+  }
+
+  static bool _same(Map<String, Object?> a, Map<String, Object?> b) =>
+      a['p'] == b['p'] &&
+      (a['s'] != null
+          ? a['s'] == b['s']
+          : b['s'] == null &&
+              (a['ids']! as List).any((b['ids']! as List).contains));
+
+  static bool _about(Map<String, Object?> entry, WatchHistory h) =>
+      entry['p'] == h.playlistId &&
+      ((entry['ids']! as List).contains(h.streamId) ||
+          (entry['s'] != null && entry['s'] == h.seriesId));
+
+  /// It is what the player has on screen right now: whatever is saved of it in
+  /// this sitting, also after incognito is switched off, is not published.
+  static bool _playing(Map<String, Object?> entry) {
+    final item = PlayerState.currentContent;
+    if (!PlayerState.isPlayerActive || item == null) return false;
+    if (entry['p'] != AppState.currentPlaylist?.id) return false;
+    final seriesId = item.seriesStream?.seriesId ?? item.seriesId;
+    return (entry['ids']! as List).contains(item.id) ||
+        (entry['ids']! as List).contains(item.m3uItem?.id) ||
+        (entry['s'] != null && entry['s'] == seriesId);
+  }
+
+  /// The player has just saved how far it got. If that is one of these titles
+  /// and it is not in incognito now, the user is watching it openly again:
+  /// marked, to be forgotten once the player is closed ([without]).
+  static Future<void> savedByPlayer() async {
+    if (!PlayerState.isPlayerActive || PlayerState.incognito.value) return;
+    final all = _decode(await tvHomePrivateTitles.read());
+    var changed = false;
+    for (final entry in all) {
+      if (entry['open'] != true && _playing(entry)) {
+        entry['open'] = true;
+        changed = true;
+      }
+    }
+    if (changed) await tvHomePrivateTitles.write(jsonEncode(all));
+  }
+
+  /// [history] without the rows that may not be published.
+  static Future<List<WatchHistory>> without(List<WatchHistory> history) async {
+    final all = _decode(await tvHomePrivateTitles.read());
+    if (all.isEmpty) return history;
+    final kept = [
+      for (final entry in all)
+        if (entry['open'] != true || _playing(entry)) entry,
+    ];
+    if (kept.length != all.length) {
+      await tvHomePrivateTitles.write(jsonEncode(kept));
+    }
+    return [
+      for (final h in history)
+        if (!kept.any((entry) => _about(entry, h))) h,
+    ];
+  }
 }
 
 class _ResumeObserver with WidgetsBindingObserver {
@@ -1828,8 +2220,12 @@ class _RowsPlan {
     required this.cards,
     this.mixed,
     this.resume,
+    this.live = const {},
   });
   final Map<TvHomeRow, bool> want;
+
+  /// Where the live channels came from, in numbers ([TvHomeService._liveCards]).
+  final Map<String, Object?> live;
 
   /// Empty when only [resume] is to be written.
   final Map<TvHomeRow, List<Map<String, Object?>>> cards;
@@ -1859,6 +2255,22 @@ sealed class _Catalogue {
   final db = getIt<AppDatabase>();
 
   Future<List<Map<String, Object?>>> cards(TvHomeRow row, int limit);
+
+  /// The channels watched last (newest first) and the favourite ones (in the
+  /// user's order) that may be shown outside the app: still in the list, in no
+  /// hidden, locked or adult category, and neither hidden nor behind the PIN
+  /// themselves ([LiveRules]), whether or not the session is unlocked.
+  Future<
+      ({
+        List<Map<String, Object?>> recents,
+        List<Map<String, Object?>> favourites,
+      })> watchedLive();
+
+  /// Channel keys ([LiveRules.keyOf]) that never leave the app.
+  Future<Set<String>> _privateChannels() async {
+    final rules = await LiveRules.load(playlist.id);
+    return {...rules.hidden, ...rules.locked};
+  }
 
   /// [history] with every episode tied to its show.
   Future<List<WatchHistory>> linkedToShows(List<WatchHistory> history) async =>
@@ -1907,6 +2319,33 @@ class _XtreamCatalogue extends _Catalogue {
             TvHomePayloads.live(l, playlist),
         ],
     };
+  }
+
+  @override
+  Future<
+      ({
+        List<Map<String, Object?>> recents,
+        List<Map<String, Object?>> favourites,
+      })> watchedLive() async {
+    // Here the key of a channel is its id.
+    final recents = await LiveRecents.read(playlist.id) ?? const <String>[];
+    final favourites = (await LiveFavorites(db, playlist).ids())
+        .take(TvHomePayloads.maxLiveFavourites)
+        .toList();
+    final private = await _privateChannels();
+    final found = {
+      for (final l in await db.getTvHomeLiveByIds(
+        playlist.id,
+        [...recents, ...favourites],
+        excludedCategoryIds: excluded.toList(),
+      ))
+        if (!private.contains(l.streamId))
+          l.streamId: TvHomePayloads.live(l, playlist),
+    };
+    return (
+      recents: [for (final id in recents) ?found[id]],
+      favourites: [for (final id in favourites) ?found[id]],
+    );
   }
 
   static TvHomeEpisode _episode(EpisodesData e) => (
@@ -1989,6 +2428,40 @@ class _M3uCatalogue extends _Catalogue {
             ))
         TvHomePayloads.m3u(item, playlist),
     ];
+  }
+
+  @override
+  Future<
+      ({
+        List<Map<String, Object?>> recents,
+        List<Map<String, Object?>> favourites,
+      })> watchedLive() async {
+    // Recents go by key, which outlives a refresh of the list; favourites by
+    // the id they have now (see [LiveFavorites.ids]).
+    final recents = await LiveRecents.read(playlist.id) ?? const <String>[];
+    final favourites = (await LiveFavorites(db, playlist).ids())
+        .take(TvHomePayloads.maxLiveFavourites)
+        .toList();
+    final private = await _privateChannels();
+    final byKey = <String, Map<String, Object?>>{};
+    final byId = <String, Map<String, Object?>>{};
+    for (final item in await db.getTvHomeM3uLiveBy(
+      playlist.id,
+      ids: favourites,
+      keys: recents,
+      excludedCategoryIds: excluded,
+    )) {
+      final key = EpgChannelRef.m3uKey(item.tvgId, item.name);
+      if (private.contains(key)) continue;
+      final card = TvHomePayloads.m3u(item, playlist);
+      // A list may have the same channel twice: the first one, as in En vivo,
+      // also for a favourite that is the second (one card per channel).
+      byId[item.id] = byKey.putIfAbsent(key, () => card);
+    }
+    return (
+      recents: [for (final key in recents) ?byKey[key]],
+      favourites: [for (final id in favourites) ?byId[id]],
+    );
   }
 
   /// The item of a history row, which the player saves under its id or, when it
