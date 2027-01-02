@@ -307,7 +307,10 @@ class LiveShiftSession {
           freeSpace: freeSpace,
           canPunch: canPunch);
       liveShiftLimit.value = target.limit;
-      if (target.why == StoreWhy.usbSlow || target.why == StoreWhy.slow) {
+      // Con una sola sonda lenta aún no se dice nada: se está volviendo a
+      // medir, y lo normal es que el canal siguiente ya use el USB.
+      if (!target.provisional &&
+          (target.why == StoreWhy.usbSlow || target.why == StoreWhy.slow)) {
         onNotice?.call(LiveShiftNotice.storageSlow);
       }
       if (place == StorePref.usb &&

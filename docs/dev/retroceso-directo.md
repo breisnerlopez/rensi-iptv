@@ -188,7 +188,7 @@ Al elegir, en la carpeta de la app del volumen:
 |---|---|---|
 | Huecos | `fallocate(PUNCH_HOLE)` sobre 64 KB | con huecos: recorte de siempre; sin ellos: reinicio controlado |
 | Máximo por archivo | `fallocate(KEEP_SIZE)` de un bloque más allá de 4 GB en un archivo vacío: el núcleo contesta `EFBIG` sin tocar el disco si no llega. No se prueba de otro modo (alargar con `ftruncate` reservaría 4 GB de verdad en exFAT): sin respuesta, decide el nombre y, sin nombre, se supone FAT32 | FAT32 → 4 GB − 1 |
-| Velocidad | 256 KiB en frío que no cuentan + 3 muestras de 1 MiB, cada una con `fsync`; vale la mediana. Una vez por volumen y arranque (`LiveStore.measureWrite`) | menos de 15 Mbit/s (1,79 MiB/s) = lento; ver «Cuándo un USB es lento» |
+| Velocidad | 256 KiB en frío que no cuentan + 3 muestras de 1 MiB, cada una con `fsync`; vale la mediana (`LiveStore.measureWrite`). Si sale baja, dos reintentos en segundo plano | lento solo si las TRES sondas quedan bajo 15 Mbit/s (1,79 MiB/s); ver «Cuándo un USB es lento» |
 
 El nombre (`/proc/mounts`, el montaje de `/mnt/media_rw/<UUID>`: las apps ven el volumen detrás de FUSE) solo es una
 pista para cuando la prueba de los 4 GB no contesta. Si ni prueba ni nombre dicen nada y no hay huecos, se supone
@@ -221,9 +221,27 @@ HD) se descartaba «por lento» por una décima. Con el mínimo nuevo le sobra u
 **La sonda, menos ruidosa y más barata.** Antes: una sola escritura de 4 MiB contando crear el archivo; lo primero
 que se escribe en un pendrive dormido es lo que más varía. Ahora: 256 KiB en frío que se descartan y 3 muestras de
 1 MiB, cada una con `fsync`; decide la mediana (`LiveStore.medianRate`): un tropiezo suelto no hace lento al
-volumen, ni un golpe de suerte rápido a uno lento. Total 3,25 MiB (antes 4), una vez por volumen y arranque. En un
+volumen, ni un golpe de suerte rápido a uno lento. Total 3,25 MiB (antes 4) por sonda. En un
 USB justo en el mínimo tarda ~1,8 s; en el de 2,4 MiB/s, ~1,4 s. Pasados 1,5 s no se empieza otra muestra
 (`probeBudget`): uno muy lento se decide con lo ya medido, y a los 6 s sin ninguna muestra vale 0.
+
+**Una sonda lenta no es un veredicto.** Medido en la TV real con ese mismo USB, seis arranques en frío: 11,8 · 8,5 ·
+34,0 · **1,4** · 6,7 · 12,0 MiB/s. La mediana de tres muestras no basta: la racha lenta dura 1–2 s (otra escritura
+del sistema, la recolección del propio pendrive) y se come la sonda entera; no es reposo (tras 160 s parado dio 34,0
+y 6,7). Por eso:
+
+- Si la primera sonda sale bajo el mínimo, el canal que se abre usa lo que toque (interna en Automático) SIN aviso
+  (`StoreTarget.provisional`, `midiendo=si` en el registro), y se vuelve a medir en segundo plano a los 12 s y, si
+  hace falta, a los 45 s (`probeRetryAfter`). No se para la apertura ni se cambia de almacén a mitad de canal.
+- En cuanto una sonda pasa, el volumen vale: el canal SIGUIENTE lo usa. «Vale» dura mientras siga enchufado.
+- Lento solo si las TRES quedan por debajo; entonces sí se avisa. Con una racha en 1 de cada 6 sondas, que fallen
+  tres seguidas separadas 12 y 33 s es cosa de ~1 de cada 200 (si fueran independientes).
+- «Lento» caduca a los 10 min (`slowFor`): el siguiente canal abre una ronda nueva.
+- Desgaste: como mucho 6 sondas (19,5 MiB) por volumen y hora (`probeHourlyBytes`); agotado el cupo vale lo último
+  que se supo. Al lado de los ~2,5 GB/h que escribe el retroceso, nada. El archivo `.sonda` se borra antes de dar
+  la medida, y el barrido de `live_shift` se lleva lo que quedara de un corte de luz.
+- Cada intento deja su línea: `RENSI_LIVE almacen sonda=468A intento=2 escritura_mb_s=11.8 minimo_mb_s=1.8
+  resultado=vale` (`reintento`, `lento`, `sin_medir`).
 
 **Si en uso no da abasto** (un 4K en un USB de 2 MiB/s, o uno que se degrada): la escritura de mpv se frena y con
 ella la lectura del canal (ver «cero tirones» más abajo). Lo que hay hoy: si el archivo deja de crecer durante 8 s
