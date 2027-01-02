@@ -5,9 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -15,7 +18,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import com.ryanheise.audioservice.AudioServicePlugin
 import info.breisner.rensi.iptv.R
+import io.flutter.embedding.engine.FlutterEngineCache
 
 /**
  * Mantiene vivo el proceso mientras se graba un canal con otra app delante o
@@ -23,6 +28,11 @@ import info.breisner.rensi.iptv.R
  * (lib/playback/live_relay). Sin motor de Flutter no hay grabación, así que el
  * servicio nunca se queda solo: se para si el motor se suelta, si se cierra la
  * tarea, si Dart deja de dar señales o al llegar al tope.
+ *
+ * El motor es el compartido de audio_service, que se destruye cuando su
+ * servicio (AudioService) se queda sin nadie enlazado, es decir, poco después
+ * de destruirse la actividad. Mientras se graba, este servicio se enlaza a
+ * aquel: así salir con ATRÁS no corta la grabación.
  *
  * Tipo mediaPlayback: la guía oficial lo señala para «Digital Video Recording
  * (DVR) functionality on Android TV», no pide nada en ejecución y no tiene
@@ -34,9 +44,19 @@ import info.breisner.rensi.iptv.R
 class RecordingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private var startedAt = 0L
     private var lastBeat = 0L
     private var texts: Intent? = null
+    // Este servicio llegó a ponerse en primer plano y aún no ha terminado.
+    private var live = false
+    // Lo paró Dart (no es una protección perdida).
+    private var byDart = false
+    private var engineHeld = false
+    private val engineHold = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {}
+        override fun onServiceDisconnected(name: ComponentName?) {}
+    }
 
     private val watchdog = object : Runnable {
         override fun run() {
@@ -64,28 +84,36 @@ class RecordingService : Service() {
         val action = intent?.action
         val now = SystemClock.elapsedRealtime()
         if (action == ACTION_STOP) {
-            // Quien lo arrancó con startForegroundService espera un
-            // startForeground: se cumple antes de parar.
-            if (!running) foreground(intent)
+            // Llega por startService: no obliga a ponerse en primer plano.
+            byDart = true
             finish()
             return START_NOT_STICKY
         }
-        if (!running) {
+        if (!live) {
             if (action != ACTION_START) {
                 // Un «Parar» o un latido sin servicio en marcha: nada que hacer.
                 stopSelf()
                 return START_NOT_STICKY
             }
-            if (!foreground(intent)) {
+            // Siempre antes de cualquier parada: si llegó por
+            // startForegroundService, Android cierra la app si no se intenta.
+            val ok = foreground(intent)
+            if (!ok) {
+                listener?.onStarted(false)
                 stopSelf()
                 return START_NOT_STICKY
             }
+            live = true
             running = true
-            startedAt = now
+            // El tope cuenta lo que lleva la grabación, no este arranque: un
+            // rearranque no lo pone a cero.
+            startedAt = now - seconds(intent) * 1000L
             lastBeat = now
             texts = intent
             holdCpu()
+            holdEngine()
             handler.postDelayed(watchdog, WATCH_MS)
+            listener?.onStarted(true)
             return START_NOT_STICKY
         }
         when (action) {
@@ -93,6 +121,7 @@ class RecordingService : Service() {
                 lastBeat = now
                 texts = intent
                 notify(intent)
+                if (action == ACTION_START) listener?.onStarted(true)
             }
             ACTION_BEAT -> lastBeat = now
             ACTION_STOP_REQUEST -> requestStop()
@@ -101,16 +130,19 @@ class RecordingService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun seconds(intent: Intent?): Long =
+        (intent?.getLongExtra(EXTRA_SECONDS, 0L) ?: 0L).coerceAtLeast(0L)
+
     /** Pide a Dart que pare; si no lo hace a tiempo (o no está), se para solo. */
     private fun requestStop() {
         handler.removeCallbacks(watchdog)
-        val listener = onStopRequested
-        if (listener == null) {
+        val to = listener
+        if (to == null) {
             finish()
             return
         }
         try {
-            listener()
+            to.onStopRequested()
         } catch (_: Throwable) {
         }
         handler.removeCallbacks(giveUp)
@@ -118,9 +150,7 @@ class RecordingService : Service() {
     }
 
     private fun finish() {
-        handler.removeCallbacksAndMessages(null)
-        running = false
-        releaseCpu()
+        end()
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -133,39 +163,67 @@ class RecordingService : Service() {
         stopSelf()
     }
 
-    override fun onDestroy() {
+    /** Suelta todo, una sola vez, y avisa si la protección se pierde sin pedirlo Dart. */
+    private fun end() {
         handler.removeCallbacksAndMessages(null)
-        running = false
         releaseCpu()
+        releaseEngine()
+        if (!live) return
+        live = false
+        running = false
+        if (!byDart) {
+            try {
+                listener?.onLost()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        // También cuando lo para el sistema: tarea quitada, «Detener» del gestor.
+        end()
         super.onDestroy()
     }
 
     /** Android 15+: por si el sistema le pusiera un tope a este tipo. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.w(TAG, "recording service: timeout")
-        onStopRequested?.let {
-            try {
-                it()
-            } catch (_: Throwable) {
-            }
+        try {
+            listener?.onStopRequested()
+        } catch (_: Throwable) {
         }
         finish()
     }
 
     /**
      * Con la pantalla del teléfono apagada el procesador se duerme aunque haya
-     * servicio, y el relevo dejaría de leer. Solo mientras dura el servicio, y
-     * con caducidad por si algo fallara al soltarlo.
+     * servicio y el wifi baja de rendimiento: el relevo dejaría de leer o
+     * perdería trozos. Solo mientras dura el servicio; el del procesador, con
+     * caducidad por si algo fallara al soltarlo.
      */
     private fun holdCpu() {
         try {
             val power = getSystemService(PowerManager::class.java) ?: return
+            val left = (MAX_RUN_MS - (SystemClock.elapsedRealtime() - startedAt))
+                .coerceIn(WATCH_MS, MAX_RUN_MS)
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rensi:recording").apply {
                 setReferenceCounted(false)
-                acquire(MAX_RUN_MS + WATCH_MS)
+                acquire(left + WATCH_MS)
             }
         } catch (e: Exception) {
             Log.w(TAG, "recording wakelock: ${e.javaClass.simpleName}")
+        }
+        try {
+            val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
+            @Suppress("DEPRECATION")
+            wifiLock = wifi.createWifiLock(
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF, "rensi:recording",
+            ).apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "recording wifilock: ${e.javaClass.simpleName}")
         }
     }
 
@@ -175,6 +233,43 @@ class RecordingService : Service() {
         } catch (_: Throwable) {
         }
         wakeLock = null
+        try {
+            wifiLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Throwable) {
+        }
+        wifiLock = null
+    }
+
+    /**
+     * Mantiene vivo el motor compartido aunque la actividad se destruya: basta
+     * con estar enlazado a AudioService (ver la cabecera). Solo si el motor ya
+     * existe: crear AudioService sin él arrancaría otro Dart.
+     */
+    private fun holdEngine() {
+        if (engineHeld) return
+        try {
+            val id = AudioServicePlugin.getFlutterEngineId()
+            if (!FlutterEngineCache.getInstance().contains(id)) return
+            val audio = Intent("android.media.browse.MediaBrowserService")
+                .setClassName(this, "com.ryanheise.audioservice.AudioService")
+            engineHeld = bindService(audio, engineHold, Context.BIND_AUTO_CREATE)
+            if (!engineHeld) unbindQuietly()
+        } catch (e: Exception) {
+            Log.w(TAG, "recording engine hold: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun releaseEngine() {
+        if (!engineHeld) return
+        engineHeld = false
+        unbindQuietly()
+    }
+
+    private fun unbindQuietly() {
+        try {
+            unbindService(engineHold)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun foreground(intent: Intent?): Boolean = try {
@@ -243,7 +338,7 @@ class RecordingService : Service() {
                 stop,
             ).build(),
         )
-        val seconds = from?.getLongExtra(EXTRA_SECONDS, 0L) ?: 0L
+        val seconds = seconds(from)
         builder
             .setSmallIcon(R.drawable.ic_stat_rensi)
             .setContentTitle(from?.getStringExtra(EXTRA_TITLE) ?: "Rensi")
@@ -261,6 +356,17 @@ class RecordingService : Service() {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }
         return builder.build()
+    }
+
+    interface Listener {
+        /** «Parar» del aviso, o el tope. */
+        fun onStopRequested()
+
+        /** Respuesta a un START: el servicio está (o no) en primer plano. */
+        fun onStarted(ok: Boolean)
+
+        /** El servicio terminó sin que Dart lo pidiera. */
+        fun onLost()
     }
 
     companion object {
@@ -296,7 +402,7 @@ class RecordingService : Service() {
 
         /** Lo pone el plugin mientras hay motor de Flutter. Hilo principal. */
         @Volatile
-        var onStopRequested: (() -> Unit)? = null
+        var listener: Listener? = null
 
         fun intent(context: Context, action: String) =
             Intent(context, RecordingService::class.java).setAction(action)
