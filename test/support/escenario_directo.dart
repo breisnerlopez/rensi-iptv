@@ -243,14 +243,32 @@ class CanalSimulado extends DirectoDePrueba {
     // hay pantalla: se enciende desde el principio con una salida nula, para
     // que se decodifique de verdad y se puedan ver pasar las imágenes.
     await hasta(() => sonido.motor != null, 10);
-    if (tvConPlano) {
-      _enciende();
-    } else {
-      unawaited(mpv.setProperty('vo', 'null'));
-      unawaited(mpv.setProperty('vid', 'auto'));
+    void enciende() {
+      if (tvConPlano) {
+        _enciende();
+      } else {
+        unawaited(mpv.setProperty('vo', 'null'));
+        unawaited(mpv.setProperty('vid', 'auto'));
+      }
     }
+
+    enciende();
     if (imagen <= 0) return; // un canal que no va a abrir
-    await hasta(() => posicion.inMilliseconds >= imagen * 1000, espera);
+    // El reproductor espera a que el motor quede libre antes de abrir
+    // (`PlayerState.waitsForEngine`), así que puede abrir DESPUÉS de lo de
+    // arriba, y media_kit apaga el vídeo al abrir sin nadie que lo pinte: se
+    // vuelve a encender mientras se espera la imagen, y se comprueba al final.
+    await hasta(() {
+      enciende();
+      return posicion.inMilliseconds >= imagen * 1000;
+    }, espera);
+    for (var i = 0; i < 30; i++) {
+      final vid = await texto('vid');
+      if (vid.isNotEmpty && vid != 'no') break;
+      enciende();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+    }
     expect(posicion.inMilliseconds, greaterThanOrEqualTo(imagen * 1000),
         reason: 'el canal abre y hay imagen');
   }
