@@ -108,6 +108,35 @@ class TsSplicer {
     onEvent?.call('corte', why == null ? const {} : {'motivo': why});
   }
 
+  /// Desde ahora los contadores de continuidad se renumeran siempre: lo que
+  /// sale va seguido aunque lo que entra no (los trozos de un canal HLS
+  /// pueden empezar cada uno de cero).
+  void renumber() => _rewrite = true;
+
+  /// Lo que viene ahora NO sigue a lo anterior y se sabe (lo dice la lista
+  /// HLS, o se han perdido trozos): no se busca dónde seguir; pasa tal cual,
+  /// cada PID desde su primer inicio de unidad, y se dice (`discontinuidad`).
+  void jump(String why) {
+    _rest = Uint8List(0);
+    _pass(why);
+  }
+
+  /// Tras un [cut], lo que viene sigue justo donde se dejó (el siguiente
+  /// trozo de un canal HLS): no hay nada que buscar ni que descartar.
+  void mend() {
+    if (!_seeking) return;
+    _rest = Uint8List(0);
+    _seeking = false;
+    _gated = false;
+    _open.clear();
+    onEvent?.call('empalme', const {
+      'modo': 'trozo',
+      'descartado_ms': 0,
+      'hueco_ms': 0,
+      'paquetes': 0,
+    });
+  }
+
   /// Lo que hay que entregar de [chunk] (puede ser nada).
   Uint8List add(Uint8List chunk) {
     final Uint8List data;

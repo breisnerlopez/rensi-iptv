@@ -1,16 +1,21 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:rensi_iptv/playback/live_relay/hls_playlist.dart';
+import 'package:rensi_iptv/playback/live_relay/hls_source.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_fields.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_join.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_ring.dart';
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
 import 'package:rensi_iptv/playback/live_relay/ts_splicer.dart';
 import 'package:rensi_iptv/qa/qa_mode.dart';
+import 'package:rensi_iptv/services/video_decoder_service.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Relevo local del directo. Muchos proveedores cierran la conexión de un canal
@@ -223,6 +228,61 @@ abstract final class LiveRelay {
     return extension == '' || extension == 'ts';
   }
 
+  /// La dirección es de una lista HLS (por su extensión).
+  static bool _list(Uri uri) {
+    final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    final lower = name.toLowerCase();
+    return lower.endsWith('.m3u8') || lower.endsWith('.m3u');
+  }
+
+  /// R4: los canales HLS (lista + trozos MPEG-TS) pasan también por el
+  /// relevo, que hace de cliente HLS y entrega el flujo seguido de siempre
+  /// (así valen para ellos la grabación y el retroceso). APAGADO de fábrica:
+  /// apagado, nada cambia (una lista HLS la abre el reproductor directamente).
+  /// Lo que el relevo no cubre (fMP4, cifrado, audio aparte, rangos, listas
+  /// cerradas, baja latencia…) lo sigue abriendo el reproductor, con el aviso
+  /// `directo` (`motivo: hls_…`).
+  static bool hls = false;
+
+  /// Hasta dónde llega el aparato, para elegir calidad en una lista HLS con
+  /// varias: se toma la de más ancho de banda que no pase de este alto (1080
+  /// salvo que el aparato declare más), sin HEVC si no lo declara
+  /// ([hlsHevc]) y, si hay preferencia de calidad, sin pasar de
+  /// [hlsMaxBandwidth] bits por segundo (0: sin tope).
+  static int hlsMaxHeight = 1080;
+  static bool hlsHevc = false;
+  static int hlsMaxBandwidth = 0;
+
+  static void _sendHls() {
+    _commands?.send(('hls', hls, hlsMaxHeight, hlsHevc, hlsMaxBandwidth));
+    // Encendido, se le pregunta al aparato (una vez) con qué puede.
+    if (hls && !_deviceAsked) {
+      _deviceAsked = true;
+      unawaited(VideoDecoderService.deviceFacts().then((facts) {
+        if (applyDevice(facts)) {
+          _commands?.send(('hls', hls, hlsMaxHeight, hlsHevc, hlsMaxBandwidth));
+        }
+      }).catchError((_) {}));
+    }
+  }
+
+  static bool _deviceAsked = false;
+
+  /// Ajusta los límites de calidad a lo que declara el aparato ([facts], la
+  /// lista de decodificadores que ya usa la app para elegir decodificador):
+  /// HEVC solo si tiene uno por hardware. El alto se queda en 1080: esa lista
+  /// no dice hasta qué tamaño llega cada decodificador, así que 4K no se
+  /// puede dar por declarado. Sin datos no cambia nada (1080, sin HEVC).
+  /// Verdadero si ha cambiado algo.
+  static bool applyDevice(DeviceVideoFacts? facts) {
+    if (facts == null || facts.decoders.isEmpty) return false;
+    final hevc = facts.decoders
+        .any((d) => d.hardware && d.mime.toLowerCase() == 'video/hevc');
+    if (hevc == hlsHevc) return false;
+    hlsHevc = hevc;
+    return true;
+  }
+
   /// Dirección con la que abrir el canal [url]: la del relevo, o la misma si
   /// no le toca (apagado, no es HTTP, ya se vio que no es un flujo continuo…).
   static int _owners = 0;
@@ -246,9 +306,10 @@ abstract final class LiveRelay {
     if (uri.host == '127.0.0.1' || uri.host == 'localhost') {
       if (!allowLoopback) return url;
     }
-    if (!_continuous(uri)) return url;
+    if (!_continuous(uri) && !(hls && _list(uri))) return url;
     final id = _ids[url] ??= _ids.length + 1;
     commands.send(('silence', silence.inMilliseconds));
+    _sendHls();
     _sendRing();
     commands.send(('open', id, url, agent, owner));
     final local = '$base/$id/c.ts';
@@ -379,6 +440,7 @@ abstract final class LiveRelay {
     final before = _taping;
     if (open && before == null) _taping = (url, path);
     _sendRing();
+    _sendHls();
     final answer = await _ask(
         (
           'rec',
@@ -554,6 +616,16 @@ abstract final class LiveRelay {
         sessions[id] = (url, a, o);
       } else if (message case ('silence', final int ms)) {
         _silenceMs = ms;
+      } else if (message
+          case (
+            'hls',
+            final bool on,
+            final int height,
+            final bool hevc,
+            final int bandwidth
+          )) {
+        _hlsOn = on;
+        _hlsLimits = (maxHeight: height, hevc: hevc, maxBandwidth: bandwidth);
       } else if (message
           case (
             'ring',
@@ -783,6 +855,11 @@ bool Function(_Channel channel)? _otherKeeps;
 /// del aislado; lo manda [LiveRelay.silence]).
 var _silenceMs = LiveRelay.silenceDefault;
 
+/// Los canales HLS pasan por el relevo (dentro del aislado; lo manda
+/// [LiveRelay.hls]), y hasta dónde llega el aparato.
+var _hlsOn = false;
+HlsLimits _hlsLimits = (maxHeight: 1080, hevc: false, maxBandwidth: 0);
+
 class _Channel {
   _Channel(this.url, this.agent, this.main, this.direct, this.owner,
       [this.key = '']);
@@ -845,9 +922,8 @@ class _Channel {
   void _tell(String event, [Map<String, Object> data = const {}]) => main.send(
       ('rec', 'grabación $event', {'url': url, 'path': _recPath, ...data}));
 
-  /// Abre con el proveedor. La respuesta, su código si no es 200, o `null` si
-  /// no contesta.
-  Future<Object?> _open() async {
+  /// Un cliente nuevo para hablar con el proveedor, con el anterior cerrado.
+  HttpClient _newClient() {
     _client?.close(force: true);
     final client = _client = HttpClient()
       ..userAgent = agent
@@ -855,17 +931,144 @@ class _Channel {
       ..connectionTimeout = _patience
       // Como el reproductor, que no comprueba el certificado.
       ..badCertificateCallback = (_, __, ___) => true;
+    // Con HLS encendido, toda conexión del canal pasa por la comprobación de
+    // red, desde la primera (que fija de qué red es el origen).
+    if (_hlsOn) client.connectionFactory = (_net ??= HlsNet()).connect;
+    return client;
+  }
+
+  /// A dónde puede conectarse el canal (solo con HLS encendido).
+  HlsNet? _net;
+
+  // --------------------------------------------------------------- HLS ---
+
+  /// El canal es una lista HLS y el relevo hace de cliente (R4).
+  HlsSource? _hls;
+
+  /// De dónde vino al final lo que se abrió (tras las redirecciones), y las
+  /// galletas que se pusieron por el camino.
+  Uri? _openedAt;
+  final _openCookies = <(Uri, List<Cookie>)>[];
+
+  /// Lee el resto de la lista que ha contestado el proveedor y arranca el
+  /// cliente HLS. Devuelve el flujo seguido, un [HlsUnsupported] (que lo abra
+  /// el reproductor), o `null`/un código si el proveedor falla.
+  Future<Object?> _hlsBegin(HttpClientResponse first,
+      StreamIterator<List<int>> input, Uint8List start, bool ended) async {
+    final body = BytesBuilder(copy: false)..add(start);
+    final whole = Stopwatch()..start();
+    try {
+      while (!ended &&
+          body.length <= HlsPlaylist.maxBytes &&
+          await input.moveNext().timeout(_patience)) {
+        body.add(input.current);
+        // Una lista servida a goteo no tiene al canal esperando sin fin.
+        if (whole.elapsed > HlsSource.listPatience) return null;
+      }
+    } catch (_) {
+      return null;
+    }
+    if (body.length > HlsPlaylist.maxBytes) {
+      return const HlsUnsupported('ilegible');
+    }
+    final asked = Uri.parse(url);
+    final from = _openedAt ?? asked;
+    final hls = HlsSource(
+      url: asked,
+      client: () => _client!,
+      net: _net ??= HlsNet(),
+      note: _note,
+      limits: _hlsLimits,
+      isTs: (bytes) => _isTs('', bytes),
+    );
+    for (final (setter, cookies) in _openCookies) {
+      for (final c in cookies) {
+        hls.keepCookie(setter.host, c.name, c.value, c.domain);
+      }
+    }
+    hls.keepCookies(from, first);
+    final begun = await hls.start(
+        utf8.decode(body.takeBytes(), allowMalformed: true), from);
+    if (begun is! Stream<List<int>>) return begun;
+    _hls = hls;
+    // Cada trozo puede traer sus contadores desde cero: aguas abajo van
+    // siempre seguidos.
+    _splicer.renumber();
+    return _marked(begun);
+  }
+
+  /// Otra sesión del cliente HLS (hace de «otra conexión»).
+  Future<Object?> _hlsOpen(HlsSource hls) async {
+    _newClient();
+    final clock = Stopwatch()..start();
+    final got = await hls.reopen();
+    if (_gone) return null;
+    if (got is HlsUnsupported && got.why == 'destino') {
+      // Quiere ir adonde no puede: se acaba, y NO se manda al reproductor a
+      // abrirlo por su cuenta (pediría esas mismas direcciones).
+      _client?.close(force: true);
+      _note('fin', const {'motivo': 'destino'});
+      _end();
+      return null;
+    }
+    if (got is HlsUnsupported) {
+      // La lista ha pasado a ser algo que el relevo no cubre: el canal se
+      // acaba aquí y, al recargar, lo abre el reproductor.
+      _client?.close(force: true);
+      direct.add(url);
+      main.send(('direct', url));
+      _note('directo', {'motivo': 'hls_${got.why}', 'canal': key});
+      _end();
+      return null;
+    }
+    _note('abre', {
+      'estado': got is Stream<List<int>>
+          ? 200
+          : got is int
+              ? got
+              : 'fallo',
+      'ms': clock.elapsedMilliseconds,
+    });
+    if (got is Stream<List<int>>) return _marked(got);
+    _client?.close(force: true);
+    return got;
+  }
+
+  /// Las señales del cliente HLS que van entre los datos se le dan al
+  /// empalmador en su sitio, y no siguen.
+  Stream<List<int>> _marked(Stream<List<int>> source) => source.where((data) {
+        if (identical(data, HlsSource.jumpTag)) {
+          _splicer.jump('hls');
+        } else if (identical(data, HlsSource.jumpGap)) {
+          _splicer.jump('hueco');
+        } else if (identical(data, HlsSource.mend)) {
+          _splicer.mend();
+        } else {
+          return true;
+        }
+        return false;
+      });
+
+  /// Abre con el proveedor. La respuesta, su código si no es 200, o `null` si
+  /// no contesta.
+  Future<Object?> _open() async {
+    if (_hls case final hls?) return _hlsOpen(hls);
+    final client = _newClient();
     final clock = Stopwatch()..start();
     // Dónde se va el tiempo de abrir, por conexión (la redirección abre otra):
     // conectar (con resolver el nombre, una sola vez: lo hace la conexión) y
     // lo que calla el proveedor después.
     final connect = <int>[];
+    // Con HLS encendido conecta la comprobación de red del canal (la misma
+    // medida, por encima de ella).
+    final guard = _hlsOn ? (_net ??= HlsNet()) : null;
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
       final host = proxyHost ?? uri.host;
       final port = proxyPort ?? uri.port;
       final step = Stopwatch()..start();
-      final Future<ConnectionTask<Socket>> task =
-          uri.isScheme('https') && proxyHost == null
+      final Future<ConnectionTask<Socket>> task = guard != null
+          ? guard.connect(uri, proxyHost, proxyPort)
+          : uri.isScheme('https') && proxyHost == null
               ? SecureSocket.startConnect(host, port,
                   // Como el reproductor, que no comprueba el certificado.
                   onBadCertificate: (_) => true)
@@ -885,16 +1088,59 @@ class _Channel {
     }
 
     try {
-      final call = await client.getUrl(Uri.parse(url)).timeout(_patience);
-      call.headers
-        ..removeAll(HttpHeaders.acceptEncodingHeader)
-        ..set(HttpHeaders.acceptHeader, '*/*');
-      final response = await call.close().timeout(_patience);
+      var at = Uri.parse(url);
+      var hops = 0;
+      _openCookies.clear();
+      HttpClientResponse response;
+      // A mano, la cadena de redirecciones entera tiene el mismo plazo que
+      // cuando las sigue el cliente solo: el de la respuesta.
+      final seen = {at.toString()};
+      Stopwatch? chain;
+      Duration left() {
+        final since = chain;
+        if (since == null) return _patience;
+        final ms = _patience.inMilliseconds - since.elapsedMilliseconds;
+        if (ms <= 0) throw TimeoutException('redirecciones');
+        return Duration(milliseconds: ms);
+      }
+
+      while (true) {
+        final call = await client.getUrl(at).timeout(left());
+        // Con HLS encendido las redirecciones se siguen a mano: así no se
+        // pierden las galletas que ponga el proveedor al redirigir, que los
+        // trozos pueden necesitar.
+        if (_hlsOn) call.followRedirects = false;
+        call.headers
+          ..removeAll(HttpHeaders.acceptEncodingHeader)
+          ..set(HttpHeaders.acceptHeader, '*/*');
+        chain ??= Stopwatch()..start();
+        response = await call.close().timeout(left());
+        if (!_hlsOn || !response.isRedirect) break;
+        final location = response.headers.value(HttpHeaders.locationHeader);
+        // Como cuando las sigue el cliente solo: sin destino, con demasiados
+        // saltos o en bucle, es un fallo (no un 3xx para el reproductor).
+        if (location == null || hops >= HlsSource.maxRedirects) {
+          throw const HttpException('redirección sin salida');
+        }
+        try {
+          _openCookies.add((at, response.cookies.toList()));
+        } catch (_) {}
+        await response.drain<void>().timeout(left()).catchError((_) {});
+        at = at.resolve(location);
+        if (!seen.add(at.toString())) {
+          throw const HttpException('redirección en bucle');
+        }
+        hops++;
+      }
+      for (final hop in response.redirects) {
+        at = at.resolve(hop.location.toString());
+      }
+      _openedAt = at;
       // Dónde se va el tiempo de abrir, sin nombres ni direcciones.
       _note('abre', {
         'estado': response.statusCode,
         'ms': clock.elapsedMilliseconds,
-        'conexiones': response.redirects.length + 1,
+        'conexiones': response.redirects.length + hops + 1,
         ...phases(),
       });
       if (response.statusCode != HttpStatus.ok) {
@@ -928,6 +1174,12 @@ class _Channel {
     final first = await _open();
     final answer = request.response;
     if (first is! HttpClientResponse) {
+      if (first == null && (_net?.blocked ?? false)) {
+        // La propia dirección del canal redirige adonde el relevo no va.
+        _note('fin', const {'motivo': 'destino'});
+        answer.statusCode = HttpStatus.badGateway;
+        return answer.close();
+      }
       answer.statusCode = first is int ? first : HttpStatus.gatewayTimeout;
       return answer.close();
     }
@@ -951,6 +1203,42 @@ class _Channel {
       ended = true;
     }
     final start = head.takeBytes();
+    String? hlsWhy;
+    if (_hlsOn && HlsPlaylist.looksLike(type, start)) {
+      final begun = await _hlsBegin(first, input, start, ended);
+      if (begun is Stream<List<int>>) {
+        answer.headers
+          ..contentType = ContentType('video', 'mp2t')
+          ..chunkedTransferEncoding = false;
+        answer.persistentConnection = false;
+        final down = _down = await answer.detachSocket();
+        _hear(down);
+        if (!_ready.isCompleted) _ready.complete(true);
+        _note('activo', const {});
+        _beat();
+        return _serve(StreamIterator<List<int>>(begun), false);
+      }
+      if (begun is! HlsUnsupported) {
+        // La lista sí, pero lo siguiente (la de la calidad, el primer trozo)
+        // no: como cuando el proveedor no contesta.
+        await input.cancel().catchError((_) {});
+        _client?.close(force: true);
+        _note('fin', const {'motivo': 'hls_sin_respuesta'});
+        answer.statusCode = begun is int ? begun : HttpStatus.gatewayTimeout;
+        return answer.close();
+      }
+      if (begun.why == 'destino') {
+        // La lista lleva adonde el relevo no va. Tampoco se manda al
+        // reproductor a abrirla por su cuenta: pediría esas mismas
+        // direcciones y el bloqueo no serviría de nada.
+        await input.cancel().catchError((_) {});
+        _client?.close(force: true);
+        _note('fin', const {'motivo': 'destino'});
+        answer.statusCode = HttpStatus.badGateway;
+        return answer.close();
+      }
+      hlsWhy = 'hls_${begun.why}';
+    }
     if (!_isTs(type, start)) {
       await input.cancel();
       _client?.close(force: true);
@@ -990,7 +1278,7 @@ class _Channel {
       // Con de qué canal es (sin su dirección: esto se apunta): quien lo oye
       // descarta así el tardío de otro.
       _note('directo', {
-        'motivo': type.isEmpty ? 'no_es_ts' : type,
+        'motivo': hlsWhy ?? (type.isEmpty ? 'no_es_ts' : type),
         'canal': key,
       });
       answer.statusCode = HttpStatus.found;
@@ -1062,6 +1350,31 @@ class _Channel {
       ended = true;
     }
     final start = head.takeBytes();
+    if (_hlsOn && !_gone && HlsPlaylist.looksLike(type, start)) {
+      final begun = await _hlsBegin(first, input, start, ended);
+      if (begun is Stream<List<int>> && !_gone) {
+        final ok = await startRecording(path, reserve, free,
+            keep: true, giveUp: giveUp, maxPart: maxPart);
+        _alone = false;
+        if (!ok || _gone) {
+          _client?.close(force: true);
+          return;
+        }
+        if (!_ready.isCompleted) _ready.complete(true);
+        started(true);
+        return _serve(StreamIterator<List<int>>(begun), false);
+      }
+      await input.cancel().catchError((_) {});
+      _client?.close(force: true);
+      _note('fin', {
+        'motivo': begun is! HlsUnsupported
+            ? 'hls_sin_respuesta'
+            : begun.why == 'destino'
+                ? 'destino'
+                : 'hls_${begun.why}'
+      });
+      return;
+    }
     if (!_isTs(type, start) || _gone) {
       await input.cancel().catchError((_) {});
       _client?.close(force: true);
@@ -1284,11 +1597,15 @@ class _Channel {
         return;
       }
       // Mucho rato sin nada que entregar: que la app lo sepa y avise.
-      if (!waitingTold && quiet.elapsed > waitNotice) {
+      final calm = _hls?.quietMs ?? 0; // lo normal entre trozos (HLS)
+      if (!waitingTold &&
+          quiet.elapsed > waitNotice &&
+          quiet.elapsedMilliseconds > calm) {
         waitingTold = true;
         _note('espera', {'ms': quiet.elapsedMilliseconds});
       }
-      if (quiet.elapsed > _seekPatience) {
+      if (quiet.elapsed > _seekPatience &&
+          quiet.elapsedMilliseconds > calm * 2) {
         _note('fin',
             {'motivo': _splicer.seeking ? 'sin_empalme' : 'sin_datos'});
         return _release('espera');
@@ -1335,6 +1652,12 @@ class _Channel {
   static const _firstChunkMs = 10000;
 
   int get _threshold {
+    // Un canal HLS llega a trozos: entre uno y otro es normal que no haya
+    // nada. De los trozos que se atascan se ocupa su cliente.
+    if (_hls case final hls?) {
+      final quiet = hls.quietMs;
+      return quiet > _silenceTop ? quiet : _silenceTop;
+    }
     final top = _silenceMs > _silenceTop ? _silenceMs : _silenceTop;
     if (_needless >= _needlessMax || _pinned) return top;
     var ms = _silenceMs;
@@ -1461,7 +1784,7 @@ class _Channel {
         if (!more) break;
         // Las pausas del proveedor que no llegan a corte, para conocerlas.
         final paused = _alive.elapsedMilliseconds - wait;
-        if (armed && paused >= 1000) {
+        if (armed && paused >= 1000 && _hls == null) {
           if (paused > _longestPause) _longestPause = paused;
           _note('pausa', {
             'ms': paused,
@@ -1637,7 +1960,7 @@ class _Channel {
   /// acaba. Al reproductor, si lo hay, se le suelta (reabrirá y se
   /// reenganchará sin gastar conexiones) y se insiste, cada vez más despacio,
   /// hasta [_giveUpMs] sin datos.
-  Future<HttpClientResponse?> _insist() async {
+  Future<Stream<List<int>>?> _insist() async {
     _detach('espera');
     if (!_retrying) {
       _retrying = true;
@@ -1657,7 +1980,7 @@ class _Channel {
       if (!_keeps) return null;
       if (_lastData.elapsedMilliseconds >= _giveUpMs) continue;
       final answer = await _open();
-      if (answer is HttpClientResponse) return answer;
+      if (answer is Stream<List<int>>) return answer;
       if (answer is int && _final(answer)) {
         if (++_refusals < _refusalsToStop) continue;
         _note('fin', {'motivo': 'estado', 'estado': answer});
@@ -1669,12 +1992,12 @@ class _Channel {
   }
 
   /// Otra conexión con el proveedor, con la anterior ya cerrada del todo.
-  Future<HttpClientResponse?> _again(int empty) async {
+  Future<Stream<List<int>>?> _again(int empty) async {
     for (final wait in _retries.skip(empty)) {
       if (wait > 0) await Future<void>.delayed(Duration(seconds: wait));
       if (_gone) return null;
       final answer = await _open();
-      if (answer is HttpClientResponse) return answer;
+      if (answer is Stream<List<int>>) return answer;
       // No deja o no lo tiene: que lo vea el reproductor al recargar.
       if (answer is int && answer >= 400 && answer < 500) {
         // Grabando para seguir sin nadie, solo acaba un rechazo de verdad.
@@ -2154,6 +2477,7 @@ class _Channel {
     if (!_ready.isCompleted) _ready.complete(false);
     unawaited(stopRecording(kept ? 'proveedor' : 'canal'));
     _beating?.cancel();
+    _hls?.close();
     _client?.close(force: true);
     _down?.destroy();
   }

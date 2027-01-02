@@ -849,3 +849,94 @@ existe: no llegó a tener nada y se borró.
 Por `onEvent`, `directo` (el canal no es un flujo continuo y no pasa por el relevo: no se puede grabar aquí)
 lleva `canal` además de `motivo`: el identificador `LiveRelay.channelKey(url)`, no la dirección.
 
+
+## Relevo R4: canales HLS por el relevo — APAGADO de fábrica
+
+`LiveRelay.hls` (falso de fábrica; nadie lo enciende aún: es para el tren 3). Apagado, nada cambia: una
+dirección `.m3u8` ni pasa por el relevo, y una sin extensión que contesta una lista se manda al reproductor con
+el 302 y el `directo` de siempre (`test/playback/live_relay_hls_test.dart`, grupo «con el interruptor apagado
+nada cambia»: también compara byte a byte un flujo continuo con el interruptor apagado y encendido).
+
+Encendido, el relevo hace de cliente HLS (`lib/playback/live_relay/hls_source.dart`, `hls_playlist.dart`): pide
+la lista, elige calidad, baja los trozos MPEG-TS uno detrás de otro y entrega el flujo seguido de siempre, así
+que la grabación (R1–R3) vale igual para estos canales. Para el resto del relevo, cada «conexión» es una sesión
+del cliente HLS: los reintentos, sus esperas y sus topes son los mismos que con un flujo continuo.
+
+- **Peticiones al proveedor.** Nunca dos a la vez por canal: lista y trozos se piden en fila, por un solo
+  cliente. La lista no se vuelve a pedir antes de `TARGETDURATION`, tampoco al reponerse de un fallo; y
+  `TARGETDURATION` tiene que estar entre 2 y 30 s: fuera de eso la lista no se sirve (`hls_ilegible`), porque
+  de él cuelgan el ritmo de recarga y lo que se aguanta sin datos. Si al recargar faltan más de 6 trozos por
+  entregar (la lista ha corrido mucho), no se bajan todos: se salta a los 3 últimos con `discontinuidad`
+  (`motivo: hueco`). Topes: lista de 2 MiB, 2000 trozos o 64 calidades y 15 s para llegar entera (una servida a
+  goteo se deja); trozo de 64 MiB (por encima se deja de bajar y se salta: `hls_fallo`, `estado: grande`). Cada trozo se pide una vez; si falla, otra en la sesión siguiente, y si el proveedor lo niega dos
+  veces se salta (`discontinuidad`, `motivo: hueco`). Si la lista falla, la sesión se acaba y mandan los
+  reintentos del canal: a 0, 1 y 2 s (más la espera de la lista) y `fin` (`sin_respuesta`); un 4xx acaba el
+  canal (`fin`, `estado`); grabando para seguir sin nadie, los espaciados de R1 (1, 2, 4, 8, 15, 30 s…).
+- **Peticiones por minuto esperadas** (T = `TARGETDURATION` = duración del trozo): `60/T` listas + `60/T`
+  trozos. Con T = 6 s, 20/min; con T = 10 s, 12/min; con T = 2 s, 60/min. Al abrir: 1 lista (2 si hay varias
+  calidades) y 3 trozos. FFmpeg hoy hace lo mismo cuando la lista avanza, pero la vuelve a pedir a T/2 cuando
+  no trae nada nuevo (hasta el doble de listas), al abrir pide la lista de TODAS las calidades, y en una
+  dirección sin extensión se suma la petición con la que el relevo descubre que es una lista. O sea: igual o
+  menos que hoy, nunca más.
+- **Calidad.** De una lista con varias, la de más ancho de banda con la que el aparato puede, no la mayor:
+  alto hasta `LiveRelay.hlsMaxHeight` (1080 de fábrica: 4K solo si el aparato lo declara), HEVC solo con
+  `LiveRelay.hlsHevc`, nunca AV1/VP9, y sin pasar de `LiveRelay.hlsMaxBandwidth` si hay preferencia de calidad
+  (0: sin tope). Cableado: con el interruptor encendido el relevo pregunta una vez al aparato
+  (`VideoDecoderService.deviceFacts()`, la lista de decodificadores que ya usa la app) y enciende `hlsHevc`
+  solo si declara un decodificador HEVC por hardware (`LiveRelay.applyDevice`). Esa lista no dice hasta qué
+  tamaño llega cada decodificador, así que el alto se queda en 1080 (4K no se da por declarado) y, sin datos,
+  todo queda de fábrica: 1080 y sin HEVC. La app no tiene hoy preferencia de calidad: `hlsMaxBandwidth` queda
+  en 0 hasta que exista. La calidad se elige al abrir y no cambia (no es adaptativo).
+- **Continuidad.** Aguas abajo los contadores de continuidad salen siempre seguidos (cada trozo puede traer los
+  suyos de cero). `EXT-X-DISCONTINUITY` llega como `discontinuidad` (`motivo: hls`); trozos perdidos, como
+  `discontinuidad` (`motivo: hueco`). Un trozo cortado a medias se repite y se cose con el `empalme` de siempre
+  (`exacto`); al reponerse justo entre dos trozos, `empalme` (`modo: trozo`, nada descartado).
+- **Privacidad.** Las direcciones de la lista elegida, de los trozos y de las redirecciones (con sus testigos)
+  no se apuntan ni salen en ningún aviso: los avisos nuevos solo llevan números (`hls`: `variantes`, `alto`,
+  `kbps`; `hls_fallo`: `que` = `lista`/`trozo`, `estado`). Lo que conteste el proveedor al negar un trozo no
+  se lee. Las galletas que da el proveedor (también las de una redirección de la primera petición) se devuelven
+  solo al servidor que las puso; con `Domain`, a ese dominio y sus subdominios si quien la pone es de él y no
+  es más ancho que su dominio registrable. Ese se calcula a ojo, sin lista de sufijos públicos (`a.b`, o
+  `a.co.uk` si el sufijo es de dos letras con un segundo nivel corto); en la duda (`cdn.abc.tv` con
+  `Domain=abc.tv`) no se ensancha: vale solo para quien la puso. De otro dominio, no se guarda. Mismo agente de usuario que el flujo continuo; las redirecciones se siguen a mano
+  (hasta 5) y los trozos se resuelven contra la dirección final de la lista.
+- **A dónde va (SSRF).** Solo `http`/`https` (nunca `file:` ni otro esquema). Con el interruptor encendido,
+  TODA conexión del canal (también la primera, y también si luego resulta ser un flujo continuo) sale por
+  `HlsNet.connect`, la fábrica de conexiones de su cliente: resuelve el nombre una vez y conecta a esa misma
+  dirección. La primera conexión fija la clase de red del origen con la dirección a la que de verdad se
+  conectó, una vez y sin volver a preguntar al DNS (un DNS que contesta primero una dirección de fuera y luego
+  una de casa no cambia nada). Después, a este aparato (127/8, `::1`), enlace local (169.254/16, `fe80::/10`)
+  o red privada (10/8, 172.16/12, 192.168/16, 100.64/10, `fc00::/7`, y las IPv4 de dentro metidas en una
+  IPv6: `::ffff:`, la compatible `::a.b.c.d`, NAT64 `64:ff9b::/96` y 6to4 `2002::/16`) solo se
+  conecta si el origen es de esa misma clase (hay quien tiene el servidor en casa). Si la lista de la calidad,
+  un trozo o una redirección llevan adonde no se puede, NO se manda al reproductor a abrirlo (pediría esas
+  mismas direcciones): el canal falla con 502 y `fin` (`motivo: destino`), y en marcha se acaba con ese `fin`.
+  Con varias direcciones para un nombre se prueba IPv4 primero y 1,5 s por dirección (la última, lo que quede
+  de los 5 s): un IPv6 a medias no tumba la apertura. Si falla el TLS, el enchufe en claro se cierra.
+- **Lo que NO cubre** cae al 302 de hoy (lo abre el reproductor) con `directo` y su motivo, y esa dirección ya
+  no vuelve a pasar por el relevo en esta ejecución:
+
+  | `motivo` | Qué es |
+  |---|---|
+  | `hls_fmp4` | Trozos fMP4/CMAF (`EXT-X-MAP`) |
+  | `hls_cifrado` | `EXT-X-KEY`/`EXT-X-SESSION-KEY` con método distinto de `NONE` |
+  | `hls_audio_aparte` | El audio va en su propia lista (`EXT-X-MEDIA` con `URI`) en todas las calidades que valen |
+  | `hls_rangos` | `EXT-X-BYTERANGE` |
+  | `hls_vod` | Lista cerrada (`EXT-X-ENDLIST`, `PLAYLIST-TYPE:VOD`) |
+  | `hls_baja_latencia` | LL-HLS (`EXT-X-PART`, `PART-INF`, `PRELOAD-HINT`, `SKIP`) |
+  | `hls_sin_variante` | Ninguna calidad con la que el aparato pueda |
+  | `hls_ilegible` | Sin trozos, `TARGETDURATION` fuera de 2–30 s, de más de 2 MiB / 2000 trozos / 64 calidades, o direcciones que no son HTTP(S) |
+  | `hls_no_ts` | Los trozos no son MPEG-TS (por su extensión o por cómo empieza el primero) |
+
+  Si la lista pasa a ser algo de esto con el canal en marcha, el canal se acaba con ese `directo` y al recargar
+  lo abre el reproductor (una grabación en curso acaba con `canal`). Si la lista vale pero la de la calidad o el
+  primer trozo no contestan: `fin` (`hls_sin_respuesta`) y 504 (o el código), como un proveedor que no contesta.
+- **Sin datos entre trozos es lo normal.** En un canal HLS, `espera`, el corte por silencio y el tope sin datos
+  no saltan antes de `2 × T + 2 s` (los trozos llegan de golpe cada T); de un trozo que se atasca a media
+  bajada (8 s sin bytes) se ocupa el cliente HLS. No se apunta `pausa` entre trozos.
+- **Límites conocidos.** `EXT-X-PROGRAM-DATE-TIME` se ignora. Con el interruptor encendido, la primera
+  petición de CUALQUIER canal sigue sus redirecciones a mano (para guardar esas galletas), también si luego
+  resulta ser un flujo continuo: con el mismo plazo total (5 s la cadena entera), el mismo tope (5 saltos) y el
+  mismo final si no hay salida (fallo y 504, nunca un 3xx al reproductor); y sus conexiones pasan por la
+  comprobación de red de arriba (un flujo continuo de fuera que redirija a una red privada deja de abrirse). No probado: en Android/TV, con lo ya visto (anillo) ni
+  con proveedores reales; el reproductor recibe el contenido a golpes de un trozo, no a ritmo continuo.
