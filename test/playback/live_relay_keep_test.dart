@@ -1368,15 +1368,25 @@ void main() {
     });
 
     /// Los trozos de los anillos que haya en [raiz].
-    List<File> trozos(String raiz) => [
-          if (Directory(raiz).existsSync())
-            for (final e in Directory(raiz).listSync(recursive: true))
-              if (e is File &&
-                  e.path.contains('/${TsRing.folder}/') &&
-                  e.path.endsWith('.ts') &&
-                  TsRing.name.hasMatch(e.parent.path.split('/').last))
-                e,
-        ];
+    List<File> trozos(String raiz) {
+      // El anillo puede estar borrando lo suyo mientras se mira: lo que ya no
+      // está no cuenta (quien espera vuelve a mirar).
+      final List<FileSystemEntity> todo;
+      try {
+        if (!Directory(raiz).existsSync()) return [];
+        todo = Directory(raiz).listSync(recursive: true);
+      } on FileSystemException {
+        return [];
+      }
+      return [
+        for (final e in todo)
+          if (e is File &&
+              e.path.contains('/${TsRing.folder}/') &&
+              e.path.endsWith('.ts') &&
+              TsRing.name.hasMatch(e.parent.path.split('/').last))
+            e,
+      ];
+    }
 
     test('con lo ya visto guardado, grabar «desde hace un rato» empieza por '
         'lo de antes y sigue con lo nuevo sin costura; al cerrar el canal no '
