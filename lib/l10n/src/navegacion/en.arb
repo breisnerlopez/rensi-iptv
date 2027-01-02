@@ -149,8 +149,8 @@
   "nav_voice_system_denied": "No microphone permission: using Google’s screen.",
   "nav_voice_system_fix": "To dictate inside Rensi, turn on the microphone in Android settings.",
   "nav_voice_system_failed": "The speech service is not responding: using Google’s screen.",
-  "nav_home_hello": "{kind, select, named_movie{{greeting}. Before {time} you have time to finish {title}} named_episode{{greeting}. Before {time} you have time to finish your episode of {title}} movie{{greeting}. Before {time} you have time to finish your movie} other{{greeting}. Before {time} you have time to finish your episode}}",
-  "nav_home_hello_one": "{kind, select, named_movie{{greeting}. Before {time} you have time to finish {title}} named_episode{{greeting}. Before {time} you have time to finish your episode of {title}} movie{{greeting}. Before {time} you have time to finish your movie} other{{greeting}. Before {time} you have time to finish your episode}}",
+  "nav_home_hello": "{kind, select, t1{{greeting}. Before {time} you have time to finish {title}} t2{{greeting}. Before {time} you have time to finish your episode of {title}} p1{{greeting}. Before {time} you have time to finish your movie} other{{greeting}. Before {time} you have time to finish your episode}}",
+  "nav_home_hello_one": "{kind, select, t1{{greeting}. Before {time} you have time to finish {title}} t2{{greeting}. Before {time} you have time to finish your episode of {title}} p1{{greeting}. Before {time} you have time to finish your movie} other{{greeting}. Before {time} you have time to finish your episode}}",
   "@nav_home_hello": {
     "placeholders": {
       "greeting": {
@@ -166,7 +166,7 @@
         "type": "String"
       }
     },
-    "description": "Home greeting line next to Continue watching. {greeting} is greeting_morning/afternoon/evening; {time} is a round clock time the first unfinished title would end before. One line."
+    "description": "Home greeting line next to Continue watching. {greeting} is greeting_morning/afternoon/evening; {time} is a round clock time the first unfinished title would end before. One line. {kind}: t1 = movie that may be named ({title}); t2 = episode of the series {title}; p1 = movie, not named; other = episode, not named."
   },
   "@nav_home_hello_one": {
     "placeholders": {

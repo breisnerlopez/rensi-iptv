@@ -74,6 +74,6 @@
   "nav_voice_system_denied": "Sem permissão de microfone: será usada a tela do Google.",
   "nav_voice_system_fix": "Para ditar dentro do Rensi, ative o microfone nas configurações do Android.",
   "nav_voice_system_failed": "O serviço de voz não responde: será usada a tela do Google.",
-  "nav_home_hello": "{kind, select, named_movie{{greeting}. Antes das {time} dá tempo de terminar {title}} named_episode{{greeting}. Antes das {time} dá tempo de terminar o episódio de {title}} movie{{greeting}. Antes das {time} dá tempo de terminar seu filme} other{{greeting}. Antes das {time} dá tempo de terminar seu episódio}}",
-  "nav_home_hello_one": "{kind, select, named_movie{{greeting}. Antes da {time} dá tempo de terminar {title}} named_episode{{greeting}. Antes da {time} dá tempo de terminar o episódio de {title}} movie{{greeting}. Antes da {time} dá tempo de terminar seu filme} other{{greeting}. Antes da {time} dá tempo de terminar seu episódio}}"
+  "nav_home_hello": "{kind, select, t1{{greeting}. Antes das {time} dá tempo de terminar {title}} t2{{greeting}. Antes das {time} dá tempo de terminar o episódio de {title}} p1{{greeting}. Antes das {time} dá tempo de terminar seu filme} other{{greeting}. Antes das {time} dá tempo de terminar seu episódio}}",
+  "nav_home_hello_one": "{kind, select, t1{{greeting}. Antes da {time} dá tempo de terminar {title}} t2{{greeting}. Antes da {time} dá tempo de terminar o episódio de {title}} p1{{greeting}. Antes da {time} dá tempo de terminar seu filme} other{{greeting}. Antes da {time} dá tempo de terminar seu episódio}}"
 }

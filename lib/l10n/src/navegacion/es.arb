@@ -74,6 +74,6 @@
   "nav_voice_system_denied": "Sin permiso de micrófono: se usa la pantalla de Google.",
   "nav_voice_system_fix": "Para dictar dentro de Rensi, activa el micrófono en los ajustes de Android.",
   "nav_voice_system_failed": "El servicio de voz no responde: se usa la pantalla de Google.",
-  "nav_home_hello": "{kind, select, named_movie{{greeting}. Antes de las {time} te da tiempo a acabar {title}} named_episode{{greeting}. Antes de las {time} te da tiempo a acabar el episodio de {title}} movie{{greeting}. Antes de las {time} te da tiempo a acabar tu película} other{{greeting}. Antes de las {time} te da tiempo a acabar tu episodio}}",
-  "nav_home_hello_one": "{kind, select, named_movie{{greeting}. Antes de la {time} te da tiempo a acabar {title}} named_episode{{greeting}. Antes de la {time} te da tiempo a acabar el episodio de {title}} movie{{greeting}. Antes de la {time} te da tiempo a acabar tu película} other{{greeting}. Antes de la {time} te da tiempo a acabar tu episodio}}"
+  "nav_home_hello": "{kind, select, t1{{greeting}. Antes de las {time} te da tiempo a acabar {title}} t2{{greeting}. Antes de las {time} te da tiempo a acabar el episodio de {title}} p1{{greeting}. Antes de las {time} te da tiempo a acabar tu película} other{{greeting}. Antes de las {time} te da tiempo a acabar tu episodio}}",
+  "nav_home_hello_one": "{kind, select, t1{{greeting}. Antes de la {time} te da tiempo a acabar {title}} t2{{greeting}. Antes de la {time} te da tiempo a acabar el episodio de {title}} p1{{greeting}. Antes de la {time} te da tiempo a acabar tu película} other{{greeting}. Antes de la {time} te da tiempo a acabar tu episodio}}"
 }

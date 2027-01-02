@@ -947,11 +947,14 @@ class _HomeTvState extends State<HomeTv> {
                               ),
                               const SizedBox(width: RensiSpace.s3),
                               Expanded(
-                                child: Text(r.note!,
-                                    key: const ValueKey('home_hello'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: t.body.copyWith(color: c.text2)),
+                                child: AlmaDetalle(
+                                  builder: (_) => Text(r.note!,
+                                      key: const ValueKey('home_hello'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          t.body.copyWith(color: c.text2)),
+                                ),
                               ),
                             ],
                           ),

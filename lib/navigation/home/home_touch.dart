@@ -577,13 +577,15 @@ class _HeroState extends State<_Hero> {
             children: [
               // Encima del título: lo de debajo no se mueve al llegar.
               if (hello != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Text(hello,
-                      key: const ValueKey('home_hello'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.label.copyWith(color: d.text2)),
+                AlmaDetalle(
+                  builder: (_) => Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(hello,
+                        key: const ValueKey('home_hello'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.label.copyWith(color: d.text2)),
+                  ),
                 ),
               Flexible(
                 child: Text(title,

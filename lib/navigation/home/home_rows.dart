@@ -434,8 +434,8 @@ String? homeHello(Alma alma, WatchHistory first, EpisodeLabel? episode,
         title: first.title,
       );
   final kind = named
-      ? (series ? 'named_episode' : 'named_movie')
-      : (series ? 'episode' : 'movie');
+      ? (series ? 't2' : 't1')
+      : (series ? 'episode' : 'p1');
   final title = named ? cleanProviderTitle(shown) : '';
 
   final loc = alma.loc;

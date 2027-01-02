@@ -74,6 +74,6 @@
   "nav_voice_system_denied": "没有麦克风权限：将使用 Google 的界面。",
   "nav_voice_system_fix": "若要在 Rensi 内语音输入，请在 Android 设置中开启麦克风。",
   "nav_voice_system_failed": "语音服务没有响应：将使用 Google 的界面。",
-  "nav_home_hello": "{kind, select, named_movie{{greeting}。{time} 之前来得及看完《{title}》} named_episode{{greeting}。{time} 之前来得及看完《{title}》的这一集} movie{{greeting}。{time} 之前来得及看完你的电影} other{{greeting}。{time} 之前来得及看完这一集}}",
-  "nav_home_hello_one": "{kind, select, named_movie{{greeting}。{time} 之前来得及看完《{title}》} named_episode{{greeting}。{time} 之前来得及看完《{title}》的这一集} movie{{greeting}。{time} 之前来得及看完你的电影} other{{greeting}。{time} 之前来得及看完这一集}}"
+  "nav_home_hello": "{kind, select, t1{{greeting}。{time} 之前来得及看完《{title}》} t2{{greeting}。{time} 之前来得及看完《{title}》的这一集} p1{{greeting}。{time} 之前来得及看完你的电影} other{{greeting}。{time} 之前来得及看完这一集}}",
+  "nav_home_hello_one": "{kind, select, t1{{greeting}。{time} 之前来得及看完《{title}》} t2{{greeting}。{time} 之前来得及看完《{title}》的这一集} p1{{greeting}。{time} 之前来得及看完你的电影} other{{greeting}。{time} 之前来得及看完这一集}}"
 }

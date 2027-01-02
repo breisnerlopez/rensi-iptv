@@ -74,6 +74,6 @@
   "nav_voice_system_denied": "لا يوجد إذن للميكروفون: ستُستخدم شاشة Google.",
   "nav_voice_system_fix": "للإملاء داخل Rensi، فعّل الميكروفون من إعدادات Android.",
   "nav_voice_system_failed": "خدمة الكلام لا تستجيب: ستُستخدم شاشة Google.",
-  "nav_home_hello": "{kind, select, named_movie{{greeting}. قبل {time} يمكنك إنهاء {title}} named_episode{{greeting}. قبل {time} يمكنك إنهاء حلقة {title}} movie{{greeting}. قبل {time} يمكنك إنهاء فيلمك} other{{greeting}. قبل {time} يمكنك إنهاء حلقتك}}",
-  "nav_home_hello_one": "{kind, select, named_movie{{greeting}. قبل {time} يمكنك إنهاء {title}} named_episode{{greeting}. قبل {time} يمكنك إنهاء حلقة {title}} movie{{greeting}. قبل {time} يمكنك إنهاء فيلمك} other{{greeting}. قبل {time} يمكنك إنهاء حلقتك}}"
+  "nav_home_hello": "{kind, select, t1{{greeting}. قبل {time} يمكنك إنهاء {title}} t2{{greeting}. قبل {time} يمكنك إنهاء حلقة {title}} p1{{greeting}. قبل {time} يمكنك إنهاء فيلمك} other{{greeting}. قبل {time} يمكنك إنهاء حلقتك}}",
+  "nav_home_hello_one": "{kind, select, t1{{greeting}. قبل {time} يمكنك إنهاء {title}} t2{{greeting}. قبل {time} يمكنك إنهاء حلقة {title}} p1{{greeting}. قبل {time} يمكنك إنهاء فيلمك} other{{greeting}. قبل {time} يمكنك إنهاء حلقتك}}"
 }

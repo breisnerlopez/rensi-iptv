@@ -74,6 +74,6 @@
   "nav_voice_system_denied": "Mikrofon izni yok: Google ekranı kullanılıyor.",
   "nav_voice_system_fix": "Rensi içinde sesle yazmak için Android ayarlarından mikrofonu aç.",
   "nav_voice_system_failed": "Ses hizmeti yanıt vermiyor: Google ekranı kullanılıyor.",
-  "nav_home_hello": "{kind, select, named_movie{{greeting}. Saat {time} olmadan {title} biter} named_episode{{greeting}. Saat {time} olmadan {title} bölümü biter} movie{{greeting}. Saat {time} olmadan filmin biter} other{{greeting}. Saat {time} olmadan bölümün biter}}",
-  "nav_home_hello_one": "{kind, select, named_movie{{greeting}. Saat {time} olmadan {title} biter} named_episode{{greeting}. Saat {time} olmadan {title} bölümü biter} movie{{greeting}. Saat {time} olmadan filmin biter} other{{greeting}. Saat {time} olmadan bölümün biter}}"
+  "nav_home_hello": "{kind, select, t1{{greeting}. Saat {time} olmadan {title} biter} t2{{greeting}. Saat {time} olmadan {title} bölümü biter} p1{{greeting}. Saat {time} olmadan filmin biter} other{{greeting}. Saat {time} olmadan bölümün biter}}",
+  "nav_home_hello_one": "{kind, select, t1{{greeting}. Saat {time} olmadan {title} biter} t2{{greeting}. Saat {time} olmadan {title} bölümü biter} p1{{greeting}. Saat {time} olmadan filmin biter} other{{greeting}. Saat {time} olmadan bölümün biter}}"
 }
