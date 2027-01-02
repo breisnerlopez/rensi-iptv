@@ -388,7 +388,7 @@ Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
 - `arranque_test.dart` arranca el armazón de prueba (`HomeShell` + Inicio), no el
   `main` real con sus servicios; y atribuye temporizadores por la pila de quien los
   crea. Cada autor que ponga una pieza en Inicio debe verla pasar con historial.
-- «Al salir no queda nada» de cada juego: la escribe el autor de cada juego.
+- «Al salir no queda nada» de cada juego: la escribe el autor de cada juego (la de «Sin cortes», en `test/alma/juegos/juego_sin_cortes_test.dart`).
 - Fijar la lista de pasos de `main`: hoy solo se comprueba que el arranque no
   nombra «alma».
 - Nada se ha medido aún en la TV: los cimientos no añaden nada que se ejecute al
@@ -443,3 +443,146 @@ acaso, sin duración en la ficha un total exactamente simbólico no se usa. Por 
 Propuesta (alcance nuevo, no hecho): columna `watchedBy` (reproducción / a mano /
 Trakt / otro aparato) en el historial, escrita en `saveWatchHistory`; con ella vuelven
 «La viste…» y «diez episodios en seis días» sin riesgo.
+
+## Segunda entrega: «Tu año», sorpresas y «Sin cortes» (2027-01-02)
+
+Todo vive detrás de Ajustes y nada se prepara antes de abrirlo. Tres piezas, cada una
+con su interruptor.
+
+### «Tu año» — `alma_detalles`
+
+- **Dónde:** Ajustes › Apariencia › Pequeños detalles › «Tu año» (la fila solo existe con
+  «Detalles sobre lo que ves» encendido). `lib/screens/alma/tu_anio_screen.dart`.
+- **Con el mando:** a la izquierda, los periodos (cada año y, debajo, sus meses con
+  algo); al pasar por uno, el resumen de la derecha lo acompaña. DERECHA entra en el
+  resumen, que se recorre fila a fila (cada dato es una parada, como las filas de
+  información de Ajustes); IZQUIERDA vuelve; ATRÁS sale. Al tacto, los periodos son una
+  tira sobre el resumen.
+- **Qué cuenta** (`lib/alma/anio.dart`, puro): películas, episodios y series; tiempo en
+  pantalla; días con algo; lo más visto (5; una serie suma sus episodios); géneros (3);
+  lo primero y lo último del periodo; la racha más larga de días seguidos; el mayor
+  maratón (3 o más episodios de una serie en un día); y, en el año entero, los doce meses
+  en barras y el mes más activo.
+- **Lo que el historial no sabe, dicho en la propia pantalla:** hay una fila por título
+  con la fecha de la última vez y la posición alcanzada (ver «Dudas del retador»). Cada
+  título cuenta en la fecha en que se vio por última vez; el tiempo es la posición
+  alcanzada, no las veces que se repitió; lo marcado a mano no entra.
+- **Privacidad:** `lib/services/alma_recuerdos.dart` lee el historial de todas las
+  listas y se queda solo con lo que pasa `AlmaPrivacy.mentionable` (ni oculto, ni con
+  candado, ni adultos, ni sin carátula, ni fuera del catálogo, ni canales), con el
+  título limpio del catálogo y, para un episodio, el nombre de su serie. App cerrada con
+  PIN o incógnito en marcha → lista vacía (también si empiezan mientras se lee). No hay
+  red, no se escribe nada y el resultado muere con la pantalla.
+- **Coste en reposo:** cero. Sin temporizadores, animaciones propias ni imágenes; las
+  barras son un `CustomPainter` quieto.
+
+### Sorpresas — `alma_huevos`
+
+Nunca una ventana, un aviso ni nada que tome el foco: son frases dentro de una línea o
+una fila que ya existía (`lib/alma/sorpresas.dart`, puro; el reloj llega de `Alma`).
+
+| Sorpresa | Dónde | Cuándo sale | Cuándo NO |
+|---|---|---|---|
+| Aniversario: «Tal día como hoy de 2025 estaba en tu pantalla · si empiezas ahora, termina a las 23:10» | línea de la ficha de película | el día y mes en que quedó vista, un año o más después | marcada a mano; otro día; 29-F en año no bisiesto |
+| Sesión de búhos: «Sesión de búhos · si empiezas ahora, termina a las 4:45» | línea de la ficha de película sin ver | de 2:00 a 4:59 | sin duración de fiar; si acabaría «mañana» |
+| Tu primer recuerdo aquí (y «hoy cumple años» el día que toca) | grupo «Sorpresas» de «Tu año» | siempre que haya historial | — |
+| Tu título n.º 100 (250, 500, 1000…) | ídem | al alcanzarlo; cuenta títulos distintos (una serie, una vez) | — |
+| Lo más trasnochado | ídem | si algo se vio de 2:00 a 4:59 | — |
+
+- La hora de fin no se tapa: la sorpresa va delante y la frase de siempre queda detrás
+  en la lista (`DetailAlmaLine.fit` pinta la primera que cabe).
+- En la ficha hace falta además `alma_detalles` (es su línea); con la app cerrada con
+  PIN no hay sorpresas y la hora sigue.
+- **No hay sorpresas en Inicio, a propósito:** saber «hoy es el aniversario» o «este es
+  el n.º 100» exige leer el historial entero, y eso sería trabajo nuevo al cargar Inicio.
+
+### La sala de atrás y «Sin cortes» — `alma_juegos`
+
+- **Cómo se llega:** Ajustes › Avanzado › Acerca de › «Versión»: OK cinco veces
+  seguidas (a la tercera, «Sigue pulsando…»). La ayuda del interruptor da la pista:
+  «la versión de la app guarda un secreto». Sin temporizador: la cuenta vuelve a cero
+  cuando la fila pierde el foco. Apagado (o con la app cerrada con PIN), la fila es la
+  de siempre y OK no hace nada. `lib/screens/settings/version_entry.dart`.
+- **El juego** (`lib/alma/juegos/sin_cortes/`): eres el cabezal de reproducción y
+  recorres las pistas de un laberinto recogiendo los fotogramas de un título de tu
+  historial (cada uno lleva una letra suya; cada nivel, «rollo», es otro título). Por
+  las pistas rondan los «cortes», ruedas de carga: si te alcanzan, pierdes una raya de
+  señal (tienes tres). OK gasta un búfer (hasta tres; hay dos por nivel) y los congela
+  4 s. Con todos los fotogramas, el título queda «montado» (+500 si fue sin un solo
+  corte) y empieza el siguiente, con más cortes y más rápidos (siempre más lentos que
+  tú). Sin señal, se acabó.
+- **Mando:** cruceta = moverse (la orden se recuerda hasta el cruce; dar la vuelta es
+  inmediato); OK = búfer; ATRÁS jugando = pausa; ATRÁS en pausa, en la portada o al
+  acabar = salir, y el foco vuelve a la fila de la versión. Al tacto: deslizar, tocar y
+  un botón de pausa.
+- **Original por construcción:** laberinto generado con semilla en cada nivel (sin
+  callejones), nombre, reglas y figuras propios (un triángulo de «reproducir», arcos,
+  cuadrados con letras), colores del tema. Sin imágenes, sin sonido, sin red: los
+  títulos son texto (`titulosDeLaSala`, lo último visto que pasa `AlmaPrivacy`); sin
+  historial, el tema genérico.
+- **Puntuación local:** `alma_sin_cortes_record` (`PrefScope.device`: no viaja en la
+  copia ni se sincroniza).
+- **Coste:** el motor de fotogramas solo corre jugando; en la portada, en pausa y al
+  acabar está parado. Tres capas con `RepaintBoundary`: pistas (una vez por nivel),
+  fotogramas (al recoger uno; letras medidas una vez) y actores (cada fotograma: un
+  triángulo y hasta cuatro arcos). Las reglas (`motor.dart`) son Dart puro con paso fijo
+  de 1/60 s: la misma semilla y las mismas órdenes dan la misma partida.
+- **Sin biblioteca diferida, a propósito:** el APK se instala entero, uno por
+  arquitectura; un `import … deferred` acabaría en el mismo `libapp.so`. El «no ocupa
+  hasta que se abre» es por construcción (reglas de estructura) y porque el código sin
+  ejecutar son páginas del archivo que el sistema no trae a memoria.
+
+### Pruebas de la segunda entrega
+
+| Qué | Dónde |
+|---|---|
+| Cálculo de «Tu año» y de los recuerdos, con reloj inyectado | `test/alma/anio_test.dart`, `test/alma/sorpresas_test.dart` |
+| Privacidad de la lectura del historial (con base en memoria) | `test/services/alma_recuerdos_test.dart` |
+| Pantalla: foco con mando, apagado, bloqueo, vacío, 10 idiomas × TV/móvil × letra | `test/screens/alma/tu_anio_screen_test.dart` |
+| Reglas del juego: laberintos (200 semillas), movimiento, búfer, cortes, niveles, determinismo | `test/alma/juegos/motor_test.dart` |
+| Juego: mando, pausa, salida, marca local, parado no pinta, al salir no queda nada, 10 idiomas | `test/alma/juegos/juego_sin_cortes_test.dart` |
+| La puerta: cinco OK, pista, foco de vuelta, apagado sin temporizadores, app cerrada | `test/alma/sala_test.dart` |
+| Nadie alcanza la sala, el juego ni «Tu año» si no es por Ajustes | `test/alma/estructura_test.dart` |
+
+### Medida del 2027-01-02 (rama `feat/alma-2` sobre el tren 0104, `d55d3f4166`)
+
+APK QA armeabi-v7a; base 51 787 165 bytes. `python3 -I tool/perf/alma_tamano.py RAMA BASE`.
+
+| Commit | Qué añade | APK | Sobre la base | Paso |
+|---|---|---|---|---|
+| `382a6668` | «Tu año» | 51 869 085 | +81 920 | +81 920 |
+| `38d30aee` | sorpresas | 51 885 469 | +98 304 | +16 384 |
+| `054de80a` | la sala y «Sin cortes» | 52 000 157 | +212 992 | +114 688 |
+| `497fdedd` | la frase de privacidad de «Tu año», una sola vez | **51 983 773** | **+196 608 (192,0 KB)** | −16 384 |
+
+Dentro del tope (+250 KB) y por debajo de la alarma (+200 KB), **pero por 358 bytes**: los
+datos de `libapp.so` están a 358 bytes de subir un escalón de 16 384 (volvería a
++212 992). Código +118 992 (a 13 416 de bajar un escalón); datos +83 784.
+
+`libapp.so` crece a escalones de 16 384 por segmento, así que el «paso» de cada commit
+es una cifra redondeada. El reparto fino, por función (`--print-instructions-sizes-to`,
+solo código):
+
+| Pieza | Código |
+|---|---|
+| «Sin cortes» (`lib/alma/juegos/`) | 54,9 KB |
+| «Tu año» (cálculo, lectura del historial y pantalla) | 38,5 KB |
+| Textos nuevos en 10 idiomas (42 claves) | 7,0 KB de código + ~16 KB de cadenas |
+| `sorpresas.dart` | 2,6 KB |
+| La sala y la fila de la versión | 1,9 KB |
+
+Los datos (+84 KB) no son sobre todo textos: unos 16 KB son cadenas y el resto es lo que
+acompaña a cada función compilada (mapas de pila, descriptores, constantes). Es decir,
+cada KB de código Dart nuevo cuesta ~1,6 KB de APK. Los textos aquí pesan poco porque
+casi ninguno lleva `select` ni `plural` (las frases con hora reutilizan
+`fic_alma_seen_ends`).
+
+### Lo que no está verificado sin TV
+
+- Fotogramas reales de «Sin cortes» en la TV de 32 bits (`dumpsys gfxinfo`, 60 s de
+  partida): por construcción pinta muy poco, pero no hay cifra.
+- Memoria al abrir y al cerrar el juego y «Tu año» (PSS antes, durante y 10 s después).
+- Arranque en frío A/B y memoria en reposo con este APK (no se añadió nada al arranque
+  ni a Inicio: lo vigila `estructura_test.dart`, pero la cifra hay que tomarla).
+- Tiempo de «Tu año» con un historial de miles de filas en la TV (se lee una vez, al
+  abrir; con 950 filas la prueba en el servidor tarda milisegundos).
