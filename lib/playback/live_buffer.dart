@@ -119,9 +119,9 @@ abstract final class LiveBuffer {
       // Algo más que el tope: mpv deja de leer al llegar aquí.
       'demuxer-readahead-secs': '${seconds + readaheadMargin}',
       // Con el colchón a cero, una parada antes que ir a trompicones: se
-      // espera a tener [refillSeconds] de emisión (o lo que [LiveStartGate]
-      // vea que hace falta con este proveedor) y se sigue. Nunca hasta llenar
-      // el tope, y nunca al abrir.
+      // espera a tener [refillSeconds] de emisión (o, mientras siga llegando,
+      // lo que [LiveStartGate] vea que hace falta con este proveedor) y se
+      // sigue. Nunca hasta llenar el tope, y nunca al abrir.
       'cache-pause': 'yes',
       'cache-pause-wait': '$refillSeconds',
       'cache-pause-initial': 'no',
