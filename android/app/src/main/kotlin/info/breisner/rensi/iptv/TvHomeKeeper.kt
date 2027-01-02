@@ -127,9 +127,8 @@ class TvHomeKeeper(private val context: Context) {
         if (!publisher.isSupported()) return false
         val recorded = load() ?: return false
         // Not marked as closed: only what is opened next could undo it.
-        val snapshot = recorded.without(TvHomeRules.forbidden(dartPreferences(context))).let {
-            if (updated) it.without(TvHomeWithdrawal(unkeyedChannels = true)) else it
-        }.let {
+        val forbidden = TvHomeRules.forbidden(dartPreferences(context), updated)
+        val snapshot = recorded.without(forbidden).let {
             TvHomeSnapshot(it.rows, it.watchNext, it.deleted, recorded.closed)
         }
         val cards = snapshot.rows.values.flatMap { it.programs } + snapshot.watchNext

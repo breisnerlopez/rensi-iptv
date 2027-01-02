@@ -140,8 +140,11 @@ object TvHomeRules {
      * What Dart's preferences [prefs] forbid right now, for when it is not running
      * to say it: hidden and locked categories and channels, and all if the app is
      * behind its PIN ([appLocked]), no playlist is open or they can't be read.
+     * [updated]: the app has just been replaced by another version, and the
+     * channel cards of the old one may not say which channel they are
+     * (TvHomeWithdrawal.unkeyedChannels).
      */
-    fun forbidden(prefs: Map<String, Any?>): TvHomeWithdrawal {
+    fun forbidden(prefs: Map<String, Any?>, updated: Boolean = false): TvHomeWithdrawal {
         val hidden = stringList(prefs["flutter.hidden_categories"])
         val locked = stringList(prefs["flutter.locked_categories"])
         val channels = channels(
@@ -153,7 +156,11 @@ object TvHomeRules {
         ) {
             TvHomeWithdrawal(everything = true)
         } else {
-            TvHomeWithdrawal(categories = (hidden + locked).toSet(), channels = channels)
+            TvHomeWithdrawal(
+                categories = (hidden + locked).toSet(),
+                channels = channels,
+                unkeyedChannels = updated,
+            )
         }
     }
 
@@ -178,10 +185,13 @@ class TvHomeWithdrawal(
     private val resumeKeys: Set<String> = emptySet(),
     val everything: Boolean = false,
     private val channels: Map<String, Set<String>> = emptyMap(),
-    /** The channel cards that do not say which channel they are (`channel`):
-     *  those of a version older than the locks by channel. Nobody can tell
-     *  whether one of them is locked, so after an update they all go until the
-     *  app publishes them again. */
+    /** After an update: the channel cards that do not say which channel they
+     *  are (`channel`), those of a version older than the locks by channel, go
+     *  until the app publishes them again if nobody can tell whether one of
+     *  them is hidden or locked. That is only so in a playlist with a channel
+     *  in [channels] known by something other than what follows in the id of
+     *  a card ([isM3uKey]). In any other playlist they stay: the update must
+     *  not empty a row that was fine. */
     private val unkeyedChannels: Boolean = false,
 ) {
     /** The marks of what the user removed by hand that must go too, by the
@@ -199,7 +209,8 @@ class TvHomeWithdrawal(
         if (playlist != null && card["playlist"] == playlist) return true
         if (channelOf(card) in channels[card["playlist"]].orEmpty()) return true
         if (unkeyedChannels && card["channel"] == null &&
-            (card["id"] as? String)?.startsWith(LIVE_PREFIX) == true
+            (card["id"] as? String)?.startsWith(LIVE_PREFIX) == true &&
+            channels[card["playlist"]].orEmpty().any { isM3uKey(it) }
         ) {
             return true
         }
@@ -211,6 +222,11 @@ class TvHomeWithdrawal(
     companion object {
         const val RESUME_PREFIX = "wn:"
         private const val LIVE_PREFIX = "live:"
+
+        /** Whether [key] is how a channel of an M3U playlist is known
+         *  (`tvg-id|name`, EpgChannelRef.m3uKey in Dart), which the id of its
+         *  card does not say. One of an Xtream playlist is its number. */
+        fun isM3uKey(key: String): Boolean = '|' in key
 
         /** The key of the channel of [card] (`channel`), null if it is not one.
          *  Cards of an older version do not say it: in an Xtream playlist it

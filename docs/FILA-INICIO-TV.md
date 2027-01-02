@@ -80,8 +80,14 @@ actualizada que aún no lo ha escrito se juzga por `parental_scope`: si incluye 
 repone nada hasta abrir Rensi (el PIN no se puede leer desde ahí; si resulta que no había PIN,
 la fila vuelve al abrir la app). Igual con los canales ocultos o con candado uno a uno
 (`live_hidden_channels`, `live_locked_channels`): cada tarjeta de canal lleva su clave.
-Las tarjetas de canal publicadas por una versión anterior no llevan clave: al actualizar
-(`MY_PACKAGE_REPLACED`) se retiran todas una vez y vuelven, ya con clave, al abrir Rensi.
+Las tarjetas de canal publicadas por una versión anterior no llevan clave. **Actualizar no vacía
+una fila que estaba bien**: esas tarjetas se quedan, salvo en el único caso en que no se puede
+saber si una es un canal oculto o con candado: una lista M3U que tiene alguno (su clave es
+`tvg-id|nombre`, que el identificador de la tarjeta no dice). Solo en esa lista se retiran al
+actualizar (`MY_PACKAGE_REPLACED`) y vuelven, ya con clave, al abrir Rensi. En Xtream la clave
+es el número del canal, que sí va en el identificador: se retira solo el canal afectado. Al
+encender la TV (`BOOT_COMPLETED`) se repone lo registrado menos lo que los ajustes prohíben;
+una fila o una tarjeta que el usuario quitó a mano en el Inicio no se vuelve a crear.
 
 Las tarjetas llevan solo identificadores (`rensi://open?p=…&t=…&id=…`), nunca la dirección del
 canal, y las carátulas las sirve un proveedor propio.
