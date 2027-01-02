@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{Acabas mañana a las {time}} other{Acabas a las {time}}}",
+  "rep_alma_next": "{day, select, tomorrow{Siguiente: {duration} · acabarías mañana a las {time}} other{Siguiente: {duration} · acabarías a las {time}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{Si sigues ahora, acabas mañana a las {time}} other{Si sigues ahora, acabas a las {time}}}",
+  "rep_alma_sleep_at": "Se apaga a las {time}",
+  "rep_alma_speed": "{day, select, tomorrow{{speed} · acabas mañana a las {time}} other{{speed} · acabas a las {time}}}",
   "rep_toast_not_here": "No disponible en este vídeo",
   "rep_toast_no_episodes": "Es una película: no hay más episodios",
   "rep_back_to_live": "Volver al directo",

@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{कल {time} पर समाप्त} other{{time} पर समाप्त}}",
+  "rep_alma_next": "{day, select, tomorrow{अगला: {duration} · कल {time} पर समाप्त होगा} other{अगला: {duration} · {time} पर समाप्त होगा}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{अभी जारी रखें तो कल {time} पर समाप्त} other{अभी जारी रखें तो {time} पर समाप्त}}",
+  "rep_alma_sleep_at": "{time} पर बंद होगा",
+  "rep_alma_speed": "{day, select, tomorrow{{speed} · कल {time} पर समाप्त} other{{speed} · {time} पर समाप्त}}",
   "rep_toast_not_here": "इस वीडियो के लिए उपलब्ध नहीं",
   "rep_toast_no_episodes": "यह फ़िल्म है: और एपिसोड नहीं हैं",
   "rep_back_to_live": "लाइव पर लौटें",

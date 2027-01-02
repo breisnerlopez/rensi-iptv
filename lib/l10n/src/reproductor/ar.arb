@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{تنتهي غدًا في {time}} other{تنتهي في {time}}}",
+  "rep_alma_next": "{day, select, tomorrow{التالي: {duration} · ستنتهي غدًا في {time}} other{التالي: {duration} · ستنتهي في {time}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{إذا تابعت الآن، تنتهي غدًا في {time}} other{إذا تابعت الآن، تنتهي في {time}}}",
+  "rep_alma_sleep_at": "ينطفئ في {time}",
+  "rep_alma_speed": "{day, select, tomorrow{{speed} · تنتهي غدًا في {time}} other{{speed} · تنتهي في {time}}}",
   "rep_toast_not_here": "غير متاح لهذا الفيديو",
   "rep_toast_no_episodes": "هذا فيلم: لا توجد حلقات أخرى",
   "rep_back_to_live": "العودة إلى البث المباشر",
