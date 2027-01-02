@@ -21,7 +21,9 @@ plays the playlists you add; it does not include any content.
 - **Your playlists**: addresses, user names and passwords, the downloaded catalogue
   and the TV guide.
 - **Your activity**: watch history and positions, favourites, My list, reminders,
-  recent searches and settings.
+  recent searches and settings. "Your year" and the surprises are worked out on the
+  device from that history each time you open them: they store nothing else and
+  nothing leaves it.
 - **Accounts and keys you add**: Trakt and Google sessions, and your own TMDB or
   OpenSubtitles key.
 - **Files**: downloaded videos and subtitles, images, backups and a diagnostic log

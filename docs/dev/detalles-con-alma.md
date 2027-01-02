@@ -117,14 +117,13 @@ AlmaSwitches.now                        // lo leído (correcto desde el primer f
 await AlmaSwitches.read()               // releer: lo hacen ya el arranque, Ajustes y la restauración
 ```
 
-- **Nada a medias:** hoy NINGUNO tiene fila en Ajustes. Las tres claves existen y
-  viajan en la copia, pero una fila no se enseña hasta que haya algo detrás. Quien
-  integre la primera pieza que lea `alma_detalles` (fichas o Inicio) quita su línea de
-  `awaitingConsumer` (`lib/screens/settings/registry/external_entries.dart`), regenera
-  el inventario (`UPDATE_INVENTORY=1 flutter test test/screens/settings/settings_inventory_doc_test.dart`)
-  y ajusta `test/alma/interruptores_test.dart`. Lo mismo `alma_huevos` y `alma_juegos`
-  con la primera sorpresa y el primer juego. (Hecho para `alma_detalles` al integrar
-  relojes, fichas e Inicio en `tren/alma`: su fila ya se ve; las otras dos siguen ocultas.) El grupo se rotula «Pequeños detalles».
+- **Nada a medias:** una fila no se enseña hasta que haya algo detrás (`awaitingConsumer`
+  en `lib/screens/settings/registry/external_entries.dart`). Hoy las tres tienen fila:
+  `alma_detalles` (relojes, fichas, Inicio y «Tu año»), `alma_huevos` (las sorpresas de
+  la ficha y de «Tu año») y `alma_juegos` (la sala de atrás, con «Sin cortes»). El grupo
+  se rotula «Pequeños detalles» y lo encabeza la fila «Tu año». Quien añada una clave
+  con fila regenera el inventario
+  (`UPDATE_INVENTORY=1 flutter test test/screens/settings/settings_inventory_doc_test.dart`).
 - **La primera lectura ya viene hecha.** `RensiDisplay.load()` —que `main` llama antes
   de pintar, y el flujo de restauración al terminar— lee los tres junto con sus propias
   preferencias (el mapa ya está en memoria: ninguna E/S nueva, y `main` sigue sin
@@ -248,6 +247,8 @@ código diferido que valga: el «cero» se consigue por construcción.
 | Fuera de `lib/alma/` solo se importa `alma.dart` | `test/alma/estructura_test.dart` |
 | Lo que lee al arrancar (`lib/design/`) importa solo `alma/arranque.dart`, y esa puerta solo alcanza interruptores, `lib/repositories/prefs/` y textos (ni `home_filter`, ni base, ni servicios) | ídem |
 | Un juego (`lib/alma/juegos/<juego>/`) solo lo nombra `lib/alma/sala.dart` (constructor de la ruta) | ídem |
+| `sala.dart` solo la importa Ajustes (`lib/screens/settings/`, la fila de la versión); `alma.dart` no la exporta | ídem |
+| «Tu año» (`lib/screens/alma/`) y la lectura del historial (`lib/services/alma_recuerdos.dart`) solo se importan desde Ajustes y desde la sala; el reproductor, Inicio y la fachada no los alcanzan ni a través de otra pantalla | ídem |
 | Ni el arranque, ni el reproductor (`player_widget.dart`, `lib/widgets/player/`, `lib/playback/`), ni Inicio, ni `alma.dart` alcanzan un juego sin cruzar `sala.dart` | ídem (recorre los imports) |
 | `main.dart`, `main_tv.dart` y `service_locator.dart` no nombran «alma» | ídem |
 | En `lib/alma/` (fuera de juegos y sala): sin `Timer`, `Ticker`, `AnimationController`, `addListener`, `listen`, `Future.delayed`, `ValueListenableBuilder`/`ListenableBuilder`/`StreamBuilder`/`FutureBuilder`, animaciones implícitas (`Animated…`, `TweenAnimationBuilder`), `WidgetsBindingObserver`, `DateTime.now()` (el reloj se inyecta), `dart:io`, red, `getIt`, `SharedPreferences.getInstance`, recursos | ídem |
