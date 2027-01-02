@@ -605,6 +605,47 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void>? _stopping;
   static const _stopLimit = Duration(seconds: 10);
 
+  /// El motor sigue ocupado con otro reproductor (el anterior aún se cierra) y
+  /// ya se ha esperado [_closeLimit]: se dice eso, no «no se pudo abrir».
+  bool _closingPrevious = false;
+  static const _closeLimit = Duration(seconds: 10);
+
+  /// Vuelve cuando el motor puede atender a este reproductor. media_kit lleva
+  /// una sola cola para todos los del proceso: mientras el anterior no acaba de
+  /// cerrarse (mpv puede tardar en soltar la conexión, o no contestar), crear,
+  /// abrir o ajustar este se queda esperando detrás, y el plazo de `open()`
+  /// vencería sin que el proveedor haya fallado. Aquí se espera en esa misma
+  /// cola, sin saltársela; pasado [_closeLimit] se avisa y se sigue esperando.
+  /// Falso si entretanto se salió.
+  Future<bool> _engineFree() async {
+    if (!PlayerState.waitsForEngine || !NativePlayer.lock.locked) return true;
+    final clock = Stopwatch()..start();
+    final free = NativePlayer.lock.synchronized(() {});
+    final inTime = await free
+        .then((_) => true)
+        .timeout(_closeLimit, onTimeout: () => false);
+    if (!inTime) {
+      debugPrint('RENSI_CIERRE cierre lento ms=${clock.elapsedMilliseconds}'
+          ' estado=esperando');
+      LiveEvents.instance
+          .note('cierre lento', {'ms': clock.elapsedMilliseconds, 'sigue': 1});
+      if (mounted && !_playerDisposed) {
+        setState(() => _closingPrevious = true);
+      }
+      await free;
+      if (mounted && _closingPrevious) {
+        setState(() => _closingPrevious = false);
+      }
+    }
+    if (clock.elapsedMilliseconds >= 1000) {
+      debugPrint('RENSI_CIERRE cierre lento ms=${clock.elapsedMilliseconds}'
+          ' estado=libre');
+      LiveEvents.instance
+          .note('cierre lento', {'ms': clock.elapsedMilliseconds});
+    }
+    return mounted && !_playerDisposed;
+  }
+
   // Experimental DVR (record-while-watching): only surfaced on a live channel
   // when the developer flag is on. _recording tracks an in-flight dump.
   bool _dvrEnabled = false;
@@ -1442,6 +1483,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
           : null,
     );
   }
+
+  /// El anterior aún no ha soltado el motor: no hay nada que reintentar aquí.
+  Widget _buildClosingPrevious(BuildContext context) => PlayerOpeningStatus(
+        message: AppLocalizations.of(context)?.dec_closing_previous ??
+            'El vídeo anterior aún se está cerrando.',
+        detail: AppLocalizations.of(context)?.dec_closing_previous_help,
+      );
 
   /// Debajo de los controles de TV: se puede cambiar de canal como siempre.
   Widget _buildWaiting(BuildContext context) => RensiDarkScope(
@@ -3574,6 +3622,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
           return;
         }
       }
+      // Los 12 s de `open()` cuentan desde que el motor puede atenderlo.
+      if (!await _engineFree()) return;
       await _freeConnection();
       if (_playerDisposed) return;
       if (_tvHidden) {
@@ -4824,6 +4874,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   Future<void> _initializePlayer() async {
     if (!mounted) return;
+    // Antes que nada, y antes de que corra ningún plazo: con el reproductor
+    // anterior aún cerrándose, todo lo de abajo esperaría detrás de él.
+    if (!await _engineFree()) return;
     final live = contentItem.contentType == ContentType.liveStream;
     // Dónde se va el tiempo hasta la imagen, y que la programación no se pida
     // al proveedor mientras tanto ([LiveOpenTrace]).
@@ -7358,6 +7411,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
             if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
+            if (_closingPrevious && !hasError)
+              Positioned.fill(child: _buildClosingPrevious(context)),
           ],
         ),
       );
@@ -7382,6 +7437,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
             if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
+            if (_closingPrevious && !hasError)
+              Positioned.fill(child: _buildClosingPrevious(context)),
           ],
         ),
       );

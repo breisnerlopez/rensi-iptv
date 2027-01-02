@@ -11,6 +11,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
@@ -86,11 +87,17 @@ class DirectoDePrueba {
     await r.response.flush().catchError((_) {});
   }
 
-  Future<void> abre() async {
+  /// [motorLibre]: falso si la prueba ocupa el motor a propósito.
+  Future<void> abre({bool motorLibre = true}) async {
+    // Aquí el motor es de verdad y contesta: como en el aparato.
+    PlayerState.waitForEngineInTests = true;
+    addTearDown(() => PlayerState.waitForEngineInTests = false);
     // Si no, lo que fallara aquí parecería culpa de la app.
-    expect(NativePlayer.lock.locked, isFalse,
-        reason: playerLeftOpen ??
-            'otro reproductor tiene el cerrojo de media_kit: este no abriría');
+    if (motorLibre) {
+      expect(NativePlayer.lock.locked, isFalse,
+          reason: playerLeftOpen ??
+              'otro reproductor tiene el cerrojo de media_kit: este no abriría');
+    }
     // flutter_test contesta 400 a todo HttpClient, y la app usa uno.
     HttpOverrides.global = null;
     installPlayerPluginFakes(tester);

@@ -8,5 +8,7 @@
   "dec_switching": "正在切换视频解码器…",
   "dec_blocked": "播放器停止响应。重试将重新启动应用。",
   "dec_interlaced": "避免隔行扫描频道闪烁",
-  "dec_interlaced_help": "直播中的隔行扫描频道（1080i）会通过另一条路径显示，避免屏幕不时黑屏。仅在解码器设为“自动”时生效。"
+  "dec_interlaced_help": "直播中的隔行扫描频道（1080i）会通过另一条路径显示，避免屏幕不时黑屏。仅在解码器设为“自动”时生效。",
+  "dec_closing_previous": "上一个视频仍在关闭",
+  "dec_closing_previous_help": "关闭完成后，此视频会自动打开。如果没有打开，请关闭应用后重新打开。"
 }

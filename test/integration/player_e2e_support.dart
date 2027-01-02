@@ -176,5 +176,10 @@ Future<void> disposePlayerCleanly(WidgetTester tester,
       : 'el reproductor de «${tester.testDescription}» no acabó de cerrarse '
           '(cerrado: $closed, cerrojo de media_kit: '
           '${NativePlayer.lock.locked}): los siguientes de este archivo no abren';
-  if (playerLeftOpen != null) debugPrint('PRUEBA $playerLeftOpen');
+  if (playerLeftOpen case final left?) {
+    debugPrint('PRUEBA $left');
+    // Falla esta, que es la que lo deja así, y no la siguiente. Al acabar: si
+    // ya venía fallando, su error sigue siendo el primero que se ve.
+    addTearDown(() => fail(left));
+  }
 }
