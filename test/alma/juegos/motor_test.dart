@@ -1,7 +1,7 @@
-// «Sin cortes»: las reglas, sin pantalla. Mismo reloj y misma semilla, misma
+// «Sin destripes»: las reglas, sin pantalla. Mismo reloj y misma semilla, misma
 // partida.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/alma/juegos/sin_cortes/motor.dart';
+import 'package:rensi_iptv/alma/juegos/acomodador/motor.dart';
 
 /// Casillas alcanzables desde la salida.
 Set<(int, int)> _alcanzables(Laberinto lab, (int, int) desde) {
@@ -24,19 +24,19 @@ void _pasa(Motor m, double segundos) {
   }
 }
 
-/// Lleva al cabezal, sin cortes que estorben, a recoger todo el nivel.
+/// Lleva al acomodador, sin destripes que estorben, a recoger todo el nivel.
 void _recogeTodo(Motor m) {
   final nivel = m.nivel;
   var pasos = 0;
   while (m.nivel == nivel && m.fase == Fase.jugando && pasos++ < 200000) {
-    m.hielo = 10; // los cortes, quietos
+    m.hielo = 10; // los destripes, quietos
     // El cruce al que va a llegar (o en el que está parado).
     final voy = m.yo.rumbo;
     final nodo = voy == null
         ? (m.yo.x, m.yo.y)
         : (m.yo.x + voy.dx, m.yo.y + voy.dy);
     final alli = m.marcos[nodo.$2 * m.lab.ancho + nodo.$1];
-    if (voy == null || alli != Marco.fotograma) {
+    if (voy == null || alli != Marco.entrada) {
       // Desde ahí, hacia el fotograma más cercano (búsqueda en anchura).
       final previo = <(int, int), (int, int)>{};
       final cola = [nodo];
@@ -47,7 +47,7 @@ void _recogeTodo(Motor m) {
           final n = (x + r.dx, y + r.dy);
           if (n == nodo || previo.containsKey(n)) continue;
           previo[n] = (x, y);
-          if (m.marcos[n.$2 * m.lab.ancho + n.$1] == Marco.fotograma) {
+          if (m.marcos[n.$2 * m.lab.ancho + n.$1] == Marco.entrada) {
             meta = n;
             break;
           }
@@ -103,23 +103,23 @@ void main() {
   });
 
   group('partida', () {
-    test('empieza en el centro, con tres de señal, un búfer y sin cortes', () {
+    test('empieza en el centro, con tres pilas, un silencio y sin destripes', () {
       final m = Motor(semilla: 1);
-      expect(m.senal, 3);
-      expect(m.bufers, 1);
+      expect(m.pilas, 3);
+      expect(m.silencios, 1);
       expect(m.nivel, 1);
       expect(m.puntos, 0);
       expect(m.cadencia, 1);
-      expect(m.cortes, isEmpty);
+      expect(m.destripes, isEmpty);
       expect((m.yo.x, m.yo.y), (9, 5));
       expect(m.marcos[5 * m.lab.ancho + 9], Marco.nada,
           reason: 'la salida no tiene fotograma');
-      expect(m.marcos.where((x) => x == Marco.bufer), hasLength(2));
-      expect(m.quedan, m.marcos.where((x) => x == Marco.fotograma).length);
+      expect(m.marcos.where((x) => x == Marco.silencio), hasLength(2));
+      expect(m.quedan, m.marcos.where((x) => x == Marco.entrada).length);
       expect(m.quedan, greaterThan(60));
     });
 
-    test('sin tocar nada, el cabezal no se mueve', () {
+    test('sin tocar nada, el acomodador no se mueve', () {
       final m = Motor(semilla: 1);
       _pasa(m, 0.2);
       expect((m.yo.px, m.yo.py), (9.0, 5.0));
@@ -188,7 +188,7 @@ void main() {
       }
       expect(otro.cadencia, Motor.cadenciaMax);
       expect(otro.puntos,
-          esperado + Motor.premioRollo * 1 + Motor.premioLimpio);
+          esperado + Motor.premioSesion * 1 + Motor.premioLimpio);
     });
 
     test('contra una pared se para; la orden se recuerda hasta el cruce', () {
@@ -215,13 +215,13 @@ void main() {
       expect(dx, lessThan((antes.$1 - 9).abs() + (antes.$2 - 5).abs()));
     });
 
-    test('los cortes aparecen de uno en uno, lejos, y antes se anuncian', () {
+    test('los destripes aparecen de uno en uno, lejos, y antes se anuncian', () {
       final m = Motor(semilla: 1);
       _pasa(m, 1.9);
-      expect(m.cortes, isEmpty, reason: 'un rollo empieza despejado');
+      expect(m.destripes, isEmpty, reason: 'una sesión empieza despejada');
       _pasa(m, 0.2);
-      expect(m.cortes, hasLength(1));
-      final c = m.cortes.single;
+      expect(m.destripes, hasLength(1));
+      final c = m.destripes.single;
       expect(m.lab.abierta(c.x, c.y), isTrue);
       expect((c.x - 9).abs() + (c.y - 5).abs(),
           greaterThanOrEqualTo(Motor.lejos));
@@ -231,17 +231,17 @@ void main() {
       expect((c.px, c.py), donde, reason: 'anunciándose no se mueve');
       _pasa(m, 0.5);
       expect((c.px, c.py), isNot(donde));
-      // El segundo tarda lo suyo; nunca hay más de los del rollo.
+      // El segundo tarda lo suyo; nunca hay más de los de la sesión.
       _pasa(m, m.cadaCuanto - 1.5);
-      expect(m.cortes, hasLength(1));
+      expect(m.destripes, hasLength(1));
       m.hielo = 0;
       for (var i = 0; i < 40 && m.fase == Fase.jugando; i++) {
-        for (final c in m.cortes) {
-          c.a(1, 1); // lejos del cabezal
+        for (final c in m.destripes) {
+          c.a(1, 1); // lejos del acomodador
         }
         _pasa(m, 0.5);
       }
-      expect(m.cortes, hasLength(m.cuantosCortes));
+      expect(m.destripes, hasLength(m.cuantosDestripes));
     });
 
     test('dónde aparecen depende de la semilla: no salen siempre del mismo sitio',
@@ -249,7 +249,7 @@ void main() {
       (int, int) primero(int semilla) {
         final m = Motor(semilla: semilla);
         _pasa(m, 2.1);
-        return (m.cortes.single.x, m.cortes.single.y);
+        return (m.destripes.single.x, m.destripes.single.y);
       }
 
       expect(primero(3), primero(3));
@@ -257,150 +257,150 @@ void main() {
           reason: 'no salen siempre de los mismos sitios');
     });
 
-    test('un corte anunciándose no alcanza', () {
+    test('un destripe anunciándose no alcanza', () {
       final m = Motor(semilla: 1);
       _pasa(m, 2.1);
-      m.cortes.single.a(m.yo.x, m.yo.y);
+      m.destripes.single.a(m.yo.x, m.yo.y);
       _pasa(m, Motor.anuncio - 0.3);
       expect(m.fase, Fase.jugando);
-      expect(m.senal, 3);
+      expect(m.pilas, 3);
     });
 
-    test('un búfer congela los cortes unos segundos y se gasta', () {
+    test('un silencio congela los destripes unos segundos y se gasta', () {
       final m = Motor(semilla: 1);
       _pasa(m, 2.1 + Motor.anuncio + 0.3);
-      m.cortes.single.a(1, 1);
+      m.destripes.single.a(1, 1);
       _pasa(m, 0.1);
-      final donde = [for (final c in m.cortes) (c.px, c.py)];
-      expect(m.usarBufer(), isTrue);
-      expect(m.bufers, 0);
-      _pasa(m, Motor.hieloBufer - 0.1);
-      expect([for (final c in m.cortes) (c.px, c.py)], donde);
+      final donde = [for (final c in m.destripes) (c.px, c.py)];
+      expect(m.callar(), isTrue);
+      expect(m.silencios, 0);
+      _pasa(m, Motor.hieloSilencio - 0.1);
+      expect([for (final c in m.destripes) (c.px, c.py)], donde);
       _pasa(m, 0.5);
-      expect([for (final c in m.cortes) (c.px, c.py)], isNot(donde));
-      expect(m.usarBufer(), isFalse, reason: 'no queda ninguno');
+      expect([for (final c in m.destripes) (c.px, c.py)], isNot(donde));
+      expect(m.callar(), isFalse, reason: 'no queda ninguno');
     });
 
-    test('recoger un búfer lo suma, hasta tres; lleno, se gasta en el acto',
+    test('recoger un silencio lo suma, hasta tres; lleno, se gasta en el acto',
         () {
-      final m = Motor(semilla: 1)..bufers = 2;
-      final i = m.marcos.indexOf(Marco.bufer);
+      final m = Motor(semilla: 1)..silencios = 2;
+      final i = m.marcos.indexOf(Marco.silencio);
       final x = i % m.lab.ancho, y = i ~/ m.lab.ancho;
       final r = m.lab.salidas(x, y).first;
       m.yo.a(x + r.dx, y + r.dy);
       m.girar(r.contrario);
       m.avanza(0.25);
-      expect(m.bufers, 3);
+      expect(m.silencios, 3);
       expect(m.marcos[i], Marco.nada);
       expect(m.hielo, 0);
 
-      final j = m.marcos.indexOf(Marco.bufer);
+      final j = m.marcos.indexOf(Marco.silencio);
       final x2 = j % m.lab.ancho, y2 = j ~/ m.lab.ancho;
       final r2 = m.lab.salidas(x2, y2).first;
       m.yo.a(x2 + r2.dx, y2 + r2.dy);
       m.girar(r2.contrario);
       m.avanza(0.25);
-      expect(m.bufers, 3);
+      expect(m.silencios, 3);
       expect(m.hielo, greaterThan(0));
     });
 
-    test('un corte que te alcanza quita señal y cadencia, y despeja las pistas',
+    test('un destripe que te alcanza quita una pila y la cadencia, y despeja las pistas',
         () {
       final m = Motor(semilla: 1)..cadencia = 4;
       _pasa(m, 2.1 + Motor.anuncio);
       final donde = (m.yo.x, m.yo.y);
-      m.cortes.single.a(m.yo.x, m.yo.y);
+      m.destripes.single.a(m.yo.x, m.yo.y);
       m.avanza(Motor.paso);
-      expect(m.fase, Fase.cortado);
-      expect(m.senal, 2);
+      expect(m.fase, Fase.destripado);
+      expect(m.pilas, 2);
       expect(m.cadencia, 1);
       expect(m.limpio, isFalse);
       // Mientras carga, nadie se mueve ni responde.
       m.girar(Rumbo.arriba);
-      expect(m.usarBufer(), isFalse);
-      _pasa(m, Motor.esperaCorte + 0.05);
+      expect(m.callar(), isFalse);
+      _pasa(m, Motor.esperaDestripe + 0.05);
       expect(m.fase, Fase.jugando);
       expect((m.yo.x, m.yo.y), donde, reason: 'sigues donde estabas');
-      expect(m.cortes, isEmpty);
+      expect(m.destripes, isEmpty);
       _pasa(m, 1.5);
-      expect(m.cortes, isEmpty, reason: 'un respiro antes del siguiente');
+      expect(m.destripes, isEmpty, reason: 'un respiro antes del siguiente');
     });
 
     test('congelados no alcanzan', () {
       final m = Motor(semilla: 1);
       _pasa(m, 2.1 + Motor.anuncio);
       m.hielo = 2;
-      m.cortes.single.a(m.yo.x, m.yo.y);
+      m.destripes.single.a(m.yo.x, m.yo.y);
       _pasa(m, 1);
       expect(m.fase, Fase.jugando);
-      expect(m.senal, 3);
+      expect(m.pilas, 3);
     });
 
-    test('sin señal, se acabó: el motor ya no cambia', () {
+    test('sin pilas, se acabó: el motor ya no cambia', () {
       final m = Motor(semilla: 1);
       for (var i = 0; i < 3; i++) {
         _pasa(m, 2.1 + Motor.anuncio);
-        m.cortes.first.a(m.yo.x, m.yo.y);
+        m.destripes.first.a(m.yo.x, m.yo.y);
         m.avanza(Motor.paso);
-        _pasa(m, Motor.esperaCorte + 0.05);
+        _pasa(m, Motor.esperaDestripe + 0.05);
       }
-      expect(m.senal, 0);
+      expect(m.pilas, 0);
       expect(m.fase, Fase.fin);
       final puntos = m.puntos, reloj = m.reloj;
       m.girar(Rumbo.arriba);
       _pasa(m, 5);
-      expect(m.usarBufer(), isFalse);
+      expect(m.callar(), isFalse);
       expect((m.puntos, m.reloj, m.fase), (puntos, reloj, Fase.fin));
     });
 
-    test('con todos los fotogramas, rollo montado y empieza el siguiente', () {
+    test('con todas las entradas, sala acomodada y empieza la siguiente sesión', () {
       final m = Motor(semilla: 5, titulos: ['Uno', 'Dos']);
       _recogeTodo(m);
-      expect(m.fase, Fase.montada);
+      expect(m.fase, Fase.acomodada);
       expect(m.quedan, 0);
       final version = m.versionNivel;
-      _pasa(m, Motor.esperaMontada + 0.05);
+      _pasa(m, Motor.esperaAcomodada + 0.05);
       expect(m.fase, Fase.jugando);
       expect(m.nivel, 2);
       expect(m.titulo, 'Dos');
       expect(m.versionNivel, version + 1);
       expect(m.quedan, greaterThan(60));
-      expect(m.cortes, isEmpty);
+      expect(m.destripes, isEmpty);
       expect(m.cadencia, Motor.cadenciaMax,
-          reason: 'la cadencia se conserva de un rollo a otro');
+          reason: 'la cadencia se conserva de una sesión a otra');
     });
 
-    test('un rollo sin cortes devuelve una raya de señal; con cortes, no', () {
-      final limpio = Motor(semilla: 5)..senal = 1;
+    test('una sesión sin destripes devuelve una pila; con destripes, no', () {
+      final limpio = Motor(semilla: 5)..pilas = 1;
       _recogeTodo(limpio);
-      expect(limpio.fase, Fase.montada);
-      expect(limpio.senal, 2);
+      expect(limpio.fase, Fase.acomodada);
+      expect(limpio.pilas, 2);
 
       final lleno = Motor(semilla: 5);
       _recogeTodo(lleno);
-      expect(lleno.senal, Motor.senalMax, reason: 'nunca más de tres');
+      expect(lleno.pilas, Motor.pilasMax, reason: 'nunca más de tres');
 
       final sucio = Motor(semilla: 5)
-        ..senal = 1
+        ..pilas = 1
         ..limpio = false;
       _recogeTodo(sucio);
-      expect(sucio.fase, Fase.montada);
-      expect(sucio.senal, 1);
+      expect(sucio.fase, Fase.acomodada);
+      expect(sucio.pilas, 1);
       expect(limpio.puntos - sucio.puntos, Motor.premioLimpio);
     });
 
-    test('cada rollo aprieta a su manera: más cortes, antes y más rápidos',
+    test('cada sesión aprieta a su manera: más destripes, antes y más rápidos',
         () {
       final m = Motor(semilla: 1);
-      expect((m.cuantosCortes, m.velocidadCortes, m.cadaCuanto), (2, 3.1, 7));
+      expect((m.cuantosDestripes, m.velocidadDestripes, m.cadaCuanto), (2, 3.1, 7));
       m.nivel = 3;
-      expect(m.cuantosCortes, 3);
+      expect(m.cuantosDestripes, 3);
       expect(m.cadaCuanto, closeTo(5.8, 1e-9));
       m.nivel = 40;
-      expect(m.cuantosCortes, 5);
-      expect(m.velocidadCortes, 4.7);
+      expect(m.cuantosDestripes, 5);
+      expect(m.velocidadDestripes, 4.7);
       expect(m.cadaCuanto, 2.8);
-      expect(m.velocidadCortes, lessThan(Motor.velocidad),
+      expect(m.velocidadDestripes, lessThan(Motor.velocidad),
           reason: 'siempre se puede escapar corriendo');
     });
 
@@ -409,30 +409,30 @@ void main() {
         final m = Motor(semilla: 42, titulos: ['Prueba']);
         for (var i = 0; i < 900; i++) {
           if (i % 37 == 0) m.girar(Rumbo.values[(i ~/ 37) % 4]);
-          if (i == 500) m.usarBufer();
+          if (i == 500) m.callar();
           m.avanza(1 / 60);
         }
         return '${m.puntos} ${m.yo.px} ${m.yo.py} '
-            '${[for (final c in m.cortes) (c.px, c.py)]} ${m.senal}';
+            '${[for (final c in m.destripes) (c.px, c.py)]} ${m.pilas}';
       }
 
       expect(juega(), juega());
     });
 
     test('un fotograma lento no deja que nadie atraviese a nadie', () {
-      // Cabezal y corte frente a frente en un pasillo: con un paso de 250 ms
+      // Cabezal y destripe frente a frente en un pasillo: con un paso de 250 ms
       // (4 fotogramas por segundo) se encuentran igual.
       final m = Motor(semilla: 1);
       _pasa(m, 2.1 + Motor.anuncio);
       final r = m.lab.salidas(m.yo.x, m.yo.y).first;
       final x = m.yo.x + r.dx * 2, y = m.yo.y + r.dy * 2;
       if (!m.lab.abierta(x, y)) return;
-      m.cortes.first
+      m.destripes.first
         ..a(x, y)
         ..rumbo = r.contrario;
       m.girar(r);
       m.avanza(0.25);
-      expect(m.fase, Fase.cortado);
+      expect(m.fase, Fase.destripado);
     });
 
     test('tiempos absurdos no rompen nada', () {

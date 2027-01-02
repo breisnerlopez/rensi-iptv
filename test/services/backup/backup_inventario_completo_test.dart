@@ -52,7 +52,7 @@ const _clavesQueNoViajan = <String, String>{
   'crash_notice_seen': 'cierre inesperado ya avisado aquí',
   'drive_preview': 'el aviso de «a prueba» se acepta en cada aparato',
   // «Detalles con alma»: la mejor marca del juego escondido.
-  'alma_sin_cortes_record': 'se gana jugando en cada aparato; no es un ajuste',
+  'alma_acomodador_record': 'se gana jugando en cada aparato; no es un ajuste',
   // Dónde se quedó este aparato: posición, no elección.
   'settings_last_section': 'foco en Ajustes',
   'catalog_focus_memory': 'foco en el catálogo',

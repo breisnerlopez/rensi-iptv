@@ -14,31 +14,31 @@ import 'anio.dart';
 /// Un recuerdo con fecha.
 @immutable
 class AlmaRecuerdo {
-  const AlmaRecuerdo(this.row, {this.n = 0, this.years = 0});
+  const AlmaRecuerdo(this.row, {this.years = 0});
   final AlmaVisto row;
-
-  /// El número del hito (100, 250…); 0 si no es un hito.
-  final int n;
 
   /// Años cumplidos HOY (el aniversario es hoy); 0 si hoy no lo es.
   final int years;
 }
 
-/// Lo que «Tu año» enseña en su grupo de sorpresas.
+/// Lo que «Tu año» enseña en su grupo de sorpresas. Solo lo que el historial
+/// sostiene: no dice cuál fue «el primero» ni «el n.º 100» (una fila por
+/// título, con su última vez: el orden de verdad no se guarda).
 @immutable
 class AlmaSorpresas {
-  const AlmaSorpresas({this.first, this.milestone, this.owl});
+  const AlmaSorpresas({this.first, this.milestone = 0, this.owl});
 
-  /// El recuerdo más antiguo que queda en el historial.
+  /// El recuerdo más antiguo que queda en el historial (por su última vez).
   final AlmaRecuerdo? first;
 
-  /// El último hito alcanzado: el título n.º 100, 250, 500…
-  final AlmaRecuerdo? milestone;
+  /// El último hito superado (100, 250…): hay al menos tantos títulos
+  /// distintos en el historial. 0 si ninguno.
+  final int milestone;
 
-  /// Lo último que se vio de madrugada (de 2:00 a 4:59).
+  /// Lo último que se puso de madrugada (de 2:00 a 4:59).
   final AlmaRecuerdo? owl;
 
-  bool get isEmpty => first == null && milestone == null && owl == null;
+  bool get isEmpty => first == null && milestone == 0 && owl == null;
 
   /// Los hitos que se celebran.
   static const List<int> milestones = [100, 250, 500, 1000, 2500, 5000];
@@ -46,7 +46,7 @@ class AlmaSorpresas {
   /// La madrugada de los búhos: de las 2:00 a las 4:59.
   static bool owlHour(DateTime t) => t.hour >= 2 && t.hour < 5;
 
-  /// Años cumplidos hoy de [then]: mismo día y mes, al menos un año después.
+  /// Los años que hace HOY de [then]; 0 si hoy no es el aniversario.
   /// El 29 de febrero solo cumple en año bisiesto.
   static int anniversary(DateTime then, DateTime now) =>
       then.month == now.month && then.day == now.day && now.year > then.year
@@ -56,29 +56,22 @@ class AlmaSorpresas {
   /// De [rows] (las de `AlmaRecuerdos`, ya filtradas). Lo marcado a mano no
   /// cuenta. [now], hora local.
   static AlmaSorpresas of(Iterable<AlmaVisto> rows, DateTime now) {
-    final mine = [
-      for (final r in rows)
-        if (!r.byHand && r.title.trim().isNotEmpty && !r.at.isAfter(now)) r,
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    if (mine.isEmpty) return const AlmaSorpresas();
-
-    // Títulos distintos en el orden en que se vieron: una serie cuenta una vez.
-    final seen = <String>{};
-    final distinct = [
-      for (final r in mine)
-        if (seen.add(r.key)) r,
-    ];
-    AlmaRecuerdo? milestone;
-    for (final n in milestones) {
-      if (distinct.length >= n) milestone = AlmaRecuerdo(distinct[n - 1], n: n);
+    AlmaVisto? first, owl;
+    final distinct = <String>{};
+    for (final r in rows) {
+      if (r.byHand || r.title.trim().isEmpty || r.at.isAfter(now)) continue;
+      // Una serie cuenta una vez.
+      distinct.add(r.key);
+      if (first == null || r.at.isBefore(first.at)) first = r;
+      if (owlHour(r.at) && (owl == null || r.at.isAfter(owl.at))) owl = r;
     }
-    AlmaVisto? owl;
-    for (final r in mine) {
-      if (owlHour(r.at)) owl = r;
+    if (first == null) return const AlmaSorpresas();
+    var milestone = 0;
+    for (final n in milestones) {
+      if (distinct.length >= n) milestone = n;
     }
     return AlmaSorpresas(
-      first: AlmaRecuerdo(mine.first,
-          years: anniversary(mine.first.at, now)),
+      first: AlmaRecuerdo(first, years: anniversary(first.at, now)),
       milestone: milestone,
       owl: owl == null ? null : AlmaRecuerdo(owl),
     );
@@ -114,7 +107,8 @@ class AlmaAnioDatos {
     // Una pasada reparte las filas por año; cada resumen mira solo las suyas.
     final porAnio = <int, List<AlmaVisto>>{};
     for (final r in rows) {
-      (porAnio[r.at.year] ??= []).add(r);
+      final done = r.done;
+      if (done != null) (porAnio[done.year] ??= []).add(r);
     }
     final resumenes = <int, AlmaAnio>{};
     for (final e in periods.entries) {

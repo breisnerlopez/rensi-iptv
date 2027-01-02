@@ -53,7 +53,7 @@ abstract final class AlmaRecuerdos {
       'SELECT h.rowid AS r, h.playlist_id AS p, h.content_type AS t, '
       'h.stream_id AS id, '
       'h.series_id AS sid, h.watch_duration AS w, h.total_duration AS d, '
-      'h.last_watched AS at, h.watched_at IS NOT NULL AS done, '
+      'h.last_watched AS at, h.watched_at AS fin, '
       'h.title AS title, '
       "(h.image_path IS NOT NULL AND h.image_path <> '') AS cover, "
       'm.id IS NOT NULL AS hm, m.category_id AS mc, m.name AS mn, '
@@ -156,7 +156,7 @@ abstract final class AlmaRecuerdos {
       at: r.read<int>('at'),
       w: r.readNullable<int>('w') ?? 0,
       d: r.readNullable<int>('d') ?? 0,
-      done: r.read<bool>('done'),
+      fin: r.readNullable<int>('fin'),
       // La categoría de su elemento M3U, si lo tiene: vale mientras no
       // aparezca su serie.
       categoria: hm ? r.readNullable<String>('mc') : null,
@@ -206,14 +206,17 @@ abstract final class AlmaRecuerdos {
       return null;
     }
     final title = nombre ?? h.titulo.trim();
+    final fin = h.fin;
     if (title.isEmpty || isAdultTitle(title)) return null;
     return AlmaVisto(
       key: '${h.lista}|${serie ? _serie : _vod}|$grupo',
       title: title,
       at: DateTime.fromMillisecondsSinceEpoch(h.at * 1000),
       serie: serie,
-      watched: Duration(milliseconds: h.d > 0 && h.w > h.d ? h.d : h.w),
-      finished: h.done || finished.isFinished(h.w, h.d),
+      watched: Duration(milliseconds: h.d > 0 ? h.d : h.w),
+      finished: fin != null || finished.isFinished(h.w, h.d),
+      finishedAt:
+          fin == null ? null : DateTime.fromMillisecondsSinceEpoch(fin * 1000),
       // «Marcar vista» deja la posición exactamente en la duración.
       byHand: h.d > 0 && h.w == h.d,
       genres: generos,
@@ -303,12 +306,13 @@ class _Suelto {
     required this.at,
     required this.w,
     required this.d,
-    required this.done,
+    required this.fin,
     required this.categoria,
     required this.enCatalogo,
   });
   final String lista, id, titulo;
-  final bool cover, done, enCatalogo;
+  final bool cover, enCatalogo;
   final int at, w, d;
+  final int? fin;
   final String? categoria;
 }

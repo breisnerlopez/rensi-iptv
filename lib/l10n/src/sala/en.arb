@@ -1,16 +1,16 @@
 {
-  "jue_name": "No Dropouts",
-  "jue_tagline": "Piece each title together frame by frame. The longer your run, the more each is worth; a reel with no dropouts restores signal.",
-  "jue_rules": "D-pad: move. OK: a buffer freezes the dropouts. Back: pause.",
-  "jue_rules_touch": "Swipe: move. Tap: a buffer freezes the dropouts.",
+  "jue_name": "The Usher",
+  "jue_tagline": "The house lights are down. Collect the tickets for the screening without letting a Spoiler catch you. The longer your run, the more each is worth; a screening with no spoilers gives a battery back.",
+  "jue_rules": "D-pad: move. OK: “Quiet!” and the Spoilers fall silent and still. Back: pause.",
+  "jue_rules_touch": "Swipe: move. Tap: “Quiet!” and the Spoilers fall silent and still.",
   "jue_play": "Play",
   "jue_again": "Play again",
   "jue_paused": "Paused",
-  "jue_over": "Signal lost",
+  "jue_over": "The flashlight ran out of batteries",
   "jue_score": "Score",
   "jue_best": "Best score",
   "jue_new_best": "New best score!",
-  "jue_level": "Reel {n}",
+  "jue_level": "Screening {n}",
   "@jue_level": {
     "placeholders": {
       "n": {
@@ -18,8 +18,8 @@
       }
     }
   },
-  "jue_level_done": "Pieced together!",
-  "jue_clean": "Not a single dropout: +{n}",
+  "jue_level_done": "Everyone seated!",
+  "jue_clean": "Not a single spoiler: +{n}",
   "@jue_clean": {
     "placeholders": {
       "n": {
@@ -27,8 +27,8 @@
       }
     }
   },
-  "jue_cut": "Dropout!",
-  "jue_signal": "Signal",
-  "jue_buffers": "Buffers",
-  "jue_hint": "Keep pressing…"
+  "jue_cut": "Spoiler!",
+  "jue_signal": "Batteries",
+  "jue_buffers": "Quiets",
+  "jue_hint": "There's a door at the back"
 }

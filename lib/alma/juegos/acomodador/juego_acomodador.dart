@@ -1,15 +1,16 @@
-/// «Sin cortes»: la pantalla. Las reglas están en `motor.dart`.
+/// «El Acomodador»: la pantalla. Las reglas están en `motor.dart`.
 ///
 /// Todo se dibuja por código con los colores del tema: ni imágenes, ni sonido,
 /// ni red. Nada de esto existe hasta que la sala de atrás empuja la ruta, y al
 /// cerrarla no queda nada: el motor de fotogramas, los avisadores, los nodos
 /// de foco y las letras ya medidas se sueltan en `dispose`.
 ///
-/// Tres capas, cada una en su `RepaintBoundary`: las pistas (se pintan una vez
-/// por nivel), los fotogramas (solo cuando se recoge uno) y los actores (cada
-/// fotograma: un triángulo y hasta cuatro arcos). El marcador es texto normal
-/// y solo se rehace cuando cambia un número. En pausa, en la portada y al
-/// acabar, el motor de fotogramas está parado: no se pinta nada.
+/// Tres capas, cada una en su `RepaintBoundary`: los pasillos (se pintan una
+/// vez por sesión), las entradas (solo cuando se recoge una) y los actores
+/// (cada fotograma: la linterna del acomodador y hasta cinco Destripes). El
+/// marcador es texto normal y solo se rehace cuando cambia un número. En
+/// pausa, en la portada y al acabar, el motor de fotogramas está parado: no
+/// se pinta nada.
 library;
 
 import 'dart:async';
@@ -32,14 +33,14 @@ typedef _Hud = ({
   String titulo,
   int puntos,
   int cadencia,
-  int senal,
-  int bufers,
+  int pilas,
+  int silencios,
   Fase fase,
   bool limpio,
 });
 
-class JuegoSinCortes extends StatefulWidget {
-  const JuegoSinCortes({super.key, this.titulos, this.semilla});
+class JuegoAcomodador extends StatefulWidget {
+  const JuegoAcomodador({super.key, this.titulos, this.semilla});
 
   /// Los títulos que dan tema a los niveles (ya filtrados por privacidad).
   /// Sin ellos, o si falla, se juega con el tema genérico.
@@ -49,18 +50,18 @@ class JuegoSinCortes extends StatefulWidget {
   final int? semilla;
 
   @override
-  State<JuegoSinCortes> createState() => _JuegoSinCortesState();
+  State<JuegoAcomodador> createState() => _JuegoAcomodadorState();
 }
 
-class _JuegoSinCortesState extends State<JuegoSinCortes>
+class _JuegoAcomodadorState extends State<JuegoAcomodador>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
   final _pulso = _Pulso();
   final _marcos = ValueNotifier<int>(0);
   final _nivel = ValueNotifier<int>(0);
   final _hud = ValueNotifier<_Hud?>(null);
-  final _tablero = FocusNode(debugLabel: 'sin-cortes:tablero');
-  final _primero = FocusNode(debugLabel: 'sin-cortes:boton');
+  final _tablero = FocusNode(debugLabel: 'sin-destripes:tablero');
+  final _primero = FocusNode(debugLabel: 'sin-destripes:boton');
   final _letras = _Letras();
   late final AppLifecycleListener _vida;
 
@@ -84,7 +85,7 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
 
   Future<void> _cargar() async {
     try {
-      final record = await almaSinCortesRecord.read();
+      final record = await almaAcomodadorRecord.read();
       if (mounted) setState(() => _record = record);
     } catch (_) {
       // Sin preferencias: se juega sin marca guardada.
@@ -118,8 +119,8 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
         titulo: m.titulo,
         puntos: m.puntos,
         cadencia: m.cadencia,
-        senal: m.senal,
-        bufers: m.bufers,
+        pilas: m.pilas,
+        silencios: m.silencios,
         fase: m.fase,
         limpio: m.limpio,
       );
@@ -172,7 +173,7 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
     _nuevaMarca = m.puntos > _record;
     if (_nuevaMarca) {
       _record = m.puntos;
-      unawaited(almaSinCortesRecord.write(m.puntos).catchError((Object _) {}));
+      unawaited(almaAcomodadorRecord.write(m.puntos).catchError((Object _) {}));
     }
     setState(() => _vista = _Vista.fin);
     _alBoton();
@@ -209,7 +210,7 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.space ||
         key == LogicalKeyboardKey.gameButtonA) {
-      if (event is KeyDownEvent) m.usarBufer();
+      if (event is KeyDownEvent) m.callar();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -311,7 +312,7 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
                 child: ExcludeSemantics(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: jugando ? () => m.usarBufer() : null,
+                    onTap: jugando ? () => m.callar() : null,
                     onPanStart: (_) => _arrastre = Offset.zero,
                     onPanUpdate: jugando ? _arrastra : null,
                     child: LayoutBuilder(builder: (context, box) {
@@ -345,7 +346,7 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
                               RepaintBoundary(
                                 child: CustomPaint(
                                   painter: _PintaMarcos(m, _marcos, _letras,
-                                      marco: c.surface3, bufer: c.gold),
+                                      marco: c.surface3, silencio: c.gold),
                                 ),
                               ),
                               RepaintBoundary(
@@ -354,11 +355,11 @@ class _JuegoSinCortesState extends State<JuegoSinCortes>
                                     m,
                                     _pulso,
                                     yo: c.accent,
-                                    bufer: c.gold,
-                                    // Los cortes, en los tonos neutros
+                                    silencio: c.gold,
+                                    // Los destripes, en los tonos neutros
                                     // del texto: no se confunden con el
-                                    // cabezal, que lleva el acento.
-                                    cortes: [c.text, c.text2],
+                                    // acomodador, que lleva el acento.
+                                    destripes: [c.text, c.text2],
                                   ),
                                 ),
                               ),
@@ -384,7 +385,7 @@ class _Pulso extends ChangeNotifier {
   void late() => notifyListeners();
 }
 
-/// Las letras de los fotogramas, medidas una vez por tamaño de casilla.
+/// Las letras de las entradas, medidas una vez por tamaño de casilla.
 class _Letras {
   final _hechas = <String, TextPainter>{};
   double _lado = 0;
@@ -453,15 +454,15 @@ class _PintaPistas extends CustomPainter {
       old.m != m || old.bloque != bloque || old.pista != pista;
 }
 
-/// Los fotogramas (con su letra) y los búferes que quedan por recoger.
+/// Las entradas (con su letra) y los silencios que quedan por recoger.
 class _PintaMarcos extends CustomPainter {
   _PintaMarcos(this.m, Listenable marcos, this.letras,
-      {required this.marco, required this.bufer})
+      {required this.marco, required this.silencio})
       : super(repaint: marcos);
 
   final Motor m;
   final _Letras letras;
-  final Color marco, bufer;
+  final Color marco, silencio;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -469,10 +470,10 @@ class _PintaMarcos extends CustomPainter {
     final lado = size.width / lab.ancho;
     final fondo = Paint()..color = marco;
     final aro = Paint()
-      ..color = bufer
+      ..color = silencio
       ..style = PaintingStyle.stroke
       ..strokeWidth = lado * 0.07;
-    final punto = Paint()..color = bufer;
+    final punto = Paint()..color = silencio;
     final medio = lado * 0.22;
     for (var y = 0; y < lab.alto; y++) {
       for (var x = 0; x < lab.ancho; x++) {
@@ -480,7 +481,7 @@ class _PintaMarcos extends CustomPainter {
         final que = m.marcos[i];
         if (que == Marco.nada) continue;
         final centro = Offset((x + 0.5) * lado, (y + 0.5) * lado);
-        if (que == Marco.bufer) {
+        if (que == Marco.silencio) {
           canvas.drawCircle(centro, lado * 0.24, aro);
           canvas.drawCircle(centro, lado * 0.09, punto);
           continue;
@@ -501,35 +502,70 @@ class _PintaMarcos extends CustomPainter {
 
   @override
   bool shouldRepaint(_PintaMarcos old) =>
-      old.m != m || old.marco != marco || old.bufer != bufer;
+      old.m != m || old.marco != marco || old.silencio != silencio;
 }
 
-/// El triángulo de «reproducir», con las puntas redondeadas: el cabezal del
-/// tablero y el del emblema de la portada.
-void _pintaCabezal(Canvas canvas, Offset centro, double r, double angulo,
+/// El acomodador: un círculo de luz con visera, y delante el haz de su
+/// linterna. El del tablero y el del emblema de la portada.
+void _pintaAcomodador(Canvas canvas, Offset centro, double r, double angulo,
     Color color) {
-  final triangulo = Path()
-    ..moveTo(-r * 0.72, -r * 0.86)
-    ..lineTo(r, 0)
-    ..lineTo(-r * 0.72, r * 0.86)
-    ..close();
-  final pincel = Paint()..color = color;
+  final pincel = Paint()..color = color.withValues(alpha: 0.28);
   canvas
     ..save()
     ..translate(centro.dx, centro.dy)
     ..rotate(angulo)
-    ..drawPath(triangulo, pincel)
-    ..drawPath(
-      triangulo,
+    // El haz: un abanico tenue hacia donde mira.
+    ..drawArc(Rect.fromCircle(center: Offset.zero, radius: r * 1.9), -0.5, 1,
+        true, pincel)
+    ..drawCircle(Offset.zero, r * 0.78, pincel..color = color)
+    // La visera: una pestaña que asoma por delante.
+    ..drawArc(
+      Rect.fromCircle(center: Offset.zero, radius: r * 0.92),
+      -0.9,
+      1.8,
+      false,
       pincel
         ..style = PaintingStyle.stroke
-        ..strokeWidth = r * 0.42
-        ..strokeJoin = StrokeJoin.round,
+        ..strokeWidth = r * 0.3
+        ..strokeCap = StrokeCap.round,
     )
     ..restore();
 }
 
-/// Un arco de trazo redondo: las ruedas de carga y los relojes de búfer.
+/// Un Destripe: un bocadillo de diálogo con patas.
+void _pintaDestripe(Canvas canvas, Offset centro, double r, double paso,
+    Color color) {
+  final pincel = Paint()..color = color;
+  final cuerpo = Rect.fromCenter(
+      center: centro - Offset(0, r * 0.25), width: r * 2, height: r * 1.3);
+  final patas = Paint()
+    ..color = color
+    ..strokeWidth = r * 0.22
+    ..strokeCap = StrokeCap.round;
+  // Las patas se alternan al andar.
+  for (final lado in const [-1.0, 1.0]) {
+    final x = centro.dx + lado * r * 0.45;
+    canvas.drawLine(
+      Offset(x, cuerpo.bottom),
+      Offset(x + lado * paso * r * 0.3, cuerpo.bottom + r * 0.55),
+      patas,
+    );
+  }
+  canvas
+    ..drawRRect(
+        RRect.fromRectAndRadius(cuerpo, Radius.circular(r * 0.45)), pincel)
+    // El pico del bocadillo.
+    ..drawPath(
+      Path()
+        ..moveTo(cuerpo.left + r * 0.35, cuerpo.bottom - r * 0.05)
+        ..lineTo(cuerpo.left + r * 0.1, cuerpo.bottom + r * 0.4)
+        ..lineTo(cuerpo.left + r * 0.85, cuerpo.bottom - r * 0.05)
+        ..close(),
+      pincel,
+    );
+}
+
+/// Un arco de trazo redondo: avisos y relojes.
 void _pintaArco(Canvas canvas, Offset centro, double radio, double desde,
     double cuanto, double grosor, Color color) {
   canvas.drawArc(
@@ -545,15 +581,15 @@ void _pintaArco(Canvas canvas, Offset centro, double radio, double desde,
   );
 }
 
-/// El cabezal y los cortes (ruedas de carga).
+/// El acomodador y los Destripes.
 class _PintaActores extends CustomPainter {
   _PintaActores(this.m, Listenable pulso,
-      {required this.yo, required this.bufer, required this.cortes})
+      {required this.yo, required this.silencio, required this.destripes})
       : super(repaint: pulso);
 
   final Motor m;
-  final Color yo, bufer;
-  final List<Color> cortes;
+  final Color yo, silencio;
+  final List<Color> destripes;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -561,39 +597,42 @@ class _PintaActores extends CustomPainter {
     Offset centro(Actor a) => Offset((a.px + 0.5) * lado, (a.py + 0.5) * lado);
 
     final quietos = m.hielo > 0 || m.fase != Fase.jugando;
-    for (final (i, corte) in m.cortes.indexed) {
-      final color = cortes[i % cortes.length];
-      final donde = centro(corte);
-      if (corte.nace > 0) {
+    for (final (i, destripe) in m.destripes.indexed) {
+      final color = destripes[i % destripes.length];
+      final donde = centro(destripe);
+      if (destripe.nace > 0) {
         // Se anuncia: un aro tenue que se cierra donde va a aparecer.
-        final falta = (corte.nace / Motor.anuncio).clamp(0.0, 1.0);
+        final falta = (destripe.nace / Motor.anuncio).clamp(0.0, 1.0);
         _pintaArco(canvas, donde, lado * (0.28 + 0.3 * falta), 0, 2 * math.pi,
             lado * 0.05, color.withValues(alpha: 0.5 * (1 - falta) + 0.15));
         continue;
       }
-      final tono = quietos ? color.withValues(alpha: 0.35) : color;
-      _pintaArco(canvas, donde, lado * 0.28,
-          i * 1.3 + (quietos ? 0 : m.reloj * 7), 4.4, lado * 0.13, tono);
-      canvas.drawCircle(donde, lado * 0.07, Paint()..color = tono);
+      _pintaDestripe(
+        canvas,
+        donde,
+        lado * 0.3,
+        quietos ? 0 : math.sin(m.reloj * 14 + i),
+        quietos ? color.withValues(alpha: 0.35) : color,
+      );
     }
 
     final donde = centro(m.yo);
-    final cortado = m.fase == Fase.cortado;
-    if (cortado) {
-      // Te alcanzó un corte: la rueda de carga gira sobre ti.
+    final destripado = m.fase == Fase.destripado;
+    if (destripado) {
+      // Te alcanzó un Destripe: un aro gira sobre ti.
       _pintaArco(canvas, donde, lado * 0.46, m.reloj * 9, 4.4, lado * 0.08, yo);
     } else if (m.hielo > 0) {
-      // Lo que queda de búfer, alrededor del cabezal.
+      // Lo que queda de silencio, alrededor del acomodador.
       _pintaArco(
           canvas,
           donde,
           lado * 0.46,
           -math.pi / 2,
-          2 * math.pi * (m.hielo / Motor.hieloBufer).clamp(0.0, 1.0),
+          2 * math.pi * (m.hielo / Motor.hieloSilencio).clamp(0.0, 1.0),
           lado * 0.06,
-          bufer);
+          silencio);
     }
-    _pintaCabezal(
+    _pintaAcomodador(
       canvas,
       donde,
       lado * 0.28,
@@ -603,7 +642,7 @@ class _PintaActores extends CustomPainter {
         Rumbo.izquierda => math.pi,
         Rumbo.arriba => -math.pi / 2,
       },
-      cortado ? yo.withValues(alpha: 0.45) : yo,
+      destripado ? yo.withValues(alpha: 0.45) : yo,
     );
   }
 
@@ -613,7 +652,7 @@ class _PintaActores extends CustomPainter {
 
 // --- Marcador, avisos y paneles ---------------------------------------------
 
-/// Nivel y título a un lado; puntos, señal y búferes al otro.
+/// Sesión y título a un lado; puntos, pilas y silencios al otro.
 class _JuegoMarcador extends StatelessWidget {
   const _JuegoMarcador(this.hud, {this.onPausa});
   final ValueNotifier<_Hud?> hud;
@@ -648,17 +687,17 @@ class _JuegoMarcador extends StatelessWidget {
             ),
             const SizedBox(width: RensiSpace.s4),
             Semantics(
-              label: '${loc.jue_signal}: ${h.senal}',
+              label: '${loc.jue_signal}: ${h.pilas}',
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  for (var i = 0; i < Motor.senalMax; i++)
+                  for (var i = 0; i < Motor.pilasMax; i++)
                     Container(
                       width: 4,
                       height: 6.0 + i * 4,
                       margin: const EdgeInsetsDirectional.only(end: 2),
                       decoration: BoxDecoration(
-                        color: i < h.senal ? c.text : c.hairline2,
+                        color: i < h.pilas ? c.text : c.hairline2,
                         borderRadius: RensiRadius.badgeAll,
                       ),
                     ),
@@ -667,17 +706,17 @@ class _JuegoMarcador extends StatelessWidget {
             ),
             const SizedBox(width: RensiSpace.s4),
             Semantics(
-              label: '${loc.jue_buffers}: ${h.bufers}',
+              label: '${loc.jue_buffers}: ${h.silencios}',
               child: Row(
                 children: [
-                  for (var i = 0; i < Motor.bufersMax; i++)
+                  for (var i = 0; i < Motor.silenciosMax; i++)
                     Container(
                       width: 8,
                       height: 8,
                       margin: const EdgeInsetsDirectional.only(end: 3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: i < h.bufers ? c.gold : c.hairline2,
+                        color: i < h.silencios ? c.gold : c.hairline2,
                       ),
                     ),
                 ],
@@ -696,7 +735,7 @@ class _JuegoMarcador extends StatelessWidget {
   }
 }
 
-/// «¡Corte!» y «¡Montada!», un momento, sobre el tablero.
+/// «¡Destripe!» y «¡Sala acomodada!», un momento, sobre el tablero.
 class _JuegoAviso extends StatelessWidget {
   const _JuegoAviso(this.hud);
   final ValueNotifier<_Hud?> hud;
@@ -711,8 +750,8 @@ class _JuegoAviso extends StatelessWidget {
         valueListenable: hud,
         builder: (context, h, _) {
           final texto = switch (h?.fase) {
-            Fase.cortado => loc.jue_cut,
-            Fase.montada => h!.limpio
+            Fase.destripado => loc.jue_cut,
+            Fase.acomodada => h!.limpio
                 ? '${loc.jue_level_done} ${loc.jue_clean('${Motor.premioLimpio}')}'
                 : loc.jue_level_done,
             _ => null,
@@ -737,7 +776,7 @@ class _JuegoAviso extends StatelessWidget {
   }
 }
 
-/// El emblema de la portada: el cabezal dentro de una rueda de carga.
+/// El emblema de la portada: el acomodador y su linterna, dentro de un aro.
 class _PintaEmblema extends CustomPainter {
   const _PintaEmblema({required this.yo, required this.rueda});
   final Color yo, rueda;
@@ -747,7 +786,7 @@ class _PintaEmblema extends CustomPainter {
     final r = size.shortestSide / 2;
     final centro = size.center(Offset.zero);
     _pintaArco(canvas, centro, r * 0.86, -0.6, 4.6, r * 0.16, rueda);
-    _pintaCabezal(canvas, centro, r * 0.36, 0, yo);
+    _pintaAcomodador(canvas, centro, r * 0.4, 0, yo);
   }
 
   @override
@@ -786,7 +825,9 @@ class _JuegoPanel extends StatelessWidget {
     final contenido = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (portada) ...[
+        // En una pantalla baja (móvil apaisado), sin emblema: que «Jugar»
+        // quede a la vista.
+        if (portada && MediaQuery.sizeOf(context).height >= 480) ...[
           ExcludeSemantics(
             child: SizedBox(
               width: 72,

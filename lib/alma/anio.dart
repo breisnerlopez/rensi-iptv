@@ -6,11 +6,13 @@
 /// `lib/services/alma_recuerdos.dart`; quien las pinta,
 /// `lib/screens/alma/tu_anio_screen.dart`.
 ///
-/// **Lo que el historial sabe y lo que no.** Hay UNA fila por título o
-/// episodio, con la fecha de la última vez y la posición alcanzada. Por eso:
-/// cada título cuenta en la fecha en que se vio por última vez; el tiempo es
-/// la posición alcanzada (no las veces que se repitió); y lo que se marcó
-/// visto a mano no entra (su fecha es la del gesto).
+/// **Lo que el historial sabe y lo que no.** Hay UNA fila por película y una
+/// por episodio, con la última vez que se puso, hasta dónde se llegó, cuánto
+/// dura y cuándo se terminó. No hay registro de sesiones. Por eso aquí solo
+/// se cuenta lo TERMINADO, en la fecha en que se terminó (si se termina otra
+/// vez, cambia de fecha: lo dice la pantalla junto a las cifras), y no hay
+/// rachas, ni días con algo, ni «lo más visto» por tiempo: serían inventados.
+/// Lo que se marcó visto a mano no entra (su fecha es la del gesto).
 library;
 
 import 'package:flutter/foundation.dart';
@@ -26,6 +28,7 @@ class AlmaVisto {
     this.serie = false,
     this.watched = Duration.zero,
     this.finished = false,
+    this.finishedAt,
     this.byHand = false,
     this.genres = const [],
   });
@@ -42,11 +45,18 @@ class AlmaVisto {
   /// Es un episodio.
   final bool serie;
 
-  /// Hasta dónde se llegó.
+  /// Lo que dura; si no se sabe, hasta dónde se llegó.
   final Duration watched;
 
   /// Se vio hasta el final.
   final bool finished;
+
+  /// Cuándo se terminó, si la base lo apuntó (hora local).
+  final DateTime? finishedAt;
+
+  /// Cuándo se terminó: lo apuntado o, en filas antiguas terminadas, la
+  /// última vez. Null si no se terminó.
+  DateTime? get done => finishedAt ?? (finished ? at : null);
 
   /// Tiene la pinta de «Marcar vista»: no se vio aquí.
   final bool byHand;
@@ -54,24 +64,12 @@ class AlmaVisto {
   final List<String> genres;
 }
 
-/// Un título de «Lo más visto».
+/// Una serie y cuántos episodios suyos se terminaron en el periodo.
 @immutable
 class AlmaTop {
-  const AlmaTop(this.title, this.time, this.n, {required this.serie});
+  const AlmaTop(this.title, this.n);
   final String title;
-  final Duration time;
-
-  /// Episodios (1 en una película).
   final int n;
-  final bool serie;
-}
-
-/// Días seguidos con algo en pantalla.
-@immutable
-class AlmaRacha {
-  const AlmaRacha(this.days, this.from, this.to);
-  final int days;
-  final DateTime from, to;
 }
 
 /// El día con más episodios de una misma serie.
@@ -83,7 +81,7 @@ class AlmaMaraton {
   final String title;
 }
 
-/// El resumen de un periodo.
+/// El resumen de un periodo: lo que se terminó en él.
 @immutable
 class AlmaAnio {
   const AlmaAnio({
@@ -93,12 +91,10 @@ class AlmaAnio {
     required this.episodes,
     required this.series,
     required this.time,
-    required this.days,
     required this.top,
     required this.genres,
-    required this.first,
     required this.last,
-    this.streak,
+    required this.lastAt,
     this.marathon,
     this.months = const [],
     this.bestMonth,
@@ -109,54 +105,59 @@ class AlmaAnio {
   /// Null = el año entero.
   final int? month;
 
+  /// Películas y episodios terminados, y de cuántas series son.
   final int movies, episodes, series;
 
-  /// Suma de lo visto.
+  /// Lo que duran, sumado.
   final Duration time;
 
-  /// Días distintos con algo en pantalla.
-  final int days;
-
+  /// Las series con más episodios terminados.
   final List<AlmaTop> top;
 
   /// Nombre y cuántos títulos (una serie cuenta una vez).
   final List<(String, int)> genres;
 
-  final AlmaVisto first, last;
-
-  /// Solo si son dos días o más.
-  final AlmaRacha? streak;
+  /// Lo último que se terminó, y cuándo.
+  final AlmaVisto last;
+  final DateTime lastAt;
 
   /// Solo con tres episodios o más.
   final AlmaMaraton? marathon;
 
-  /// Minutos de cada mes (12), solo en el año entero.
+  /// Títulos terminados en cada mes (12), solo en el año entero.
   final List<int> months;
 
-  /// El mes (1–12) con más tiempo, solo en el año entero y si hay dos o más
+  /// El mes (1–12) con más títulos, solo en el año entero y si hay dos o más
   /// meses con algo.
   final int? bestMonth;
 }
 
 abstract final class AlmaAnios {
-  /// Cuántos salen en «Lo más visto» y en géneros.
+  /// Cuántas series y géneros se enseñan.
   static const int maxTop = 5, maxGenres = 3;
 
-  /// Una posición mayor que esto es un dato roto.
+  /// Ninguna fila suma más que esto (una duración disparatada no infla).
   static const Duration _maxWatched = Duration(hours: 8);
 
   static DateTime _day(DateTime t) => DateTime.utc(t.year, t.month, t.day);
 
-  /// Las filas que cuentan: vistas aquí de verdad.
-  static Iterable<AlmaVisto> _valid(Iterable<AlmaVisto> rows) =>
-      rows.where((r) => !r.byHand && r.title.trim().isNotEmpty);
+  /// Las filas que cuentan, con su fecha: terminadas aquí de verdad.
+  static Iterable<(AlmaVisto, DateTime)> _valid(
+      Iterable<AlmaVisto> rows) sync* {
+    for (final r in rows) {
+      final done = r.done;
+      if (done != null && !r.byHand && r.title.trim().isNotEmpty) {
+        yield (r, done);
+      }
+    }
+  }
 
   /// Los periodos con algo: año → sus meses (1–12), del más reciente al más
   /// antiguo.
   static Map<int, List<int>> periods(Iterable<AlmaVisto> rows) {
     final found = <int, Set<int>>{};
-    for (final r in _valid(rows)) {
-      (found[r.at.year] ??= {}).add(r.at.month);
+    for (final (_, at) in _valid(rows)) {
+      (found[at.year] ??= {}).add(at.month);
     }
     final years = found.keys.toList()..sort((a, b) => b.compareTo(a));
     return {
@@ -167,51 +168,41 @@ abstract final class AlmaAnios {
 
   /// El resumen de [year] (o de su mes [month]). Null si no hay nada.
   static AlmaAnio? resumen(Iterable<AlmaVisto> rows, int year, {int? month}) {
-    final mine = [
-      for (final r in _valid(rows))
-        if (r.at.year == year && (month == null || r.at.month == month)) r,
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    if (mine.isEmpty) return null;
-
     var time = Duration.zero;
     var movies = 0, episodes = 0;
-    final byKey = <String, (String, Duration, int, bool)>{};
+    (AlmaVisto, DateTime)? last;
+    final series = <String, (String, int)>{};
     final genres = <String, (String, Set<String>)>{};
-    final days = <DateTime>{};
     final months = List<int>.filled(12, 0);
-    final perDay = <(DateTime, String), (int, String)>{};
-    for (final r in mine) {
-      final seen = r.watched < Duration.zero
+    final perDay = <(DateTime, String), int>{};
+    for (final v in _valid(rows)) {
+      final (r, at) = v;
+      if (at.year != year || (month != null && at.month != month)) continue;
+      if (last == null || at.isAfter(last.$2)) last = v;
+      time += r.watched < Duration.zero
           ? Duration.zero
           : (r.watched > _maxWatched ? _maxWatched : r.watched);
-      time += seen;
-      r.serie ? episodes++ : movies++;
-      final was = byKey[r.key];
-      byKey[r.key] = (
-        r.title,
-        (was?.$2 ?? Duration.zero) + seen,
-        (was?.$3 ?? 0) + 1,
-        r.serie,
-      );
+      months[at.month - 1]++;
       for (final g in r.genres) {
         final name = g.trim();
         if (name.isEmpty) continue;
         (genres[name.toLowerCase()] ??= (name, {})).$2.add(r.key);
       }
-      final day = _day(r.at);
-      days.add(day);
-      months[r.at.month - 1] += seen.inMinutes;
-      if (r.serie) {
-        final was = perDay[(day, r.key)];
-        perDay[(day, r.key)] = ((was?.$1 ?? 0) + 1, r.title);
+      if (!r.serie) {
+        movies++;
+        continue;
       }
+      episodes++;
+      series[r.key] = (r.title, (series[r.key]?.$2 ?? 0) + 1);
+      final day = (_day(at), r.key);
+      perDay[day] = (perDay[day] ?? 0) + 1;
     }
+    if (last == null) return null;
 
-    final top = [
-      for (final e in byKey.values) AlmaTop(e.$1, e.$2, e.$3, serie: e.$4),
-    ]..sort((a, b) {
-        final t = b.time.compareTo(a.time);
-        return t != 0 ? t : b.n.compareTo(a.n);
+    final top = [for (final e in series.values) AlmaTop(e.$1, e.$2)]
+      ..sort((a, b) {
+        final n = b.n.compareTo(a.n);
+        return n != 0 ? n : a.title.compareTo(b.title);
       });
     final genre = genres.values.toList()
       ..sort((a, b) {
@@ -219,10 +210,12 @@ abstract final class AlmaAnios {
         return n != 0 ? n : a.$1.compareTo(b.$1);
       });
 
+    // El día con más episodios terminados de una misma serie: cada episodio
+    // es una fila con su fecha, así que es cierto (como mínimo).
     AlmaMaraton? marathon;
     for (final e in perDay.entries) {
-      if (e.value.$1 >= 3 && e.value.$1 > (marathon?.n ?? 0)) {
-        marathon = AlmaMaraton(e.key.$1, e.value.$1, e.value.$2);
+      if (e.value >= 3 && e.value > (marathon?.n ?? 0)) {
+        marathon = AlmaMaraton(e.key.$1, e.value, series[e.key.$2]!.$1);
       }
     }
 
@@ -240,40 +233,15 @@ abstract final class AlmaAnios {
       month: month,
       movies: movies,
       episodes: episodes,
-      series: byKey.values.where((e) => e.$4).length,
+      series: series.length,
       time: time,
-      days: days.length,
       top: top.take(maxTop).toList(),
       genres: [for (final g in genre.take(maxGenres)) (g.$1, g.$2.length)],
-      first: mine.first,
-      last: mine.last,
-      streak: _streak(days),
+      last: last.$1,
+      lastAt: last.$2,
       marathon: marathon,
       months: month == null ? months : const [],
       bestMonth: best,
     );
-  }
-
-  /// La racha más larga de días seguidos; la más reciente si empatan.
-  static AlmaRacha? _streak(Set<DateTime> days) {
-    if (days.length < 2) return null;
-    final sorted = days.toList()..sort();
-    AlmaRacha? best;
-    var from = sorted.first, n = 1;
-    void close(DateTime to) {
-      if (n >= 2 && n >= (best?.days ?? 0)) best = AlmaRacha(n, from, to);
-    }
-
-    for (var i = 1; i < sorted.length; i++) {
-      if (sorted[i].difference(sorted[i - 1]).inDays == 1) {
-        n++;
-      } else {
-        close(sorted[i - 1]);
-        from = sorted[i];
-        n = 1;
-      }
-    }
-    close(sorted.last);
-    return best;
   }
 }

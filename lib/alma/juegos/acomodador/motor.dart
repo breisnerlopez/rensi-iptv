@@ -1,17 +1,21 @@
-/// «Sin cortes»: las reglas, sin pantalla. Ni widgets, ni reloj, ni azar sin
-/// semilla. Quien lo mueve le dice cuánto tiempo ha pasado ([Motor.avanza]);
-/// con la misma semilla y las mismas órdenes, la partida es la misma (así se
-/// prueba).
+/// «El Acomodador»: las reglas, sin pantalla. Ni widgets, ni reloj, ni azar
+/// sin semilla. Quien lo mueve le dice cuánto tiempo ha pasado
+/// ([Motor.avanza]); con la misma semilla y las mismas órdenes, la partida es
+/// la misma (así se prueba).
 ///
-/// El juego: eres el cabezal de reproducción y recorres las pistas de un
-/// laberinto montando un título fotograma a fotograma (cada uno lleva una
-/// letra suya). Cuantos más montas seguidos, más sube la CADENCIA (×1 a ×5) y
-/// más vale cada uno. De vez en cuando aparece en las pistas una
-/// interferencia, un «corte»: primero se anuncia, luego te persigue. Si te
-/// alcanza pierdes una raya de señal y la cadencia, y las pistas se despejan.
-/// Un búfer (OK) congela los cortes unos segundos. Con todos los fotogramas,
-/// el rollo queda montado; si fue sin un solo corte, recuperas una raya. Sin
-/// señal, se acabó.
+/// El juego: eres el acomodador de una sala a oscuras, con tu linterna, y
+/// recorres los pasillos recogiendo las entradas de la sesión (cada una lleva
+/// una letra del título que se proyecta). Cuantas más recoges seguidas, más
+/// sube la CADENCIA (×1 a ×5) y más vale cada una. De vez en cuando entra en
+/// la sala un Destripe, de los que cuentan el final: primero se anuncia,
+/// luego te persigue. Si te alcanza, la linterna pierde una pila y tú la
+/// cadencia, y la sala se despeja. Un «¡silencio!» (OK) los deja callados y
+/// quietos unos segundos. Con todas las entradas, la sala queda acomodada; si
+/// fue sin un solo destripe, recuperas una pila. Sin pilas, se acabó.
+///
+/// Diferencias con el diseño de producto («El Acomodador», C2): aquel es por
+/// turnos, con niebla y entradas en orden de visionado; este es en tiempo
+/// real y se recoge todo. Ver `docs/dev/detalles-con-alma.md`.
 library;
 
 import 'dart:math' as math;
@@ -120,7 +124,7 @@ class Actor {
   Rumbo? rumbo;
   double t = 0;
 
-  /// Un corte recién aparecido: segundos que le quedan de anunciarse. Mientras
+  /// Un destripe recién aparecido: segundos que le quedan de anunciarse. Mientras
   /// tanto no se mueve ni alcanza a nadie.
   double nace = 0;
 
@@ -139,18 +143,18 @@ enum Fase {
   /// En marcha.
   jugando,
 
-  /// Te alcanzó un corte: un momento de carga antes de seguir.
-  cortado,
+  /// Te alcanzó un destripe: un momento de carga antes de seguir.
+  destripado,
 
   /// Nivel completo: un momento antes del siguiente.
-  montada,
+  acomodada,
 
-  /// Sin señal.
+  /// Sin pilas.
   fin,
 }
 
 /// Qué hay en una casilla.
-enum Marco { nada, fotograma, bufer }
+enum Marco { nada, entrada, silencio }
 
 class Motor {
   Motor({required int semilla, List<String> titulos = const []})
@@ -165,25 +169,25 @@ class Motor {
 
   // --- Las reglas, en cifras ------------------------------------------------
 
-  static const int senalMax = 3, bufersMax = 3, cadenciaMax = 5;
+  static const int pilasMax = 3, silenciosMax = 3, cadenciaMax = 5;
 
-  /// Fotogramas seguidos (sin que te alcance un corte) que suben la cadencia.
+  /// Fotogramas seguidos (sin que te alcance un destripe) que suben la cadencia.
   static const int rachaPorCadencia = 12;
 
-  /// Un rollo montado vale esto por su número; sin un solo corte, además
-  /// [premioLimpio] y una raya de señal.
-  static const int premioRollo = 25, premioLimpio = 60;
+  /// Una sesión acomodada vale esto por su número; sin un solo destripe, además
+  /// [premioLimpio] y una pila.
+  static const int premioSesion = 25, premioLimpio = 60;
 
-  static const double hieloBufer = 4;
-  static const double esperaCorte = 1.2, esperaMontada = 1.8;
+  static const double hieloSilencio = 4;
+  static const double esperaDestripe = 1.2, esperaAcomodada = 1.8;
 
-  /// Lo que tarda en anunciarse un corte antes de moverse.
+  /// Lo que tarda en anunciarse un destripe antes de moverse.
   static const double anuncio = 1.2;
 
-  /// Un corte nunca aparece más cerca que esto del cabezal (en casillas).
+  /// Un destripe nunca aparece más cerca que esto del acomodador (en casillas).
   static const int lejos = 6;
 
-  /// Más cerca que esto, un corte te alcanza (en casillas).
+  /// Más cerca que esto, un destripe te alcanza (en casillas).
   static const double alcance = 0.6;
 
   /// Paso máximo de la simulación: lo que tarde un fotograma se parte en
@@ -192,16 +196,16 @@ class Motor {
 
   /// Casillas por segundo.
   static const double velocidad = 5.2;
-  double get velocidadCortes => math.min(3.1 + 0.19 * (nivel - 1), 4.7);
+  double get velocidadDestripes => math.min(3.1 + 0.19 * (nivel - 1), 4.7);
 
-  /// Cuántos cortes llega a haber a la vez en este rollo.
-  int get cuantosCortes => math.min(2 + nivel ~/ 3, 5);
+  /// Cuántos destripes llega a haber a la vez en este sesión.
+  int get cuantosDestripes => math.min(2 + nivel ~/ 3, 5);
 
   /// Cada cuánto aparece uno nuevo.
   double get cadaCuanto => math.max(7 - 0.6 * (nivel - 1), 2.8);
   static const List<double> _punteria = [0.7, 0.4, 0.55, 0.3, 0.65];
 
-  /// Los rollos de quien no tiene historial (o no quiere que se nombre).
+  /// Los sesiones de quien no tiene historial (o no quiere que se nombre).
   static const List<String> neutros = [
     'RENSI', 'PLAY', 'PIXEL', 'STEREO', 'ZOOM', 'FOCUS', 'TRAILER', 'CINEMA',
   ];
@@ -212,43 +216,43 @@ class Motor {
   final math.Random _azar;
   final List<String> _titulos;
 
-  int nivel = 1, puntos = 0, senal = senalMax, bufers = 1;
+  int nivel = 1, puntos = 0, pilas = pilasMax, silencios = 1;
 
-  /// Lo que vale ahora cada fotograma (×1 a ×[cadenciaMax]).
+  /// Lo que vale ahora cada entrada (×1 a ×[cadenciaMax]).
   int cadencia = 1;
   int _racha = 0;
   Fase fase = Fase.jugando;
 
-  /// Segundos que quedan de [Fase.cortado] o de [Fase.montada].
+  /// Segundos que quedan de [Fase.destripado] o de [Fase.acomodada].
   double espera = 0;
 
-  /// Segundos que los cortes siguen congelados.
+  /// Segundos que los destripes siguen congelados.
   double hielo = 0;
 
-  /// Segundos hasta que aparezca el próximo corte.
+  /// Segundos hasta que aparezca el próximo destripe.
   double proximo = 0;
 
   /// Segundos jugados (para animar sin otro reloj).
   double reloj = 0;
 
-  /// No te ha alcanzado ningún corte en este rollo.
+  /// No te ha alcanzado ningún destripe en este sesión.
   bool limpio = true;
 
   late Laberinto lab;
   late List<Marco> marcos;
 
-  /// La letra de cada casilla con fotograma.
+  /// La letra de cada casilla con entrada.
   late List<String> letras;
   int quedan = 0;
 
   late Actor yo;
-  final List<Actor> cortes = [];
+  final List<Actor> destripes = [];
 
-  /// Hacia dónde mira el cabezal (lo último hacia donde se movió).
+  /// Hacia dónde mira el acomodador (lo último hacia donde se movió).
   Rumbo mira = Rumbo.derecha;
   Rumbo? _quiere;
 
-  /// Suben cuando cambia lo que pinta cada capa: las pistas y los fotogramas.
+  /// Suben cuando cambia lo que pinta cada capa: los pasillos y las entradas.
   int versionNivel = 0, versionMarcos = 0;
 
   String get titulo {
@@ -295,7 +299,7 @@ class Motor {
       final x = i % lab.ancho, y = i ~/ lab.ancho;
       if (lab.abierta(x, y) && !(x == sx && y == sy)) abiertas.add(i);
     }
-    // Dos búferes por rollo, donde caigan, lejos de la salida.
+    // Dos silencios por sesión, donde caigan, lejos de la salida.
     final paraBufer = [
       for (final i in abiertas)
         if ((i % lab.ancho - sx).abs() + (i ~/ lab.ancho - sy).abs() >= lejos)
@@ -303,16 +307,16 @@ class Motor {
     ];
     for (var k = 0; k < 2 && paraBufer.isNotEmpty; k++) {
       marcos[paraBufer.removeAt(_azar.nextInt(paraBufer.length))] =
-          Marco.bufer;
+          Marco.silencio;
     }
     quedan = 0;
     for (final i in abiertas) {
-      if (marcos[i] == Marco.bufer) continue;
-      marcos[i] = Marco.fotograma;
+      if (marcos[i] == Marco.silencio) continue;
+      marcos[i] = Marco.entrada;
       letras[i] = letrasTitulo[quedan++ % letrasTitulo.length];
     }
     yo = Actor(sx, sy);
-    cortes.clear();
+    destripes.clear();
     _quiere = null;
     limpio = true;
     hielo = 0;
@@ -322,7 +326,7 @@ class Motor {
     versionMarcos++;
   }
 
-  /// Aparece un corte, anunciándose, lejos del cabezal.
+  /// Aparece un destripe, anunciándose, lejos del acomodador.
   void _aparece() {
     final px = yo.px.round(), py = yo.py.round();
     final sitios = <int>[];
@@ -335,7 +339,7 @@ class Motor {
     }
     if (sitios.isEmpty) return;
     final i = sitios[_azar.nextInt(sitios.length)];
-    cortes.add(Actor(i % lab.ancho, i ~/ lab.ancho)..nace = anuncio);
+    destripes.add(Actor(i % lab.ancho, i ~/ lab.ancho)..nace = anuncio);
   }
 
   // --- Órdenes --------------------------------------------------------------
@@ -355,11 +359,11 @@ class Motor {
     }
   }
 
-  /// OK: gasta un búfer y congela los cortes. Falso si no queda ninguno.
-  bool usarBufer() {
-    if (fase != Fase.jugando || bufers <= 0) return false;
-    bufers--;
-    hielo = hieloBufer;
+  /// OK: gasta un silencio y congela los destripes. Falso si no queda ninguno.
+  bool callar() {
+    if (fase != Fase.jugando || silencios <= 0) return false;
+    silencios--;
+    hielo = hieloSilencio;
     return true;
   }
 
@@ -378,17 +382,17 @@ class Motor {
 
   void _paso(double h) {
     reloj += h;
-    if (fase == Fase.cortado) {
+    if (fase == Fase.destripado) {
       espera -= h;
       if (espera <= 0) {
         // Las pistas se despejan y sigues donde estabas.
-        cortes.clear();
+        destripes.clear();
         proximo = 2;
-        fase = senal <= 0 ? Fase.fin : Fase.jugando;
+        fase = pilas <= 0 ? Fase.fin : Fase.jugando;
       }
       return;
     }
-    if (fase == Fase.montada) {
+    if (fase == Fase.acomodada) {
       espera -= h;
       if (espera <= 0) {
         nivel++;
@@ -404,25 +408,25 @@ class Motor {
       return;
     }
     proximo -= h;
-    if (proximo <= 0 && cortes.length < cuantosCortes) {
+    if (proximo <= 0 && destripes.length < cuantosDestripes) {
       _aparece();
       proximo = cadaCuanto;
     }
-    final v = velocidadCortes * h;
-    for (final (i, c) in cortes.indexed) {
+    final v = velocidadDestripes * h;
+    for (final (i, c) in destripes.indexed) {
       if (c.nace > 0) {
         c.nace -= h;
         continue;
       }
-      _mover(c, v, (a) => _rumboCorte(a, _punteria[i % _punteria.length]), null);
+      _mover(c, v, (a) => _rumboDestripe(a, _punteria[i % _punteria.length]), null);
       final dx = c.px - yo.px, dy = c.py - yo.py;
       if (dx * dx + dy * dy < alcance * alcance) {
-        senal--;
+        pilas--;
         limpio = false;
         cadencia = 1;
         _racha = 0;
-        fase = Fase.cortado;
-        espera = esperaCorte;
+        fase = Fase.destripado;
+        espera = esperaDestripe;
         return;
       }
     }
@@ -457,7 +461,7 @@ class Motor {
     return null;
   }
 
-  Rumbo? _rumboCorte(Actor a, double punteria) {
+  Rumbo? _rumboDestripe(Actor a, double punteria) {
     var salidas = [
       for (final r in lab.salidas(a.x, a.y))
         if (r != a.rumbo?.contrario) r,
@@ -484,29 +488,29 @@ class Motor {
     final i = a.y * lab.ancho + a.x;
     final que = marcos[i];
     if (que == Marco.nada) return;
-    if (que == Marco.fotograma) {
-      // Cada fotograma vale la cadencia, que sube con la racha.
+    if (que == Marco.entrada) {
+      // Cada entrada vale la cadencia, que sube con la racha.
       puntos += cadencia;
       quedan--;
       if (++_racha % rachaPorCadencia == 0 && cadencia < cadenciaMax) {
         cadencia++;
       }
-    } else if (bufers < bufersMax) {
-      bufers++;
+    } else if (silencios < silenciosMax) {
+      silencios++;
     } else {
-      // Con la reserva llena, el búfer se gasta en el acto.
-      hielo = hieloBufer;
+      // Con la reserva llena, el silencio se gasta en el acto.
+      hielo = hieloSilencio;
     }
     marcos[i] = Marco.nada;
     versionMarcos++;
     if (quedan <= 0) {
-      puntos += premioRollo * nivel;
+      puntos += premioSesion * nivel;
       if (limpio) {
         puntos += premioLimpio;
-        if (senal < senalMax) senal++;
+        if (pilas < pilasMax) pilas++;
       }
-      fase = Fase.montada;
-      espera = esperaMontada;
+      fase = Fase.acomodada;
+      espera = esperaAcomodada;
     }
   }
 }

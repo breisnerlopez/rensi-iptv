@@ -27,6 +27,7 @@ AlmaVisto _ep(String serie, DateTime at) => AlmaVisto(
       at: at,
       serie: true,
       watched: const Duration(minutes: 40),
+      finished: true,
       genres: const ['Intriga'],
     );
 
@@ -85,8 +86,15 @@ void main() {
             of: find.widgetWithText(RensiListRow, loc.anio_episodes),
             matching: find.text('5')),
         findsOneWidget);
-    // 100 + 90 + 5×40 + 120 min = 8 h 30 min (en la cabecera y en su fila).
-    expect(find.text('8 h 30 min'), findsNWidgets(2));
+    // 100 + 90 + 5×40 + 120 min = 8 h 30 min, con su rótulo al lado.
+    expect(
+        find.descendant(
+            of: find.widgetWithText(RensiListRow, loc.anio_time),
+            matching: find.text('8 h 30 min')),
+        findsOneWidget);
+    // Lo que las cifras no saben va con ellas; y las barras dicen qué son.
+    expect(find.text(loc.anio_note), findsOneWidget);
+    expect(find.text(loc.anio_months), findsOneWidget);
     expect(find.text('Gama'), findsWidgets);
     // Pasada la placa del foco, nada se anima ni queda esperando.
     await tester.pumpAndSettle();
@@ -119,7 +127,7 @@ void main() {
         findsOneWidget);
     await pulsar(tester, arriba, veces: 2);
     expect(focoEn(tester, _periodo(2026)), isTrue);
-    expect(find.text('8 h 30 min'), findsNWidgets(2));
+    expect(find.text('8 h 30 min'), findsOneWidget);
   });
 
   testWidgets('TV: DERECHA entra en el resumen, se recorre hasta el final y '
@@ -131,6 +139,8 @@ void main() {
     expect(focoEn(tester, _periodo(2026)), isFalse);
     expect(focoEn(tester, find.widgetWithText(RensiListRow, loc.movies)),
         isTrue);
+    // Con la primera cifra enfocada, la nota que la acompaña está a la vista.
+    expect(tester.getRect(find.text(loc.anio_note)).top, greaterThanOrEqualTo(0));
     // Hasta la última fila: la lista se desplaza con el foco.
     for (var i = 0; i < 30; i++) {
       await pulsar(tester, abajo);
@@ -160,7 +170,7 @@ void main() {
     expect(find.text(loc.sor_first_today), findsOneWidget);
     expect(find.text(loc.sor_first), findsNothing);
     expect(find.textContaining('Vieja · '), findsOneWidget);
-    expect(find.text('Beta · 3:12'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Beta · .* · 3:12$')), findsOneWidget);
     expect(find.byType(AlmaVisible), findsOneWidget);
   });
 
@@ -168,7 +178,7 @@ void main() {
     AlmaSwitches.debugSet(const AlmaSwitches(detalles: true));
     await montar(tester, _pantalla());
     final loc = textos(tester);
-    await tester.scrollUntilVisible(find.textContaining(loc.anio_note), 200,
+    await tester.scrollUntilVisible(find.textContaining(loc.anio_local), 200,
         scrollable: find.byType(Scrollable).last);
     expect(find.text(loc.sor_title.toUpperCase()), findsNothing);
     expect(find.text(loc.sor_owl), findsNothing);
@@ -254,6 +264,7 @@ void main() {
     expect(datos!.resumen(2026, 3)!.episodes, 5);
     expect(datos!.resumen(2024), isNull);
     expect(datos!.sorpresas.first!.row.title, 'Vieja');
+    expect(datos!.sorpresas.milestone, 0);
     expect(
         AlmaAnioDatos.preparar(_filas, _ahora, sorpresas: false)
             .sorpresas
@@ -274,7 +285,7 @@ void main() {
     await montar(tester, _pantalla(), size: movil);
     final loc = textos(tester);
     expect(find.widgetWithText(AppBar, loc.anio_title), findsOneWidget);
-    expect(find.text('8 h 30 min'), findsNWidgets(2));
+    expect(find.text('8 h 30 min'), findsOneWidget);
     await tester.tap(_periodo(2026, 12));
     await tester.pumpAndSettle();
     expect(
@@ -296,10 +307,10 @@ void main() {
         final loc = textos(tester);
         final rotulos = {
           loc.anio_title, loc.anio_figures.toUpperCase(), loc.anio_time,
-          loc.anio_days, loc.anio_top.toUpperCase(),
-          loc.anio_moments.toUpperCase(), loc.anio_first, loc.anio_last,
-          loc.anio_streak, loc.anio_marathon, loc.anio_best_month,
-          '${loc.anio_note} ${loc.anio_private}',
+          loc.anio_top.toUpperCase(), loc.anio_months, loc.anio_note,
+          loc.anio_moments.toUpperCase(), loc.anio_last,
+          loc.anio_marathon, loc.anio_best_month,
+          '${loc.anio_local} ${loc.anio_private}',
           loc.sor_title.toUpperCase(), loc.sor_first_today,
           loc.sor_owl, loc.movies, loc.anio_episodes, loc.series_plural,
         };

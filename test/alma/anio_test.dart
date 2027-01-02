@@ -22,6 +22,7 @@ AlmaVisto _ep(String serie, DateTime at,
       at: at,
       serie: true,
       watched: Duration(minutes: min),
+      finished: true,
       genres: generos,
     );
 
@@ -47,33 +48,56 @@ void main() {
     expect(AlmaAnios.periods(const []), isEmpty);
   });
 
-  test('el año entero: cifras, tiempo y días', () {
+  test('el año entero: lo terminado y lo que dura, sumado', () {
     final s = AlmaAnios.resumen(filas, 2026)!;
     expect(s.month, isNull);
     expect(s.movies, 3);
     expect(s.episodes, 6);
     expect(s.series, 2);
     expect(s.time, const Duration(minutes: 100 + 90 + 6 * 40 + 120));
-    expect(s.days, 6);
+  });
+
+  test('solo cuenta lo terminado, en la fecha en que se terminó', () {
+    final filas = [
+      // A medias: no cuenta en ningún sitio.
+      AlmaVisto(key: 'p|a', title: 'A medias', at: DateTime(2026, 2, 1)),
+      // Terminada en 2025 y puesta otra vez (sin acabar) en 2026: sigue en 2025.
+      AlmaVisto(
+          key: 'p|b',
+          title: 'Repetida',
+          at: DateTime(2026, 4, 1),
+          finishedAt: DateTime(2025, 11, 3, 22),
+          watched: const Duration(minutes: 90)),
+      // Fila antigua terminada sin fecha apuntada: vale su última vez.
+      _peli('Antigua', DateTime(2026, 5, 5)),
+    ];
+    expect(AlmaAnios.periods(filas), {
+      2026: [5],
+      2025: [11],
+    });
+    final s = AlmaAnios.resumen(filas, 2026)!;
+    expect(s.movies, 1);
+    expect(s.last.title, 'Antigua');
+    final antes = AlmaAnios.resumen(filas, 2025)!;
+    expect(antes.movies, 1);
+    expect(antes.last.title, 'Repetida');
+    expect(antes.lastAt, DateTime(2025, 11, 3, 22));
+    expect(antes.time, const Duration(minutes: 90));
   });
 
   test('lo marcado a mano no entra: ni título, ni tiempo, ni mes', () {
     final s = AlmaAnios.resumen(filas, 2026)!;
-    expect(s.top.map((t) => t.title), isNot(contains('Marcada')));
     expect(s.months[4], 0);
+    expect(s.movies, 3);
     expect(AlmaAnios.resumen([_peli('Marcada', DateTime(2026), aMano: true)],
         2026), isNull);
   });
 
-  test('lo más visto: una serie suma sus episodios; gana el tiempo', () {
+  test('series con más episodios terminados; las películas no compiten', () {
     final s = AlmaAnios.resumen(filas, 2026)!;
-    expect(s.top.first.title, 'Gama');
-    expect(s.top.first.n, 5);
-    expect(s.top.first.serie, isTrue);
-    expect(s.top.first.time, const Duration(minutes: 200));
-    expect(s.top.map((t) => t.title).toList(),
-        ['Gama', 'Épsilon', 'Alfa', 'Beta', 'Delta']);
+    expect([for (final t in s.top) (t.title, t.n)], [('Gama', 5), ('Delta', 1)]);
     expect(s.top.length, lessThanOrEqualTo(AlmaAnios.maxTop));
+    expect(AlmaAnios.resumen(filas, 2025)!.top, isEmpty);
   });
 
   test('géneros: por títulos (una serie cuenta una vez), sin mayúsculas', () {
@@ -83,36 +107,14 @@ void main() {
     expect(s.genres.length, lessThanOrEqualTo(AlmaAnios.maxGenres));
   });
 
-  test('primera y última del periodo', () {
+  test('lo último terminado del periodo', () {
     final s = AlmaAnios.resumen(filas, 2026)!;
-    expect(s.first.title, 'Alfa');
     expect(s.last.title, 'Épsilon');
-    final marzo = AlmaAnios.resumen(filas, 2026, month: 3)!;
-    expect(marzo.first.title, 'Beta');
-    expect(marzo.last.title, 'Delta');
+    expect(s.lastAt, DateTime(2026, 12, 31, 23, 30));
+    expect(AlmaAnios.resumen(filas, 2026, month: 3)!.last.title, 'Delta');
   });
 
-  test('racha: los días seguidos más largos', () {
-    final s = AlmaAnios.resumen(filas, 2026)!;
-    expect(s.streak!.days, 4);
-    expect(s.streak!.from, DateTime.utc(2026, 3, 14));
-    expect(s.streak!.to, DateTime.utc(2026, 3, 17));
-    // Un solo día no es racha.
-    expect(AlmaAnios.resumen(filas, 2026, month: 1)!.streak, isNull);
-  });
-
-  test('la racha cruza el cambio de mes y el de hora', () {
-    final s = AlmaAnios.resumen([
-      _peli('a', DateTime(2026, 3, 28, 23)),
-      _peli('b', DateTime(2026, 3, 29, 1)),
-      _peli('c', DateTime(2026, 3, 30, 23)),
-      _peli('d', DateTime(2026, 3, 31, 12)),
-      _peli('e', DateTime(2026, 4, 1, 0, 5)),
-    ], 2026)!;
-    expect(s.streak!.days, 5);
-  });
-
-  test('maratón: tres o más episodios de una serie en un día', () {
+  test('tres o más episodios de una serie terminados en un día', () {
     final s = AlmaAnios.resumen(filas, 2026)!;
     expect(s.marathon!.n, 4);
     expect(s.marathon!.title, 'Gama');
@@ -129,12 +131,13 @@ void main() {
         isNull);
   });
 
-  test('los doce meses y el más activo, solo en el año entero', () {
+  test('los doce meses y el de más títulos, solo en el año entero', () {
     final s = AlmaAnios.resumen(filas, 2026)!;
     expect(s.months, hasLength(12));
-    expect(s.months[0], 100);
-    expect(s.months[2], 90 + 240);
-    expect(s.months[11], 120);
+    // Títulos terminados, no minutos.
+    expect(s.months[0], 1);
+    expect(s.months[2], 1 + 6);
+    expect(s.months[11], 1);
     expect(s.bestMonth, 3);
     final marzo = AlmaAnios.resumen(filas, 2026, month: 3)!;
     expect(marzo.months, isEmpty);

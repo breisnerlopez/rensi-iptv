@@ -26,7 +26,8 @@ void main() {
   group('recuerdos', () {
     final now = DateTime(2027, 3, 14, 21);
 
-    test('el primer recuerdo, y su aniversario solo el día que toca', () {
+    test('lo más antiguo del historial, y su aniversario solo el día que toca',
+        () {
       final filas = [
         _v('Segunda', DateTime(2025, 6, 1)),
         _v('Primera', DateTime(2025, 3, 14, 23)),
@@ -51,8 +52,7 @@ void main() {
       expect(AlmaSorpresas.anniversary(then, DateTime(2028, 2, 29)), 4);
     });
 
-    test('el n.º 100 cuenta títulos distintos, en el orden en que se vieron',
-        () {
+    test('el hito cuenta títulos distintos y no señala a ninguno', () {
       final filas = [
         for (var i = 0; i < 99; i++)
           _v('T$i', DateTime(2026, 1, 1).add(Duration(hours: i * 7))),
@@ -60,23 +60,19 @@ void main() {
         for (var i = 0; i < 10; i++)
           _v('Serie', DateTime(2026, 6, 1, 10 + i), key: 'serie'),
       ];
-      final s = AlmaSorpresas.of(filas, now);
-      expect(s.milestone!.n, 100);
-      expect(s.milestone!.row.title, 'Serie');
-      expect(AlmaSorpresas.of(filas.take(99), now).milestone, isNull);
+      expect(AlmaSorpresas.of(filas, now).milestone, 100);
+      expect(AlmaSorpresas.of(filas.take(99), now).milestone, 0);
     });
 
-    test('con 250 títulos, el hito es el 250', () {
+    test('con 260 títulos, el hito es el 250', () {
       final filas = [
         for (var i = 0; i < 260; i++)
           _v('T$i', DateTime(2026, 1, 1).add(Duration(hours: i))),
       ];
-      final s = AlmaSorpresas.of(filas, now);
-      expect(s.milestone!.n, 250);
-      expect(s.milestone!.row.title, 'T249');
+      expect(AlmaSorpresas.of(filas, now).milestone, 250);
     });
 
-    test('lo más trasnochado: de 2:00 a 4:59, lo último', () {
+    test('la última sesión de búhos: de 2:00 a 4:59, la más reciente', () {
       final s = AlmaSorpresas.of([
         _v('Tarde', DateTime(2026, 5, 1, 1, 59)),
         _v('Búho 1', DateTime(2026, 5, 2, 3, 12)),

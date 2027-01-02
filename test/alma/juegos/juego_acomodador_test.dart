@@ -1,10 +1,10 @@
-// «Sin cortes», la pantalla: se juega con cruceta y OK, ATRÁS pausa y sale,
+// «Sin destripes», la pantalla: se juega con cruceta y OK, ATRÁS pausa y sale,
 // la marca se guarda en el aparato, parado no pinta y al salir no queda nada.
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rensi_iptv/alma/juegos/sin_cortes/juego_sin_cortes.dart';
-import 'package:rensi_iptv/alma/juegos/sin_cortes/motor.dart';
+import 'package:rensi_iptv/alma/juegos/acomodador/juego_acomodador.dart';
+import 'package:rensi_iptv/alma/juegos/acomodador/motor.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
@@ -16,7 +16,7 @@ import '../cero_impacto.dart';
 const _semilla = 1;
 
 Widget _juego({List<String> titulos = const ['Uno', 'Dos']}) =>
-    JuegoSinCortes(semilla: _semilla, titulos: () async => titulos);
+    JuegoAcomodador(semilla: _semilla, titulos: () async => titulos);
 
 /// Una pantalla con un botón que abre el juego, como hará la sala.
 Widget _conPuerta() => Builder(
@@ -46,7 +46,7 @@ Finder _dice(String etiqueta) => find.byWidgetPredicate(
     (w) => w is Semantics && w.properties.label == etiqueta);
 
 AppLocalizations _loc(WidgetTester tester) =>
-    AppLocalizations.of(tester.element(find.byType(JuegoSinCortes)))!;
+    AppLocalizations.of(tester.element(find.byType(JuegoAcomodador)))!;
 
 /// La primera salida abierta desde la casilla de salida, como tecla.
 (Rumbo, dynamic) _salida() {
@@ -83,7 +83,7 @@ void main() {
     expect(find.byType(Image), findsNothing);
   });
 
-  testWidgets('OK empieza; la cruceta mueve el cabezal y suma puntos',
+  testWidgets('OK empieza; la cruceta mueve el acomodador y suma puntos',
       (tester) async {
     await montar(tester, _juego());
     final loc = _loc(tester);
@@ -102,7 +102,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('OK jugando gasta un búfer', (tester) async {
+  testWidgets('OK jugando gasta un silencio', (tester) async {
     await montar(tester, _juego());
     final loc = _loc(tester);
     await pulsar(tester, ok);
@@ -110,7 +110,7 @@ void main() {
     await tester.sendKeyEvent(ok);
     await _corre(tester, 0.1);
     expect(_dice('${loc.jue_buffers}: 0'), findsOneWidget);
-    // Sin búferes, OK no hace nada (ni rompe).
+    // Sin silencios, OK no hace nada (ni rompe).
     await tester.sendKeyEvent(ok);
     await _corre(tester, 0.1);
     expect(_dice('${loc.jue_buffers}: 0'), findsOneWidget);
@@ -129,7 +129,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     await tester.pump();
-    expect(find.byType(JuegoSinCortes), findsOneWidget,
+    expect(find.byType(JuegoAcomodador), findsOneWidget,
         reason: 'ATRÁS jugando no saca del juego');
     expect(find.text(loc.jue_paused), findsOneWidget);
     await tester.pumpAndSettle(); // la placa del foco del botón
@@ -137,7 +137,7 @@ void main() {
     expect(
         focoEn(tester, find.widgetWithText(RensiButton, loc.dia_continue)),
         isTrue);
-    // En pausa la cruceta ya no mueve el cabezal: recorre los botones.
+    // En pausa la cruceta ya no mueve el acomodador: recorre los botones.
     await pulsar(tester, derecha);
     expectConFoco();
     await pulsar(tester, izquierda);
@@ -162,7 +162,7 @@ void main() {
     await tester.pump();
     await tester.binding.handlePopRoute(); // salir
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
     expectSinJuegos(tester);
     expect(_pintando, isFalse);
     expect(focoEn(tester, find.widgetWithText(TextButton, 'puerta')), isTrue);
@@ -172,21 +172,21 @@ void main() {
     await montar(tester, _conPuerta());
     await pulsar(tester, ok);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsOneWidget);
+    expect(find.byType(JuegoAcomodador), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
     expectSinJuegos(tester);
   });
 
-  testWidgets('sin señal: fin, marca guardada en el aparato y «Otra vez»',
+  testWidgets('sin pilas: fin, marca guardada en el aparato y «Otra vez»',
       (tester) async {
     await montar(tester, _juego());
     final loc = _loc(tester);
     await pulsar(tester, ok);
     final (_, tecla) = _salida();
     await tester.sendKeyEvent(tecla);
-    // Después, quieto: los cortes acaban llegando tres veces.
+    // Después, quieto: los destripes acaban llegando tres veces.
     for (var i = 0; i < 400 && find.text(loc.jue_over).evaluate().isEmpty; i++) {
       await _corre(tester, 0.5);
     }
@@ -199,7 +199,7 @@ void main() {
     late int guardada;
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      guardada = await almaSinCortesRecord.read();
+      guardada = await almaAcomodadorRecord.read();
     });
     expect(guardada, greaterThanOrEqualTo(1));
     expect(find.text('${loc.jue_score}: $guardada'), findsOneWidget);
@@ -212,9 +212,9 @@ void main() {
   });
 
   testWidgets('la mejor marca guardada sale en la portada', (tester) async {
-    SharedPreferences.setMockInitialValues({'alma_sin_cortes_record': 1230});
+    SharedPreferences.setMockInitialValues({'alma_acomodador_record': 1230});
     await tester.runAsync(() async {
-      await almaSinCortesRecord.read();
+      await almaAcomodadorRecord.read();
     });
     await montar(tester, _juego());
     await tester.runAsync(
@@ -228,7 +228,7 @@ void main() {
       (tester) async {
     await montar(
         tester,
-        JuegoSinCortes(
+        JuegoAcomodador(
             semilla: _semilla,
             titulos: () async => throw StateError('sin base')));
     await pulsar(tester, ok);
@@ -255,11 +255,12 @@ void main() {
         reason: 'no se reanuda sola');
   });
 
-  testWidgets('al tacto: deslizar mueve, tocar gasta un búfer y hay botón de '
+  testWidgets('al tacto: deslizar mueve, tocar gasta un silencio y hay botón de '
       'pausa', (tester) async {
     await montar(tester, _juego(), size: movilApaisado);
     final loc = _loc(tester);
     expect(find.text(loc.jue_rules_touch), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(RensiButton, loc.jue_play));
     await tester.tap(find.widgetWithText(RensiButton, loc.jue_play));
     await tester.pump();
     await tester.pump();
@@ -292,7 +293,9 @@ void main() {
       (tester) async {
     for (final size in [tv, movil, movilApaisado, const Size(1280, 720)]) {
       await montar(tester, _juego(), size: size);
-      await tester.tap(find.widgetWithText(RensiButton, _loc(tester).jue_play));
+      final jugar = find.widgetWithText(RensiButton, _loc(tester).jue_play);
+      await tester.ensureVisible(jugar);
+      await tester.tap(jugar);
       await tester.pump();
       await tester.pump();
       expect(tester.takeException(), isNull, reason: '$size');

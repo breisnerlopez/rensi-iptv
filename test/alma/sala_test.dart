@@ -5,8 +5,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:flutter/semantics.dart';
-import 'package:rensi_iptv/alma/juegos/sin_cortes/juego_sin_cortes.dart';
-import 'package:rensi_iptv/alma/juegos/sin_cortes/motor.dart';
+import 'package:rensi_iptv/alma/juegos/acomodador/juego_acomodador.dart';
+import 'package:rensi_iptv/alma/juegos/acomodador/motor.dart';
 import 'package:rensi_iptv/alma/sala.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -72,10 +72,10 @@ void main() {
     expect(find.text(loc.jue_hint), findsNothing);
     await pulsar(tester, ok);
     expect(find.text(loc.jue_hint), findsOneWidget);
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
     await pulsar(tester, ok, veces: 2);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsOneWidget);
+    expect(find.byType(JuegoAcomodador), findsOneWidget);
     expect(find.text(loc.jue_name), findsOneWidget);
     await _sinAvisos(tester);
   });
@@ -86,10 +86,10 @@ void main() {
     await _aLaVersion(tester);
     await pulsar(tester, ok, veces: salaToques);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsOneWidget);
+    expect(find.byType(JuegoAcomodador), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
     expectSinJuegos(tester);
     expect(focoEn(tester, _version), isTrue);
     expect(SchedulerBinding.instance.transientCallbackCount, 0);
@@ -105,7 +105,7 @@ void main() {
     await pulsar(tester, abajo);
     await pulsar(tester, ok);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
     await _sinAvisos(tester);
   });
 
@@ -163,7 +163,7 @@ void main() {
     await _aLaVersion(tester);
     await pulsar(tester, ok, veces: 8);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
     expect(find.text(loc.jue_hint), findsNothing);
     expectAlmaApagada(tester);
     // Ningún temporizador pendiente: si lo hubiera, la prueba fallaría al
@@ -176,7 +176,7 @@ void main() {
     AppLock.set(true);
     await pulsar(tester, ok, veces: 8);
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
     expect(find.text(textos(tester).jue_hint), findsNothing);
   });
 
@@ -186,7 +186,7 @@ void main() {
     await montar(tester, _ajustes());
     await abrirSala(tester.element(_version));
     await tester.pumpAndSettle();
-    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.byType(JuegoAcomodador), findsNothing);
   });
 
   test('Ajustes: la versión es la puerta, y «Tu año» y los tres interruptores '
@@ -199,7 +199,7 @@ void main() {
       expect(entradas[id], isA<ToggleEntry>(), reason: id);
     }
     // La mejor marca no es un ajuste: no tiene fila.
-    expect(entradas.containsKey('alma_sin_cortes_record'), isFalse);
+    expect(entradas.containsKey('alma_acomodador_record'), isFalse);
   });
 
   testWidgets('«Tu año» solo se ofrece con los detalles encendidos',

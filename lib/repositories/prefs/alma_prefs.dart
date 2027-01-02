@@ -47,10 +47,10 @@ final almaJuegos = PrefKey<bool>(
   ),
 );
 
-/// La mejor marca de «Sin cortes», el juego de la sala de atrás. No es un
+/// La mejor marca de «El Acomodador», el juego de la sala de atrás. No es un
 /// ajuste: es de quien juega en este aparato, y no viaja.
-final almaSinCortesRecord = PrefKey<int>(
-  'alma_sin_cortes_record',
+final almaAcomodadorRecord = PrefKey<int>(
+  'alma_acomodador_record',
   defaultValue: 0,
   scope: PrefScope.device,
   reason: 'La mejor marca de un juego se gana en cada aparato: no es una '
@@ -60,5 +60,5 @@ final almaSinCortesRecord = PrefKey<int>(
 
 final almaPrefs = PrefsFragment(
   'alma',
-  keys: [almaDetalles, almaHuevos, almaJuegos, almaSinCortesRecord],
+  keys: [almaDetalles, almaHuevos, almaJuegos, almaAcomodadorRecord],
 );

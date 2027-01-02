@@ -58,7 +58,7 @@ const awaitingConsumer = <String>{
   // hace falta para que aparezca (y regenerar docs/SETTINGS-INVENTORY.md).
   // Las tres se enseñan ya: `alma_detalles` (relojes, fichas, Inicio, «Tu
   // año»), `alma_huevos` (sorpresas de la ficha y de «Tu año») y `alma_juegos`
-  // (la sala de atrás, con «Sin cortes»).
+  // (la sala de atrás, con «El Acomodador»).
   'companion_control', // «Conectar el móvil»: la fila la pone la cara app
   'companion_web', // la página del navegador: la fila la pone la cara web
 };

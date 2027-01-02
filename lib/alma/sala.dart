@@ -19,7 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:rensi_iptv/services/alma_recuerdos.dart';
 
 import 'detalle.dart';
-import 'juegos/sin_cortes/juego_sin_cortes.dart';
+import 'juegos/acomodador/juego_acomodador.dart';
 
 /// Cuántas veces hay que pulsar OK sobre la versión para que se abra, y a
 /// partir de cuántas se da una pista.
@@ -33,7 +33,7 @@ const int _maxTitulos = 24;
 Future<void> abrirSala(BuildContext context) async {
   if (!almaPermite(AlmaPieza.juego)) return;
   await Navigator.of(context).push<void>(MaterialPageRoute(
-    builder: (_) => const JuegoSinCortes(titulos: titulosDeLaSala),
+    builder: (_) => const JuegoAcomodador(titulos: titulosDeLaSala),
   ));
 }
 

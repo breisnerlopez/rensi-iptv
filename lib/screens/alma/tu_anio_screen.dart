@@ -233,19 +233,17 @@ class _TuAnioResumen extends StatelessWidget {
     final c = RensiColors.of(context);
     final t = RensiType.of(context);
     String day(DateTime d) => dates.formatShortMonthDay(d);
-    Widget info(String title, {String? value, String? subtitle, Widget? leading}) =>
+    Widget info(String title, {String? value, String? subtitle}) =>
         RensiListRow(
           title: title,
           value: value,
           subtitle: subtitle,
-          leading: leading,
-          // Un rótulo largo se parte; un título suelto se desplaza al
-          // enfocarlo, como en el resto de la app.
-          titleLines: subtitle == null && leading != null ? 1 : 4,
+          // Un rótulo largo se parte.
+          titleLines: 6,
           onPressed: null,
         );
 
-    final streak = s.streak, marathon = s.marathon, best = s.bestMonth;
+    final marathon = s.marathon, best = s.bestMonth;
     final first = sorpresas.first, mile = sorpresas.milestone;
     final owl = sorpresas.owl;
     return ListView(
@@ -253,31 +251,24 @@ class _TuAnioResumen extends StatelessWidget {
       key: ValueKey('anio:${s.year}:${s.month ?? 0}'),
       padding: m.isTv ? null : EdgeInsets.only(bottom: m.marginV),
       children: [
-        _TuAnioCabecera(s, _time(loc, s.time)),
+        _TuAnioCabecera(s),
         RensiRowGroup(flat: true, title: loc.anio_figures, children: [
+          // Lo que estas cifras no saben, dicho junto a ellas.
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(
+                m.rowPadding, 0, m.rowPadding, RensiSpace.s2),
+            child: Text(loc.anio_note,
+                style: t.caption.copyWith(color: c.text2)),
+          ),
           if (s.movies > 0) info(loc.movies, value: '${s.movies}'),
           if (s.episodes > 0) info(loc.anio_episodes, value: '${s.episodes}'),
           if (s.series > 0) info(loc.series_plural, value: '${s.series}'),
           info(loc.anio_time, value: _time(loc, s.time)),
-          info(loc.anio_days, value: '${s.days}'),
         ]),
-        RensiRowGroup(flat: true, title: loc.anio_top, children: [
-          for (final (i, top) in s.top.indexed)
-            info(
-              top.title,
-              value: top.time > Duration.zero
-                  ? _time(loc, top.time)
-                  : '${top.n}',
-              leading: SizedBox(
-                width: 24,
-                child: ExcludeSemantics(
-                  child: Text('${i + 1}',
-                      textAlign: TextAlign.center,
-                      style: t.bodyStrong.copyWith(color: c.accentText)),
-                ),
-              ),
-            ),
-        ]),
+        if (s.top.isNotEmpty)
+          RensiRowGroup(flat: true, title: loc.anio_top, children: [
+            for (final top in s.top) info(top.title, value: '${top.n}'),
+          ]),
         if (s.genres.isNotEmpty)
           RensiRowGroup(
             flat: true,
@@ -287,14 +278,7 @@ class _TuAnioResumen extends StatelessWidget {
             ],
           ),
         RensiRowGroup(flat: true, title: loc.anio_moments, children: [
-          info(loc.anio_first,
-              subtitle: s.first.title, value: day(s.first.at)),
-          if (!identical(s.first, s.last))
-            info(loc.anio_last, subtitle: s.last.title, value: day(s.last.at)),
-          if (streak != null)
-            info(loc.anio_streak,
-                subtitle: '${day(streak.from)} – ${day(streak.to)}',
-                value: '${streak.days}'),
+          info(loc.anio_last, subtitle: s.last.title, value: day(s.lastAt)),
           if (marathon != null)
             info(loc.anio_marathon,
                 subtitle: '${marathon.title} · ${day(marathon.day)}',
@@ -318,16 +302,13 @@ class _TuAnioResumen extends StatelessWidget {
                     subtitle: '${first.row.title} · '
                         '${dates.formatCompactDate(first.row.at)}',
                   ),
-                if (mile != null)
-                  info(
-                    loc.sor_milestone('${mile.n}'),
-                    subtitle: '${mile.row.title} · '
-                        '${dates.formatCompactDate(mile.row.at)}',
-                  ),
+                if (mile > 0) info(loc.sor_milestone('$mile')),
                 if (owl != null)
                   info(
                     loc.sor_owl,
-                    subtitle: '${owl.row.title} · ${alma.hora(owl.row.at)}',
+                    subtitle: '${owl.row.title} · '
+                        '${dates.formatCompactDate(owl.row.at)} · '
+                        '${alma.hora(owl.row.at)}',
                   ),
               ],
             ),
@@ -335,7 +316,7 @@ class _TuAnioResumen extends StatelessWidget {
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(
               m.rowPadding, RensiSpace.s5, m.rowPadding, RensiSpace.s5),
-          child: Text('${loc.anio_note} ${loc.anio_private}',
+          child: Text('${loc.anio_local} ${loc.anio_private}',
               style: t.caption.copyWith(color: c.text3)),
         ),
       ],
@@ -343,11 +324,10 @@ class _TuAnioResumen extends StatelessWidget {
   }
 }
 
-/// El año en grande, el tiempo y, en el año entero, los doce meses.
+/// El periodo en grande y, en el año entero, los doce meses en barras.
 class _TuAnioCabecera extends StatelessWidget {
-  const _TuAnioCabecera(this.s, this.time);
+  const _TuAnioCabecera(this.s);
   final AlmaAnio s;
-  final String time;
 
   @override
   Widget build(BuildContext context) {
@@ -364,43 +344,49 @@ class _TuAnioCabecera extends StatelessWidget {
           m.rowPadding, m.isTv ? 0 : RensiSpace.s3, m.rowPadding, 0),
       // Lo dicen las filas de debajo: el lector no lo oye dos veces.
       child: ExcludeSemantics(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(name,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Text(name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: (month == null ? t.display : t.title)
                           .copyWith(color: c.text)),
-                  Text(time,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.heading.copyWith(color: c.accentText)),
-                ],
-              ),
-            ),
-            if (s.months.isNotEmpty) ...[
-              const SizedBox(width: RensiSpace.s4),
-              SizedBox(
-                width: m.isTv ? 216 : 132,
-                height: 56,
-                child: CustomPaint(
-                  painter: _TuAnioMeses(
-                    s.months,
-                    best: s.bestMonth,
-                    bar: c.surface3,
-                    strong: c.accent,
-                    empty: c.hairline,
-                    rtl: Directionality.of(context) == TextDirection.rtl,
+                ),
+                if (s.months.isNotEmpty) ...[
+                  const SizedBox(width: RensiSpace.s4),
+                  SizedBox(
+                    width: m.isTv ? 216 : 132,
+                    height: 56,
+                    child: CustomPaint(
+                      painter: _TuAnioMeses(
+                        s.months,
+                        best: s.bestMonth,
+                        bar: c.surface3,
+                        strong: c.accent,
+                        empty: c.hairline,
+                        rtl: Directionality.of(context) == TextDirection.rtl,
+                      ),
+                    ),
                   ),
+                ],
+              ],
+            ),
+            // Qué cuentan las barras, dicho junto a ellas.
+            if (s.months.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: RensiSpace.s1),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(context.loc.anio_months,
+                      style: t.caption.copyWith(color: c.text2)),
                 ),
               ),
-            ],
           ],
         ),
       ),
@@ -408,7 +394,8 @@ class _TuAnioCabecera extends StatelessWidget {
   }
 }
 
-/// Doce barras, una por mes; la del mes más activo, en acento. Dibujo quieto:
+/// Doce barras, una por mes (títulos terminados); la del mes con más, en
+/// acento. Dibujo quieto:
 /// se pinta una vez por periodo.
 class _TuAnioMeses extends CustomPainter {
   const _TuAnioMeses(

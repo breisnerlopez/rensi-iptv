@@ -388,7 +388,7 @@ Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
 - `arranque_test.dart` arranca el armazón de prueba (`HomeShell` + Inicio), no el
   `main` real con sus servicios; y atribuye temporizadores por la pila de quien los
   crea. Cada autor que ponga una pieza en Inicio debe verla pasar con historial.
-- «Al salir no queda nada» de cada juego: la escribe el autor de cada juego (la de «Sin cortes», en `test/alma/juegos/juego_sin_cortes_test.dart`).
+- «Al salir no queda nada» de cada juego: la escribe el autor de cada juego (la de «Sin cortes», en `test/alma/juegos/juego_acomodador_test.dart`).
 - Fijar la lista de pasos de `main`: hoy solo se comprueba que el arranque no
   nombra «alma».
 - Nada se ha medido aún en la TV: los cimientos no añaden nada que se ejecute al
@@ -503,7 +503,7 @@ una fila que ya existía (`lib/alma/sorpresas.dart`, puro; el reloj llega de `Al
   «la versión de la app guarda un secreto». Sin temporizador: la cuenta vuelve a cero
   cuando la fila pierde el foco. Apagado (o con la app cerrada con PIN), la fila es la
   de siempre y OK no hace nada. `lib/screens/settings/version_entry.dart`.
-- **El juego** (`lib/alma/juegos/sin_cortes/`): eres el cabezal de reproducción y
+- **El juego** (`lib/alma/juegos/acomodador/`): eres el cabezal de reproducción y
   recorres las pistas de un laberinto recogiendo los fotogramas de un título de tu
   historial (cada uno lleva una letra suya; cada nivel, «rollo», es otro título). Por
   las pistas rondan los «cortes», ruedas de carga: si te alcanzan, pierdes una raya de
@@ -520,7 +520,7 @@ una fila que ya existía (`lib/alma/sorpresas.dart`, puro; el reloj llega de `Al
   cuadrados con letras), colores del tema. Sin imágenes, sin sonido, sin red: los
   títulos son texto (`titulosDeLaSala`, lo último visto que pasa `AlmaPrivacy`); sin
   historial, el tema genérico.
-- **Puntuación local:** `alma_sin_cortes_record` (`PrefScope.device`: no viaja en la
+- **Puntuación local:** `alma_acomodador_record` (`PrefScope.device`: no viaja en la
   copia ni se sincroniza).
 - **Coste:** el motor de fotogramas solo corre jugando; en la portada, en pausa y al
   acabar está parado. Tres capas con `RepaintBoundary`: pistas (una vez por nivel),
@@ -540,7 +540,7 @@ una fila que ya existía (`lib/alma/sorpresas.dart`, puro; el reloj llega de `Al
 | Privacidad de la lectura del historial (con base en memoria) | `test/services/alma_recuerdos_test.dart` |
 | Pantalla: foco con mando, apagado, bloqueo, vacío, 10 idiomas × TV/móvil × letra | `test/screens/alma/tu_anio_screen_test.dart` |
 | Reglas del juego: laberintos (200 semillas), movimiento, búfer, cortes, niveles, determinismo | `test/alma/juegos/motor_test.dart` |
-| Juego: mando, pausa, salida, marca local, parado no pinta, al salir no queda nada, 10 idiomas | `test/alma/juegos/juego_sin_cortes_test.dart` |
+| Juego: mando, pausa, salida, marca local, parado no pinta, al salir no queda nada, 10 idiomas | `test/alma/juegos/juego_acomodador_test.dart` |
 | La puerta: cinco OK, pista, foco de vuelta, apagado sin temporizadores, app cerrada | `test/alma/sala_test.dart` |
 | Nadie alcanza la sala, el juego ni «Tu año» si no es por Ajustes | `test/alma/estructura_test.dart` |
 
