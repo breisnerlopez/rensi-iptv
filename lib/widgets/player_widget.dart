@@ -5978,7 +5978,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
             seconds: 0,
             paced: LiveBuffer.paced(seconds),
             limit: seconds,
-            onLongStop: () => _liveBuffer?.held(),
+            onLongStop: () {
+              if (!mounted || _playerDisposed) return;
+              // La puerta ha visto moverse la imagen de este canal antes de
+              // vaciarse: llegó a verse, aunque el vigilante (cada 5 s) aún
+              // no lo hubiera apuntado. Sin esto, un vaciado a los pocos
+              // segundos de abrir pasaba entero sin «Reintentando…».
+              _watchedChannelKey = PlayerLinks.recallKey(contentItem);
+              _liveBuffer?.held();
+              _bufferHudTick.value++;
+            },
           );
         } else {
           set('cache', 'yes');
