@@ -429,8 +429,8 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('invitar (sin código vivo) y «Añadir otro aparato mío» lo '
-        'piden antes de sacar ningún código', (tester) async {
+    testWidgets('invitar (haya o no código vivo) y «Añadir otro aparato mío» '
+        'lo piden antes de enseñar ningún código', (tester) async {
       var asked = 0, allow = false;
       await world.together(ana, [beto]);
       await ana.device.use();
@@ -464,12 +464,14 @@ void main() {
       expect(find.byType(GroupInviteScreen), findsOneWidget);
       expect(ana.service.liveInvite, isNotNull);
       await back(tester);
-      // Con un código ya vivo, enseñarlo no lo pide.
+      // Con un código ya vivo también: la pantalla lo enseña.
+      allow = false;
       await tapKey(tester, 'f:grupo:invitar');
-      expect(asked, 3);
-      await back(tester);
-      await tapKey(tester, 'f:grupo:aparato');
       expect(asked, 4);
+      expect(find.byType(GroupInviteScreen), findsNothing);
+      allow = true;
+      await tapKey(tester, 'f:grupo:aparato');
+      expect(asked, 5);
       expect(find.byType(GroupDeviceScreen), findsOneWidget);
       await finish(tester);
     });

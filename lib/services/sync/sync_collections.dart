@@ -1192,6 +1192,9 @@ class SettingsSync extends SyncCollection {
     // Datos que hablan de una lista, un canal o un título de ESTE aparato
     // (sus identificadores no son los de otro) o que ya viajan por su cuenta.
     'last_playlist': 'identificador de una lista de este aparato',
+    'grupos_privado':
+        'filas del historial de este aparato; viaja como marca de su fila '
+            '(HistoryMarksSync)',
     'source_order': 'identificadores de listas de este aparato',
     'home_rows': 'filas que dependen de las listas de este aparato',
     'live_hidden_channels': 'canales de una lista de este aparato',

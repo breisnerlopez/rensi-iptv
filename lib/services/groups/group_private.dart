@@ -18,9 +18,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// del casting esas filas no se le cuentan ([CastPrivacy.shareable]). Nunca
 /// va al servicio de grupos.
 ///
-/// PENDIENTE: que viaje con la fila en la sincronización entre mis aparatos
-/// (gancho de marcas por fila de `HistorySync`). Hasta entonces, el otro
-/// aparato recibe la fila sin marca y la compartiría con el grupo.
+/// En la sincronización entre mis aparatos viaja como marca de su fila
+/// (`GroupPrivateSync`), aparte del historial y sin tocar su fecha.
 abstract final class GroupPrivateSessions {
   static const prefKey = 'grupos_privado';
 
@@ -59,15 +58,21 @@ abstract final class GroupPrivateSessions {
     await prefs.setString(prefKey, jsonEncode(Map.fromEntries(entries)));
   }
 
-  /// Lo guardado de este título hasta [at] no se comparte.
-  static Future<void> mark(
-      String playlistId, String streamId, DateTime at) async {
+  /// Una marca nueva o ampliada en ESTE aparato: quien la lleva a mis otros
+  /// aparatos (`GroupPrivateSync`) sube entonces.
+  static void Function()? onChanged;
+
+  /// Lo guardado de este título hasta [at] no se comparte. Con [notify]
+  /// falso no avisa: es una marca que acaba de llegar de otro aparato.
+  static Future<void> mark(String playlistId, String streamId, DateTime at,
+      {bool notify = true}) async {
     final marks = {...await read()};
     final id = idOf(playlistId, streamId);
     final ms = at.millisecondsSinceEpoch;
     if ((marks[id] ?? 0) >= ms) return;
     marks[id] = ms;
     await _write(marks);
+    if (notify) onChanged?.call();
   }
 
   /// Olvida las marcas que ya no tapan nada: la fila se borró, o se volvió a

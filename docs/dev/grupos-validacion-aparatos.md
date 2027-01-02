@@ -126,8 +126,8 @@ Rehacer un grupo en TV-A.
    *No se quita a nadie y el foco vuelve a la pantalla.* Repetir con «Traspasar el grupo», con quitar un aparato
    (sección 4), con «Borrar el grupo» y con «Salir del grupo». *Todos piden el PIN después de confirmar; cancelar
    el diálogo de confirmación no llega a pedirlo.* También lo piden, antes de enseñar ningún código: «Invitar»
-   cuando no hay código vivo, «Nuevo código» y «Anular código» dentro de «Invitar», y «Añadir otro aparato
-   mío». *Con un código ya vivo, abrir «Invitar» para enseñarlo no lo pide.*
+   (haya o no un código vivo: la pantalla lo enseña), «Nuevo código» y «Anular código» dentro de «Invitar», y
+   «Añadir otro aparato mío».
 4. **«Lista del grupo» desde fuera de «Mi grupo».** Con el PIN sin dar en esta sesión (cerrar y abrir la app):
    Inicio → fila «De tu grupo» → «Ver la lista», y también desde la ficha de un título → «Recomendar al grupo» →
    «Ver la lista». *Las dos piden el PIN; sin darlo se lee «La lista del grupo está protegida por el PIN

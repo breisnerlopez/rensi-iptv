@@ -8,6 +8,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/cast/cast_privacy.dart';
 import 'package:rensi_iptv/services/groups/group_private.dart';
+import 'package:rensi_iptv/services/groups/group_private_sync.dart';
 import 'package:rensi_iptv/services/groups/group_scheduler.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart';
@@ -330,83 +331,111 @@ void main() {
     Future<SyncSources> sources() async =>
         SyncSources(await PlaylistService.getPlaylists());
 
-    test('la sincronización entre mis aparatos lleva la marca con la fila: '
-        'el otro aparato tampoco la comparte', () async {
+    /// Lo que [from] publica de su historial y de sus marcas, aplicado en
+    /// [to]: una pasada de la sincronización entre mis aparatos.
+    Future<void> carry(GroupDevice from, GroupDevice to,
+        {bool history = true}) async {
+      await from.use();
+      final rows = (await HistorySync().read(await sources())).items;
+      final marks =
+          (await HistoryMarksSync(HistorySync()).read(await sources())).items;
+      await to.use();
+      if (history) {
+        await HistorySync().apply({
+          for (final e in rows.entries)
+            e.key: SyncRecord(at: e.value.at!, data: e.value.data),
+        }, await sources());
+      }
+      await HistoryMarksSync(HistorySync()).apply({
+        for (final e in marks.entries)
+          e.key: SyncRecord(
+              at: from.now.millisecondsSinceEpoch, data: e.value.data),
+      }, await sources());
+    }
+
+    setUp(GroupPrivateSync.attach);
+    tearDown(GroupPrivateSync.detach);
+
+    test('la marca viaja con la fila a mi otro aparato, sin tocar su fecha: '
+        'allí se puede seguir viendo y tampoco se comparte', () async {
       await open('a-17', 'Matrix (1999)');
       await ana.watch('a-17', 0.4);
       await incognito(true);
       await close();
       await ana.use();
-      final sent = (await HistorySync().read(await sources())).items;
-      expect(sent, hasLength(1));
-      expect(sent.values.single.data['g'], 1);
-      // Con la fecha del final de la sesión privada, no con la de la pasada.
-      final until = (await GroupPrivateSessions.read()).values.single;
-      expect(sent.values.single.at, until);
-      clock.advance(const Duration(hours: 2));
-      expect((await HistorySync().read(await sources())).items.values.single.at,
-          until, reason: 'no cambia de una pasada a otra');
+      final row = (await HistorySync().read(await sources())).items;
+      final before = row.values.single.at;
+      expect(row.values.single.data.containsKey('g'), isFalse,
+          reason: 'la fila del historial no cambia');
+      final sent =
+          (await HistoryMarksSync(HistorySync()).read(await sources())).items;
+      expect(sent.values.single.data['m'], {'g': 1});
+      expect(sent.values.single.data['a'], before,
+          reason: 'la marca es de la fila tal como está');
 
-      await movil.use();
-      final applied = await HistorySync().apply({
-        sent.keys.single:
-            SyncRecord(at: until, data: sent.values.single.data),
-      }, await sources());
-      expect(applied, hasLength(1));
-      expect(await movil.fractionOf('a-17'), closeTo(0.4, 0.01),
-          reason: 'el historial sí llega: se puede seguir viendo');
+      await carry(ana, movil);
+      expect(await movil.fractionOf('a-17'), closeTo(0.4, 0.01));
       expect(await GroupPrivateSessions.read(), isNotEmpty);
       expect(await movil.service.progress.read(), isEmpty);
-      // Y lo que el móvil cuenta de vuelta sigue marcado: no se corrigen sin
-      // fin.
-      final back = (await HistorySync().read(await sources())).items;
-      expect(back.values.single.data['g'], 1);
-      expect(back.values.single.at, until,
-          reason: 'la misma fecha: ningún aparato gana al otro');
+      // Lo que el móvil cuenta de vuelta es lo mismo: no se corrigen sin fin.
+      final back =
+          (await HistoryMarksSync(HistorySync()).read(await sources())).items;
       expect(
-          HistorySync().same(back.values.single.data, sent.values.single.data),
+          HistoryMarksSync(HistorySync())
+              .same(back.values.single.data, sent.values.single.data),
           isTrue);
-    }, skip: 'a la espera del gancho de marcas por fila de la sincronización');
+      expect((await HistorySync().read(await sources())).items.values.single.at,
+          before);
+    });
 
-    test('la fila marcada no pisa lo que mi otro aparato vio después: allí '
-        'sigue su avance', () async {
+    test('una marca nueva no pisa un avance posterior, a la vista, de mi '
+        'otro aparato: allí sigue su avance y se comparte', () async {
       await open('a-17', 'Matrix (1999)');
       await ana.watch('a-17', 0.4);
       await incognito(true);
       await close();
-      // El móvil siguió viéndola media hora después, sin sincronizar aún.
+      // El móvil la siguió viendo media hora después, a la vista, y aún no
+      // ha recibido nada de la TV.
       clock.advance(const Duration(minutes: 30));
       await movil.watch('a-17', 0.55);
-      await movil.use();
-      final theirs = (await HistorySync().read(await sources())).items;
-      // La TV sincroniza todavía más tarde.
       clock.advance(const Duration(minutes: 30));
-      await ana.use();
-      final mine = (await HistorySync().read(await sources())).items;
-      expect(mine.values.single.at, lessThan(theirs.values.single.at!));
-      final merged = mergeRecord(
-        SyncRecord(at: mine.values.single.at!, data: mine.values.single.data),
-        SyncRecord(
-            at: theirs.values.single.at!, data: theirs.values.single.data),
-      );
-      expect(merged.data!.containsKey('g'), isFalse);
-      expect(merged.data!['p'], theirs.values.single.data['p']);
-    }, skip: 'a la espera del gancho de marcas por fila de la sincronización');
+      await carry(ana, movil, history: false);
+      expect(await movil.fractionOf('a-17'), closeTo(0.55, 0.01));
+      expect(await GroupPrivateSessions.read(), isEmpty,
+          reason: 'la marca era de una sesión anterior a lo que hay aquí');
+      expect((await movil.service.progress.read()).keys, ['m:603']);
+    });
 
-    test('sin marca, la fila llega y se comparte como siempre', () async {
+    test('marcar avisa a la sincronización aunque la fila no cambie; lo que '
+        'llega de otro aparato no rebota', () async {
+      var changes = 0;
+      final sub = EventBus()
+          .on<dynamic>(HistoryMarksSync.changedEvent)
+          .listen((_) => changes++);
+      addTearDown(sub.cancel);
+      await ana.watch('a-17', 0.4);
+      await open('a-17', 'Matrix (1999)');
+      await incognito(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, 1);
+      await close();
+      final sent = changes;
+      await carry(ana, movil);
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, sent);
+    });
+
+    test('sin marca no viaja nada de más y la fila se comparte como '
+        'siempre', () async {
       await ana.watch('a-17', 0.4);
       await ana.use();
-      final sent = (await HistorySync().read(await sources())).items;
-      expect(sent.values.single.data.containsKey('g'), isFalse);
-      expect(sent.values.single.at, isNotNull);
-      await movil.use();
-      await HistorySync().apply({
-        sent.keys.single: SyncRecord(
-            at: sent.values.single.at!, data: sent.values.single.data),
-      }, await sources());
+      expect(
+          (await HistoryMarksSync(HistorySync()).read(await sources())).items,
+          isEmpty);
+      await carry(ana, movil);
       expect(await GroupPrivateSessions.read(), isEmpty);
       expect((await movil.service.progress.read()).keys, ['m:603']);
-    }, skip: 'a la espera del gancho de marcas por fila de la sincronización');
+    });
 
     test('al otro extremo del casting no se le cuenta esa fila', () async {
       await ana.watch('a-17', 0.4);

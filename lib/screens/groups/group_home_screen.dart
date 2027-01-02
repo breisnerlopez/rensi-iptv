@@ -263,10 +263,10 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     if (mounted) _known = _otherIds();
   }
 
-  /// Un código abre el grupo a quien lo tenga: con PIN parental, crearlo lo
-  /// pide siempre.
+  /// Un código abre el grupo a quien lo tenga: con PIN parental, crearlo o
+  /// verlo (la pantalla enseña el que esté vivo) lo pide siempre.
   Future<void> _invite() async {
-    if (_s.liveInvite == null && !await _pinConfirmed()) return;
+    if (!await _pinConfirmed()) return;
     await _push<void>(
         GroupInviteScreen(service: _s, confirmPin: widget.confirmPin));
     if (mounted) _syncOnce();

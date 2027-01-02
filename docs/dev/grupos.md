@@ -61,9 +61,13 @@ donde se iba), pero deja de compartirse: `GroupPrivateWatch` (lo arranca `GroupS
   título, y nunca va al servicio de grupos. Dice algo que el historial no decía (que ese título se vio en parte
   en incógnito), así que solo sale del aparato junto al historial y hacia aparatos míos:
   - en la **copia de seguridad** (sin ella, al restaurar, esas filas volverían a compartirse);
-  - en la **sincronización entre mis aparatos** debe viajar con la fila del historial (`HistorySync`), para que
-    el otro aparato reciba la fila y no la comparta. **PENDIENTE**: se enchufa al gancho de marcas por fila de
-    la sincronización cuando entre; hasta entonces, un segundo aparato mío que reciba esa fila SÍ la compartiría;
+  - en la **sincronización entre mis aparatos** viaja como marca de su fila (`GroupPrivateSync` sobre
+    `HistoryMarksSync`): el otro aparato recibe la fila, para seguir viendo, y la marca, para no compartirla. La
+    marca va aparte y no toca la fecha de la fila, así que no pisa lo que otro aparato vio después: si allí la
+    fila ya es posterior (se siguió viendo a la vista), la marca no se entrega y eso sí se comparte.
+    **Un aparato mío con una versión anterior de la app no entiende la marca y compartirá la fila**: no tiene
+    arreglo desde aquí, hay que actualizarlo. La app no sabe qué versión llevan los demás aparatos, así que no
+    puede avisarlo en pantalla; queda dicho aquí y en el guion de validación;
   - al **otro extremo del casting** esas filas no se le cuentan (`CastPrivacy.shareable`).
 - La marca solo se olvida cuando la fila del historial es posterior a ella. Nunca porque el catálogo no sepa
   resolver la fila (lista recargándose, copia recién restaurada) ni porque la fila aún no esté.
