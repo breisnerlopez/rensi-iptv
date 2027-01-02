@@ -7213,6 +7213,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
       } catch (_) {
         // Best-effort; defaults are fine if a property is unsupported.
       }
+      // Cine y series no guardan nada de mpv en el disco. Si esa orden no
+      // llegó a aplicarse (aquí arriba un fallo se calla), que al menos conste.
+      if (!isLive) {
+        unawaited(MpvProperties.read(_player, 'cache-on-disk').then((value) {
+          if (value.isNotEmpty && value != 'no') {
+            debugPrint('RENSI_CINE cache_disco=1');
+          }
+        }).catchError((Object _) {}));
+      }
     }
   }
 

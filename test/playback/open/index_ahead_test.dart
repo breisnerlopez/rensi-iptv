@@ -5,15 +5,23 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/m3u_item.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/models/playlist_model.dart';
+import 'package:rensi_iptv/models/series.dart';
+import 'package:rensi_iptv/models/vod_streams.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/playback/open/index_ahead.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/services/cast/cast_events.dart';
 import 'package:rensi_iptv/services/downloads/download_playback.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/connectivity_helper.dart';
+import 'package:rensi_iptv/widgets/player/player_app_links.dart';
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/widgets/player/private_content.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/download_harness.dart';
 
@@ -70,6 +78,72 @@ void main() {
     addTearDown(() => PlayerState.incognito.value = false);
     expect(await IndexAhead.allowed(url, item: film('Una película')), isFalse);
     expect(await IndexAhead.allowed(url), isFalse);
+  });
+
+  test('película y episodio de Xtream de una categoría oculta o con PIN: no se '
+      'adelantan; de una normal, sí', () async {
+    // Como en la app: las mismas dos listas que usan el catálogo y las fichas.
+    SharedPreferences.setMockInitialValues({
+      ...on,
+      'hidden_categories': ['7'],
+      'locked_categories': ['9'],
+    });
+    await PlayerAppLinks.install();
+    addTearDown(() {
+      PlayerCategoryGate.protectedOf = null;
+      PlayerCategoryGate.accessOf = null;
+      PlayerCategoryGate.unlock = null;
+      AppState.currentPlaylist = null;
+    });
+    AppState.currentPlaylist = Playlist(
+        id: 'p', name: 'x', type: PlaylistType.xtream, createdAt: DateTime(2026));
+    await downloads.db.insertSeriesStreams([
+      for (final (id, category) in [('s7', '7'), ('s9', '9'), ('s5', '5')])
+        SeriesStream(playlistId: 'p', seriesId: id, name: 'Serie', categoryId: category),
+    ]);
+
+    ContentItem film(String category) => ContentItem(
+        '1', 'Una película', '', ContentType.vod,
+        vodStream: VodStream(
+            streamId: '1',
+            name: 'Una película',
+            streamIcon: '',
+            categoryId: category,
+            rating: '',
+            rating5based: 0,
+            containerExtension: 'mp4',
+            createdAt: DateTime(2026)))
+      ..url = url;
+    ContentItem episode(String series) =>
+        ContentItem('e1', 'Episodio 1', '', ContentType.series,
+            season: 1, seriesId: series)
+          ..url = url;
+    ContentItem channel(String category) => ContentItem(
+        'c', 'Canal', '', ContentType.liveStream,
+        liveStream: LiveStream(
+            streamId: 'c',
+            name: 'Canal',
+            streamIcon: '',
+            categoryId: category,
+            epgChannelId: ''));
+
+    expect(await isPrivateContent(film('7')), isTrue, reason: 'oculta');
+    expect(await isPrivateContent(film('9')), isTrue, reason: 'con PIN');
+    expect(await isPrivateContent(film('5')), isFalse);
+    expect(await isPrivateContent(episode('s7')), isTrue, reason: 'oculta');
+    expect(await isPrivateContent(episode('s9')), isTrue, reason: 'con PIN');
+    expect(await isPrivateContent(episode('s5')), isFalse);
+    expect(await isPrivateContent(episode('no-está')), isFalse);
+    // El directo, como antes.
+    expect(await isPrivateContent(channel('7')), isTrue);
+    expect(await isPrivateContent(channel('9')), isTrue);
+    expect(await isPrivateContent(channel('5')), isFalse);
+
+    expect(await IndexAhead.allowed(url, item: film('5')), isTrue);
+    expect(await IndexAhead.allowed(url, item: episode('s5')), isTrue);
+    for (final item in [film('7'), film('9'), episode('s7'), episode('s9')]) {
+      expect(await IndexAhead.allowed(url, item: item), isFalse);
+    }
   });
 
   testWidgets('solo con el foco quieto en «Reproducir»; al irse, se corta',
