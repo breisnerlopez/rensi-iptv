@@ -617,6 +617,76 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void>? _stopping;
   static const _stopLimit = Duration(seconds: 10);
 
+  /// Esperas en curso a que el motor atienda a este reproductor, y cuántas de
+  /// ellas han pasado ya de [_closeLimit] (entonces se dice).
+  int _engineWaits = 0;
+  int _engineLate = 0;
+
+  /// Se pulsó «Reintentar» con el motor sin atender: se dice por qué no pasa
+  /// nada (con «Reiniciar la app») y se reintenta en cuanto atienda.
+  bool _engineAsked = false;
+
+  /// Lo que ocupaba el motor al avisar era el cierre del reproductor anterior.
+  bool _lateIsClose = false;
+  static const _closeLimit = Duration(seconds: 10);
+
+  /// Vuelve cuando el motor puede atender a este reproductor. media_kit lleva
+  /// una sola cola para todos los del proceso: mientras el anterior no acaba de
+  /// cerrarse (mpv puede tardar en soltar la conexión, o no contestar), crear,
+  /// abrir o ajustar este se queda esperando detrás, y el plazo de `open()`
+  /// vencería sin que el proveedor haya fallado. Aquí se espera en esa misma
+  /// cola, sin saltársela; pasado [_closeLimit] se avisa y se sigue esperando.
+  /// Falso si entretanto se salió.
+  Future<bool> _engineFree() async {
+    if (!PlayerState.waitsForEngine || !NativePlayer.lock.locked) return true;
+    final clock = Stopwatch()..start();
+    // Sin un cierre pendiente, quien ocupa la cola es este mismo (se está
+    // creando) u otra orden: ni se dice ni se apunta como cierre.
+    var closing = PlayerState.closingPrevious;
+    void trace(String state) {
+      final what = closing ? 'cierre lento' : 'motor ocupado';
+      debugPrint('RENSI_CIERRE $what ms=${clock.elapsedMilliseconds}'
+          ' estado=$state');
+      LiveEvents.instance.note(what,
+          {'ms': clock.elapsedMilliseconds, if (state != 'libre') 'sigue': 1});
+    }
+
+    final free = NativePlayer.lock.synchronized(() {});
+    _engineWaits++;
+    try {
+      final inTime = await free
+          .then((_) => true)
+          .timeout(_closeLimit, onTimeout: () => false);
+      if (!inTime) {
+        // El anterior pudo empezar a cerrarse con este ya esperando.
+        closing = closing || PlayerState.closingPrevious;
+        trace('esperando');
+        _engineLate++;
+        _lateIsClose = closing;
+        if (mounted) setState(() {});
+        try {
+          await free;
+        } finally {
+          _engineLate--;
+          if (mounted) setState(() {});
+        }
+      }
+    } finally {
+      _engineWaits--;
+      if (_engineWaits == 0 && _engineAsked) {
+        // Pidieron reintentar mientras tanto: ahora sí hay a quién pedírselo.
+        _engineAsked = false;
+        if (mounted && !_playerDisposed && hasError) {
+          scheduleMicrotask(() {
+            if (mounted && !_playerDisposed && hasError) _retryPlayback();
+          });
+        }
+      }
+    }
+    if (clock.elapsedMilliseconds >= 1000) trace('libre');
+    return mounted && !_playerDisposed;
+  }
+
   // Experimental DVR (record-while-watching): only surfaced on a live channel
   // when the developer flag is on. _recording tracks an in-flight dump.
   bool _dvrEnabled = false;
@@ -1436,7 +1506,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final secs = _loadClock.elapsed.inSeconds;
     // Umbral: si sigue "Preparando…" pasado un tiempo, probablemente la TV no
     // logra abrir el stream (cuelgue silencioso, sin error) → avisar + Reintentar.
-    final tooLong = secs >= 12;
+    // Esperando al motor no hay nada que reintentar: iría a la misma cola.
+    final tooLong = secs >= 12 && _engineWaits == 0;
     return PlayerOpeningStatus(
       message: '${loc?.prebuffer_preparing ?? 'Preparando…'}'
           '${secs > 0 ? '  ·  ${secs}s' : ''}',
@@ -1454,6 +1525,32 @@ class _PlayerWidgetState extends State<PlayerWidget>
                   node: node),
             )
           : null,
+    );
+  }
+
+  /// El motor no atiende todavía: no hay nada que reintentar aquí. Lo único
+  /// que puede hacer quien mira, si no se resuelve solo, es reiniciar.
+  Widget _buildEngineLate(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: PlayerOpeningStatus(
+        message: _lateIsClose
+            ? loc?.dec_closing_previous ??
+                'El vídeo anterior aún se está cerrando'
+            : loc?.dec_engine_slow ??
+                'El reproductor está tardando en prepararse',
+        detail: loc?.dec_engine_slow_help,
+        actions: TvOverlayActions(
+          ring: false,
+          returnFocusTo: _remoteFocusNode,
+          primary: (node) => PlayerOpeningStatus.action(
+              loc?.dec_restart_app ?? 'Reiniciar la app',
+              () => unawaited(_restartApp()),
+              node: node),
+        ),
+      ),
     );
   }
 
@@ -2215,7 +2312,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
     unawaited(WakelockPlus.disable());
     CastPlayerBridge.detach(_player);
-    PlayerState.released = _disposePlayer();
+    PlayerState.closeStarted();
+    PlayerState.released = _disposePlayer().whenComplete(PlayerState.closeEnded);
     _audioHandler.setPlayer(null);
     _audioHandler.stop();
     videoTrackSubscription.cancel();
@@ -3649,6 +3747,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
           return;
         }
       }
+      // Los 12 s de `open()` cuentan desde que el motor puede atenderlo.
+      if (!await _engineFree()) return;
       await _freeConnection();
       if (_playerDisposed) return;
       if (_tvHidden) {
@@ -3828,6 +3928,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
         (_plane?.blocked.value ?? false) ||
         VideoDecoderSession.processStuck) {
       unawaited(_restartApp());
+      return;
+    }
+    // El motor aún no atiende: otro intento se pondría a la misma cola. Que
+    // el botón no quede muerto: se dice, y se reintenta al liberarse.
+    if (_engineWaits > 0) {
+      if (mounted) setState(() => _engineAsked = true);
       return;
     }
     _newTries();
@@ -4913,6 +5019,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
       if (!mounted) return;
     }
     _syncRecording();
+    // Se pide turno ya, sin esperarlo: lo de abajo se prepara mientras tanto.
+    final engine = _engineFree();
     final live = contentItem.contentType == ContentType.liveStream;
     // Dónde se va el tiempo hasta la imagen, y que la programación no se pida
     // al proveedor mientras tanto ([LiveOpenTrace]).
@@ -4936,7 +5044,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // reintenta solo — como el usuario tenía que pulsar Reintentar a mano, que
       // sí funciona. Luego, si vuelve a colgarse, aparece el botón manual a los 12s.
       // Con el decodificador atascado reintentar es reiniciar la app: eso no.
+      // Ni esperando al motor: el reintento se pondría a la misma cola.
       if (!_autoRetried &&
+          _engineWaits == 0 &&
           !VideoDecoderSession.processStuck &&
           _loadClock.elapsed >= const Duration(seconds: 8)) {
         _autoRetried = true;
@@ -4967,6 +5077,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
     await VideoDecoderSession.previousReleased();
     await MpvPlaneController.previousReleased(); // nada, si no hubo plano
     if (!mounted || _playerDisposed) return;
+    // Con el reproductor anterior aún cerrándose, montar la salida y abrir
+    // esperarían detrás de él: se espera aquí, y los plazos de la carga (el
+    // reintento de los 8 s, el botón de los 12) cuentan desde que hay motor.
+    final waitFrom = _loadClock.elapsed;
+    if (!await engine) return;
+    if (_loadClock.elapsed - waitFrom >= const Duration(seconds: 1)) {
+      _loadClock
+        ..reset()
+        ..start();
+    }
     // Atascado no se abre otro encima, pero aún se puede enviar a otra pantalla.
     if (live) LiveOpenTrace.instance.mark('ajustes');
     if (!VideoDecoderSession.processStuck && await _mountOutput(decoderMode)) {
@@ -7948,6 +8068,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
             if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
+            // También sobre la pantalla de error: su «Reintentar» no puede
+            // hacer nada hasta que el motor atienda.
+            if (_engineLate > 0 || (_engineAsked && _engineWaits > 0))
+              Positioned.fill(child: _buildEngineLate(context)),
           ],
         ),
       );
@@ -7972,6 +8096,10 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Atascado (VOD/serie que no arranca): repone el Reintentar.
             if (_stuckBuffering && !isLoading && !hasError && !_providerSpeaks)
               Positioned.fill(child: _buildStuckRetry(context)),
+            // También sobre la pantalla de error: su «Reintentar» no puede
+            // hacer nada hasta que el motor atienda.
+            if (_engineLate > 0 || (_engineAsked && _engineWaits > 0))
+              Positioned.fill(child: _buildEngineLate(context)),
           ],
         ),
       );

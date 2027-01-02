@@ -89,11 +89,14 @@ class DirectoDePrueba {
   /// Dónde va el reproductor. Por defecto, solo en la pantalla.
   Widget envuelve(Widget player) => Scaffold(body: player);
 
-  Future<void> abre() async {
+  /// [motorLibre]: falso si la prueba ocupa el motor a propósito.
+  Future<void> abre({bool motorLibre = true}) async {
     // Si no, lo que fallara aquí parecería culpa de la app.
-    expect(NativePlayer.lock.locked, isFalse,
-        reason: playerLeftOpen ??
-            'otro reproductor tiene el cerrojo de media_kit: este no abriría');
+    if (motorLibre) {
+      expect(NativePlayer.lock.locked, isFalse,
+          reason: playerLeftOpen ??
+              'otro reproductor tiene el cerrojo de media_kit: este no abriría');
+    }
     // flutter_test contesta 400 a todo HttpClient, y la app usa uno.
     HttpOverrides.global = null;
     installPlayerPluginFakes(tester);

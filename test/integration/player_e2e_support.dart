@@ -35,6 +35,12 @@ class FakeWakelock extends WakelockPlusPlatformInterface {
 void installPlayerPluginFakes(WidgetTester tester) {
   final messenger = tester.binding.defaultBinaryMessenger;
 
+  // Aquí el motor es de verdad y contesta: se le espera como en el aparato.
+  PlayerState.waitForEngineInTests = true;
+  // Un cierre que quedó en el reloj de una prueba anterior no es de esta.
+  PlayerState.closing = 0;
+  addTearDown(() => PlayerState.waitForEngineInTests = false);
+
   // media_kit_video's controls read MaterialVideoControlsTheme.of() inside their
   // own initState; under the synthetic pump timing here that inherited lookup can
   // fire one frame early. It's a package-internal race (not app code) and benign
@@ -160,7 +166,6 @@ Future<void> disposePlayerCleanly(WidgetTester tester,
     void done([Object? _]) => closed = true;
     unawaited(PlayerState.released.then(done, onError: done));
   }
-  bool free() => closed && !NativePlayer.lock.locked;
   await pumpReal(tester, cycles: 6, ms: 200); // what it always waited
   // With the lock taken, as long as it takes. Without it, a close that is not
   // over harms nobody: a short grace for it to reach the lock, no more.
@@ -171,10 +176,20 @@ Future<void> disposePlayerCleanly(WidgetTester tester,
     await pumpReal(tester, cycles: 1, ms: 100);
   }
   await tester.pump(const Duration(seconds: 6)); // fire lingering FakeAsync timers
-  playerLeftOpen = free()
-      ? null
-      : 'el reproductor de «${tester.testDescription}» no acabó de cerrarse '
-          '(cerrado: $closed, cerrojo de media_kit: '
-          '${NativePlayer.lock.locked}): los siguientes de este archivo no abren';
-  if (playerLeftOpen != null) debugPrint('PRUEBA $playerLeftOpen');
+  if (!closed) {
+    // No es dañino por sí solo (en las pruebas pasa cuando un cierre espera a
+    // otro que quedó en el reloj de una prueba anterior): se anota y ya.
+    debugPrint('PRUEBA el cierre de «${tester.testDescription}» no acabó');
+  }
+  playerLeftOpen = NativePlayer.lock.locked
+      ? 'el reproductor de «${tester.testDescription}» no acabó de cerrarse '
+          'y tiene el cerrojo de media_kit: los siguientes de este archivo '
+          'no abren'
+      : null;
+  if (playerLeftOpen case final left?) {
+    debugPrint('PRUEBA $left');
+    // Falla esta, que es la que lo deja así, y no la siguiente. Al acabar: si
+    // ya venía fallando, su error sigue siendo el primero que se ve.
+    addTearDown(() => fail(left));
+  }
 }

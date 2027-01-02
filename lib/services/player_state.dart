@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -72,6 +74,37 @@ abstract class PlayerState {
   /// Termina cuando el último reproductor cerrado ha soltado su conexión y su
   /// decodificador, no solo su pantalla.
   static Future<void> released = Future.value();
+
+  /// Reproductores que se están cerrando y aún no han soltado el motor.
+  static int closing = 0;
+  static DateTime _closeStarted = DateTime(0);
+
+  /// Empieza a cerrarse uno; [closeEnded] cuando ha soltado el motor.
+  static void closeStarted() {
+    closing++;
+    _closeStarted = DateTime.now();
+  }
+
+  static void closeEnded() {
+    if (closing > 0) closing--;
+  }
+
+  /// ¿Lo que ocupa el motor puede ser «el vídeo anterior, que se cierra»? Solo
+  /// si el último cierre es reciente: uno colgado hace rato ya no es el
+  /// anterior de nadie, y rotularía así cualquier lentitud posterior.
+  static bool get closingPrevious =>
+      closing > 0 &&
+      DateTime.now().difference(_closeStarted) < closingIsRecent;
+  static const closingIsRecent = Duration(minutes: 1);
+
+  /// ¿Espera cada reproductor a que el motor quede libre antes de abrir
+  /// (`_engineFree` en `PlayerWidget`)? En los tests de pantalla, con reloj
+  /// simulado, el motor no llega a contestar nunca y todo esperaría para
+  /// siempre: ahí solo si el test lo pide (los de libmpv de verdad).
+  static bool get waitsForEngine =>
+      waitForEngineInTests || !Platform.environment.containsKey('FLUTTER_TEST');
+  @visibleForTesting
+  static bool waitForEngineInTests = false;
 
   /// Se está cerrando uno para abrir otro: entre medias no hay ninguno, pero la
   /// conexión no está libre.

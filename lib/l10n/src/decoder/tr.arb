@@ -8,5 +8,9 @@
   "dec_switching": "Video kod çözücü değiştiriliyor…",
   "dec_blocked": "Oynatıcı yanıt vermiyor. Yeniden denediğinizde uygulama baştan başlatılacak.",
   "dec_interlaced": "Geçmeli taramalı kanallarda titremeyi önle",
-  "dec_interlaced_help": "Canlı yayında geçmeli taramalı (1080i) kanallar, ekran ara sıra kararmasın diye başka bir yoldan gösterilir. Yalnızca kod çözücü “Otomatik” ayarındayken."
+  "dec_interlaced_help": "Canlı yayında geçmeli taramalı (1080i) kanallar, ekran ara sıra kararmasın diye başka bir yoldan gösterilir. Yalnızca kod çözücü “Otomatik” ayarındayken.",
+  "dec_closing_previous": "Önceki video hâlâ kapanıyor",
+  "dec_engine_slow": "Oynatıcının hazırlanması uzun sürüyor",
+  "dec_engine_slow_help": "Hazır olur olmaz kendiliğinden açılacak. Açılmazsa uygulamayı yeniden başlat.",
+  "dec_restart_app": "Uygulamayı yeniden başlat"
 }

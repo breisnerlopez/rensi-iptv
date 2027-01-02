@@ -8,5 +8,9 @@
   "dec_switching": "Trocando o decodificador de vídeo…",
   "dec_blocked": "O reprodutor parou de responder. Ao tentar novamente, o app será reiniciado.",
   "dec_interlaced": "Evitar piscadelas em canais entrelaçados",
-  "dec_interlaced_help": "Em direto, os canais entrelaçados (1080i) são mostrados por outro caminho para que o ecrã não se apague de vez em quando. Só com o descodificador em «Automático»."
+  "dec_interlaced_help": "Em direto, os canais entrelaçados (1080i) são mostrados por outro caminho para que o ecrã não se apague de vez em quando. Só com o descodificador em «Automático».",
+  "dec_closing_previous": "O vídeo anterior ainda está a fechar",
+  "dec_engine_slow": "O leitor está a demorar a preparar-se",
+  "dec_engine_slow_help": "Abre sozinho assim que puder. Se não abrir, reinicia a app.",
+  "dec_restart_app": "Reiniciar a app"
 }
