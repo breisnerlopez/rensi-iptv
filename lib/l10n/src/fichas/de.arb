@@ -101,5 +101,16 @@
   "fic_download_confirm_body": "Sie werden nacheinander geladen und können viel Platz brauchen. Vorhandene werden übersprungen.",
   "fic_download_queued": "{count,plural, =1{1 Folge zu Downloads hinzugefügt} other{{count} Folgen zu Downloads hinzugefügt}}",
   "fic_download_have_all": "Die ganze Staffel ist bereits in Downloads",
-  "fic_download_preparing": "Downloads werden vorbereitet…"
+  "fic_download_preparing": "Downloads werden vorbereitet…",
+  "fic_alma_start": "{day, select, tomorrow{Wenn du jetzt startest, endet es morgen {h, select, other{um}} {time}} other{Wenn du jetzt startest, endet es {h, select, other{um}} {time}}}",
+  "fic_alma_resume": "{day, select, tomorrow{Wenn du jetzt weiterschaust, endet es morgen {h, select, other{um}} {time}} other{Wenn du jetzt weiterschaust, endet es {h, select, other{um}} {time}}}",
+  "fic_alma_left_ends": "{day, select, tomorrow{{left} · endet morgen {h, select, other{um}} {time}} other{{left} · endet {h, select, other{um}} {time}}}",
+  "fic_alma_seen_ends": "{day, select, tomorrow{{seen} · wenn du jetzt startest, endet es morgen {h, select, other{um}} {time}} other{{seen} · wenn du jetzt startest, endet es {h, select, other{um}} {time}}}",
+  "fic_alma_marked": "{unit, select, today{Heute als gesehen markiert} yesterday{Gestern als gesehen markiert} days{{n, plural, other{Vor {n} Tagen als gesehen markiert}}} weeks{{n, plural, =1{Vor einer Woche als gesehen markiert} other{Vor {n} Wochen als gesehen markiert}}} months{{n, plural, =1{Vor einem Monat als gesehen markiert} other{Vor {n} Monaten als gesehen markiert}}} years{{n, plural, =1{Vor einem Jahr als gesehen markiert} other{Vor {n} Jahren als gesehen markiert}}} other{Heute als gesehen markiert}}",
+  "fic_alma_season_left": "{n, plural, =1{Noch 1 Episode bis zum Staffelende} other{Noch {n} Episoden bis zum Staffelende}}",
+  "fic_alma_season_left_time": "{n, plural, =1{Noch 1 Episode bis zum Staffelende · {time}} other{Noch {n} Episoden bis zum Staffelende · {time}}}",
+  "fic_alma_list_left": "{n, plural, =1{Noch 1 Episode dieser Staffel in deiner Liste} other{Noch {n} Episoden dieser Staffel in deiner Liste}}",
+  "fic_alma_list_left_time": "{n, plural, =1{Noch 1 Episode dieser Staffel in deiner Liste · {time}} other{Noch {n} Episoden dieser Staffel in deiner Liste · {time}}}",
+  "fic_alma_season_done": "Staffel {number} beendet",
+  "fic_alma_series_done": "Du hast alles gesehen, was deine Liste hat"
 }

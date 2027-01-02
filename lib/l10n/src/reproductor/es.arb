@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{{hour, select, one{Acabas mañana a la {time}} other{Acabas mañana a las {time}}}} other{{hour, select, one{Acabas a la {time}} other{Acabas a las {time}}}}}",
+  "rep_alma_next": "{day, select, tomorrow{{hour, select, one{Siguiente: {duration} · acabarías mañana a la {time}} other{Siguiente: {duration} · acabarías mañana a las {time}}}} other{{hour, select, one{Siguiente: {duration} · acabarías a la {time}} other{Siguiente: {duration} · acabarías a las {time}}}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{{hour, select, one{Si sigues ahora, acabas mañana a la {time}} other{Si sigues ahora, acabas mañana a las {time}}}} other{{hour, select, one{Si sigues ahora, acabas a la {time}} other{Si sigues ahora, acabas a las {time}}}}}",
+  "rep_alma_sleep_at": "{hour, select, one{Se apaga a la {time}} other{Se apaga a las {time}}}",
+  "rep_alma_speed": "{day, select, tomorrow{{hour, select, one{{speed} · acabas mañana a la {time}} other{{speed} · acabas mañana a las {time}}}} other{{hour, select, one{{speed} · acabas a la {time}} other{{speed} · acabas a las {time}}}}}",
   "rep_toast_not_here": "No disponible en este vídeo",
   "rep_toast_no_episodes": "Es una película: no hay más episodios",
   "rep_back_to_live": "Volver al directo",
@@ -41,7 +46,7 @@
   "rep_duration_never": "No ocultar",
   "rep_duration_normal": "Normal",
   "rep_duration_short": "Corta",
-  "rep_ends_at": "Termina a las {time}",
+  "rep_ends_at": "{hour, select, one{Termina a la {time}} other{Termina a las {time}}}",
   "rep_episode_n": "Episodio {episode}",
   "rep_episode_settings": "Ajustes de episodios",
   "rep_episodes": "Episodios",

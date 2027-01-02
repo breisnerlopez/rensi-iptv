@@ -9,7 +9,12 @@
 // Un ajuste sencillo —una preferencia y su fila— no pasa por aquí: basta con
 // `setting:` en el `PrefKey` de `lib/repositories/prefs/<flujo>_prefs.dart`.
 import 'package:flutter/widgets.dart' show Widget;
+import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/design/design.dart' show RensiToast;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/l10n/localization_extension.dart';
+import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
+import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -43,13 +48,39 @@ const awaitingConsumer = <String>{
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
+  // «Detalles con alma»: las claves existen y viajan en la copia, pero una fila
+  // no se enseña hasta que haya algo detrás. Quitar su línea es lo único que
+  // hace falta para que aparezca (y regenerar docs/SETTINGS-INVENTORY.md).
+  // `alma_detalles` ya se enseña: la leen los relojes, las fichas e Inicio.
+  'alma_huevos', // la primera sorpresa escondida (tren 3)
+  'alma_juegos', // la sala de atrás y su primer juego (tren 3)
 };
 
 /// La clave la aporta otra rama, y ya hay quien la lea.
 bool _declared(String name) =>
     PrefsRegistry.find(name) != null && !awaitingConsumer.contains(name);
 
+/// La fila de un interruptor de «Detalles con alma». Al cambiarlo se refresca
+/// lo que leen las pantallas (`AlmaSwitches.now`); si no se pudo guardar, se
+/// avisa y no se refresca nada.
+SettingsEntry almaEntry(PrefKey<Object> key) => prefEntry(
+      key.name,
+      key.setting!,
+      group: (loc) => loc.alma_group,
+      onChanged: (context, store, value) async {
+        final message = context.loc.aju_bad_value;
+        if (await store.write(key.name, value)) {
+          await AlmaSwitches.read();
+        } else if (context.mounted) {
+          RensiToast.show(context, message, isError: true);
+        }
+      },
+    );
+
 final externalEntries = <SettingsEntry>[
+  // «Detalles con alma»: los interruptores con fila, en su grupo.
+  for (final key in almaPrefs.keys)
+    if (_declared(key.name)) almaEntry(key),
   CardEntry(
     id: 'trakt',
     category: trakt.SettingsCategory.accounts,

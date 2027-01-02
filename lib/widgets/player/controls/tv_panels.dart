@@ -1,5 +1,7 @@
 // Contenido de los selectores laterales: qué filas tiene cada uno, cuál está
 // activa y qué orden da al pulsar OK. Sin pintar nada (eso es `tv_side_panel`).
+import 'package:rensi_iptv/alma/alma.dart';
+
 import 'player_controls_delegate.dart';
 import 'player_links.dart';
 import 'track_labels.dart';
@@ -184,6 +186,9 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
   final loc = c.loc;
   final d = c.delegate;
   final set = c.settings;
+  // Relojes: null con los detalles apagados, en directo o sin duración.
+  final alma = c.clock;
+  final left = d.progress.value.duration - c.displayPosition;
   switch (kind) {
     case TvPanelKind.audio:
       final tracks = realTracks(s.audioTracks);
@@ -360,6 +365,7 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             id: 'speed_$v',
             kind: TvRowKind.radio,
             label: speedLabel(v, loc),
+            detail: alma?.finishAt(left, speed: v) ?? '',
             selected: (s.speed - v).abs() < 0.001,
             onOk: () => d.setSpeed(v),
           ),
@@ -580,6 +586,7 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             id: 'sleep_$m',
             kind: TvRowKind.radio,
             label: loc.rep_minutes('$m'),
+            detail: alma?.sleepAt(Duration(minutes: m)) ?? '',
             onOk: () => c.setSleep(Duration(minutes: m)),
           ),
         if (!s.isLive)
@@ -587,6 +594,7 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             id: 'sleep_end',
             kind: TvRowKind.radio,
             label: loc.rep_sleep_end,
+            detail: alma?.sleepAtEnd(left, speed: s.speed) ?? '',
             selected: c.sleepAtEnd,
             onOk: c.setSleepAtEnd,
           ),

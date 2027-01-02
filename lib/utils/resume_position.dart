@@ -18,3 +18,27 @@ bool isFinished(int watchedMs, int totalMs) =>
 /// conocida, se reanuda donde estaba.
 int resumeStartMs(int watchedMs, int totalMs) =>
     isFinished(watchedMs, totalMs) ? 0 : watchedMs;
+
+/// Duración simbólica que «Marcar vista» escribe cuando no se conoce la real:
+/// un minuto desde el catálogo, una hora desde la ficha de película. El
+/// reproductor la sustituye por la real en su primer guardado.
+const int kUnknownDurationCatalogMs = 60000;
+const Duration kUnknownDurationDetail = Duration(hours: 1);
+
+/// La de un episodio marcado desde la ficha de serie, cuando la serie no da
+/// su duración habitual (`episodeRunTime`).
+const Duration kUnknownEpisodeDuration = Duration(minutes: 45);
+
+/// [total] es exactamente una de las simbólicas: no vale para calcular horas.
+/// Para un episodio, [episode] es true y [runTimeMinutes] la duración
+/// habitual de su serie, que es la que se escribe al marcarlo si se conoce.
+bool isSymbolicDuration(
+  Duration total, {
+  bool episode = false,
+  int? runTimeMinutes,
+}) {
+  if (total.inMilliseconds == kUnknownDurationCatalogMs) return true;
+  if (!episode) return total == kUnknownDurationDetail;
+  return total == kUnknownEpisodeDuration ||
+      (runTimeMinutes != null && total == Duration(minutes: runTimeMinutes));
+}

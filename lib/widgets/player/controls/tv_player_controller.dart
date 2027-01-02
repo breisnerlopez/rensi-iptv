@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/diagnostics/live_events.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/playback/open/vod_recovery.dart';
@@ -108,6 +109,37 @@ class TvPlayerController extends ChangeNotifier {
 
   /// Textos del idioma activo; los fija la vista antes de pintar.
   late AppLocalizations loc;
+
+  /// Frases de reloj («acabas a las…») con el idioma y el formato de hora del
+  /// aparato; las fija la vista. Null = sin vista todavía: no se dice nada.
+  Alma? alma;
+
+  /// El reloj de esta capa (el inyectado en pruebas), para [alma].
+  DateTime Function() get wallClock => _now;
+
+  /// [alma] solo si la regla única de cimientos deja enseñar horas
+  /// (`alma_detalles`) y no es directo.
+  Alma? get clock =>
+      !_snap.isLive && Alma.permite(AlmaPieza.hora) ? alma : null;
+
+  /// Hay una hora de fin a la vista con el vídeo en pausa: el único caso en
+  /// que la vista monta su temporizador de un minuto.
+  bool get pauseClockNeeded =>
+      _snap.paused &&
+      !_inBackground &&
+      clock != null &&
+      delegate.phase == PlayerPhase.ready &&
+      (raiseSubtitles ||
+          (_layer == TvPlayerLayer.panel &&
+              (panelKind == TvPanelKind.speed ||
+                  panelKind == TvPanelKind.sleep)) ||
+          _prompt == TvPlayerPrompt.nextEpisode);
+
+  /// Ha pasado un minuto en pausa: las horas pintadas ya no valen.
+  void refreshClock() {
+    _panelData = null;
+    _notify();
+  }
 
   /// Con un servicio de accesibilidad activo ninguna capa caduca.
   bool accessible = false;
@@ -1803,6 +1835,12 @@ class TvPlayerController extends ChangeNotifier {
       var step = 1;
       if (repeat && p.rows.length > 30 && _moveRepeats > 12) step = 3;
       level.index = p.move(level.index, forward ? step : -step, wrap: !repeat);
+      // Las horas de reloj de estos menús envejecen: al mover el foco se
+      // recalculan (sin temporizador).
+      if (clock != null &&
+          (p.kind == TvPanelKind.speed || p.kind == TvPanelKind.sleep)) {
+        _panelData = null;
+      }
       _onPanelFocus();
     }
     _arm();
@@ -1947,8 +1985,11 @@ class TvPlayerController extends ChangeNotifier {
   /// capa cerrar el vídeo, aunque un título sin audio se dé por terminado.
   set inBackground(bool value) {
     if (value == _inBackground) return;
+    final ticking = pauseClockNeeded;
     _inBackground = value;
     _applyAutoAdvance();
+    // Detrás del lanzador no hay tic de pausa; al volver, horas nuevas.
+    if (ticking || pauseClockNeeded) refreshClock();
   }
 
   void _applyAutoAdvance() {

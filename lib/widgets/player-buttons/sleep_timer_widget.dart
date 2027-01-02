@@ -1,5 +1,9 @@
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
 import 'package:rensi_iptv/utils/app_themes.dart';
@@ -61,13 +65,25 @@ class SleepTimerWidget extends StatelessWidget {
   }
 
   void _openSheet(BuildContext context) {
+    // Con los detalles, cada opción dice a qué hora se apaga (nunca en directo).
+    // La compuerta (`alma_detalles`) va dentro de la fachada.
+    final alma = PlayerState.currentContent?.contentType != ContentType.liveStream
+        ? Alma.of(context)
+        : null;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      builder: (sheetContext) => SafeArea(
+      // Las horas envejecen con la hoja abierta: al tocarla se recalculan
+      // (sin temporizador).
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refresh) => Listener(
+          onPointerDown: (_) {
+            if (alma != null && Alma.permite(AlmaPieza.hora)) refresh(() {});
+          },
+          child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
@@ -79,12 +95,17 @@ class SleepTimerWidget extends StatelessWidget {
                   children: [
                     const Icon(Icons.bedtime, color: Colors.white70),
                     const SizedBox(width: 12),
-                    Text(
-                      sheetContext.loc.sleep_timer,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: AppThemes.bodySize,
-                        fontWeight: FontWeight.w600,
+                    // Flexible: con letra grande el título no se sale.
+                    Flexible(
+                      child: Text(
+                        sheetContext.loc.sleep_timer,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: AppThemes.bodySize,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -119,6 +140,17 @@ class SleepTimerWidget extends StatelessWidget {
                     formatDuration(preset, sheetContext),
                     style: const TextStyle(color: Colors.white),
                   ),
+                  subtitle: switch (alma?.sleepAt(preset)) {
+                    final at? => AlmaVisible(
+                        child: Text(
+                          at,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: RensiColors.dark().text2),
+                        ),
+                      ),
+                    null => null,
+                  },
                   onTap: () {
                     SleepTimerService.instance.start(preset);
                     Navigator.of(sheetContext).pop();
@@ -126,6 +158,8 @@ class SleepTimerWidget extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );

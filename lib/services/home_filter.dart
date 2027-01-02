@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/all_category_sentinel.dart';
 import 'package:rensi_iptv/models/category_type.dart';
@@ -22,6 +23,30 @@ import 'package:rensi_iptv/services/service_locator.dart';
 @immutable
 class HomeFilter {
   const HomeFilter._(this.hidden, this.locked, this.adult, this._hasPin, this._unlocked);
+
+  /// Corre dentro de `flutter test` (su enlace es un `…TestWidgetsFlutterBinding`).
+  static bool get _inTest {
+    try {
+      return '${WidgetsBinding.instance.runtimeType}'.contains('Test');
+    } catch (_) {
+      return false; // sin enlace: ni app ni prueba de widgets
+    }
+  }
+
+  /// Una foto hecha a mano, sin base ni preferencias. Solo para pruebas: fuera
+  /// de `flutter test` la aserción la rechaza (la prueba debe haber llamado a
+  /// `TestWidgetsFlutterBinding.ensureInitialized()`).
+  @visibleForTesting
+  factory HomeFilter.debug({
+    Set<String> hidden = const {},
+    Set<String> locked = const {},
+    Set<String> adult = const {},
+    bool hasPin = false,
+  }) {
+    assert(_inTest,
+        'HomeFilter.debug es solo para pruebas; en la app, HomeFilter.load()');
+    return HomeFilter._(hidden, locked, adult, hasPin, false);
+  }
 
   final Set<String> hidden, locked;
 
@@ -148,6 +173,13 @@ class HomeFilter {
     return !rules.isHidden(item) && !(_hasPin && rules.asksPin(item));
   }
 
+  /// La categoría de cada fila de historial de [playlistId], por
+  /// [DiscoveryLibrary.watchKey] (tipo e id). Las mismas consultas de
+  /// [watched]. Para `AlmaPrivacy.mentionable`.
+  Future<Map<String, String?>> categoriesOf(
+          String playlistId, List<WatchHistory> rows) async =>
+      rows.isEmpty ? const {} : _library.watchedCategories(playlistId, rows);
+
   /// Lo de «Seguir viendo» de [playlistId] que se puede enseñar.
   Future<List<WatchHistory>> watched(
       String playlistId, List<WatchHistory> rows) async {
@@ -157,7 +189,10 @@ class HomeFilter {
     final of = await _library.watchedCategories(playlistId, rows);
     return [
       for (final h in rows)
-        if (shows(playlistId, of[h.streamId], h.contentType)) h,
+        if (shows(playlistId,
+            of[DiscoveryLibrary.watchKey(h.contentType, h.streamId)],
+            h.contentType))
+          h,
     ];
   }
 }

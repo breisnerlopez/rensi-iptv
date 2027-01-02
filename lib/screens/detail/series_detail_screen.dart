@@ -8,6 +8,8 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
+import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/utils/resume_position.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -24,6 +26,7 @@ import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
 import 'package:rensi_iptv/screens/detail/detail_rails.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
 import 'package:rensi_iptv/screens/detail/detail_watch_state.dart';
+import 'package:rensi_iptv/screens/detail/detail_alma.dart';
 import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/screens/detail/movie_detail_model.dart';
 import 'package:rensi_iptv/screens/detail/goto_episode_panel.dart';
@@ -174,6 +177,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   // --- Carga --------------------------------------------------------------
 
   Future<void> load() async {
+    // Antes que nada: el hueco de la frase se reserva desde el principio.
+    await readDetailAlma();
+    if (!mounted) return;
     final retry = loads > 0;
     setState(() {
       loads++;
@@ -355,6 +361,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       tmdb = null;
       enriching = true;
       _tmdbSeasons.clear();
+      _tmdbVersion++;
     });
     await _loadTmdb(detail);
     if (!mounted) return;
@@ -379,7 +386,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       Localizations.localeOf(context),
     );
     if (!mounted || list.isEmpty) return;
-    setState(() => _tmdbSeasons[number] = {for (final e in list) e.number: e});
+    setState(() {
+      _tmdbSeasons[number] = {for (final e in list) e.number: e};
+      _tmdbVersion++;
+    });
   }
 
   // --- Lectura ------------------------------------------------------------
@@ -488,6 +498,79 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       UpNextKind.pending => loc.fic_pending_ep(code),
       UpNextKind.rewatch => loc.fic_rewatch_ep(code),
     };
+  }
+
+  /// Lo que se sabe de la serie para «Detalles con alma». Recorre todos los
+  /// episodios, así que se guarda mientras no cambien el historial, los
+  /// episodios ni lo cargado de TMDb (una telenovela tiene 900 capítulos).
+  AlmaSerie? _almaFacts;
+  (Object?, Object?, Object?, int)? _almaKey;
+  int _tmdbVersion = 0;
+
+  AlmaSerie? _facts() {
+    final d = detail;
+    final u = upNext;
+    if (d == null || u == null) return null;
+    final key = (d, states, u, _tmdbVersion);
+    if (_almaKey == key) return _almaFacts;
+    AlmaEp ep(EpisodeView e) {
+      final s = stateOf(e);
+      final byHand =
+          s.isWatched &&
+          AlmaHechos.markedByHand(
+            _rows[e.historyKey]?.watchDuration,
+            _rows[e.historyKey]?.totalDuration,
+          );
+      // La duración de una fila de «Marcar vista» es simbólica: no vale
+      // para dar una hora.
+      // Tampoco un total clavado en la simbólica cuando el episodio no trae
+      // duración propia (marcado y reabierto unos segundos).
+      final own = view(e).duration;
+      final trusted =
+          s.total > Duration.zero &&
+          !byHand &&
+          (own != null ||
+              !isSymbolicDuration(
+                s.total,
+                episode: true,
+                runTimeMinutes: d.episodeRunTime,
+              ));
+      final whole = own ?? (trusted ? s.total : null);
+      return AlmaEp(
+        season: e.season,
+        number: e.number,
+        watched: s.isWatched,
+        left: s.canResume ? (trusted ? s.remaining : null) : whole,
+        byHand: byHand,
+      );
+    }
+
+    final resume = u.kind == UpNextKind.resume;
+    _almaKey = key;
+    return _almaFacts = AlmaHechos.serie(
+      eps: [for (final e in d.episodes) ep(e)],
+      next: ep(u.episode),
+      resume: resume,
+      lastWatched: resume ? stateOf(u.episode).lastWatched : null,
+      knownOf: (season) {
+        final known = _tmdbSeasons[season];
+        return known == null || known.isEmpty ? null : known.keys.toSet();
+      },
+    );
+  }
+
+  /// Las frases de «Detalles con alma» de esta ficha, de la más completa a la
+  /// más corta; vacía si no hay nada que decir. La hora se calcula al pintar.
+  List<String> get alma => detailAlmaOn
+      ? _almaClock.of(context).fichaSerie(_facts())
+      : const [];
+
+  final _almaClock = DetailAlmaClock();
+
+  /// Repinta la frase si su hora ya no es la de ahora (el botón principal
+  /// recupera el foco, o se vuelve a esta pantalla).
+  void refreshAlma() {
+    if (mounted && _almaClock.stale(context)) setState(() {});
   }
 
   /// Avance del episodio a medias, bajo el botón principal.
@@ -752,7 +835,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         : e.duration ??
               (d.episodeRunTime != null
                   ? Duration(minutes: d.episodeRunTime!)
-                  : const Duration(minutes: 45));
+                  : kUnknownEpisodeDuration);
     return WatchHistory(
       playlistId: AppState.currentPlaylist!.id,
       contentType: ContentType.series,

@@ -506,7 +506,16 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
       imageUrl: item.imagePath,
       season: ep.season,
       episode: ep.episode,
+      duration: _durationOf(item),
     );
+  }
+
+  /// Lo que dura un episodio según el catálogo ya cargado; null si no consta.
+  Duration? _durationOf(ContentItem item) {
+    final secs = _episodes[item.id]?.durationSecs ?? 0;
+    if (secs > 0) return Duration(seconds: secs);
+    final own = item.duration;
+    return own != null && own > Duration.zero ? own : null;
   }
 
   @override

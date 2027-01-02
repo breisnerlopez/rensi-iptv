@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{{hour, select, other{कल {time} पर समाप्त}}} other{{hour, select, other{{time} पर समाप्त}}}}",
+  "rep_alma_next": "{day, select, tomorrow{{hour, select, other{अगला: {duration} · कल {time} पर समाप्त होगा}}} other{{hour, select, other{अगला: {duration} · {time} पर समाप्त होगा}}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{{hour, select, other{अभी जारी रखें तो कल {time} पर समाप्त}}} other{{hour, select, other{अभी जारी रखें तो {time} पर समाप्त}}}}",
+  "rep_alma_sleep_at": "{hour, select, other{{time} पर बंद होगा}}",
+  "rep_alma_speed": "{day, select, tomorrow{{hour, select, other{{speed} · कल {time} पर समाप्त}}} other{{hour, select, other{{speed} · {time} पर समाप्त}}}}",
   "rep_toast_not_here": "इस वीडियो के लिए उपलब्ध नहीं",
   "rep_toast_no_episodes": "यह फ़िल्म है: और एपिसोड नहीं हैं",
   "rep_back_to_live": "लाइव पर लौटें",
@@ -41,7 +46,7 @@
   "rep_duration_never": "न छिपाएँ",
   "rep_duration_normal": "सामान्य",
   "rep_duration_short": "छोटी",
-  "rep_ends_at": "{time} पर समाप्त",
+  "rep_ends_at": "{hour, select, other{{time} पर समाप्त}}",
   "rep_episode_n": "एपिसोड {episode}",
   "rep_episode_settings": "एपिसोड सेटिंग",
   "rep_episodes": "एपिसोड",

@@ -7798,10 +7798,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
                   children: [
                     const Icon(Icons.skip_next, color: Colors.white, size: 22),
                     const SizedBox(width: 8),
-                    Text(
-                      context.loc.next_episode,
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.w600),
+                    NextEpisodePromptLabel(
+                      next: _hasNextEpisode
+                          ? _queue![_currentItemIndex + 1]
+                          : null,
+                      remaining:
+                          _player.state.duration - _player.state.position,
+                      speed: _player.state.rate,
                     ),
                   ],
                 ),

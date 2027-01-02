@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/movil_icons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -14,6 +15,7 @@ import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
+import 'package:rensi_iptv/widgets/player/controls/pause_clock.dart';
 import 'package:rensi_iptv/widgets/player-buttons/back_button_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/sleep_timer_widget.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_channel_selector_widget.dart';
@@ -30,6 +32,11 @@ import 'touch_gestures.dart';
 /// Controles del reproductor para teléfono y tableta: gestos, barras, bloqueo,
 /// giro e imagen en imagen. En TV no se monta (ver `video_widget.dart`).
 class TouchPlayerLayer extends StatefulWidget {
+  /// Cuántas veces se ha escrito la frase de hora de fin (pruebas: no se
+  /// escribe en cada tic de posición).
+  @visibleForTesting
+  static int endsFormats = 0;
+
   const TouchPlayerLayer({
     super.key,
     required this.player,
@@ -85,6 +92,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   bool _autoPip = false;
   bool _dimmed = false;
   bool _couldSeek = false;
+  bool _front = true;
   final GlobalKey _bottomKey = GlobalKey();
   Timer? _hide, _hudHide;
   double? _rateBefore;
@@ -134,6 +142,45 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     unawaited(_preparePip());
   }
 
+  /// La hora de fin bajo la línea de tiempo; en pausa, «si sigues ahora…».
+  /// Null con los detalles apagados. El 2× de mantener pulsado no cuenta: es
+  /// pasajero.
+  ///
+  /// La posición llega varias veces por segundo y, reproduciendo, la hora de
+  /// fin no cambia: la frase solo se vuelve a escribir cuando cambia el minuto
+  /// en que acaba, el día, la velocidad, el idioma o pausa/marcha.
+  ///
+  /// La compuerta es la de la fachada (devuelve null con los detalles
+  /// apagados); aquí no se pregunta otra vez.
+  String? _endsAt(Alma alma, Duration left) {
+    if (left <= Duration.zero) return null;
+    final before = _rateBefore ?? _p.state.rate;
+    final rate = before > 0 ? before : 1.0;
+    final playing = _p.state.playing;
+    final now = alma.now();
+    final at = now.add(left * (1 / rate));
+    // Se comparan los campos, no un resumen: sin colisiones posibles.
+    final key = (
+      minute: at.millisecondsSinceEpoch ~/ 60000,
+      day: now.day,
+      rate: rate,
+      playing: playing,
+      locale: alma.loc.localeName,
+      h24: MediaQuery.alwaysUse24HourFormatOf(context),
+      on: Alma.permite(AlmaPieza.hora),
+    );
+    if (key == _endsKey) return _endsText;
+    _endsKey = key;
+    TouchPlayerLayer.endsFormats++;
+    return _endsText = playing
+        ? alma.endsAt(left, speed: rate)
+        : alma.pauseEnd(left, speed: rate);
+  }
+
+  ({int minute, int day, double rate, bool playing, String locale, bool h24, bool on})?
+      _endsKey;
+  String? _endsText;
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -161,7 +208,10 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
   /// porque el dedo ya no está.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) holdSpeed(false);
+    final front = state == AppLifecycleState.resumed;
+    if (!front) holdSpeed(false);
+    // Con la app detrás no hay tic de pausa; al volver, la hora se recalcula.
+    if (front != _front && mounted) setState(() => _front = front);
   }
 
   // --- Reproducción ------------------------------------------------------------
@@ -606,13 +656,13 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
     ];
   }
 
-  Widget _topBar() => const Row(
+  Widget _topBar() => Row(
     children: [
-      BackButtonWidget(),
-      Expanded(child: VideoTitleWidget()),
-      VideoFavoriteWidget(),
-      SleepTimerWidget(),
-      VideoSettingsWidget(),
+      const BackButtonWidget(),
+      const Expanded(child: VideoTitleWidget()),
+      const VideoFavoriteWidget(),
+      const SleepTimerWidget(),
+      VideoSettingsWidget(remaining: () => duration - position),
     ],
   );
 
@@ -694,6 +744,7 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
           _TouchTimeline(
             player: _p,
             pending: () => _pending,
+            endsAt: _endsAt,
             onScrub: (v) => _slider = v,
             onSeek: (to) {
               _slider = null;
@@ -701,6 +752,14 @@ class TouchPlayerLayerState extends State<TouchPlayerLayer>
               _armHide();
             },
           ),
+        // En pausa la hora de fin se mueve sola: un tic por minuto mientras las
+        // barras están a la vista. Al reanudar u ocultarlas se desmonta.
+        if (!_live &&
+            _seekable &&
+            _front &&
+            !_p.state.playing &&
+            Alma.permite(AlmaPieza.hora))
+          PauseClock(onMinute: _rebuild),
         // En los móviles más estrechos se desplaza en vez de recortarse.
         LayoutBuilder(
           builder: (context, box) => SingleChildScrollView(
@@ -773,12 +832,16 @@ class _TouchTimeline extends StatefulWidget {
   const _TouchTimeline({
     required this.player,
     required this.pending,
+    required this.endsAt,
     required this.onScrub,
     required this.onSeek,
   });
 
   final Player player;
   final Duration? Function() pending;
+
+  /// Frase de hora de fin para lo que queda, o null si no toca decirla.
+  final String? Function(Alma alma, Duration left) endsAt;
   final ValueChanged<double?> onScrub;
   final ValueChanged<Duration> onSeek;
 
@@ -798,6 +861,8 @@ class _TouchTimelineState extends State<_TouchTimeline> {
       color: c.text,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+    final alma = Alma.of(context);
+    final direction = Directionality.of(context);
     return StreamBuilder<Duration>(
       stream: widget.player.stream.position,
       builder: (context, _) {
@@ -808,7 +873,11 @@ class _TouchTimelineState extends State<_TouchTimeline> {
         final value = at.clamp(0.0, total);
         String time(double ms) =>
             formatTouchTime(Duration(milliseconds: ms.round()));
-        return Directionality(
+        final ends = s.duration > Duration.zero
+            ? widget.endsAt(
+                alma, Duration(milliseconds: (total - value).round()))
+            : null;
+        final bar = Directionality(
           textDirection: TextDirection.ltr,
           child: Row(
             children: [
@@ -850,6 +919,35 @@ class _TouchTimelineState extends State<_TouchTimeline> {
               const SizedBox(width: RensiSpace.s2),
             ],
           ),
+        );
+        if (ends == null) return bar;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            bar,
+            // La frase sí sigue la dirección del idioma.
+            Directionality(
+              textDirection: direction,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s2),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: AlmaVisible(
+                    child: Text(
+                      ends,
+                      key: const ValueKey('touch_ends_at'),
+                      maxLines: 2,
+                      textAlign: TextAlign.end,
+                      overflow: TextOverflow.ellipsis,
+                      style: RensiType.of(context)
+                          .caption
+                          .copyWith(color: c.text2),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );

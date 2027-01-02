@@ -101,5 +101,16 @@
   "fic_download_confirm_body": "将逐集下载，可能占用大量空间。已有的会跳过。",
   "fic_download_queued": "{count,plural, =1{已添加 1 集到下载} other{已添加 {count} 集到下载}}",
   "fic_download_have_all": "整季已在下载中",
-  "fic_download_preparing": "正在准备下载…"
+  "fic_download_preparing": "正在准备下载…",
+  "fic_alma_start": "{day, select, tomorrow{现在开始，明天 {time} {h, select, other{结束}}} other{现在开始，{time} {h, select, other{结束}}}}",
+  "fic_alma_resume": "{day, select, tomorrow{现在继续，明天 {time} {h, select, other{结束}}} other{现在继续，{time} {h, select, other{结束}}}}",
+  "fic_alma_left_ends": "{day, select, tomorrow{{left} · 明天 {time} {h, select, other{结束}}} other{{left} · {time} {h, select, other{结束}}}}",
+  "fic_alma_seen_ends": "{day, select, tomorrow{{seen} · 现在开始，明天 {time} {h, select, other{结束}}} other{{seen} · 现在开始，{time} {h, select, other{结束}}}}",
+  "fic_alma_marked": "{unit, select, today{今天标记为已看} yesterday{昨天标记为已看} days{{n, plural, other{{n} 天前标记为已看}}} weeks{{n, plural, other{{n} 周前标记为已看}}} months{{n, plural, other{{n} 个月前标记为已看}}} years{{n, plural, other{{n} 年前标记为已看}}} other{今天标记为已看}}",
+  "fic_alma_season_left": "{n, plural, other{再看 {n} 集就看完这一季}}",
+  "fic_alma_season_left_time": "{n, plural, other{再看 {n} 集就看完这一季 · {time}}}",
+  "fic_alma_list_left": "{n, plural, other{你的列表里这一季还剩 {n} 集}}",
+  "fic_alma_list_left_time": "{n, plural, other{你的列表里这一季还剩 {n} 集 · {time}}}",
+  "fic_alma_season_done": "第 {number} 季已看完",
+  "fic_alma_series_done": "你的列表里的内容已全部看完"
 }
