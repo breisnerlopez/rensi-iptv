@@ -61,6 +61,7 @@ const _clavesQueNoViajan = <String, String>{
   'tv_home_app_locked': 'reflejo para el lado nativo del PIN de este aparato',
   'tv_home_private_titles': 'rastro de un incógnito: no debe salir del aparato',
   'cast_last_tv': 'última TV a la que envió este teléfono',
+  'companion_last_tv': 'última TV que manejó este teléfono («Manejar la TV»)',
   'cast_active_session': 'envío en curso',
   // Identidad y emparejamientos.
   'cast_device_id': 'identidad del aparato: clonarla suplantaría a otro',

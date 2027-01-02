@@ -195,7 +195,7 @@ class _AddressSheetState extends State<_AddressSheet> {
           // Una dirección se escribe igual en todos los idiomas.
           Directionality(
             textDirection: TextDirection.ltr,
-            child: TextField(
+            child: TvFieldTraversal(child: TextField(
               key: const ValueKey('companion:address'),
               controller: _text,
               keyboardType: TextInputType.url,
@@ -213,7 +213,7 @@ class _AddressSheetState extends State<_AddressSheet> {
                 if (_bad) setState(() => _bad = false);
               },
               onSubmitted: (_) => _connect(),
-            ),
+            )),
           ),
           if (_bad)
             // El error del campo ya se ve; esto lo anuncia al lector.

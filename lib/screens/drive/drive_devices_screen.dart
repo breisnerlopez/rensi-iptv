@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -180,12 +179,8 @@ class _DriveDevicesScreenState extends State<DriveDevicesScreen> {
           d.at == null ? '' : l.drv_dev_seen(driveAgo(l, d.at!)),
       };
 
-  // Sincronizar y sus aparatos: solo delante de este aparato.
   @override
-  Widget build(BuildContext context) =>
-      TvOnlyScreen(reason: 'drive-aparatos', child: _page(context));
-
-  Widget _page(BuildContext context) {
+  Widget build(BuildContext context) {
     final l = context.loc;
     final t = RensiType.of(context);
     final c = RensiColors.of(context);

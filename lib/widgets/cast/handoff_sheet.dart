@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,6 +32,7 @@ import '../../services/local_hub/hub_events.dart';
 import '../../services/local_hub/hub_sessions.dart' show HubPermission;
 import '../../services/player_state.dart';
 import '../../utils/responsive_helper.dart';
+import '../tv/tv_field_traversal.dart';
 import '../tv/tv_pin_pad.dart';
 import 'cast_flow.dart' show CastPinField;
 import 'cast_receiver_runtime.dart';
@@ -780,6 +782,14 @@ class _HandoffPanelState extends State<HandoffPanel> {
           chevron: true,
           onPressed: () => _close(const HandoffNextBring()),
         ),
+      // La búsqueda por la red falla en wifis que aíslan los aparatos: queda
+      // escribir la dirección que el otro enseña en Ajustes.
+      RensiListRow(
+        key: const ValueKey('f:enviar:direccion'),
+        title: loc.env_address,
+        chevron: true,
+        onPressed: () => _askAddress(context),
+      ),
       if (myDevices != null)
         RensiListRow(
           key: const ValueKey('f:enviar:mis-aparatos'),
@@ -798,6 +808,61 @@ class _HandoffPanelState extends State<HandoffPanel> {
           onPressed: _close,
         ),
     ];
+  }
+
+  Future<void> _askAddress(BuildContext context) async {
+    final loc = context.loc;
+    final text = TextEditingController();
+    void done(BuildContext dialog, [String? value]) {
+      // El teclado del sistema se cierra aquí: si no, se queda abierto
+      // encima de las teclas del código que viene después.
+      FocusManager.instance.primaryFocus?.unfocus();
+      unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
+      Navigator.pop(dialog, value);
+    }
+
+    final address = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(loc.env_address),
+        // En la TV el campo coge el foco al abrirse y OK empieza a escribir
+        // (así el teclado no salta solo ni atrapa la cruceta).
+        content: TvFieldTraversal(
+          child: TextField(
+            key: const ValueKey('enviar:direccion'),
+            controller: text,
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.go,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+              hintText: '192.168.1.50',
+              helperText: loc.env_address_help,
+              helperMaxLines: 3,
+            ),
+            onSubmitted: (v) => done(dialog, v),
+          ),
+        ),
+        actions: [
+          TextButton(
+              key: const ValueKey('f:enviar:direccion-cancelar'),
+              onPressed: () => done(dialog),
+              child: Text(loc.env_cancel)),
+          FilledButton(
+              key: const ValueKey('f:enviar:direccion-conectar'),
+              onPressed: () => done(dialog, text.text),
+              child: Text(loc.cst_connect)),
+        ],
+      ),
+    );
+    // El diálogo aún se está cerrando: el controlador se suelta después.
+    WidgetsBinding.instance.addPostFrameCallback((_) => text.dispose());
+    if (address == null || !context.mounted) return;
+    if (!c.chooseAddress(address)) {
+      RensiToast.show(context, loc.env_address_invalid, isError: true);
+    }
   }
 
   void _submitPin(String pin) {

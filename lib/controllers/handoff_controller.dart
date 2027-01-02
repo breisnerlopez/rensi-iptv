@@ -10,7 +10,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../services/cast/cast_handoff.dart';
-import '../services/cast/cast_sender_channel.dart' show CastDevice;
+import '../services/cast/cast_sender_channel.dart'
+    show CastDevice, castDeviceAtAddress;
 import '../services/cast/handoff_client.dart';
 import '../services/commands/areas/handoff_commands.dart';
 
@@ -266,6 +267,16 @@ class HandoffController extends ChangeNotifier {
   Future<void> chooseOther() {
     _choseOther = true;
     return start();
+  }
+
+  /// «192.168.1.50» o «192.168.1.50:41000», como lo enseña el otro en Ajustes,
+  /// para cuando la búsqueda por la red no lo encuentra. false si no es una
+  /// dirección.
+  bool chooseAddress(String text) {
+    final device = castDeviceAtAddress(text);
+    if (device == null) return false;
+    unawaited(choose(device));
+    return true;
   }
 
   Future<void> choose(CastDevice device) async {

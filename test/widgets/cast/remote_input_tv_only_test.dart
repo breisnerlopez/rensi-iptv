@@ -270,11 +270,29 @@ void main() {
           'lib/widgets/cast/cast_remote_input.dart',
           // El ATRÁS del mando físico que nadie consumió: no viene de fuera.
           'lib/input/remote_key_interceptor.dart',
+          // El campo enfocado como destino de `text.set`/`text.offer` del
+          // compañero: solo se llega por el registro de órdenes, que cede en
+          // el despacho (`yieldsToPrompts`, abajo). Sus teclas van por
+          // CastRemoteInput.
+          'lib/controllers/companion_tv_host.dart',
         },
         reason: 'quien meta teclas o texto de fuera debe ceder ante '
             'TvOnlyPrompts.active, como CastRemoteInput.handle');
     expect(
         File('lib/widgets/cast/cast_remote_input.dart').readAsStringSync(),
         contains('if (TvOnlyPrompts.active) return false;'));
+    // Las tres órdenes que escriben en el campo ceden ante una pregunta, y
+    // el despacho lo hace cumplir a quien no es el dueño.
+    expect(
+        'yieldsToPrompts: true'
+            .allMatches(File('lib/services/commands/areas/text_commands.dart')
+                .readAsStringSync())
+            .length,
+        3);
+    expect(File('lib/services/commands/app_commands.dart').readAsStringSync(),
+        contains('command.yieldsToPrompts &&'));
+    expect(
+        File('lib/controllers/companion_tv_host.dart').readAsStringSync(),
+        contains('bool press(String key) => CastRemoteInput.handle(key);'));
   });
 }

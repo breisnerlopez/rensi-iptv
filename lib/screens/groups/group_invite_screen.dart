@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/drive_connect.dart' show DriveQr;
@@ -213,12 +212,8 @@ class _GroupInviteScreenState extends State<GroupInviteScreen> {
   String _expiry(GroupInviteCode invite) =>
       groupExpiry(context.loc, invite.expires.difference(_now));
 
-  // El código de invitación y reemplazarlo: solo delante de este aparato.
   @override
-  Widget build(BuildContext context) =>
-      TvOnlyScreen(reason: 'mi-grupo-invitar', child: _page(context));
-
-  Widget _page(BuildContext context) {
+  Widget build(BuildContext context) {
     final l = context.loc;
     final invite = _s.liveInvite;
     final error = _error;

@@ -187,7 +187,9 @@ void main() {
       expect(c.chosen.single.name, 'Cocina');
       // Lo que el alcance retira no está.
       expect(find.byKey(_k('seguir')), findsNothing);
-      expect(find.byKey(_k('direccion')), findsNothing);
+      // «Escribir su dirección» sigue al final, para la wifi que no deja
+      // encontrarse a los aparatos; no abre ningún campo hasta pulsarla.
+      expect(find.byKey(_k('direccion')), findsOneWidget);
       expect(find.byType(EditableText), findsNothing);
     });
 
@@ -215,10 +217,71 @@ void main() {
       await press(tester, LogicalKeyboardKey.select);
       expect(c.others, 1);
       await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn(tester, _k('direccion')), isTrue);
+      await press(tester, LogicalKeyboardKey.arrowDown);
       expect(_focusIn(tester, _k('cerrar')), isTrue);
       await press(tester, LogicalKeyboardKey.select);
       expect(results, [null]);
       expect(_focusIn(tester, _open), isTrue);
+    });
+
+    testWidgets('«Escribir su dirección»: con el mando el campo coge el '
+        'foco al abrirse, OK empieza a escribir, y al conectar se elige ese '
+        'aparato y el teclado del sistema se cierra', (tester) async {
+      final hidden = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.textInput, (call) async {
+        hidden.add(call.method);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.textInput, null));
+      final c = _Ctl(draft: HandoffDraft(_ref()));
+      await _mount(tester, c);
+      await _state(tester, c, HandoffPhase.devices, devices: []);
+      expect(find.text('Escribir su dirección'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_focusIn(tester, _k('direccion')), isTrue);
+      await press(tester, LogicalKeyboardKey.select);
+      const field = ValueKey('enviar:direccion');
+      expect(find.byKey(field), findsOneWidget);
+      expect(find.textContaining('Ajustes › Enviar a la TV'), findsOneWidget);
+      // El foco nace en el campo (su fila), no en un botón ni fuera.
+      expect(_focusIn(tester, field) ||
+          FocusManager.instance.primaryFocus!.context!
+                  .findAncestorWidgetOfExactType<AlertDialog>() !=
+              null, isTrue);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorStateOfType<EditableTextState>() ??
+              (FocusManager.instance.primaryFocus?.context
+                      as StatefulElement?)
+                  ?.state,
+          isA<EditableTextState>(),
+          reason: 'OK deja escribir en el campo');
+      await tester.enterText(find.byKey(field), '192.0.2.9:41000');
+      hidden.clear();
+      await tester.tap(find.byKey(_k('direccion-conectar')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(field), findsNothing);
+      expect(c.chosen.single.host, '192.0.2.9');
+      expect(c.chosen.single.port, 41000);
+      expect(hidden, contains('TextInput.hide'),
+          reason: 'el teclado no se queda sobre las teclas del código');
+      // Lo que no es una dirección se dice y no elige nada.
+      await press(tester, LogicalKeyboardKey.select);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.enterText(find.byKey(field), 'no vale/esto');
+      await tester.tap(find.byKey(_k('direccion-conectar')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Esa dirección no es válida'), findsOneWidget);
+      expect(c.chosen, hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('el paso del código de otra tele es solo de quien está '

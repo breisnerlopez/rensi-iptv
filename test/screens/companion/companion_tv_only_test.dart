@@ -167,24 +167,16 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    test('las pantallas del asistente, de «Mi grupo» y de los aparatos que '
-        'actúan sin preguntar llevan la marca', () {
-      // Gastar la clave del asistente, compartir con el grupo o sincronizar
-      // se hacen con una sola pulsación, sin diálogo: sin la marca, un pase
-      // del navegador las pulsaría con `nav.key`.
-      const marked = {
-        'lib/screens/assistant/assistant_screen.dart':
-            "TvOnlyScreen(reason: 'asistente', allowsText: true",
-        'lib/screens/groups/group_home_screen.dart':
-            "TvOnlyScreen(reason: 'mi-grupo'",
-        'lib/screens/groups/group_invite_screen.dart':
-            "TvOnlyScreen(reason: 'mi-grupo-invitar'",
-        'lib/screens/drive/drive_devices_screen.dart':
-            "TvOnlyScreen(reason: 'drive-aparatos'",
-      };
-      for (final MapEntry(key: path, value: mark) in marked.entries) {
-        expect(File(path).readAsStringSync(), contains(mark), reason: path);
-      }
+    test('la pantalla del asistente, que actúa sin preguntar, lleva la marca',
+        () {
+      // Gastar la clave del asistente o borrar la conversación se hacen con
+      // una sola pulsación, sin diálogo: sin la marca, un pase del navegador
+      // las pulsaría con `nav.key`. («Mi grupo» y los aparatos de Drive los
+      // cierra `TvOnlyGuard`, de fix/mando-movil-seguro.)
+      expect(
+          File('lib/screens/assistant/assistant_screen.dart')
+              .readAsStringSync(),
+          contains("TvOnlyScreen(reason: 'asistente', allowsText: true"));
     });
 
     testWidgets('un formulario solo de la TV con la marca del asistente: se '
