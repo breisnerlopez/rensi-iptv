@@ -107,26 +107,36 @@ mantener). Los textos salen solos del idioma de Rensi.
 
 ## Guion de validación (sin ejecutar todavía)
 
-Teléfono (Android 13+), build QA:
+Con la app QA, dejar abierto `adb logcat -s RENSI_QA_GRABAR` (sonda `sondas/SondaGrabar.kt`: escribe
+`motor=vivo|libre servicio=si|no actividad=si|no` al destruirse la actividad y cada vez que algo cambia).
+`dumpsys` = `adb shell dumpsys activity services <paquete>`.
 
-1. Instalación limpia. Abrir un canal y pulsar Grabar: aparece la petición de avisos; aceptar.
-2. Bajar el panel: aviso «Grabando» con reloj, sin nombre de canal, con «Parar».
-3. Ir a INICIO, abrir otra app 5 min y apagar la pantalla 5 min más. Volver: la grabación sigue y el archivo ha
-   crecido todo ese tiempo (sin hueco).
-4. Desde otra app, pulsar «Parar» en el aviso: el aviso desaparece en <15 s y la grabación queda guardada.
-5. Grabar y salir de Rensi con ATRÁS: el aviso sigue y el archivo crece. Abrir Rensi: la grabación figura en
-   curso con su tiempo real. Después, grabando, quitar Rensi de Recientes: el aviso desaparece; al abrir no hay
-   aviso ni grabación «en curso», y lo grabado hasta ahí está en Grabaciones.
-6. Grabar y `adb shell am force-stop <paquete>`: sin aviso huérfano; al abrir, arranque normal.
-7. Denegar los avisos (Ajustes del sistema) y grabar: Rensi avisa de que no se verá «Grabando»; repetir el paso 3
-   y comprobar que graba igual.
+Teléfono (Android 13+):
+
+1. Instalación limpia. Abrir un canal y pulsar Grabar: aparece la petición de avisos; aceptar. En el panel, aviso
+   «Grabando» con reloj, sin nombre de canal, con «Parar».
+2. INICIO, otra app 5 min, pantalla apagada 5 min más. Volver: la grabación sigue y el archivo creció sin hueco.
+3. **ATRÁS 10 min y reabrir.** Grabando, salir con ATRÁS: Rensi avisa de que sigue grabando; la sonda escribe
+   `motor=vivo servicio=si actividad=no`. A los 10 min reabrir: la grabación figura en curso con su tiempo real y el
+   archivo creció todo ese rato.
+4. **Parar desde el aviso sin actividad.** Grabando, salir con ATRÁS y pulsar «Parar» en el aviso: desaparece en
+   <15 s, la sonda escribe `motor=libre servicio=no actividad=no` y `dumpsys` no lista ningún servicio de Rensi.
+   Al abrir, la grabación está guardada y se reproduce.
+5. **«No mantener actividades»** (opciones de desarrollador) con el reproductor abierto y grabando: ir a INICIO y
+   volver. La sonda mostró `motor=vivo`; la grabación sigue, sin hueco, y el reproductor se recompone sin abrir una
+   segunda conexión con el proveedor.
+6. **Audio en segundo plano durante la grabación:** con el audio de Rensi sonando detrás y grabando, parar la
+   grabación: el audio sigue (`motor=vivo`, el servicio de audio sigue en `dumpsys`). Al revés: parar el audio y
+   comprobar que la grabación sigue.
+7. **Quitar de Recientes** grabando: el aviso desaparece y la sonda acaba en `motor=libre`. Al abrir no hay aviso
+   ni grabación «en curso», y el archivo parcial está en Grabaciones y se reproduce hasta donde llegó.
+8. `adb shell am force-stop <paquete>` grabando: sin aviso huérfano; al abrir, arranque normal. Denegar los avisos
+   en Ajustes y repetir el paso 2: Rensi avisa de que no se verá «Grabando» y graba igual.
 
 TV (Android 12, 32 bits):
 
-8. Arranque en frío sin grabar: ni aviso ni servicio (`adb shell dumpsys activity services <paquete>` no lista
-   `RecordingService`), y no aparece ninguna petición de permiso.
-9. Grabar, INICIO, abrir otra app 10 min, volver: la grabación sigue sin hueco; `dumpsys` mostraba el servicio
-   con `isForeground=true` mientras tanto.
-10. Grabar y salir con ATRÁS: Rensi avisa de que sigue grabando; 5 min después `dumpsys` lista el servicio y el
-    archivo ha crecido. Volver a entrar y parar desde Rensi: `dumpsys` ya no lo lista. Repetir apagando la TV con
-    el mando 5 min y anotar si sigue grabando (depende de cómo suspenda cada TV).
+9. Arranque en frío sin grabar: `dumpsys` no lista `RecordingService` y no aparece ninguna petición de permiso.
+   Grabar, INICIO, otra app 10 min, volver: sigue sin hueco (`isForeground=true` mientras tanto).
+10. Repetir en la TV los pasos 3 (con el aviso de Rensi al salir, que allí es la única señal), 4 parando desde
+    dentro de Rensi, y 7. Por último, grabar y apagar la TV con el mando 5 min: anotar si sigue grabando (depende
+    de cómo suspenda cada TV).
