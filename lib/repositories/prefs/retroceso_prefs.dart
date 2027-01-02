@@ -94,15 +94,18 @@ String storeStatusLabel(AppLocalizations l, StoreStatus? status) {
       status.adopted ? l.alm_now_adopted : l.alm_now_internal,
     StoreKind.memory => l.alm_now_memory,
   };
-  final why = switch (status.why) {
+  // «Lento» por una sola sonda aún no es verdad: se está comprobando.
+  final why = status.probing
+      ? l.alm_why_checking
+      : switch (status.why) {
     StoreWhy.noUsb => l.alm_why_no_usb,
     StoreWhy.usbSmall => l.alm_why_usb_small,
     StoreWhy.usbSlow => l.alm_why_usb_slow,
     StoreWhy.usbFailed => l.alm_why_usb_failed,
     StoreWhy.slow => l.alm_why_slow,
-    StoreWhy.failed => l.alm_why_failed,
-    null => null,
-  };
+          StoreWhy.failed => l.alm_why_failed,
+          null => null,
+        };
   final notes = [
     ?why,
     // En un USB sin trozos que devolver, lo guardado empieza de nuevo a ratos.

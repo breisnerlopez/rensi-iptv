@@ -55,5 +55,7 @@
   "alm_rotated": "Ce qui était enregistré pour le retour en arrière repart de zéro : le fichier sur la clé USB a atteint sa limite.",
   "alm_lost": "La clé USB n’est plus disponible : la chaîne continue et seul le retour sur la dernière minute est possible.",
   "alm_slow": "La clé USB écrit trop lentement pour le retour en arrière : elle n’est pas utilisée.",
-  "alm_no_usb": "Aucune clé USB branchée : le retour en arrière est enregistré dans la mémoire interne."
+  "alm_no_usb": "Aucune clé USB branchée : le retour en arrière est enregistré dans la mémoire interne.",
+  "alm_why_checking": "Vérification de la vitesse de la clé USB…",
+  "alm_checking": "Vérification de la vitesse de la clé USB : pour l’instant, seul le retour sur la dernière minute est possible."
 }

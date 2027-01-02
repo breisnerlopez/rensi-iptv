@@ -77,6 +77,10 @@ enum LiveShiftNotice {
   /// El volumen escribe demasiado despacio para un canal: no se usa.
   storageSlow,
 
+  /// Se pidió el USB y su primera medida salió lenta: se está volviendo a
+  /// medir, y mientras tanto este canal solo tiene lo del motor en memoria.
+  storageChecking,
+
   /// Se eligió «Almacenamiento USB» y no hay ninguno conectado: el retroceso
   /// se guarda, entero, en la memoria de la app.
   usbMissing,
@@ -324,6 +328,9 @@ class LiveShiftSession {
         final notice = switch (target.why) {
           _ when target.limit == LiveShiftLimit.noSpace =>
             LiveShiftNotice.noSpace,
+          // «Lento» todavía sin confirmar: que no se quede en un minuto sin
+          // decir por qué.
+          _ when target.provisional => LiveShiftNotice.storageChecking,
           // Se pidió el USB a propósito y no lo hay, falló o está lleno.
           StoreWhy.usbSmall when place == StorePref.usb =>
             LiveShiftNotice.noSpace,
@@ -897,6 +904,47 @@ class LiveShiftSession {
     );
   }
 
+  // --- Caudal de escritura (solo se apunta) ----------------------------------
+
+  /// Cada cuánto se apunta lo que crece el archivo; al cerrar el canal, lo
+  /// que lleve la ventana si pasa de [rateLogAtLeast].
+  static const rateLogEvery = Duration(seconds: 60);
+  static const rateLogAtLeast = Duration(seconds: 10);
+
+  DateTime? _rateAt;
+  int _rateBytes = 0;
+  double _rateEnd = 0;
+  CacheState? _rateLast;
+
+  /// `RENSI_LIVE almacen caudal_mb_s=…`: lo que crece de verdad el archivo
+  /// del retroceso por segundo de reloj, junto a los segundos de emisión
+  /// recibidos en ese rato. Solo es un dato (para calibrar un vigilante de
+  /// «escribe, pero más despacio que el canal»): aquí no decide nada.
+  void _noteRate(CacheState cache, DateTime now, {bool closing = false}) {
+    _rateLast = cache;
+    final at = _rateAt;
+    // Primera vez, o el archivo empezó de nuevo (rotación): ventana nueva.
+    if (at == null || cache.fileBytes < _rateBytes || now.isBefore(at)) {
+      _rateAt = now;
+      _rateBytes = cache.fileBytes;
+      _rateEnd = cache.cacheEnd;
+      return;
+    }
+    final window = now.difference(at);
+    if (window < (closing ? rateLogAtLeast : rateLogEvery)) return;
+    final seconds = window.inMilliseconds / 1000;
+    storeLog({
+      'caudal_mb_s': ((cache.fileBytes - _rateBytes) / seconds / (1024 * 1024))
+          .toStringAsFixed(2),
+      'recibido_s': (cache.cacheEnd - _rateEnd).round(),
+      'ventana_s': seconds.round(),
+      'sitio': volume == null ? 'interna' : 'usb',
+    });
+    _rateAt = now;
+    _rateBytes = cache.fileBytes;
+    _rateEnd = cache.cacheEnd;
+  }
+
   Future<void> _step() async {
     final cache = CacheState.parse(await engine.option('demuxer-cache-state'));
     final pos = double.tryParse(await engine.option('time-pos'));
@@ -904,6 +952,7 @@ class LiveShiftSession {
     if (_disposed || _exhausted || cache == null || pos == null) return;
     final now = _now();
     _ticks++;
+    _noteRate(cache, now);
 
     final (:behind, :base) = _track(cache, pos, paused, now);
 
@@ -1101,6 +1150,9 @@ class LiveShiftSession {
     if (_disposed) return;
     _disposed = true;
     _timer?.cancel();
+    if (_rateLast case final last? when !_lostStorage && !_exhausted) {
+      _noteRate(last, _now(), closing: true);
+    }
     state.value = null;
     _puncher?.close();
     LiveStore.unwatchEject(_ejected);

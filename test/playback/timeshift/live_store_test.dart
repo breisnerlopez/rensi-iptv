@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/l10n/app_localizations_es.dart';
 import 'package:rensi_iptv/playback/live_buffer.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
@@ -503,8 +504,25 @@ void main() {
       await s.dispose();
     });
 
-    test('USB lento de verdad (tres sondas lentas): interna con usbSlow, se '
-        'avisa, y no se mide más hasta que caduca o se saca', () async {
+    /// Lo que sale por el registro mientras se hace [body].
+    Future<List<String>> logged(Future<void> Function() body) async {
+      final lines = <String>[];
+      final print = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) => lines.add(m ?? '');
+      try {
+        await body();
+      } finally {
+        debugPrint = print;
+      }
+      return lines;
+    }
+
+    String label() =>
+        storeStatusLabel(AppLocalizationsEs(), LiveStore.status.value);
+
+    test('USB lento de verdad (las cuatro sondas lentas): interna con '
+        'usbSlow, se avisa, y no se mide más hasta que caduca o se saca',
+        () async {
       var measured = 0;
       LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
       LiveStore.speedOverride = (_) async {
@@ -512,32 +530,42 @@ void main() {
         return 0.5 * mb;
       };
       free = {usbDir.path: 58 * gb};
-      // Primera sonda lenta: este canal va a la interna, pero aún no es un
-      // veredicto; no se avisa y queda un reintento para dentro de 12 s.
+      // Dos sondas lentas en la apertura: este canal va a la interna, pero
+      // aún no es un veredicto; no se avisa, Ajustes dice que se está
+      // comprobando y queda un reintento para dentro de 12 s.
       final a = (await open())!;
+      expect(measured, 2);
       expect(a.volume, isNull);
       expect(a.directory!.path, startsWith(internal.path));
       expect(LiveStore.probing('1A2B-3C4D'), isTrue);
       expect(notices, isEmpty);
       expect(LiveStore.status.value!.kind, StoreKind.internal);
       expect(LiveStore.status.value!.why, StoreWhy.usbSlow);
-      expect(retries.single.$1, const Duration(seconds: 12));
+      expect(LiveStore.status.value!.probing, isTrue);
+      expect(label(), contains('Comprobando la velocidad del USB'));
+      expect(label(), isNot(contains('demasiado despacio')));
+      expect(retries.single.$1, LiveStore.probeRetryFirst);
       // Otro canal mientras tanto: no se mide otra vez por abrirlo.
       final a2 = (await open())!;
-      expect(measured, 1);
+      expect(measured, 2);
       expect(notices, isEmpty);
       await a2.dispose();
       await retry();
-      expect(measured, 2);
-      expect(LiveStore.probing('1A2B-3C4D'), isTrue);
-      expect(retries.single.$1, const Duration(seconds: 33));
-      await retry();
       expect(measured, 3);
+      expect(LiveStore.probing('1A2B-3C4D'), isTrue);
+      expect(LiveStore.status.value!.probing, isTrue);
+      expect(retries.single.$1, LiveStore.probeRetryNext);
+      await retry();
+      expect(measured, 4);
       expect(retries, isEmpty);
       expect(LiveStore.probing('1A2B-3C4D'), isFalse);
-      // Las tres lentas: ahora sí es lento, y se dice.
+      // Ajustes lo cuenta ya, sin abrir otro canal: lento de verdad.
+      expect(LiveStore.status.value!.probing, isFalse);
+      expect(LiveStore.status.value!.why, StoreWhy.usbSlow);
+      expect(label(), contains('demasiado despacio'));
+      // Y en el canal siguiente se avisa.
       final b = (await open())!;
-      expect(measured, 3);
+      expect(measured, 4);
       expect(b.volume, isNull);
       expect(LiveStore.status.value!.why, StoreWhy.usbSlow);
       expect(notices, [LiveShiftNotice.storageSlow]);
@@ -556,44 +584,31 @@ void main() {
         return 20.0 * mb;
       };
       final d = (await open())!;
-      expect(measured, 4);
+      expect(measured, 5);
       expect(d.volume, isNotNull);
       await d.dispose();
     });
 
-    test('una racha lenta y luego rápida (el caso de la TV: 1,4 y después '
-        '11,8 MiB/s): el canal abierto no cambia de sitio y el SIGUIENTE usa '
-        'el USB, sin aviso', () async {
+    test('una racha corta (el caso de la TV: 1,4 y enseguida 11,8 MiB/s): la '
+        'segunda sonda, en el acto, lo arregla y ESTE canal ya usa el USB',
+        () async {
       final rates = [1.4 * mb, 11.8 * mb];
       var measured = 0;
       LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
       LiveStore.speedOverride = (_) async => rates[measured++];
       free = {usbDir.path: 58 * gb};
-      final lines = <String>[];
-      final print = debugPrint;
-      debugPrint = (String? m, {int? wrapWidth}) => lines.add(m ?? '');
-      try {
+      final lines = await logged(() async {
         final a = (await open())!;
-        expect(a.volume, isNull);
-        expect(a.directory!.path, startsWith(internal.path));
-        await retry();
-        expect(measured, 2);
-        expect(retries, isEmpty);
-        // El canal que estaba abierto sigue donde estaba.
-        expect(a.volume, isNull);
-        expect(a.directory!.path, startsWith(internal.path));
+        expect(a.volume, isNotNull);
+        expect(a.directory!.path, startsWith(usbDir.path));
         await a.dispose();
-        final b = (await open())!;
-        expect(b.volume, isNotNull);
-        expect(b.directory!.path, startsWith(usbDir.path));
-        expect(LiveStore.status.value!.kind, StoreKind.usb);
-        expect(LiveStore.status.value!.why, isNull);
-        expect(measured, 2);
-        expect(notices, isEmpty);
-        await b.dispose();
-      } finally {
-        debugPrint = print;
-      }
+      });
+      expect(measured, 2);
+      expect(retries, isEmpty);
+      expect(notices, isEmpty);
+      expect(LiveStore.status.value!.kind, StoreKind.usb);
+      expect(LiveStore.status.value!.why, isNull);
+      expect(LiveStore.status.value!.probing, isFalse);
       final probes = lines.where((l) => l.contains('almacen sonda=')).toList();
       expect(probes, hasLength(2), reason: '$lines');
       expect(
@@ -604,25 +619,95 @@ void main() {
           probes[1],
           allOf(contains('intento=2'), contains('escritura_mb_s=11.8'),
               contains('resultado=vale')));
-      expect(
-          lines,
-          contains(allOf(contains('sitio=internal'),
-              contains('motivo=usbSlow'), contains('midiendo=si'))));
+      expect(lines.where((l) => l.contains('descarta=')), isEmpty);
     });
 
-    test('dos lentas y la tercera rápida: tampoco es lento', () async {
-      final rates = [1.4 * mb, 1.0 * mb, 6.7 * mb];
+    test('una racha larga (dos lentas y luego rápida): el canal abierto no '
+        'cambia de sitio, Ajustes deja de decir «comprobando» al acabar el '
+        'reintento y el canal SIGUIENTE usa el USB, sin aviso', () async {
+      final rates = [1.4 * mb, 1.0 * mb, 11.8 * mb];
       var measured = 0;
       LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
       LiveStore.speedOverride = (_) async => rates[measured++];
       free = {usbDir.path: 58 * gb};
-      await (await open())!.dispose();
-      await retry();
-      await retry();
+      late LiveShiftSession a;
+      final lines = await logged(() async {
+        a = (await open())!;
+        expect(a.volume, isNull);
+        expect(a.directory!.path, startsWith(internal.path));
+        expect(LiveStore.status.value!.probing, isTrue);
+        expect(label(), contains('Comprobando'));
+        await retry();
+      });
+      expect(measured, 3);
+      expect(retries, isEmpty);
+      // El canal que estaba abierto sigue donde estaba...
+      expect(a.volume, isNull);
+      expect(a.directory!.path, startsWith(internal.path));
+      // ...y Ajustes ya no cuenta ni «comprobando» ni «lento».
+      expect(LiveStore.status.value!.kind, StoreKind.internal);
+      expect(LiveStore.status.value!.probing, isFalse);
+      expect(LiveStore.status.value!.why, isNull);
+      expect(label(), isNot(contains('Comprobando')));
+      expect(label(), isNot(contains('despacio')));
+      await a.dispose();
       final b = (await open())!;
+      expect(b.volume, isNotNull);
+      expect(LiveStore.status.value!.kind, StoreKind.usb);
+      expect(measured, 3);
+      expect(notices, isEmpty);
+      await b.dispose();
+      expect(
+          lines,
+          contains(allOf(contains('sitio=internal'),
+              contains('motivo=usbSlow'), contains('midiendo=si'))));
+      expect(
+          lines,
+          contains(allOf(contains('almacen sonda='), contains('intento=3'),
+              contains('resultado=vale'))));
+    });
+
+    test('«Almacenamiento USB» con la primera medida lenta: el canal queda '
+        'en memoria y se DICE que se está comprobando; luego, al USB',
+        () async {
+      final rates = [1.4 * mb, 1.0 * mb, 11.8 * mb];
+      var measured = 0;
+      LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+      LiveStore.speedOverride = (_) async => rates[measured++];
+      free = {usbDir.path: 58 * gb};
+      final a = (await open(pref: StorePref.usb))!;
+      expect(a.inMemory, isTrue);
+      expect(internal.listSync(), isEmpty);
+      expect(notices, [LiveShiftNotice.storageChecking]);
+      expect(label(), contains('Comprobando'));
+      await a.dispose();
+      await retry();
+      notices.clear();
+      final b = (await open(pref: StorePref.usb))!;
       expect(b.volume, isNotNull);
       expect(notices, isEmpty);
       await b.dispose();
+    });
+
+    test('quien pregunta mientras se está midiendo (el arranque de la app y '
+        'el primer canal) espera a esa medida: ni «lento» de más ni dos sondas',
+        () async {
+      var measured = 0;
+      final gate = Completer<void>();
+      LiveStore.speedOverride = (_) async {
+        measured++;
+        await gate.future;
+        return 12.0 * mb;
+      };
+      final root = Directory('${usbDir.path}/espera')..createSync();
+      final first = LiveStore.isSlow('1A2B-3C4D', root);
+      await Future<void>.delayed(Duration.zero);
+      final second = LiveStore.isSlow('1A2B-3C4D', root);
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+      expect(await first, isFalse);
+      expect(await second, isFalse);
+      expect(measured, 1);
     });
 
     test('«lento» caduca a los 10 min y se vuelve a medir; las sondas tienen '
@@ -645,34 +730,34 @@ void main() {
       expect(await onUsbNow(), isFalse);
       await retry();
       await retry();
-      expect(measured, 3);
+      expect(measured, 4);
       // Dentro de los 10 min no se vuelve a medir.
       now = now.add(const Duration(minutes: 9));
       expect(await onUsbNow(), isFalse);
-      expect(measured, 3);
-      // Caducado: nueva ronda. Sigue lento las tres veces.
+      expect(measured, 4);
+      // Caducado: nueva ronda. Sigue lento las cuatro veces.
       now = now.add(const Duration(minutes: 2));
       expect(await onUsbNow(), isFalse);
-      expect(measured, 4);
-      await retry();
-      await retry();
       expect(measured, 6);
-      // Vuelve a caducar, pero ya se han escrito seis sondas en esta hora:
+      await retry();
+      await retry();
+      expect(measured, 8);
+      // Vuelve a caducar, pero ya se han escrito ocho sondas en esta hora:
       // no se mide (no se desgasta el USB), y sigue valiendo «lento».
       now = now.add(const Duration(minutes: 11));
       expect(await onUsbNow(), isFalse);
-      expect(measured, 6);
+      expect(measured, 8);
       expect(retries, isEmpty);
-      expect(LiveStore.probeHourlyBytes, lessThanOrEqualTo(20 * mb));
+      expect(LiveStore.probeHourlyBytes, lessThanOrEqualTo(26 * mb));
       // Pasada la hora vuelve a haber cupo; y ahora el USB va bien.
       now = now.add(const Duration(minutes: 45));
       rate = 12.0 * mb;
       expect(await onUsbNow(), isTrue);
-      expect(measured, 7);
+      expect(measured, 9);
       // «Vale» no caduca: no se gasta en volver a medir uno bueno.
       now = now.add(const Duration(hours: 3));
       expect(await onUsbNow(), isTrue);
-      expect(measured, 7);
+      expect(measured, 9);
     });
 
     test('se saca el USB con un reintento pendiente: el reintento no escribe',
@@ -688,15 +773,19 @@ void main() {
       LiveStore.scanOverride = () async => const StoreScan();
       await LiveStore.scan();
       await retry();
-      expect(measured, 1);
+      expect(measured, 2);
       expect(retries, isEmpty);
     });
 
-    test('la sonda de verdad, varias veces seguidas: nunca queda su archivo',
-        () async {
+    test('la sonda de verdad, varias veces seguidas: nunca queda su archivo, '
+        'que lleva el número del proceso', () async {
       final dir = Directory('${usbDir.path}/sondas')..createSync();
+      expect(LiveStore.probeFile(dir).path, '${dir.path}/.sonda-$pid');
       for (var i = 0; i < 3; i++) {
-        expect(await LiveStore.measureWrite(dir), isNotNull);
+        expect(
+            await LiveStore.measureWrite(dir,
+                budget: i == 0 ? LiveStore.probeBudget : Duration.zero),
+            isNotNull);
         expect(dir.listSync(), isEmpty);
       }
     });
@@ -820,15 +909,35 @@ void main() {
       }
     });
 
-    test('un volumen que falló y otro con más sitio pero pequeño: el motivo '
-        'es el del que tiene más sitio', () async {
+    test('el grande en cuarentena y uno diminuto: el motivo es el del '
+        'grande («falló»), no «USB pequeño»', () async {
+      for (final order in [
+        ['468A-0001', 'F00D-0002'],
+        ['F00D-0002', '468A-0001'],
+      ]) {
+        LiveStore.debugReset();
+        hooks();
+        LiveStore.limitProbeOverride = (_) async => true;
+        LiveStore.scanOverride =
+            () async => StoreScan(usb: [for (final id in order) usb(id)]);
+        free = {'468A-0001': 58 * gb, 'F00D-0002': 900 * 1024};
+        LiveStore.markFailed('468A-0001');
+        final s = (await open())!;
+        expect(s.volume, isNull);
+        expect(LiveStore.status.value!.why, StoreWhy.usbFailed,
+            reason: '$order');
+        await s.dispose();
+      }
+    });
+
+    test('uno pequeño en cuarentena y otro con más sitio pero sin llegar: el '
+        'motivo es el del que tiene más sitio', () async {
       LiveStore.scanOverride = () async =>
           StoreScan(usb: [usb('AAAA-0001'), usb('BBBB-0002')]);
-      free = {'AAAA-0001': 300 * mb, 'BBBB-0002': 58 * gb};
+      free = {'AAAA-0001': 300 * mb, 'BBBB-0002': 100 * mb};
       LiveStore.markFailed('BBBB-0002');
       final s = (await open())!;
       expect(s.volume, isNull);
-      // Del que falló no se llega a saber el sitio: cuenta el que se midió.
       expect(LiveStore.status.value!.why, StoreWhy.usbSmall);
       await s.dispose();
     });
@@ -899,14 +1008,17 @@ void main() {
       final b = (await open())!;
       expect(b.inMemory, isTrue);
       expect(LiveStore.status.value!.why, StoreWhy.slow);
-      // Una sola sonda lenta aún no se dice; tres, sí.
-      expect(notices, isEmpty);
+      // Aún sin confirmar: se dice que se está comprobando, no «lento».
+      expect(notices, [LiveShiftNotice.storageChecking]);
+      expect(LiveStore.status.value!.probing, isTrue);
       await b.dispose();
       await retry();
       await retry();
+      notices.clear();
       final c = (await open())!;
       expect(c.inMemory, isTrue);
       expect(LiveStore.status.value!.why, StoreWhy.slow);
+      expect(LiveStore.status.value!.probing, isFalse);
       expect(notices, [LiveShiftNotice.storageSlow]);
       await c.dispose();
     });
@@ -1357,6 +1469,38 @@ void main() {
       expect(engine.props['cache-on-disk'], 'no');
       expect(notices, [LiveShiftNotice.noSpace]);
       await s.dispose();
+    });
+  });
+
+  group('caudal de escritura', () {
+    test('se apunta cada minuto y al cerrar el canal lo que de verdad crece '
+        'el archivo (1 MiB/s en el motor de pruebas); no decide nada',
+        () async {
+      final lines = <String>[];
+      final print = debugPrint;
+      debugPrint = (String? m, {int? wrapWidth}) => lines.add(m ?? '');
+      try {
+        final s = onUsb(budget: 10 * gb);
+        await s.applyOptions();
+        await live(s, 61);
+        expect(lines.where((l) => l.contains('caudal_mb_s=')), hasLength(1),
+            reason: '$lines');
+        await live(s, 20);
+        await s.dispose();
+      } finally {
+        debugPrint = print;
+      }
+      final rates = lines.where((l) => l.contains('caudal_mb_s=')).toList();
+      expect(rates, hasLength(2), reason: '$lines');
+      expect(
+          rates[0],
+          allOf(contains('almacen caudal_mb_s=1.00'),
+              contains('recibido_s=60'), contains('ventana_s=60'),
+              contains('sitio=usb')));
+      expect(rates[1],
+          allOf(contains('caudal_mb_s=1.00'), contains('ventana_s=20')));
+      expect(engine.reopened, 0);
+      expect(notices, isEmpty);
     });
   });
 }

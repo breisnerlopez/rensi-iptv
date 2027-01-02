@@ -6168,6 +6168,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       LiveShiftNotice.rotated => loc.alm_rotated,
       LiveShiftNotice.storageLost => loc.alm_lost,
       LiveShiftNotice.storageSlow => loc.alm_slow,
+      LiveShiftNotice.storageChecking => loc.alm_checking,
       LiveShiftNotice.usbMissing => loc.alm_no_usb,
     };
     // En la TV, por el aviso del propio reproductor: el de la página de
