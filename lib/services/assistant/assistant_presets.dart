@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
+import 'package:rensi_iptv/services/assistant/assistant_key_relay.dart';
 
 /// En qué se diferencian los servicios que hablan «chat completions».
 enum AssistantDialect {
@@ -156,6 +157,8 @@ class AssistantSettings {
     } else {
       enabled.value = false;
       revision.value++;
+      // Apagado no queda ningún puerto suyo abierto.
+      await AssistantKeyRelay.stopAll();
     }
   }
 

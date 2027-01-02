@@ -38,14 +38,17 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     AssistantSettings.debugQa = true;
     settings.enabled.value = false;
+    // Encendido en Ajustes: apagado, la página de la clave ni se abre.
+    settings.on.value = true;
   });
-  tearDown(() => AssistantSettings.debugQa = null);
+  tearDown(() {
+    AssistantSettings.debugQa = null;
+    settings.on.value = false;
+  });
 
   group('guardado', () {
     test('apagado hasta que hay clave; una por servicio', () async {
       // Con el interruptor de Ajustes encendido (apagado, ni con clave).
-      await settings.setOn(true);
-      addTearDown(() => settings.on.value = false);
       expect((await settings.load()).isComplete, isFalse);
       expect(settings.enabled.value, isFalse);
 

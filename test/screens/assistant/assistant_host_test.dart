@@ -250,37 +250,44 @@ void main() {
   });
 
   group('la página de la clave', () {
-    testWidgets('sigue viva al salir de la pantalla, vuelve con el mismo '
-        'código y guarda la clave aunque no haya pantalla', (tester) async {
+    testWidgets('se cierra al salir de la pantalla; al volver hay código '
+        'nuevo, y una clave que ya se comprobaba se guarda igual',
+        (tester) async {
+      AssistantSettings.instance.on.value = true;
+      addTearDown(() => AssistantSettings.instance.on.value = false);
       var started = 0;
       final checked = <String>[];
-      AssistantKeyRelay? relay;
+      final relays = <AssistantKeyRelay>[];
       Future<KeyCheck> Function(String key)? deliver;
+      final gate = Completer<void>();
       // La página de verdad, en el propio aparato.
       final loc = await AppLocalizations.delegate.load(const Locale('es'));
-      relay = await tester.runAsync<AssistantKeyRelay?>(() =>
-          AssistantKeyRelay.start(
-              texts: keyRelayTexts(
-                  loc, AssistantPreset.deepseek, const Locale('es')),
-              onKey: (key) => deliver!(key),
-              address: InternetAddress.loopbackIPv4));
       Widget screen() => AssistantKeyScreen(
+            key: UniqueKey(),
             preset: AssistantPreset.deepseek,
             tv: true,
             startRelay: ({required texts, required onKey}) async {
               started++;
               deliver = onKey;
+              final relay = (await AssistantKeyRelay.start(
+                  texts: keyRelayTexts(
+                      loc, AssistantPreset.deepseek, const Locale('es')),
+                  onKey: onKey,
+                  address: InternetAddress.loopbackIPv4))!;
+              relays.add(relay);
               return relay;
             },
             check: (id, key) async {
+              await gate.future;
               checked.add('$id:$key');
               return KeyCheck.saved;
             },
           );
-      Future<bool> answers() async => (await tester.runAsync(() async {
+      Future<bool> answers(AssistantKeyRelay relay) async =>
+          (await tester.runAsync(() async {
             try {
               final s = await Socket.connect(InternetAddress.loopbackIPv4,
-                  Uri.parse(relay!.url).port,
+                  Uri.parse(relay.url).port,
                   timeout: const Duration(seconds: 2));
               s.destroy();
               return true;
@@ -288,34 +295,78 @@ void main() {
               return false;
             }
           }))!;
+      Future<void> show(Widget w) async {
+        await pumpScreen(tester, w);
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await settle(tester);
+      }
 
-      await pumpScreen(tester, screen());
-      await settle(tester);
+      await show(screen());
       expect(started, 1);
-      expect(relay, isNotNull);
-      final url = relay!.url;
-      expect(await answers(), isTrue);
+      expect(await answers(relays[0]), isTrue);
 
-      // La TV cambia de pantalla: la página sigue.
-      await pumpScreen(tester, const Scaffold(body: Text('otra')));
-      await settle(tester);
-      expect(await answers(), isTrue, reason: 'viva aunque se salga');
+      // La TV cambia de pantalla: el puerto se cierra.
+      await show(const Scaffold(body: Text('otra')));
+      expect(await answers(relays[0]), isFalse,
+          reason: 'cerrada al salir de la pantalla');
+      expect(AssistantKeyPage.of('deepseek'), isNull);
 
-      // Al volver, el mismo código: no se abre otra.
-      await pumpScreen(tester, screen());
-      await settle(tester);
-      expect(started, 1);
-      expect(AssistantKeyPage.of('deepseek')!.relay!.url, url);
+      // Al volver se abre otra, con otro código.
+      await show(screen());
+      expect(started, 2);
+      expect(relays[1].url, isNot(relays[0].url));
+      expect(await answers(relays[1]), isTrue);
 
-      // Y la clave que llega sin pantalla delante se comprueba igual.
-      await pumpScreen(tester, const Scaffold(body: Text('otra')));
-      await settle(tester);
-      expect(await deliver!(_key), KeyCheck.saved);
+      // Una clave que se está comprobando cuando se sale: se guarda igual.
+      final pending = deliver!(_key);
+      await show(const Scaffold(body: Text('otra')));
+      gate.complete();
+      expect(await pending, KeyCheck.saved);
       expect(checked, ['deepseek:$_key']);
-
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)));
+      expect(await answers(relays[1]), isFalse, reason: 'cerrada del todo');
       await tester.runAsync(AssistantKeyPage.closeAll);
-      expect(await answers(), isFalse, reason: 'cerrada del todo');
       await tester.pump(const Duration(minutes: 2));
+    });
+
+    test('con el asistente apagado el puerto no se abre nunca, y apagarlo '
+        'cierra el que hubiera', () async {
+      final settings = AssistantSettings.instance;
+      final texts = keyRelayTexts(
+          await AppLocalizations.delegate.load(const Locale('es')),
+          AssistantPreset.deepseek,
+          const Locale('es'));
+      Future<AssistantKeyRelay?> start() => AssistantKeyRelay.start(
+          texts: texts,
+          onKey: (_) async => KeyCheck.saved,
+          address: InternetAddress.loopbackIPv4);
+      Future<bool> answers(AssistantKeyRelay relay) async {
+        try {
+          final s = await Socket.connect(
+              InternetAddress.loopbackIPv4, Uri.parse(relay.url).port,
+              timeout: const Duration(seconds: 2));
+          s.destroy();
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      settings.on.value = false;
+      expect(await start(), isNull, reason: 'apagado no abre nada');
+
+      await settings.setOn(true);
+      addTearDown(() => settings.on.value = false);
+      final relay = (await start())!;
+      expect(Uri.parse(relay.url).host, '127.0.0.1',
+          reason: 'atado a una dirección concreta, no a todas');
+      expect(await answers(relay), isTrue);
+
+      await settings.setOn(false);
+      expect(await answers(relay), isFalse, reason: 'apagar lo cierra');
+      expect(await start(), isNull);
     });
   });
 

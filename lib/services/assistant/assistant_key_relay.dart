@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:rensi_iptv/security/lan_guard.dart';
-import 'package:rensi_iptv/services/cast/local_file_server.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
+import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
 /// Qué pasó con la clave que llegó del teléfono.
 enum KeyCheck {
@@ -72,7 +72,7 @@ class KeyRelayTexts {
 /// cierra tras varios intentos fallidos.
 class AssistantKeyRelay {
   AssistantKeyRelay._(
-    this._server,
+    this._listener,
     this._path,
     this.url,
     this.texts,
@@ -86,7 +86,9 @@ class AssistantKeyRelay {
   static const maxFailures = 8;
   static const _maxBody = 4096;
 
-  final HttpServer _server;
+  /// El puerto lo abre la base (`LanListener`): solo en las direcciones
+  /// privadas del aparato, nunca en «todas», y solo atiende a la red local.
+  final LanListener _listener;
   final String _path;
 
   /// Dirección para el QR.
@@ -103,44 +105,74 @@ class AssistantKeyRelay {
 
   bool get isExpired => _used || _failures >= maxFailures || !_now().isBefore(expiresAt);
 
-  /// Null si el aparato no está en una red local.
+  /// Las que están abiertas ahora, para cerrarlas al apagar el asistente.
+  static final Set<AssistantKeyRelay> _live = {};
+
+  /// Cierra todas las páginas abiertas (al apagar el asistente en Ajustes).
+  static Future<void> stopAll() async {
+    for (final relay in _live.toList()) {
+      await relay.stop();
+    }
+  }
+
+  /// Null si el aparato no está en una red local, o si el asistente está
+  /// apagado en Ajustes: apagado, este puerto no se abre nunca.
   static Future<AssistantKeyRelay?> start({
     required KeyRelayTexts texts,
     required Future<KeyCheck> Function(String key) onKey,
     InternetAddress? address,
     DateTime Function() now = DateTime.now,
   }) async {
+    if (!AssistantSettings.instance.on.value) return null;
     try {
-      final host = address?.address ?? await LocalFileServer().lanIp();
-      if (host == null) return null;
-      final server =
-          await HttpServer.bind(address ?? InternetAddress.anyIPv4, 0);
+      final listener = await LanListener.open(
+          addresses: address == null ? null : [address]);
+      if (listener == null) return null;
+      // Se apagó mientras se abría.
+      if (!AssistantSettings.instance.on.value) {
+        await listener.close();
+        return null;
+      }
       final rng = Random.secure();
       final token = List.generate(
         16,
         (_) => 'abcdefghjkmnpqrstuvwxyz23456789'[rng.nextInt(31)],
       ).join();
       final relay = AssistantKeyRelay._(
-        server,
+        listener,
         '/$token',
-        'http://$host:${server.port}/$token',
+        // La dirección preferida (cable o Wi-Fi) es la del código QR.
+        '${listener.bases().first}/$token',
         texts,
         onKey,
         now().add(lifetime),
         now,
       );
+      _live.add(relay);
       void serve(HttpRequest r) => unawaited(relay._serve(r));
-      server.lanOnly.listen(serve, onError: (Object _) {});
+      listener.requests.listen(serve, onError: (Object _) {});
       return relay;
     } catch (_) {
       return null;
     }
   }
 
+  /// La respuesta a una clave que se está comprobando: cerrar espera a que
+  /// el teléfono la reciba.
+  Completer<void>? _answering;
+
+  /// Cierra el puerto. Desde ya no atiende nada nuevo; si un teléfono está
+  /// esperando el resultado de su clave, se le contesta antes de cerrar.
   Future<void> stop() async {
     if (_stopped) return;
     _stopped = true;
-    await _server.close(force: true);
+    _live.remove(this);
+    try {
+      await _answering?.future.timeout(const Duration(seconds: 20));
+    } catch (_) {
+      // No acabó a tiempo: se cierra igual.
+    }
+    await _listener.close();
   }
 
   /// Cómo acabó, para quien recargue la página.
@@ -149,8 +181,9 @@ class AssistantKeyRelay {
 
   Future<void> _serve(HttpRequest req) async {
     final res = req.response;
+    Completer<void>? answering;
     try {
-      if (req.uri.path != _path) {
+      if (req.uri.path != _path || _stopped) {
         res.statusCode = HttpStatus.notFound;
         return;
       }
@@ -208,6 +241,7 @@ class AssistantKeyRelay {
         return;
       }
       _busy = true;
+      answering = _answering = Completer<void>();
       KeyCheck check;
       try {
         check = await onKey(key);
@@ -249,6 +283,10 @@ class AssistantKeyRelay {
       try {
         await res.close();
       } catch (_) {}
+      if (answering != null) {
+        answering.complete();
+        if (identical(_answering, answering)) _answering = null;
+      }
     }
   }
 

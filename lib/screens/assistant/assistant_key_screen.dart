@@ -51,10 +51,11 @@ KeyRelayTexts keyRelayTexts(
       noModel: loc.asi_err_model(preset.name),
     );
 
-/// La página del QR de un servicio. Vive sus quince minutos aunque la TV
-/// cambie de pantalla: quien fue a por la clave a la web del servicio la puede
-/// pegar igual, y al volver a «Poner la clave» sale el mismo código. Se cierra
-/// al caducar, un minuto después de servir, o al pedir un código nuevo.
+/// La página del QR de un servicio. Vive mientras «Poner la clave» está en
+/// pantalla, quince minutos como mucho: se cierra al salir de la pantalla, al
+/// caducar, un minuto después de servir, al pedir un código nuevo o al apagar
+/// el asistente. Una clave que ya se estaba comprobando al salir se guarda
+/// igual.
 class AssistantKeyPage {
   AssistantKeyPage._(this.presetId, this._check);
 
@@ -186,8 +187,11 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
-    // La página sigue viva hasta caducar: solo deja de avisar a esta pantalla.
-    if (identical(_page?._screen, this)) _page?._screen = null;
+    // Al salir de la pantalla el puerto se cierra, como el resto de páginas
+    // que la app sirve en la red de casa. Una clave que ya se estaba
+    // comprobando termina de guardarse y el teléfono recibe su respuesta.
+    final page = _page;
+    if (page != null && identical(page._screen, this)) unawaited(page.close());
     super.dispose();
   }
 
@@ -212,9 +216,12 @@ class _AssistantKeyScreenState extends State<AssistantKeyScreen> {
             context.loc, widget.preset, Localizations.localeOf(context)),
         onKey: page._received,
       );
-      // Aunque ya se haya salido de la pantalla, la página se queda.
       if (relay != null) page._keep(relay);
-      if (!mounted) return;
+      if (!mounted) {
+        // Se salió mientras se abría: no se queda abierta sin pantalla.
+        await page.close();
+        return;
+      }
     } else {
       page._screen = this;
       _page = page;

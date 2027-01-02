@@ -72,6 +72,9 @@ void main() {
   }
 
   setUp(() async {
+    // Encendido en Ajustes: apagado, la página de la clave ni se abre.
+    AssistantSettings.instance.on.value = true;
+    addTearDown(() => AssistantSettings.instance.on.value = false);
     recibidas.clear();
     respuesta = KeyCheck.saved;
     espera = Duration.zero;
