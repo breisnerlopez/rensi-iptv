@@ -263,6 +263,7 @@ class CastReceiverServer {
   final bool _fixedPin; // dado por quien construye (pruebas): no rota
 
   void renewPin() {
+    _pinFailsSinceNew = 0;
     if (_fixedPin) return;
     _pin = _genPin();
     onPinChanged?.call();
@@ -781,10 +782,17 @@ class CastReceiverServer {
             }
             attempts++;
             final proofB64 = msg['proof'] as String;
+            // Tope ENTRE TODAS las direcciones: pasado, el código deja de
+            // probarse durante ese minuto (los pases ya emitidos siguen
+            // entrando). Repartir los intentos entre muchas direcciones no
+            // da más de [maxPinFailsPerMinute] pruebas por minuto.
+            final tryPin = !_pinTrialsPaused();
             // 1) Intento con el PIN → si acierta, emparejado y se EMITE un token
             //    de confianza (para no volver a pedir PIN durante 7 días).
-            final pinKey = await CastCrypto.deriveSessionKey(pin, salt);
-            if (await CastCrypto.verifyProof(pinKey, nonce, proofB64, _certfp)) {
+            final pinKey =
+                tryPin ? await CastCrypto.deriveSessionKey(pin, salt) : null;
+            if (pinKey != null &&
+                await CastCrypto.verifyProof(pinKey, nonce, proofB64, _certfp)) {
               sessionKey = pinKey;
               _clearPinGuard(peer); // emparejamiento OK → se olvidan los fallos
               final token = base64.encode(randomBytes(32));
@@ -820,6 +828,7 @@ class CastReceiverServer {
                 // cross-socket por peer. Si ESTE fallo dispara el bloqueo, se
                 // avisa y se cierra ya; si no, sigue el corte por-socket a los 3.
                 final lockedNow = _registerPinFailure(peer);
+                _countPinFailure();
                 if (lockedNow) {
                   ws.add(encodeMsg(MsgType.error, {'e': 'locked_out'}));
                   await ws.close();
@@ -1200,6 +1209,29 @@ class CastReceiverServer {
       return true;
     }
     return false;
+  }
+
+  /// Fallos del código por minuto, entre todas las direcciones, a partir de
+  /// los cuales deja de probarse (como los 20/min de la página web).
+  static const maxPinFailsPerMinute = 20;
+
+  /// Fallos, vengan de donde vengan, tras los que el código cambia: quien lo
+  /// va adivinando vuelve a empezar, y en la TV se ve el nuevo.
+  static const pinFailsBeforeRenew = 10;
+
+  final List<DateTime> _recentPinFails = [];
+  int _pinFailsSinceNew = 0;
+
+  bool _pinTrialsPaused() {
+    final now = DateTime.now();
+    _recentPinFails
+        .removeWhere((t) => now.difference(t) > const Duration(minutes: 1));
+    return _recentPinFails.length >= maxPinFailsPerMinute;
+  }
+
+  void _countPinFailure() {
+    _recentPinFails.add(DateTime.now());
+    if (++_pinFailsSinceNew >= pinFailsBeforeRenew) renewPin();
   }
 
   /// Olvida los fallos de [peer] tras un emparejamiento válido (PIN o token).
