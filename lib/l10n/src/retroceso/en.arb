@@ -13,12 +13,17 @@
       }
     }
   },
-  "ret_option_cap": "{minutes} min · up to {gb} GB on USB",
-  "@ret_option_cap": {
+  "ret_option_plain": "{minutes} min",
+  "@ret_option_plain": {
     "placeholders": {
       "minutes": {
         "type": "int"
-      },
+      }
+    }
+  },
+  "ret_help_usb": "Keeps the latest part of the channel to pause, rewind and fast-forward. While you watch a channel it can take up to {gb} GB on the USB drive; it is freed when you change channel.",
+  "@ret_help_usb": {
+    "placeholders": {
       "gb": {
         "type": "String"
       }

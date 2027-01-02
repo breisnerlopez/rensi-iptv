@@ -271,11 +271,14 @@ segundo de reloj, y los segundos de emisión recibidos en ese rato). Ojo al leer
 sistema (puede estar aún en la caché de páginas), no lo ya asegurado en el pendrive; un USB que no da abasto se ve
 en `recibido_s` por debajo de `ventana_s` junto a un caudal que cae.
 
-**El tamaño que enseña la fila «Retroceso en directo»** (`liveShiftOptionLabel`): donde el archivo se recorta
-(con huecos) es una estimación para un canal HD corriente, 45 MiB/min, y se escribe con «≈» («15 min · ≈0,7 GB»;
-un canal más gordo ocupa más, hasta 190 MiB/min). En un USB sin huecos el archivo crece mientras se siga en el
-canal hasta su tope, así que ahí se dice el tope de verdad del volumen (`StoreStatus.budgetBytes`, el `topeMB` del
-registro): «15 min · hasta 3,5 GB en el USB». La fila escucha `LiveStore.status` y cambia sola con el destino.
+**El tamaño que enseña la fila «Retroceso en directo»** (`liveShiftOptionLabel`, `liveShiftHelp`): donde el
+archivo se recorta (con huecos) es una estimación para un canal HD corriente, 45 MiB/min, y se escribe con «≈»
+(«15 min · ≈0,7 GB»; un canal más gordo ocupa más, hasta 190 MiB/min). En un USB sin huecos el archivo crece
+mientras se siga en el canal hasta su tope (`StoreStatus.budgetBytes`, el `topeMB` del registro), que con sitio de
+sobra es grande a propósito (menos reinicios): 3,5 GB en FAT32, 14,4 GB en un NTFS de 58 GB. Ahí la fila dice solo
+«15 min» (un «hasta 14,4 GB» suelto asusta a quien eligió 15 min) y el tope va en la ayuda, con el número de
+verdad: «Mientras ves un canal puede ocupar hasta 14,4 GB del USB; se libera al cambiar de canal.» (`ret_help_usb`).
+Fila y ayuda escuchan `LiveStore.status` y cambian solas con el destino.
 
 **El motivo que se cuenta** cuando ningún USB vale es el del volumen descartado con MÁS sitio libre, no el del
 último que se miró: un pendrive con una partición grande lenta y otra diminuta dice «lento», no «pequeño» (y si

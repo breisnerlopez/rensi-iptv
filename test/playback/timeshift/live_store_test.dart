@@ -615,7 +615,10 @@ void main() {
       expect(
           liveShiftOptionLabel(
               AppLocalizationsEs(), 15, LiveStore.status.value),
-          '15 min · hasta 3,5 GB en el USB');
+          '15 min');
+      expect(
+          liveShiftHelp(AppLocalizationsEs(), null, LiveStore.status.value),
+          contains('puede ocupar hasta 3,5 GB del USB'));
       final probes = lines.where((l) => l.contains('almacen sonda=')).toList();
       expect(probes, hasLength(2), reason: '$lines');
       expect(
