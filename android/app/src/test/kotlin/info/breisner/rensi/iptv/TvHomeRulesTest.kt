@@ -273,19 +273,109 @@ class TvHomeRulesTest {
         // Can't be read: better nothing.
         assertTrue(left(open + ("flutter.live_locked_channels" to "{")).isEmpty())
 
-        // After an update: the channel cards that name no channel all go, since
-        // an M3U one can't be matched with a lock. The rest stay.
-        val updated = TvHomeSnapshot()
-            .withRow("rensi.home", TvHomeSnapshot.Row("n", "l", emptyList(), cards))
-            .without(TvHomeWithdrawal(unkeyedChannels = true))
-            .rows["rensi.home"]?.programs.orEmpty().map { "${it["playlist"]}/${it["id"]}" }
-        assertEquals(listOf("a/live:2", "a/live:uuid", "b/live:1", "a/movie:1"), updated)
-
         // The same, said by Dart at the moment (MainActivity "withdraw").
         val now = TvHomeWithdrawal(channels = mapOf("a" to setOf("2")))
         assertTrue(now.covers(cards[1]))
         assertFalse(now.covers(cards[0]))
         assertFalse(now.covers(cards[4]))
+    }
+
+    // ── After an update, and when the TV starts ──────────────────────────────
+
+    /** A card as 2.24.2 left it on record: a channel does not say which it is. */
+    private fun old(id: String, playlist: String = "a", category: String? = "1"): Map<String, Any?> =
+        mapOf("id" to id, "playlist" to playlist, "category" to category, "title" to "T")
+
+    private val oldCards = listOf(
+        old("wn:a:movie:7"), old("live:10"), old("live:11"), old("live:uuid", "m"),
+        old("movie:1"), old("series:2"),
+    )
+
+    /** What the receiver leaves on record, and so on screen (TvHomeKeeper.republish). */
+    private fun republished(
+        prefs: Map<String, Any?>,
+        updated: Boolean,
+        from: TvHomeSnapshot = TvHomeSnapshot()
+            .withRow("rensi.home", TvHomeSnapshot.Row("n", "l", emptyList(), oldCards))
+            .withWatchNext(listOf(old("wn:a:movie:7"))),
+    ) = from.without(TvHomeRules.forbidden(prefs, updated))
+
+    private fun TvHomeSnapshot.shown() =
+        rows["rensi.home"]?.programs.orEmpty().map { "${it["playlist"]}/${it["id"]}" }
+
+    @Test
+    fun `an update keeps a row that was fine, channels included`() {
+        val open = mapOf("flutter.last_playlist" to "a")
+        val all = oldCards.map { "${it["playlist"]}/${it["id"]}" }
+        for (updated in listOf(true, false)) {
+            val left = republished(open, updated)
+            assertEquals(all, left.shown())
+            assertEquals(1, left.watchNext.size)
+        }
+        // A locked category, or a channel known by its number: only they go.
+        val prefix = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu"
+        assertEquals(
+            all - "a/live:11",
+            republished(open + ("flutter.live_locked_channels" to "{\"a\":[\"11\"]}"), true).shown(),
+        )
+        assertEquals(
+            emptyList<String>(),
+            republished(open + ("flutter.locked_categories" to "$prefix![\"1\"]"), true).shown(),
+        )
+    }
+
+    @Test
+    fun `an update takes the old channel cards only where a lock can't be matched`() {
+        val open = mapOf("flutter.last_playlist" to "a")
+        // "m" is an M3U playlist with a hidden channel: which card is it?
+        val prefs = open + ("flutter.live_hidden_channels" to "{\"m\":[\"tvg|Name\"]}")
+        val left = republished(prefs, updated = true)
+        assertEquals(
+            listOf("a/wn:a:movie:7", "a/live:10", "a/live:11", "a/movie:1", "a/series:2"),
+            left.shown(),
+        )
+        // The cards of this version say it: nothing to guess.
+        val keyed = TvHomeSnapshot().withRow(
+            "rensi.home",
+            TvHomeSnapshot.Row(
+                "n", "l", emptyList(),
+                listOf(old("live:uuid", "m") + ("channel" to "tvg|Other"), old("live:u2", "m") + ("channel" to "tvg|Name")),
+            ),
+        )
+        assertEquals(listOf("m/live:uuid"), republished(prefs, updated = true, from = keyed).shown())
+        // When the TV starts nothing is guessed either: the update already did.
+        assertEquals(6, republished(prefs, updated = false).shown().size)
+    }
+
+    @Test
+    fun `with the app behind its PIN an update or a start leaves nothing`() {
+        val open = mapOf("flutter.last_playlist" to "a")
+        val scope = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![\"app\"]"
+        for (updated in listOf(true, false)) {
+            for (prefs in listOf(
+                open + ("flutter.parental_scope" to scope), // 2.24.2 said no more
+                open + ("flutter.tv_home_app_locked" to true),
+            )) {
+                val left = republished(prefs, updated)
+                assertTrue(left.rows.isEmpty())
+                assertTrue(left.watchNext.isEmpty())
+                // And it is not put back later: what is on record is what is left.
+                assertTrue(TvHomeSnapshot.parse(left.toJson())!!.rows.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `a row the user took off is written to, not created again`() {
+        // Not browsable: the user removed it on the launcher.
+        val choice = TvHomeRules.chooseRow(listOf(Row(7, "rensi.home", false)), "rensi.home", types)
+        assertEquals(7L, choice.target)
+        assertTrue(choice.delete.isEmpty())
+        // Nor is a card taken off by hand, unless watched afterwards.
+        assertEquals(
+            CardAction.STAY_REMOVED,
+            TvHomeRules.cardAction(exists = true, browsable = false, storedEngaged = 5, engaged = 5, same = true),
+        )
     }
 
     @Test
