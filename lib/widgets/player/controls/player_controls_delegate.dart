@@ -107,6 +107,7 @@ class PlayerQueueEntry {
     this.episode,
     this.isFavorite = false,
     this.number,
+    this.duration,
   });
 
   /// Posición REAL en la cola de reproducción (la lista visible puede ir
@@ -120,6 +121,9 @@ class PlayerQueueEntry {
 
   /// Número de canal del proveedor; null si no lo da.
   final int? number;
+
+  /// Cuánto dura (episodios), si el catálogo lo sabe; null si no.
+  final Duration? duration;
 
   /// El que se enseña: el del proveedor o, si falta, el puesto en la lista.
   int get displayNumber => number ?? index + 1;

@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{{hour, select, other{Bitiş: yarın {time}}}} other{{hour, select, other{Bitiş: {time}}}}}",
+  "rep_alma_next": "{day, select, tomorrow{{hour, select, other{Sıradaki: {duration} · bitiş: yarın {time}}}} other{{hour, select, other{Sıradaki: {duration} · bitiş: {time}}}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{{hour, select, other{Şimdi devam edersen bitiş: yarın {time}}}} other{{hour, select, other{Şimdi devam edersen bitiş: {time}}}}}",
+  "rep_alma_sleep_at": "{hour, select, other{Kapanış: {time}}}",
+  "rep_alma_speed": "{day, select, tomorrow{{hour, select, other{{speed} · bitiş: yarın {time}}}} other{{hour, select, other{{speed} · bitiş: {time}}}}}",
   "rep_toast_not_here": "Bu video için kullanılamıyor",
   "rep_toast_no_episodes": "Bu bir film: başka bölüm yok",
   "rep_back_to_live": "Canlı yayına dön",

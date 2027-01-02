@@ -1,6 +1,6 @@
 // Transporte (línea de tiempo y botones) y fichas de opciones.
-import 'package:rensi_iptv/alma/alma.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 
@@ -68,7 +68,32 @@ class TvPlayerHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(clockLabel(context, now), style: PlayerTokens.heading),
-                if (p.duration > Duration.zero)
+                if (controller.clock case final alma?)
+                  // Con los detalles: la fachada (dice «mañana») y, en pausa,
+                  // a qué hora acabas si sigues ahora.
+                  if ((s.paused
+                          ? alma.pauseEnd(left, speed: speed)
+                          : alma.endsAt(left, speed: speed))
+                      case final text?)
+                    // Una sola línea, como la de siempre: la cabecera no
+                    // cambia de alto al pausar.
+                    ConstrainedBox(
+                      key: const ValueKey('player_ends_at'),
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: AlmaVisible(
+                        child: Text(
+                          text,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: PlayerTokens.label
+                              .copyWith(color: PlayerTokens.text2),
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink()
+                else if (p.duration > Duration.zero)
                   Text(
                     loc.rep_ends_at(ends, Alma.hourForm(ends)),
                     style: PlayerTokens.label.copyWith(color: PlayerTokens.text2),

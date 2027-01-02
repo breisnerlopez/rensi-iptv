@@ -3,6 +3,7 @@ import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
@@ -18,7 +19,11 @@ import 'package:rensi_iptv/utils/app_themes.dart';
 import 'cinema_touch_section.dart';
 
 class VideoSettingsWidget extends StatefulWidget {
-  const VideoSettingsWidget({super.key});
+  const VideoSettingsWidget({super.key, this.remaining});
+
+  /// Lo que queda del vídeo, para que cada velocidad diga a qué hora acabas.
+  /// Null = no se dice.
+  final Duration Function()? remaining;
 
   @override
   State<VideoSettingsWidget> createState() => _VideoSettingsWidgetState();
@@ -33,6 +38,9 @@ class _VideoSettingsWidgetState extends State<VideoSettingsWidget> {
   static StreamSubscription? _globalToggleSubscription;
   static BuildContext? _globalContext;
 
+  /// Lo que queda del vídeo según el reproductor que tiene el botón montado.
+  static Duration Function()? _globalRemaining;
+
   static void hideOverlay() {
     _globalOverlayEntry?.remove();
     _globalOverlayEntry = null;
@@ -43,6 +51,7 @@ class _VideoSettingsWidgetState extends State<VideoSettingsWidget> {
   void initState() {
     super.initState();
     _globalContext = context;
+    _globalRemaining = widget.remaining;
 
     _globalToggleSubscription ??=
         EventBus().on<bool>('toggle_video_settings').listen((bool show) {
@@ -58,12 +67,14 @@ class _VideoSettingsWidgetState extends State<VideoSettingsWidget> {
 
   @override
   void dispose() {
+    if (_globalRemaining == widget.remaining) _globalRemaining = null;
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     _globalContext = context;
+    _globalRemaining = widget.remaining;
     return IconButton(
       tooltip: context.loc.player_settings,
       icon: const Icon(Icons.settings, color: Colors.white),
@@ -451,6 +462,18 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
 
   Widget _buildSpeedSection(BuildContext context) {
     const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    // Con los detalles, cada velocidad dice a qué hora acabas (nunca en directo).
+    final left = _VideoSettingsWidgetState._globalRemaining?.call();
+    // La compuerta (`alma_detalles`) va dentro de la fachada.
+    final alma = left != null &&
+            PlayerState.currentContent?.contentType != ContentType.liveStream
+        ? Alma.of(context)
+        : null;
+    String name(double s) {
+      final own = s == 1.0 ? context.loc.normal : '${s}x';
+      return alma?.speedEnd(own, left!, speed: s) ?? own;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -474,11 +497,20 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
           children: [
             for (final s in speeds)
               ActionChip(
-                label: Text(s == 1.0 ? context.loc.normal : '${s}x'),
+                // Dos líneas como mucho: en una pantalla estrecha la hora
+                // baja a la segunda en vez de cortarse.
+                label: Text(name(s), maxLines: 2),
                 backgroundColor: Colors.white.withValues(alpha: 0.12),
                 labelStyle: const TextStyle(color: Colors.white),
-                onPressed: () =>
-                    EventBus().emit('playback_speed_changed', s),
+                onPressed: () {
+                  EventBus().emit('playback_speed_changed', s);
+                  // Al tocar, las horas se recalculan (sin temporizador).
+                  if (alma != null &&
+                      mounted &&
+                      Alma.permite(AlmaPieza.hora)) {
+                    setState(() {});
+                  }
+                },
               ),
           ],
         ),

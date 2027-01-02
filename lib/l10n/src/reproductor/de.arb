@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{{hour, select, other{Fertig morgen um {time}}}} other{{hour, select, other{Fertig um {time}}}}}",
+  "rep_alma_next": "{day, select, tomorrow{{hour, select, other{Als Nächstes: {duration} · fertig morgen um {time}}}} other{{hour, select, other{Als Nächstes: {duration} · fertig um {time}}}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{{hour, select, other{Jetzt weiter: fertig morgen um {time}}}} other{{hour, select, other{Jetzt weiter: fertig um {time}}}}}",
+  "rep_alma_sleep_at": "{hour, select, other{Schaltet sich um {time} aus}}",
+  "rep_alma_speed": "{day, select, tomorrow{{hour, select, other{{speed} · fertig morgen um {time}}}} other{{hour, select, other{{speed} · fertig um {time}}}}}",
   "rep_toast_not_here": "Für dieses Video nicht verfügbar",
   "rep_toast_no_episodes": "Das ist ein Film: keine weiteren Folgen",
   "rep_back_to_live": "Zurück zu Live",

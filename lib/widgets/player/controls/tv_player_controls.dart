@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
@@ -10,6 +11,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/utils/picker_helper.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
 
+import 'pause_clock.dart';
 import 'player_controls_delegate.dart';
 import 'track_labels.dart';
 import 'tv_live_banner.dart';
@@ -50,6 +52,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
     super.didChangeDependencies();
     c.loc = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('en'));
     c.accessible = MediaQuery.of(context).accessibleNavigation;
+    c.alma = Alma.of(context, now: c.wallClock);
   }
 
   @override
@@ -154,6 +157,14 @@ class _TvPlayerControlsState extends State<TvPlayerControls> {
         layer == TvPlayerLayer.banner;
     final x = PlayerTokens.safeX;
     return [
+      // En pausa y con una hora de fin a la vista: un tic por minuto. Se
+      // desmonta (y se cancela) al reanudar, al irse los controles o al salir.
+      if (c.pauseClockNeeded)
+        Positioned(
+          left: 0,
+          top: 0,
+          child: PauseClock(onMinute: c.refreshClock, now: c.wallClock),
+        ),
       if (layer == TvPlayerLayer.pauseInfo && widget.pauseInfoBuilder != null)
         TvFadeIn(
           key: const ValueKey('player_layer_pause'),
@@ -567,6 +578,25 @@ class _NextEpisodeCard extends StatelessWidget {
                       ),
                     ),
                   ]),
+                  if (c.clock?.nextEpisode(next.duration,
+                          remaining: p.remaining, speed: c.snap.speed)
+                      case final text?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: AlmaVisible(
+                          child: Text(
+                            text,
+                            key: const ValueKey('player_next_clock'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: PlayerTokens.caption
+                                .copyWith(color: PlayerTokens.text2),
+                          ),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 10),
                   Row(children: [
                     button('now', loc.rep_watch_now),

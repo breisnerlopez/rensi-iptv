@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{{hour, select, other{明天 {time} 看完}}} other{{hour, select, other{{time} 看完}}}}",
+  "rep_alma_next": "{day, select, tomorrow{{hour, select, other{下一集：{duration} · 明天 {time} 看完}}} other{{hour, select, other{下一集：{duration} · {time} 看完}}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{{hour, select, other{现在继续，明天 {time} 看完}}} other{{hour, select, other{现在继续，{time} 看完}}}}",
+  "rep_alma_sleep_at": "{hour, select, other{{time} 关闭}}",
+  "rep_alma_speed": "{day, select, tomorrow{{hour, select, other{{speed} · 明天 {time} 看完}}} other{{hour, select, other{{speed} · {time} 看完}}}}",
   "rep_toast_not_here": "此视频不可用",
   "rep_toast_no_episodes": "这是电影，没有其他剧集",
   "rep_back_to_live": "返回直播",

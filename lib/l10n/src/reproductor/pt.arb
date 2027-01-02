@@ -1,4 +1,9 @@
 {
+  "rep_alma_finish": "{day, select, tomorrow{{hour, select, one{Acaba amanhã à {time}} other{Acaba amanhã às {time}}}} other{{hour, select, one{Acaba à {time}} other{Acaba às {time}}}}}",
+  "rep_alma_next": "{day, select, tomorrow{{hour, select, one{A seguir: {duration} · acabaria amanhã à {time}} other{A seguir: {duration} · acabaria amanhã às {time}}}} other{{hour, select, one{A seguir: {duration} · acabaria à {time}} other{A seguir: {duration} · acabaria às {time}}}}}",
+  "rep_alma_pause_end": "{day, select, tomorrow{{hour, select, one{Se continuar agora, acaba amanhã à {time}} other{Se continuar agora, acaba amanhã às {time}}}} other{{hour, select, one{Se continuar agora, acaba à {time}} other{Se continuar agora, acaba às {time}}}}}",
+  "rep_alma_sleep_at": "{hour, select, one{Desliga à {time}} other{Desliga às {time}}}",
+  "rep_alma_speed": "{day, select, tomorrow{{hour, select, one{{speed} · acaba amanhã à {time}} other{{speed} · acaba amanhã às {time}}}} other{{hour, select, one{{speed} · acaba à {time}} other{{speed} · acaba às {time}}}}}",
   "rep_toast_not_here": "Não disponível neste vídeo",
   "rep_toast_no_episodes": "É um filme: não há outros episódios",
   "rep_back_to_live": "Voltar ao vivo",

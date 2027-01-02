@@ -18,6 +18,7 @@ export 'detalle.dart' show AlmaDetalle, AlmaPieza, AlmaVisible;
 export 'fresca.dart' show AlmaFresca;
 export 'fondo_seguro.dart' show AlmaPrivacy;
 export 'interruptores.dart' show AlmaSwitches;
+export 'reloj.dart' show AlmaReloj;
 
 /// Cuándo acaba algo que se empieza (o se sigue) ahora.
 @immutable

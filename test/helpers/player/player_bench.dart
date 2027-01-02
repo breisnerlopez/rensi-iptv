@@ -258,16 +258,26 @@ class PlayerBench {
   }
 
   /// La app alrededor de [home], con el tema y los textos de verdad.
+  /// Idioma y tamaño de letra de la app de la prueba (antes de abrir).
+  Locale idioma = const Locale('es');
+  double letra = 1;
+
   Widget app(Widget home) => MaterialApp(
-      locale: const Locale('es'),
+      locale: idioma,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: AppThemes.darkTheme,
-      builder: (context, child) => tv
-          ? Theme(
-              data: AppThemes.applyTvOverrides(Theme.of(context)),
-              child: child!)
-          : RepaintBoundary(key: h.harnessBoundaryKey, child: child!),
+      builder: (context, child) => MediaQuery(
+        data: letra == 1
+            ? MediaQuery.of(context)
+            : MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(letra)),
+        child: tv
+            ? Theme(
+                data: AppThemes.applyTvOverrides(Theme.of(context)),
+                child: child!)
+            : RepaintBoundary(key: h.harnessBoundaryKey, child: child!),
+      ),
       home: home,
       );
 
@@ -320,7 +330,8 @@ class PlayerBench {
   Future<void> quitaPrebufer() async {
     t
         .widget<RensiButton>(
-            find.widgetWithText(RensiButton, 'Reproducir ahora'))
+            find.widgetWithText(RensiButton,
+                lookupAppLocalizations(idioma).prebuffer_play_now))
         .onPressed!();
     await asienta();
   }
