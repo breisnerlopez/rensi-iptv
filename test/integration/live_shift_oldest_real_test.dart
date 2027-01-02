@@ -4,6 +4,16 @@
 //
 // Dura unos 3 min (hay que dejar pasar la ventana). El canal se genera con el
 // `mpv` de la máquina; sin él, la prueba se salta.
+//
+// El canal es solo SONIDO, a propósito. Este reproductor de prueba no tiene
+// salida de vídeo y `media_kit` no elige pista de vídeo sin ella: del canal
+// con imagen y sonido de antes solo se leía el sonido. Y aquel canal salía
+// distinto según la carga de la máquina: el `mpv` que lo codifica ajusta los
+// tiempos del vídeo a lo que tarda (saltos de 30 s, 210 a 410 s de reloj para
+// 270 s), el proveedor de abajo repartía por bytes, el motor se quedaba sin
+// adelanto y la prueba fallaba sin que el retroceso tuviera culpa. Solo
+// sonido sale idéntico siempre; aun así se comprueba su reloj antes de
+// usarlo, y el proveedor reparte por ese reloj (no por bytes).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -30,15 +40,14 @@ void main() {
       await Process.run('mpv', [
         '--no-config',
         '--really-quiet',
-        'av://lavfi:testsrc=size=160x90:rate=5',
-        '--audio-file=av://lavfi:sine=frequency=440:sample_rate=48000',
+        'av://lavfi:sine=frequency=440:sample_rate=48000',
+        '--no-video',
         '--length=$seconds',
         '--o=${clipFile.path}',
         '--of=mpegts',
-        '--ovc=libx264',
-        '--ovcopts=b=40k,g=5,preset=veryfast',
         '--oac=aac',
-        '--oacopts=b=24k',
+        // ~240 kb/s con el envoltorio: algo más que el canal de antes (150).
+        '--oacopts=b=160k',
       ]).timeout(const Duration(seconds: 90));
     } catch (_) {}
     if (!clipFile.existsSync() || clipFile.lengthSync() < 500 * 1024) {
@@ -46,10 +55,30 @@ void main() {
       return;
     }
     final clip = clipFile.readAsBytesSync();
-    final perSecond = clip.length ~/ seconds;
+    // El reloj del canal (PCR): dónde empieza cada instante, en bytes.
+    final marks = pcrMarks(clip);
+    expect(marks.length, greaterThan(seconds),
+        reason: 'preparación: el canal generado no trae reloj');
+    final length = marks.last.$2 - marks.first.$2;
+    var jump = 0.0;
+    for (var i = 1; i < marks.length; i++) {
+      final step = marks[i].$2 - marks[i - 1].$2;
+      if (step < 0) jump = double.infinity;
+      if (step > jump) jump = step;
+    }
+    // Si esto falla, lo roto es el canal de la prueba, no el retroceso.
+    expect(length, closeTo(seconds, 2),
+        reason: 'preparación: el canal generado no dura lo pedido');
+    expect(jump, lessThan(1),
+        reason: 'preparación: el canal generado tiene saltos de reloj');
+    var mark = 0;
+    // Hasta qué byte llega lo emitido a los [ms] del canal (no retrocede).
     int byte(int ms) {
-      final b = ms * perSecond ~/ 1000 ~/ 188 * 188;
-      return b > clip.length ? clip.length : b;
+      final at = marks.first.$2 + ms / 1000;
+      while (mark + 1 < marks.length && marks[mark + 1].$2 <= at) {
+        mark++;
+      }
+      return mark + 1 < marks.length ? marks[mark].$1 : clip.length;
     }
 
     // Un proveedor: ráfaga de [burst] s al conectar y luego a tiempo real.
@@ -136,4 +165,21 @@ void main() {
     await session.dispose();
     await player.dispose();
   }, timeout: const Timeout(Duration(seconds: 330)));
+}
+
+/// Las marcas de reloj (PCR) de un MPEG-TS: (byte donde está, segundos).
+List<(int, double)> pcrMarks(List<int> ts) {
+  final marks = <(int, double)>[];
+  for (var i = 0; i + 188 <= ts.length; i += 188) {
+    if (ts[i] != 0x47) continue;
+    final adaptation = (ts[i + 3] >> 4) & 2 != 0;
+    if (!adaptation || ts[i + 4] < 7 || ts[i + 5] & 0x10 == 0) continue;
+    final base = (ts[i + 6] << 25) |
+        (ts[i + 7] << 17) |
+        (ts[i + 8] << 9) |
+        (ts[i + 9] << 1) |
+        (ts[i + 10] >> 7);
+    marks.add((i, base / 90000));
+  }
+  return marks;
 }
