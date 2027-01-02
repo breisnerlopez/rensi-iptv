@@ -773,6 +773,8 @@ class MpvPlaneController {
     _watch?.cancel();
     _pulseTimer?.cancel();
     _surfaceTimer?.cancel();
+    // Quien se guiaba por este aviso deja de tenerlo: que no se quede esperando.
+    surfaceLost.value = false;
     if (!_attachedOnce.isCompleted) {
       _attachedOnce.completeError(
           const PlaneUnavailable('el reproductor se cerró', closed: true));

@@ -337,10 +337,12 @@ void main() {
 
   testReproductor(
       'directo pausado por el usuario: INICIO no lo para si vuelve antes de '
-      '90 s', (b) async {
+      '90 s, aunque después lo pause también el sistema', (b) async {
     final cola = canales();
     await b.reproduce(cola[1], cola: cola);
     await b.motor.pause();
+    await b.asienta();
+    await GetIt.instance<MyAudioHandler>().pause();
     await b.asienta();
     b.motor.ordenes.clear();
     await estados(b, fuera);

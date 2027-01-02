@@ -6121,16 +6121,16 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Con la pantalla de error ya no hay nada abierto, y al volver sigue.
     final held = opening || playing || !hasError;
     final stops = live && !_planeFailed && !keeps && held;
-    if (stops &&
-        !opening &&
-        !playing &&
-        !_audioHandler.systemPaused &&
-        !await PipService.instance.isScreenOff()) {
-      if (!_tvInBackground || _playerDisposed) return;
-      LiveEvents.instance
-          .note('detras', {'accion': 'espera', 's': _userPauseGrace.inSeconds});
-      _behindTimer = Timer(_userPauseGrace, _releaseBehind);
-      return _player.pause();
+    if (stops && !opening && !playing && !_audioHandler.systemPaused) {
+      final off = await PipService.instance.isScreenOff();
+      // Mientras se preguntaba pudo volver o cerrarse: ya no hay nada que parar.
+      if (!_tvInBackground || _playerDisposed || !mounted) return;
+      if (!off) {
+        LiveEvents.instance.note(
+            'detras', {'accion': 'espera', 's': _userPauseGrace.inSeconds});
+        _behindTimer = Timer(_userPauseGrace, _releaseBehind);
+        return _player.pause();
+      }
     }
     if (live) {
       LiveEvents.instance.note('detras', {
@@ -6177,7 +6177,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   /// La superficie se fue y no vuelve sin que la app haya avisado de que pasa
   /// detrás (hay televisores que al apagar no lo hacen a tiempo): se trata
-  /// igual. Cuando vuelve la superficie, si tampoco avisan, se sigue.
+  /// igual. Cuando vuelve la superficie, si tampoco avisan, se sigue; también
+  /// si el plano se cierra (otra salida, otro título): sin él ya no habría
+  /// quien avisara de la vuelta y el canal no se reabriría nunca.
   bool _behindBySurface = false;
 
   void _onSurfaceLost() {

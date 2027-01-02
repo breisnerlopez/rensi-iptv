@@ -45,6 +45,11 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   /// audio, o lo pidió por la sesión de medios), no quien ve con el mando de
   /// la app. Al apagar la TV llega antes de que la app pase detrás.
   bool systemPaused = false;
+
+  /// Solo si sonaba: la pausa que ya había puesto quien ve sigue siendo suya.
+  void _markSystemPause() {
+    if (_player?.state.playing ?? false) systemPaused = true;
+  }
   StreamSubscription? _positionSubscription;
   StreamSubscription? _playbackStateSubscription;
   StreamSubscription? _durationSubscription;
@@ -82,7 +87,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
               break;
             case AudioInterruptionType.pause:
             case AudioInterruptionType.unknown:
-              systemPaused = true;
+              _markSystemPause();
               _player?.pause();
               break;
           }
@@ -101,7 +106,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
       });
 
       session.becomingNoisyEventStream.listen((_) {
-        systemPaused = true;
+        _markSystemPause();
         _player?.pause();
       });
     } catch (e) {
@@ -248,7 +253,7 @@ class MyAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
 
   @override
   Future<void> pause() async {
-    systemPaused = true;
+    _markSystemPause();
     await _player?.pause();
   }
 

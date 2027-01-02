@@ -188,7 +188,16 @@ void main() {
     native('enganchado', {'handle': handle, 'ok': true});
     await wait(50);
     expect(c.surfaceLost.value, isFalse);
+    // Se cierra con el aviso dado: lo retira, o quien lo escucha se quedaría
+    // esperando una vuelta que ya nadie le va a contar.
+    native('soltado', {'handle': handle, 'motivo': 'superficie_destruida'});
+    await wait(3500);
+    expect(c.surfaceLost.value, isTrue);
+    var told = 0;
+    c.surfaceLost.addListener(() => told++);
     await c.dispose();
+    expect(c.surfaceLost.value, isFalse);
+    expect(told, 1);
     await player.dispose();
   });
 
