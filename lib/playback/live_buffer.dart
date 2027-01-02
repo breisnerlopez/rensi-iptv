@@ -309,6 +309,18 @@ class LiveBufferController {
 
   /// Otra apertura (cambio de canal, recarga): lo visto hasta aquí no cuenta.
   void reopened() {
+    // Pegado y sin pintar (la imagen no estaba parada): al soltarse el pegado
+    // el cartel saldría de la nada. Se apaga. Uno que se está viendo (un corte
+    // con sus recargas) sigue puesto.
+    if (notice && !shown) {
+      _say(
+        false,
+        LiveBufferSample(
+            buffer: _recent.isEmpty ? 0 : _recent.last,
+            position: _lastPosition ?? 0),
+        '',
+      );
+    }
     _played = false;
     refilling = false;
     _still = _steady = 0;
@@ -490,7 +502,8 @@ class LiveBufferDriver {
 
   /// La parada por vaciado ya dura: el aviso, ahora ([LiveBufferController.held]).
   void held() {
-    if (_disposed || controller.notice) return;
+    // Con el aviso pegado y sin pintar, también: la parada lo pinta ya.
+    if (_disposed || controller.shown) return;
     controller.held();
     onChange?.call();
   }
