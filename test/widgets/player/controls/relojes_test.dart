@@ -462,7 +462,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 300));
     // La hora forma parte de la etiqueta de su fila: no se lee suelta.
     expect(t.getSemantics(find.text('1.5×')).label,
-        matches(RegExp(r'^1\.5×\nAcabas a las \d')));
+        matches(RegExp(r'^1\.5×\nAcabas a las? \d')));
     handle.dispose();
     await h.close();
   });

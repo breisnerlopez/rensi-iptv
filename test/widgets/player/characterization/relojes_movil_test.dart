@@ -64,7 +64,7 @@ void main() {
         (b) async {
       await peliculaReproduciendo(b);
       await _muestraBarra(b);
-      expect(_texto(b, _ends), matches(r'^Termina (mañana )?a las \d'));
+      expect(_texto(b, _ends), matches(r'^Termina (mañana )?a las? \d'));
       expect(PauseClock.alive, 0, reason: 'sin pausa no hay temporizador');
     });
 
@@ -75,7 +75,7 @@ void main() {
       b.motor.emitePlaying(false);
       await b.asienta();
       expect(_texto(b, _ends),
-          matches(r'^Si sigues ahora, acabas (mañana )?a las \d'));
+          matches(r'^Si sigues ahora, acabas (mañana )?a las? \d'));
       expect(find.byType(PauseClock), findsOneWidget);
       expect(PauseClock.alive, 1);
       // Dos minutos en pausa: las barras siguen y sigue habiendo UNO.
@@ -138,9 +138,9 @@ void main() {
       await _muestraBarra(b);
       await b.t.tap(find.byIcon(Icons.settings));
       await b.asienta();
-      expect(find.textContaining(RegExp(r'^1\.25x · acabas (mañana )?a las \d')),
+      expect(find.textContaining(RegExp(r'^1\.25x · acabas (mañana )?a las? \d')),
           findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Normal · acabas (mañana )?a las \d')),
+      expect(find.textContaining(RegExp(r'^Normal · acabas (mañana )?a las? \d')),
           findsOneWidget);
       expect(find.text('1.25x'), findsNothing);
     });
@@ -169,7 +169,7 @@ void main() {
       await _muestraBarra(b);
       await b.t.tap(find.byIcon(Icons.bedtime_outlined));
       await b.asienta();
-      expect(find.textContaining(RegExp(r'^Se apaga a las \d')),
+      expect(find.textContaining(RegExp(r'^Se apaga a las? \d')),
           findsNWidgets(6));
     });
 
@@ -187,7 +187,7 @@ void main() {
         (b) async {
       await _casiAcabado(b, _episodios(cada: const Duration(minutes: 43)));
       expect(_texto(b, _next),
-          matches(r'^Siguiente: 43 min · acabarías (mañana )?a las \d'));
+          matches(r'^Siguiente: 43 min · acabarías (mañana )?a las? \d'));
       // Tocarlo sigue saltando.
       await b.t.tap(find.text('Siguiente episodio'));
       await b.asienta();
