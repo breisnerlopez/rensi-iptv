@@ -2,9 +2,10 @@
 /// velocidad, cuándo se apaga y cuánto dura el siguiente episodio.
 ///
 /// Funciones puras sobre [Alma]: sin widgets, temporizadores ni E/S. Devuelven
-/// null cuando no hay una hora de fiar (sin duración, ya acabado, directo): la
-/// pantalla entonces no pinta nada. Quien llama decide si están encendidos
-/// (`AlmaSwitches.now.detalles`).
+/// null cuando no hay una hora de fiar (sin duración, ya acabado) o cuando la
+/// regla única no deja enseñar horas: la compuerta (`AlmaPieza.hora`, que
+/// obedece a `alma_detalles`) va dentro, en `end()` y en [sleepAt]. Que no
+/// salgan en directo lo decide quien llama.
 library;
 
 import 'alma.dart';
