@@ -79,7 +79,11 @@ final prohibido = RegExp(
     r'\.addListener\(|addPostFrameCallback|scheduleFrameCallback|'
     r'Future\.delayed|Stream(?:Controller|Subscription)\b|\.listen\(|'
     r'''rootBundle|AssetImage|Image\.(?:asset|network|file)|'''
-    r'''dart:io|package:http|getIt<|SharedPreferences\.getInstance''');
+    r'''dart:io|package:http|getIt<|SharedPreferences\.getInstance|'''
+    // Lo que se suscribe o anima sin decirlo, y el reloj sin inyectar.
+    r'(?:ValueListenable|Listenable|Stream|Future|TweenAnimation|Animated)'
+    r'Builder\b|\bAnimated[A-Z]\w*|\bImplicitlyAnimatedWidget\b|'
+    r'WidgetsBindingObserver|\.addObserver\(|DateTime\.now\(');
 
 String sinComentarios(String dart) =>
     dart.replaceAll(RegExp(r'//[^\n]*'), '');

@@ -806,7 +806,7 @@ class _HomeTvState extends State<HomeTv> {
     final minute = _clockMinute();
     if (minute != _minute) {
       _minute = minute;
-      if (AlmaDetalle.shows(AlmaPieza.detalles)) widget.hello?.tick();
+      if (Alma.permite(AlmaPieza.hora)) widget.hello?.tick();
     }
     ResumePoint.rememberFocus(
         widget.playlistId, AppSection.home, '$row\n${focused.keys[index]}');

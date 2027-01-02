@@ -11,7 +11,6 @@ import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home/home_rows.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
-import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/home_filter.dart';
@@ -110,7 +109,8 @@ Future<void> _prepare({bool tv = true}) async {
   await UserPreferences.setHomeRows(['-recent_movies', '-recent_series']);
   await harnessDb.insertPlaylist(fakePlaylist);
   AppState.currentPlaylist = fakePlaylist;
-  AlmaSwitches.debugSet(AlmaSwitches.off);
+  // Como al arrancar la app: ya leídos, y encendidos de fábrica.
+  AlmaSwitches.debugSet(const AlmaSwitches(detalles: true));
 }
 
 /// Todo el cuerpo con el reloj parado en [now]: lo que se pinta dentro lo usa.
@@ -144,13 +144,13 @@ bool _cut(WidgetTester t) => t
 
 HomeHello _verdict(WatchHistory h,
         {String? category = 'c',
-        HomeFilter filter = const HomeFilter.debug(),
+        HomeFilter? filter,
         bool locked = false,
         bool incognito = false}) =>
     HomeHello.of(
         h,
         category,
-        AlmaPrivacy(filter,
+        AlmaPrivacy(filter ?? HomeFilter.debug(),
             appLocked: () => locked, incognito: () => incognito));
 
 void main() {
@@ -246,7 +246,7 @@ void main() {
     test('el veredicto es de una fila: otra lista, otro tipo u otro id no '
         'valen', () {
       final a = _alma('es', _night);
-      final p = AlmaPrivacy(const HomeFilter.debug(),
+      final p = AlmaPrivacy(HomeFilter.debug(),
           appLocked: () => false, incognito: () => false);
       expect(homeHello(a, h, null, HomeHello('p1', ContentType.vod, 'm', 'c', p)),
           isNotNull);
@@ -272,15 +272,15 @@ void main() {
       const sin = 'Buenas noches. Te da tiempo a acabar tu película';
       expect(
           homeHello(a, h, null,
-              _verdict(h, filter: const HomeFilter.debug(locked: {'c'}))),
+              _verdict(h, filter: HomeFilter.debug(locked: {'c'}))),
           sin);
       expect(
           homeHello(a, h, null,
-              _verdict(h, filter: const HomeFilter.debug(hidden: {'c'}))),
+              _verdict(h, filter: HomeFilter.debug(hidden: {'c'}))),
           sin);
       expect(
           homeHello(a, h, null,
-              _verdict(h, filter: const HomeFilter.debug(adult: {'p1|vod|c'}))),
+              _verdict(h, filter: HomeFilter.debug(adult: {'p1|vod|c'}))),
           sin);
       expect(homeHello(a, h, null, _verdict(h, category: null)), sin);
       final bare = _watch('m', image: null);
@@ -300,7 +300,7 @@ void main() {
           'Buenas noches. Te da tiempo a acabar tu episodio');
       expect(
           homeHello(a, e, const EpisodeLabel(1, 3, 'Faros'),
-              _verdict(e, filter: const HomeFilter.debug(locked: {'c'}))),
+              _verdict(e, filter: HomeFilter.debug(locked: {'c'}))),
           endsWith('acabar tu episodio'));
     });
 
@@ -353,7 +353,7 @@ void main() {
     });
 
     _at(_night, 'apagado: exactamente como antes', (t) async {
-      await almaDetalles.write(false);
+      AlmaSwitches.debugSet(AlmaSwitches.off);
       await harnessDb.insertVodStreams([_movie('m', _title)]);
       await pumpAt(t, _home([_watch('m')]), tv960);
       await _still(t);
@@ -370,8 +370,8 @@ void main() {
       await harnessDb.insertVodStreams([_movie('m', _title)]);
       var builds = 0;
       Future<int> start(bool on) async {
-        await almaDetalles.write(on);
-        AlmaSwitches.debugSet(AlmaSwitches.off);
+        AlmaSwitches.debugSet(
+            on ? const AlmaSwitches(detalles: true) : AlmaSwitches.off);
         builds = 0;
         debugOnRebuildDirtyWidget = (e, _) {
           if (e.widget is RedesignHome) builds++;
@@ -491,7 +491,7 @@ void main() {
         await key(t, kLeft);
         await _still(t);
         expect(focusedKey(), 'f:home:continue:m');
-        expect(_stripText(t), contains('Termina mañana a las 1:30'));
+        expect(_stripText(t), contains('Termina mañana a la 1:30'));
         expect(t.takeException(), isNull);
       });
       await _close(t);
@@ -544,7 +544,7 @@ void main() {
     });
 
     _at(_night, 'apagado: como antes', tv: false, (t) async {
-      await almaDetalles.write(false);
+      AlmaSwitches.debugSet(AlmaSwitches.off);
       await harnessDb.insertVodStreams([_movie('m', _title)]);
       await pumpAt(t, _home([_watch('m')]), phone390);
       await _still(t);

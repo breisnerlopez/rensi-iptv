@@ -362,11 +362,11 @@ Duration? watchRemaining(WatchHistory h) {
   return total! - (pos == null || pos.isNegative ? Duration.zero : pos);
 }
 
-/// «Termina a las 23:47», si se siguiera ahora. Solo con «Detalles con alma»
-/// encendido y cuando también se dice cuánto queda. Se calcula al enfocar la
+/// «Termina a las 23:47», si se siguiera ahora. Solo con los detalles
+/// encendidos (`AlmaPieza.hora`: el bloqueo de la app no la calla) y cuando también se dice cuánto queda. Se calcula al enfocar la
 /// tarjeta o al rehacer la fila, nunca por fotograma.
 String? watchEnds(Alma alma, WatchHistory h) {
-  if (!AlmaDetalle.shows(AlmaPieza.detalles)) return null;
+  // La compuerta (interruptor de detalles) va dentro de `endsAt`.
   final left = watchRemaining(h);
   return left == null ? null : alma.endsAt(left);
 }
@@ -430,7 +430,7 @@ class HomeHelloNotifier extends ValueNotifier<HomeHello?> {
 String? homeHello(Alma alma, WatchHistory first, EpisodeLabel? episode,
     HomeHello? hello,
     {bool named = true}) {
-  if (!AlmaDetalle.shows(AlmaPieza.detalles) ||
+  if (!Alma.permite(AlmaPieza.titulo) ||
       hello == null ||
       !hello.isFor(first) ||
       hello.privacy.silent) {
@@ -467,6 +467,7 @@ String? homeHello(Alma alma, WatchHistory first, EpisodeLabel? episode,
         type: first.contentType,
         categoryId: hello.categoryId,
         title: first.title,
+        hasCover: true,
       );
   final kind =
       names ? (series ? 't2' : 't1') : (series ? 'episode' : 'p1');

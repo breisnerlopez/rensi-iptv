@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
@@ -35,6 +36,10 @@ class RensiDisplay extends ChangeNotifier {
     }
     _tvTextScale = scale ?? 1.0;
     _reduceMotion = await UserPreferences.getTvReduceMotion();
+    // Con las mismas preferencias, ya en memoria: así los interruptores de
+    // «Detalles con alma» son los buenos desde el primer fotograma y ninguna
+    // pantalla salta de «apagado» a «encendido» al pintarse por primera vez.
+    await AlmaSwitches.read();
     notifyListeners();
   }
 

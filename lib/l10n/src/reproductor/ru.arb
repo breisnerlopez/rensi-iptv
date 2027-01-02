@@ -41,7 +41,7 @@
   "rep_duration_never": "Не скрывать",
   "rep_duration_normal": "Обычно",
   "rep_duration_short": "Коротко",
-  "rep_ends_at": "Закончится в {time}",
+  "rep_ends_at": "{hour, select, other{Закончится в {time}}}",
   "rep_episode_n": "Серия {episode}",
   "rep_episode_settings": "Настройки серий",
   "rep_episodes": "Серии",
