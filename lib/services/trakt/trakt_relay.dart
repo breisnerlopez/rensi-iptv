@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:rensi_iptv/security/lan_guard.dart';
+import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
 /// Textos de la página del teléfono, ya en el idioma de la app.
 class TraktRelayTexts {
@@ -25,7 +25,7 @@ class TraktRelayTexts {
 class TraktRelay {
   TraktRelay._(this._server, this.url);
 
-  final HttpServer _server;
+  final LanListener _server;
 
   /// Dirección para el QR.
   final String url;
@@ -40,9 +40,11 @@ class TraktRelay {
     InternetAddress? address,
   }) async {
     try {
-      final host = address ?? await _lanAddress();
-      if (host == null) return null;
-      final server = await HttpServer.bind(host, 0);
+      // Solo en las direcciones privadas del aparato (LanListener).
+      final server = await LanListener.open(
+          addresses: address == null ? null : [address]);
+      if (server == null) return null;
+      final host = server.addresses.first;
       final rng = Random.secure();
       final token = List.generate(
         12,
@@ -52,7 +54,7 @@ class TraktRelay {
         server,
         'http://${host.address}:${server.port}/$token',
       );
-      server.lanOnly.listen(
+      server.requests.listen(
         (req) => _serve(req, '/$token', authorizeUrl, texts, onCode),
         onError: (_) {},
       );
@@ -60,22 +62,6 @@ class TraktRelay {
     } catch (_) {
       return null;
     }
-  }
-
-  static Future<InternetAddress?> _lanAddress() async {
-    final all = await NetworkInterface.list(type: InternetAddressType.IPv4);
-    final candidates = [for (final i in all) ...i.addresses];
-    bool private(InternetAddress a) {
-      final b = a.rawAddress;
-      return b[0] == 10 ||
-          (b[0] == 192 && b[1] == 168) ||
-          (b[0] == 172 && b[1] >= 16 && b[1] < 32);
-    }
-
-    for (final a in candidates) {
-      if (!a.isLoopback && private(a)) return a;
-    }
-    return null;
   }
 
   static Future<void> _serve(
@@ -146,5 +132,5 @@ class TraktRelay {
         '</style></head><body>$body</body></html>';
   }
 
-  Future<void> stop() => _server.close(force: true);
+  Future<void> stop() => _server.close();
 }

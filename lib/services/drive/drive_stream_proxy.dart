@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
-import 'package:rensi_iptv/security/lan_guard.dart';
+import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 
 /// Entrega un token válido; `rejected` es el que Google acaba de rechazar.
@@ -226,7 +226,7 @@ class _LanShare {
   final _ProxyServer proxy;
   final Duration idle;
 
-  HttpServer? _server;
+  LanListener? _server;
   String _ip = '';
   String _secret = '';
   final _files = <String>{};
@@ -238,7 +238,10 @@ class _LanShare {
     if (_server == null || _ip != ip) {
       await close();
       try {
-        final server = await HttpServer.bind(ip, 0);
+        // Solo si esa dirección es privada y de este aparato (LanListener).
+        final server =
+            await LanListener.open(addresses: [InternetAddress(ip)]);
+        if (server == null) return null;
         _server = server;
         _ip = ip;
         final random = Random.secure();
@@ -246,7 +249,7 @@ class _LanShare {
           for (var i = 0; i < 16; i++)
             random.nextInt(256).toRadixString(16).padLeft(2, '0'),
         ].join();
-        server.lanOnly.listen(_serve, onError: (_) {});
+        server.requests.listen(_serve, onError: (_) {});
       } catch (_) {
         return null;
       }
@@ -279,7 +282,7 @@ class _LanShare {
     _files.clear();
     final s = _server;
     _server = null;
-    await s?.close(force: true);
+    await s?.close();
   }
 }
 

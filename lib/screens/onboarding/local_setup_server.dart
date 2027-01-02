@@ -4,8 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:rensi_iptv/security/lan_guard.dart';
-import 'package:rensi_iptv/services/cast/local_file_server.dart';
+import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
 /// Lista que alguien ha escrito en su teléfono.
 class SetupRequest {
@@ -139,7 +138,7 @@ class LocalSetupServer {
 
   static const maxBackupBytes = 50 * 1024 * 1024;
 
-  final HttpServer _server;
+  final LanListener _server;
   final String _host;
   final SetupPageTexts texts;
 
@@ -175,16 +174,14 @@ class LocalSetupServer {
     void Function(String code)? onCodeChanged,
     InternetAddress? address,
   }) async {
-    final host = address?.address ?? await LocalFileServer().lanIp();
-    if (host == null) throw const SocketException('sin red local');
-    // Puerto fijo si se puede: se teclea a mano cuando no hay cámara.
-    HttpServer server;
-    final bind = address ?? InternetAddress.anyIPv4;
-    try {
-      server = await HttpServer.bind(bind, address == null ? 8765 : 0);
-    } on SocketException {
-      server = await HttpServer.bind(bind, 0);
-    }
+    // Solo en las direcciones privadas del aparato (LanListener). Puerto fijo
+    // si se puede: se teclea a mano cuando no hay cámara.
+    final server =
+        (address == null ? await LanListener.open(port: 8765) : null) ??
+            await LanListener.open(
+                addresses: address == null ? null : [address]);
+    if (server == null) throw const SocketException('sin red local');
+    final host = server.bases().first.host;
     final s = LocalSetupServer._(
       server,
       host,
@@ -194,11 +191,12 @@ class LocalSetupServer {
       onVisit,
       onCodeChanged,
     );
-    server.lanOnly.listen((r) => unawaited(s._handle(r)), onError: (Object _) {});
+    server.requests
+        .listen((r) => unawaited(s._handle(r)), onError: (Object _) {});
     return s;
   }
 
-  Future<void> close() => _server.close(force: true);
+  Future<void> close() => _server.close();
 
   Future<void> _handle(HttpRequest request) async {
     try {

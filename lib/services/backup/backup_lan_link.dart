@@ -4,8 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../../security/lan_guard.dart';
-import '../cast/local_file_server.dart';
+import '../local_hub/lan_listener.dart';
 
 /// Textos de la página que ve el teléfono.
 class LanPageTexts {
@@ -45,7 +44,7 @@ class BackupLanLink {
 
   static const maxBytes = 50 * 1024 * 1024;
 
-  final HttpServer _server;
+  final LanListener _server;
   final Uri uri;
 
   final _received = Completer<Uint8List>();
@@ -127,9 +126,11 @@ class BackupLanLink {
     InternetAddress? address,
     Duration lifetime,
   ) async {
-    final host = address?.address ?? await LocalFileServer().lanIp();
-    if (host == null) throw const SocketException('sin red local');
-    final server = await HttpServer.bind(address ?? InternetAddress.anyIPv4, 0);
+    // Solo en las direcciones privadas del aparato (LanListener).
+    final server = await LanListener.open(
+        addresses: address == null ? null : [address]);
+    if (server == null) throw const SocketException('sin red local');
+    final host = server.bases().first.host;
     final rng = Random.secure();
     final token = List.generate(
         8, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
@@ -141,7 +142,7 @@ class BackupLanLink {
   }
 
   void _serve(Future<void> Function(HttpRequest request) handle) {
-    _server.lanOnly.listen((request) async {
+    _server.requests.listen((request) async {
       try {
         if (request.uri.path != uri.path) {
           await _plain(request, HttpStatus.notFound);
@@ -161,7 +162,7 @@ class BackupLanLink {
 
   Future<void> close() {
     _expiry.cancel();
-    return _server.close(force: true);
+    return _server.close();
   }
 
   static String _page(LanPageTexts t) {

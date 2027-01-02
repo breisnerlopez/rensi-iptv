@@ -93,12 +93,10 @@ void main() {
     expect(
       served,
       {
-        'local_setup_server.dart', 'report_link.dart', 'backup_lan_link.dart',
         'cast_receiver_server.dart',
-        'lan_listener.dart', // la base: servicio de control
-        'trakt_relay.dart',
-        'drive_stream_proxy.dart',
-        'drive_consent_server.dart', 'local_file_server.dart', //
+        // La base: el resto de servidores hacia la red escuchan con ella
+        // (lan_listener_guard_test impide abrir puertos por otro camino).
+        'lan_listener.dart',
       },
       reason: 'un servidor nuevo: usa `lanOnly` y añádelo a docs/SEGURIDAD.md',
     );

@@ -4,8 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:rensi_iptv/security/lan_guard.dart';
-import 'package:rensi_iptv/services/cast/local_file_server.dart';
+import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
 /// Sirve el informe en la red de casa para bajarlo con el teléfono.
 ///
@@ -14,7 +13,7 @@ import 'package:rensi_iptv/services/cast/local_file_server.dart';
 class ReportLink {
   ReportLink._(this._server, this.uri);
 
-  final HttpServer _server;
+  final LanListener _server;
   final Uri uri;
 
   static Future<ReportLink> open(
@@ -22,9 +21,11 @@ class ReportLink {
     String fileName, {
     InternetAddress? address,
   }) async {
-    final host = address?.address ?? await LocalFileServer().lanIp();
-    if (host == null) throw const SocketException('sin red local');
-    final server = await HttpServer.bind(address ?? InternetAddress.anyIPv4, 0);
+    // Solo en las direcciones privadas del aparato (LanListener).
+    final server = await LanListener.open(
+        addresses: address == null ? null : [address]);
+    if (server == null) throw const SocketException('sin red local');
+    final host = server.bases().first.host;
     final random = Random.secure();
     final token = base64Url.encode(
       List.generate(9, (_) => random.nextInt(256)),
@@ -33,7 +34,7 @@ class ReportLink {
       server,
       Uri(scheme: 'http', host: host, port: server.port, path: '/$token'),
     );
-    server.lanOnly.listen((request) async {
+    server.requests.listen((request) async {
       try {
         final response = request.response;
         if (request.method != 'GET' || request.uri.path != link.uri.path) {
@@ -53,5 +54,5 @@ class ReportLink {
     return link;
   }
 
-  Future<void> close() => _server.close(force: true);
+  Future<void> close() => _server.close();
 }

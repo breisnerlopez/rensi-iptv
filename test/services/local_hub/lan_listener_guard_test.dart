@@ -11,21 +11,17 @@ import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 /// La cifra solo puede BAJAR; un archivo nuevo no entra.
 ///
 /// Pendientes de migrar a la base (escuchan en la red por su cuenta):
-const _legacy = {
-  'lib/screens/onboarding/local_setup_server.dart': 4,
-  'lib/services/drive/drive_stream_proxy.dart': 4,
-  'lib/services/trakt/trakt_relay.dart': 2,
-  'lib/services/drive/drive_consent_server.dart': 3,
-  'lib/services/backup/backup_lan_link.dart': 2,
-  'lib/services/cast/local_file_server.dart': 2,
-  'lib/diagnostics/report_link.dart': 2,
-};
+/// Vacío: los siete servidores antiguos ya escuchan con LanListener.
+const _legacy = <String, int>{};
 
 /// Solo hacia sí mismos (127.0.0.1) o solo el tipo.
 const _local = {
   'lib/playback/live_relay/live_relay.dart': 1,
   'lib/playback/open/quick_open_server.dart': 1,
   'lib/security/lan_guard.dart': 1,
+  // Lo suyo hacia la red va por LanListener; esto es solo 127.0.0.1.
+  'lib/services/drive/drive_stream_proxy.dart': 2,
+  'lib/services/drive/drive_consent_server.dart': 1,
 };
 
 /// La base.
@@ -67,6 +63,8 @@ void main() {
     for (final file in [
       'lib/playback/live_relay/live_relay.dart',
       'lib/playback/open/quick_open_server.dart',
+      'lib/services/drive/drive_stream_proxy.dart',
+      'lib/services/drive/drive_consent_server.dart',
     ]) {
       expect(File(file).readAsStringSync(),
           contains('HttpServer.bind(InternetAddress.loopbackIPv4, 0)'),
