@@ -36,6 +36,9 @@ void main() {
     // imagen se queda parada a rehacerlo unos 11 s con solo la rueda de
     // carga; «Reintentando…» no sale hasta el segundo vaciado. El criterio
     // del dueño es que parada, lo diga.
+    // Conocido no es sin techo: más de 15 s parada sin decirlo es otra cosa.
+    expect(m.paradaSinAviso, lessThanOrEqualTo(15),
+        reason: 'parada sin decirlo más de lo ya conocido (~11 s)');
     falloConocido(
         r,
         'primer vaciado con un proveedor a goteo: imagen parada ~11 s con '

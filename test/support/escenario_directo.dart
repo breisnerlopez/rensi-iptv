@@ -144,15 +144,25 @@ class Cadencia {
   /// Pasos hacia atrás (la marca retrocede). Nunca vale.
   int atras = 0;
 
-  /// Lo que se exige siempre de una medida, además de que sea regular: nada
-  /// hacia atrás, y lo apartado, acotado: como mucho 3 huecos y 40 pasos por
-  /// re-anclaje (tres ratos de un cuarto de segundo a 30 imágenes por
-  /// segundo). Así «apartar» no sirve de alfombra.
-  void acotada() {
+  /// Segundos que duró la medida e imágenes por segundo de la señal.
+  double segundos = 0, fps = 29.97;
+
+  /// Lo que se exige de una medida con el remedio puesto:
+  ///
+  /// - ningún paso hacia atrás, tampoco junto a un ancla;
+  /// - FUERA de los re-anclajes, como mucho 2 huecos por cada 20 s medidos
+  ///   (sano da 0; un tope absoluto, no un porcentaje: un re-anclaje roto que
+  ///   deje el remedio quitado unos segundos mete una decena y tiene que caer);
+  /// - lo apartado junto a cada re-anclaje, acotado: 3 huecos y lo que se ve
+  ///   pasar en tres ratos de un cuarto de segundo (1,35 × imágenes/s). Así
+  ///   «apartar» no sirve de alfombra.
+  void regular() {
     expect(atras, 0, reason: 'la marca de la imagen retrocede: $this');
+    expect(huecos, lessThanOrEqualTo(2 * (segundos / 20).ceil()),
+        reason: 'cadencia irregular con el remedio puesto: $this');
     expect(huecosApartados, lessThanOrEqualTo(3 * anclas),
         reason: 'demasiados huecos junto a un re-anclaje: $this');
-    expect(apartados, lessThanOrEqualTo(40 * anclas),
+    expect(apartados, lessThanOrEqualTo((1.35 * fps).ceil() * anclas),
         reason: 'se aparta demasiado: $this');
   }
 
@@ -350,8 +360,13 @@ class CanalSimulado extends DirectoDePrueba {
   ///
   /// Solo cuentan los pasos vistos enteros (lecturas seguidas a menos de
   /// 12 ms): lo que la máquina cargada no alcanza a mirar, no se juzga.
-  Future<Cadencia> cadencia(double segundos, {double fps = 29.97}) async {
-    final c = Cadencia();
+  ///
+  /// Con [hasta], mide hasta que se cumpla y [despues] segundos más (como
+  /// mucho [segundos]): para medir A TRAVÉS de un re-anclaje.
+  Future<Cadencia> cadencia(double segundos,
+      {double fps = 29.97, bool Function()? hasta, double despues = 3}) async {
+    final c = Cadencia()..fps = fps;
+    int? cumplido;
     final reloj = Stopwatch()..start();
     var antes = Duration.zero;
     double? valor;
@@ -362,6 +377,13 @@ class CanalSimulado extends DirectoDePrueba {
     final espera = <(int, int)>[];
     var anclas = remedio().length, fuera = 0;
     while (reloj.elapsedMilliseconds < segundos * 1000) {
+      if (hasta != null) {
+        if (cumplido == null && hasta()) cumplido = reloj.elapsedMilliseconds;
+        if (cumplido != null &&
+            reloj.elapsedMilliseconds - cumplido > despues * 1000) {
+          break;
+        }
+      }
       var vistos = 0, huecos = 0;
       await tester.runAsync(() async {
         final tramo = Stopwatch()..start();
@@ -416,6 +438,7 @@ class CanalSimulado extends DirectoDePrueba {
       c.vistos += v;
       c.huecos += h;
     }
+    c.segundos = reloj.elapsedMilliseconds / 1000;
     return c;
   }
 

@@ -55,17 +55,20 @@ void main() {
       expect(p.conexiones - antes, lessThanOrEqualTo(2));
       if (p.conexiones == antes) {
         // Ni cortó ni empalmó: no hay nada que volver a anclar.
-        final c = await d.cadencia(10);
-        c.acotada();
-        expect(c.irregular, lessThanOrEqualTo(0.03), reason: '$c');
+        (await d.cadencia(10)).regular();
         continue;
       }
-      // El empalme llega a la pantalla: se vuelve a anclar.
-      final ancla = await d.mira(45,
-          listo: () =>
-              d.remedio().where((l) => l.contains('=empalme')).length >
-              anclas);
-      d.cumple(ancla, porMinuto: 12);
+      // El empalme llega a la pantalla y se vuelve a anclar: la cadencia se
+      // mide A TRAVÉS de ese re-anclaje (antes, durante y 4 s después). Un
+      // re-anclaje que deje el remedio quitado más de la cuenta cae aquí.
+      // (El del primer empalme puede haber pasado ya durante el segundo
+      // parón: se espera al siguiente, que acaba de empalmar.)
+      int empalmes() =>
+          d.remedio().where((l) => l.contains('=empalme')).length;
+      final ya = empalmes();
+      final c = await d.cadencia(vueltas == 1 ? 50 : 25,
+          hasta: () => empalmes() > ya, despues: largo ? 10 : 4);
+      r['cadencia_a_traves_del_empalme'] = '$c';
       final nuevas = d
           .remedio()
           .where((l) => l.contains('=empalme'))
@@ -77,15 +80,15 @@ void main() {
         expect(l, startsWith('cadencia reancla=empalme resultado=ok'),
             reason: 'y queda puesto');
       }
-      // Sigue puesto (la conmutación dura 200 ms) y la cadencia, regular.
-      await d.mira(1);
+      if (vueltas == 1) {
+        expect(c.anclas, greaterThanOrEqualTo(1),
+            reason: 'la medida ha visto pasar el re-anclaje: $c');
+      }
+      expect(c.vistos, greaterThan(60), reason: '$c');
+      c.regular();
+      // Sigue puesto (la conmutación dura 200 ms).
+      d.cumple(await d.mira(1.5), porMinuto: 12);
       expect(await d.texto('correct-pts'), 'no');
-      final c = await d.cadencia(largo ? 15 : 4);
-      expect(c.vistos, greaterThan(30), reason: '$c');
-      c.acotada();
-      expect(c.irregular, lessThanOrEqualTo(0.03),
-          reason: 'cadencia irregular tras el empalme: $c');
-      r['cadencia_tras_empalme'] = '$c';
     } while (largo && reloj.elapsed.inSeconds < dura(0));
 
     final m = await d.mira(2);

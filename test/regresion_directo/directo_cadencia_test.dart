@@ -61,9 +61,7 @@ void main() {
       huecosApartados += c.huecosApartados;
       expect(c.vistos, greaterThan(largo ? 100 : 40),
           reason: 'la medida alcanza a ver pasar las imágenes: $c');
-      c.acotada();
-      expect(c.irregular, lessThanOrEqualTo(0.03),
-          reason: 'cadencia irregular con el remedio puesto: $c');
+      c.regular();
       d.cumple(await d.mira(largo ? 10 : 3));
       expect(d.remedio().where((l) => l.contains('remedio=nada')), isEmpty,
           reason: 'el remedio no se quita');
@@ -72,8 +70,10 @@ void main() {
     r['huecos_con_remedio'] = huecos;
     r['pasos_apartados'] = apartados;
     r['huecos_apartados'] = huecosApartados;
-    expect(apartados, lessThanOrEqualTo((vistos + apartados) * 0.1 + 40),
+    expect(apartados, lessThanOrEqualTo((vistos + apartados) * 0.1 + 41),
         reason: 'la parte apartada por re-anclajes, acotada');
+    expect(huecos, lessThanOrEqualTo(2 + (vistos * 0.003).floor()),
+        reason: 'en total, fuera de los re-anclajes: 0,3 % como mucho');
     if (largo && minutosLargo >= 2) {
       expect(d.remedio().where((l) => l.contains('reancla=periodo')),
           isNotEmpty,

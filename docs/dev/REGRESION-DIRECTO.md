@@ -294,9 +294,13 @@ el decodificador por software de verdad):
   que la carga de la máquina quita muestras pero no inventa huecos.
 - La contraprueba va en el propio escenario: se quita el remedio a mano y la
   misma medida tiene que ver el fallo.
-- Lo apartado se anota (`pasos_apartados`, `huecos_apartados`) y se acota
-  (`Cadencia.acotada()`): como mucho 3 huecos y 40 pasos por re-anclaje,
-  ninguno hacia atrás, y en total no más de la décima parte de lo medido.
+- Lo que se exige (`Cadencia.regular()`): fuera de los re-anclajes, como
+  mucho 2 huecos por cada 20 s medidos (sano da 0) y 0,3 % en total; junto a
+  cada re-anclaje, 3 huecos y lo que pasa en tres cuartos de segundo
+  (1,35 × imágenes/s); ninguno hacia atrás. Lo apartado se anota
+  (`pasos_apartados`, `huecos_apartados`). `cadencia_paron` mide A TRAVÉS del
+  re-anclaje del empalme: uno que deje el remedio quitado segundos en vez de
+  200 ms tiene que caer.
 - Lo que pasa en el medio segundo de antes y el cuarto de después de cada
   re-anclaje no se juzga: ahí la app deja pasar adrede unas imágenes con su
   marca real, y un hueco no es el fallo.
