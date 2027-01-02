@@ -16,6 +16,13 @@ void main() {
         reason: 'el grafo no está resolviendo los imports');
     final f = faltas(g);
     expect(f, isEmpty, reason: f.join('\n'));
+    // La lectura del arranque entra por la puerta pequeña, y esta no llega al
+    // filtro de Inicio ni a la base de datos.
+    expect(g.imports['lib/design/rensi_display.dart'], contains(puertaArranque));
+    final ligera = g.alcance([puertaArranque]);
+    expect(ligera, contains('lib/alma/interruptores.dart'));
+    expect(ligera, isNot(contains('lib/services/home_filter.dart')));
+    expect(ligera.where((f) => f.startsWith('lib/database/')), isEmpty);
   });
 
   test('el reproductor y el arranque no alcanzan ningún juego', () {
@@ -94,6 +101,35 @@ void main() {
                 'void main() { AlmaSwitches.read(); }',
           }).join('\n'),
           contains('nada de esto se prepara al arrancar'));
+    });
+
+    test('el arranque que importa la fachada entera', () {
+      final f = con({
+        'lib/design/pantalla.dart': "import 'package:rensi_iptv/alma/alma.dart';",
+      }).join('\n');
+      expect(f, contains('el arranque solo importa lib/alma/arranque.dart'));
+    });
+
+    test('una pantalla que usa la puerta pequeña', () {
+      final f = con({
+        'lib/alma/arranque.dart': "export 'interruptores.dart';",
+        'lib/otra.dart': "import 'package:rensi_iptv/alma/arranque.dart';",
+      }).join('\n');
+      expect(f, contains('la puerta pequeña es solo para el arranque'));
+    });
+
+    test('la puerta pequeña que engorda', () {
+      final f = con({
+        'lib/alma/arranque.dart':
+            "export 'interruptores.dart';\nexport 'fondo_seguro.dart';",
+        'lib/alma/fondo_seguro.dart':
+            "import 'package:rensi_iptv/services/home_filter.dart';",
+        'lib/services/home_filter.dart': '',
+        'lib/design/pantalla.dart':
+            "import 'package:rensi_iptv/alma/arranque.dart';",
+      }).join('\n');
+      expect(f, contains('lib/alma/arranque.dart alcanza lib/alma/fondo_seguro.dart'));
+      expect(f, contains('lib/alma/arranque.dart alcanza lib/services/home_filter.dart'));
     });
 
     test('el arranque que importa la sala o un juego', () {

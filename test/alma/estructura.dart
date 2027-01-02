@@ -56,6 +56,22 @@ class Grafo {
 
 const puerta = 'lib/alma/alma.dart';
 
+/// La puerta pequeña: solo los interruptores, para lo que corre antes del
+/// primer fotograma.
+const puertaArranque = 'lib/alma/arranque.dart';
+
+/// Quién lee los interruptores al arrancar: importa la puerta pequeña, nunca
+/// la fachada entera.
+bool leeAlArrancar(String f) => f.startsWith('lib/design/');
+
+/// Lo único que puede alcanzar la puerta pequeña: los interruptores, la
+/// declaración de preferencias y los textos.
+bool ligero(String f) =>
+    f == puertaArranque ||
+    f == 'lib/alma/interruptores.dart' ||
+    f.startsWith('lib/repositories/prefs/') ||
+    f.startsWith('lib/l10n/');
+
 /// El único archivo que puede nombrar un juego: el constructor de la ruta de
 /// la sala de atrás.
 const sala = 'lib/alma/sala.dart';
@@ -95,15 +111,28 @@ List<String> faltas(Grafo g) {
     final f = e.key;
     for (final d in e.value) {
       // 1. Una sola puerta.
-      if (!esDeAlma(f) && esDeAlma(d) && d != puerta) {
+      if (!esDeAlma(f) && esDeAlma(d) && d != puerta && d != puertaArranque) {
         out.add('$f importa $d: desde fuera de lib/alma/ solo se importa '
             '$puerta');
+      }
+      // 1b. Lo que corre antes del primer fotograma no arrastra la fachada.
+      if (leeAlArrancar(f) && d == puerta) {
+        out.add('$f importa $d: el arranque solo importa $puertaArranque');
+      }
+      if (d == puertaArranque && !leeAlArrancar(f)) {
+        out.add('$f importa $d: la puerta pequeña es solo para el arranque; '
+            'las pantallas importan $puerta');
       }
       // 2. Los juegos solo los nombra la sala.
       if (esJuego(d) && !esJuego(f) && f != sala) {
         out.add('$f importa $d: un juego solo lo nombra $sala');
       }
     }
+  }
+  // 1c. La puerta pequeña es pequeña de verdad: ni el filtro de Inicio, ni la
+  //     base de datos, ni servicios, ni widgets.
+  for (final f in g.alcance([puertaArranque]).where((f) => !ligero(f))) {
+    out.add('$puertaArranque alcanza $f: solo interruptores y preferencias');
   }
   // 3. Ni el arranque, ni el reproductor, ni Inicio, ni la propia puerta
   //    llegan a un juego si no es cruzando la sala.

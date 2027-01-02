@@ -33,6 +33,18 @@ void main() {
     expect(Alma.permite(AlmaPieza.titulo), isTrue);
   });
 
+  test('si los interruptores no se pueden leer, el arranque sigue con los de '
+      'fábrica', () async {
+    SharedPreferences.setMockInitialValues({'alma_detalles': false});
+    AlmaSwitches.debugSet(AlmaSwitches.off);
+    AlmaSwitches.debugReadError = StateError('preferencias ilegibles');
+    addTearDown(() => AlmaSwitches.debugReadError = null);
+    // No lanza: un fallo aquí no puede tumbar el arranque.
+    await RensiDisplay.instance.load();
+    expect(AlmaSwitches.now, AlmaSwitches.deFabrica);
+    expect(AlmaSwitches.now.detalles, isTrue);
+  });
+
   test('los puntos de entrada llaman a esa carga antes de pintar', () {
     // `main` no nombra «alma» (estructura_test), así que la lectura depende de
     // que siga llamando a RensiDisplay.load() antes de runApp.

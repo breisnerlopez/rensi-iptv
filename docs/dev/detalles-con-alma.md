@@ -7,6 +7,9 @@ reglas que no se negocian, lo que se leyó en el código y los presupuestos.
 ## La puerta única: `lib/alma/alma.dart`
 
 Desde fuera de `lib/alma/` **solo** se importa `package:rensi_iptv/alma/alma.dart`.
+(Única excepción: lo que corre antes del primer fotograma —`lib/design/`, por
+`RensiDisplay.load()`— importa la puerta pequeña `alma/arranque.dart`, que solo trae
+`AlmaSwitches` y no arrastra la regla de privacidad, el filtro de Inicio ni la base.)
 No tiene widgets, temporizadores, oyentes ni E/S: funciones puras que devuelven una
 frase o `null` («mejor un hueco que una frase falsa»).
 
@@ -79,6 +82,9 @@ regular para esto.
   vuelve a estar delante; solo repinta si cambió el minuto. Quien ya tenga su
   `onFocusChange` (táctil, foco programado) llama a `AlmaFresca.refrescar(context)`.
   No se queda con ninguna tecla ni entra en el recorrido del foco.
+  **Envuelve una zona pequeña** —una ficha (botones y línea de hora) o una fila de
+  Inicio—, nunca la pantalla entera: al cambiar el minuto se repinta todo lo que hay
+  dentro del `builder`.
 
   ```dart
   AlmaFresca(builder: (context, alma) => Column(children: [
@@ -123,7 +129,8 @@ await AlmaSwitches.read()               // releer: lo hacen ya el arranque, Ajus
   preferencias (el mapa ya está en memoria: ninguna E/S nueva, y `main` sigue sin
   nombrar «alma»). `AlmaSwitches.now` es correcto desde el primer fotograma
   (`test/alma/primera_lectura_test.dart`). Solo si nadie hubiera leído cuenta todo
-  como apagado.
+  como apagado. Esa lectura nunca lanza (`AlmaSwitches.readOrFactory()`): si las
+  preferencias no se pueden leer, el arranque sigue con los valores de fábrica.
 - Cambiarlos en Ajustes refresca `AlmaSwitches.now`, y restaurar una copia (o
   deshacer la restauración) también (`test/alma/restauracion_test.dart`).
 - Nadie consulta `AlmaSwitches.now` directamente para decidir si pinta: `Alma.permite`.
@@ -238,6 +245,7 @@ código diferido que valga: el «cero» se consigue por construcción.
 | Regla | Quién la vigila |
 |---|---|
 | Fuera de `lib/alma/` solo se importa `alma.dart` | `test/alma/estructura_test.dart` |
+| Lo que lee al arrancar (`lib/design/`) importa solo `alma/arranque.dart`, y esa puerta solo alcanza interruptores, `lib/repositories/prefs/` y textos (ni `home_filter`, ni base, ni servicios) | ídem |
 | Un juego (`lib/alma/juegos/<juego>/`) solo lo nombra `lib/alma/sala.dart` (constructor de la ruta) | ídem |
 | Ni el arranque, ni el reproductor (`player_widget.dart`, `lib/widgets/player/`, `lib/playback/`), ni Inicio, ni `alma.dart` alcanzan un juego sin cruzar `sala.dart` | ídem (recorre los imports) |
 | `main.dart`, `main_tv.dart` y `service_locator.dart` no nombran «alma» | ídem |
@@ -285,7 +293,7 @@ reproducción.
 
 | Qué | Tope | Alarma |
 |---|---|---|
-| APK armeabi-v7a (base: 48 624 705 bytes) | **+250 KB** con todo dentro | +200 KB |
+| APK armeabi-v7a (base: 48 624 705 bytes, el APK de pruebas, sabor QA) | **+250 KB** con todo dentro | +200 KB |
 | Recursos nuevos | **0 archivos** | — |
 | Arranque en frío en la TV | diferencia de medianas **≤ 1 % o ≤ 30 ms** (lo mayor) | — |
 | Memoria en reposo (Inicio, 30 s quieto) | ≤ 1 MB de PSS | — |
@@ -301,14 +309,17 @@ manda es el tope total de +250 KB; el reparto hay que revisarlo con la primera m
 
 ### Cómo se mide
 
-**Tamaño (servidor, sin TV).** APK **release, armeabi-v7a, sabor de producción** (el
-guion rechaza otra ABI, un APK universal o el sabor QA). La base fija es la del diseño:
-48 624 705 bytes (tren 0102). Con el APK de la rama de partida, construido igual,
-compara además archivo a archivo:
+**Tamaño (servidor, sin TV).** APK **release, armeabi-v7a** (el guion rechaza otra ABI
+o un APK universal). La base fija del diseño, 48 624 705 bytes, es la del **APK de
+pruebas** (`rensi-qa-armeabi-v7a.apk`, sabor QA, tren 0102, 79efe23b): con el APK de QA
+de la rama se compara contra ella. Con un APK de **producción** esa cifra no vale y hay
+que dar como segundo argumento el de producción de la rama de partida, construido
+igual; sin él, el guion lo dice y falla. Con BASE.apk compara además archivo a archivo:
 
 ```sh
-python3 -I tool/perf/alma_tamano.py RAMA.apk                 # contra la base fija: 48 624 705 bytes
-python3 -I tool/perf/alma_tamano.py RAMA.apk BASE.apk        # además: recursos nuevos o que crecen, y cada .so
+python3 -I tool/perf/alma_tamano.py RAMA-qa.apk                 # contra la base fija de QA
+python3 -I tool/perf/alma_tamano.py RAMA-qa.apk BASE-qa.apk     # además: recursos nuevos o que crecen, y cada .so
+python3 -I tool/perf/alma_tamano.py RAMA-prod.apk BASE-prod.apk # producción: solo contra su propia base
 flutter build apk --release --target-platform android-arm --analyze-size   # atribuye el aumento a lib/alma
 ```
 
