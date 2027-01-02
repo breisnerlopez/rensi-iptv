@@ -50,20 +50,21 @@ const assistantRecent = PrefKey<List<String>>(
       'la copia y de Drive',
 );
 
-/// Topes de peticiones al día que se ofrecen; 0 es «sin tope».
+/// Topes de llamadas al servicio al día que se ofrecen; 0 es «sin tope».
 const assistantDailyCaps = [25, 50, 100, 200, 0];
 
 int? _cap(int v) => assistantDailyCaps.contains(v) ? v : null;
 
-/// Peticiones al día como mucho: el servicio cobra cada una a la cuenta del
-/// usuario, y un tope evita sustos. Al llegar, el asistente lo dice y no pide.
+/// Llamadas al servicio al día como mucho: el servicio cobra cada una a la
+/// cuenta del usuario (una petición hace varias), y un tope evita sustos. Al
+/// llegar, el asistente lo dice y no pide.
 const assistantDailyCap = PrefKey<int>(
   'assistant_daily_cap',
   defaultValue: 100,
   normalize: _cap,
 );
 
-/// Peticiones hechas hoy en este aparato: «2027-01-31 12».
+/// Llamadas al servicio hechas hoy en este aparato: «2027-01-31 12».
 const assistantDay = PrefKey<String>(
   'assistant_day',
   defaultValue: '',

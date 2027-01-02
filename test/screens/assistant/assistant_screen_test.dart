@@ -146,9 +146,10 @@ void main() {
         apiKey: key,
       );
 
-  void start(List<Object> replies) {
+  void start(List<Object> replies, {void Function()? onServiceCall}) {
     script = _Script(replies);
     session = AssistantSession(
+      onServiceCall: onServiceCall,
       toolbox: tools,
       context: () => const AssistantContext(languageName: 'Spanish', isTv: true),
       providerFor: (_) => script,
@@ -343,22 +344,22 @@ void main() {
     );
     await ok(tester);
     await settle(tester);
-    expect(find.textContaining('Has llegado a tu tope de hoy (25 peticiones)'),
+    expect(find.textContaining('Has llegado a tu tope de hoy (25 llamadas al servicio)'),
         findsOneWidget);
     expect(script.seen, isEmpty);
     expect(session.turns, isEmpty);
     await tester.pump(const Duration(seconds: 10));
   });
 
-  testWidgets('«Reintentar» cuenta como otra petición y respeta el tope',
+  testWidgets('«Reintentar» es otra llamada al servicio: cuenta y respeta el tope',
       (tester) async {
+    var counted = 0;
     start([
       const AssistantException(AssistantErrorKind.network),
       const AssistantException(AssistantErrorKind.network),
       const ChatTurn(text: 'no debería llegar'),
-    ]);
+    ], onServiceCall: () => counted++);
     await AssistantSettings.instance.setKey('deepseek', _key);
-    var counted = 0;
     int? cap;
     await pumpScreen(
       tester,
@@ -368,7 +369,6 @@ void main() {
         tv: true,
         dictate: (_) async => 'ponme algo de risa',
         limitReached: () async => cap,
-        onCounted: () => counted++,
       ),
       size: tvSize,
     );
@@ -386,7 +386,7 @@ void main() {
     await ok(tester);
     await settle(tester);
     expect((counted, script.seen.length), (2, 2));
-    expect(find.textContaining('Has llegado a tu tope de hoy (25 peticiones)'),
+    expect(find.textContaining('Has llegado a tu tope de hoy (25 llamadas al servicio)'),
         findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
   });

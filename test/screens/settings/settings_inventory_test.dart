@@ -80,7 +80,7 @@ const _before = {
 const _elsewhere = {
   'assistant_provider': 'tarjeta «Asistente» de Cuentas',
   'assistant_model_': 'tarjeta «Asistente» de Cuentas: «Modelo»',
-  'assistant_daily_cap': 'tarjeta «Asistente» de Cuentas: «Tope de peticiones al día»',
+  'assistant_daily_cap': 'tarjeta «Asistente» de Cuentas: «Tope de llamadas al servicio al día»',
   'assistant_recent': 'apartado «Asistente»: «Pedido hace poco»',
   'last_playlist': 'la lista activa: se cambia al elegir otra',
   'volume': 'reproductor',

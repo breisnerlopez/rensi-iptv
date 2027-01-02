@@ -76,7 +76,6 @@ class AssistantScreen extends StatefulWidget {
     this.settings,
     this.dictate,
     this.limitReached,
-    this.onCounted,
     this.tv,
     this.panel = false,
   });
@@ -97,8 +96,6 @@ class AssistantScreen extends StatefulWidget {
   /// El tope del día si ya se alcanzó. Para los tests.
   final Future<int?> Function()? limitReached;
 
-  /// Cada petición que se cuenta para el tope. Para los tests.
-  final VoidCallback? onCounted;
   final AssistantHost? host;
   final AssistantSettings? settings;
   final Future<String?> Function(BuildContext context)? dictate;
@@ -264,11 +261,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final recent = await assistantRecent.read();
       if (mounted) setState(() => _recent = recent);
     }));
-    _count();
     await _session.ask(phrase);
   }
 
-  /// El tope del día: el servicio cobra cada petición, también la repetida.
+  /// El tope del día. Lo que cuenta son las llamadas al servicio, y las
+  /// apunta la sesión (`AssistantSession.onServiceCall`) al hacerlas: aquí
+  /// solo se mira antes de empezar una petición, también la repetida.
   Future<bool> _mayAsk() async {
     if (widget.session == null || widget.limitReached != null) {
       final cap = await (widget.limitReached ??
@@ -283,17 +281,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     return mounted && !_session.busy;
   }
 
-  void _count() {
-    widget.onCounted?.call();
-    if (widget.session == null) {
-      unawaited(AssistantRuntime.instance.countQuestion());
-    }
-  }
-
-  /// «Reintentar» es otra petición al servicio: cuenta y respeta el tope.
+  /// «Reintentar» vuelve a llamar al servicio: respeta el tope.
   Future<void> _retry() async {
     if (!await _mayAsk()) return;
-    _count();
     await _session.retry();
   }
 

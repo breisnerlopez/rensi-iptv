@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_log.dart';
@@ -42,6 +44,7 @@ class AssistantRuntime {
     providerFor: OpenAiCompatibleProvider.new,
     onOrder: logOrder,
     onModelGone: repairAssistantModel,
+    onServiceCall: () => unawaited(countCall()),
   );
 
   /// Solo nombres de órdenes que existen: uno inventado por el modelo es
@@ -97,19 +100,26 @@ class AssistantRuntime {
     _askedDay = '';
   }
 
-  /// Peticiones hechas hoy.
+  /// Llamadas hechas hoy al servicio.
   int get askedToday => _today() == _askedDay ? _asked : 0;
 
   /// El tope del día si ya se ha alcanzado; null si se puede pedir.
+  ///
+  /// Se mira al EMPEZAR cada petición, no entre sus llamadas: cortar a
+  /// mitad dejaría algo a medio hacer. Peor caso: la petición que empieza
+  /// con una llamada de margen hace las suyas (`AssistantSession.maxRounds`
+  /// vueltas + la respuesta, y una más si hubo que cambiar de modelo), así
+  /// que el día puede acabar, como mucho, esas llamadas por encima del tope.
   Future<int?> limitReached() async {
     await loadDay();
     final cap = await assistantDailyCap.read();
     return cap > 0 && askedToday >= cap ? cap : null;
   }
 
-  /// Cuenta las peticiones del día, también en el registro de diagnóstico:
-  /// cuántas, no cuáles.
-  Future<void> countQuestion() async {
+  /// Cuenta una llamada REAL al servicio (lo que cobra), no una petición del
+  /// usuario: una petición son varias. También en el registro de
+  /// diagnóstico: cuántas, no cuáles.
+  Future<void> countCall() async {
     await loadDay();
     final day = _today();
     if (day != _askedDay) {
@@ -117,7 +127,7 @@ class AssistantRuntime {
       _asked = 0;
     }
     _asked++;
-    DiagnosticLog.instance.info('asistente', 'peticiones hoy: $_asked');
+    DiagnosticLog.instance.info('asistente', 'llamadas hoy: $_asked');
     changes.value++;
     try {
       await assistantDay.write('$day $_asked');

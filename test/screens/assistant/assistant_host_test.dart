@@ -23,6 +23,7 @@ import 'package:rensi_iptv/services/assistant/assistant_key_relay.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 
+import '../../../tool/fake_assistant/fake_assistant.dart';
 import '../../integration/harness.dart';
 
 const _key = 'sk-prueba-0123456789';
@@ -319,6 +320,49 @@ void main() {
   });
 
   group('tope del día', () {
+    test('cuenta LLAMADAS al servicio, no peticiones: una petición con dos '
+        'vueltas de órdenes son tres', () async {
+      // El asistente de verdad de la app, contra el servicio simulado local.
+      // El arnés de widgets corta la red: aquí se habla con el simulado, en
+      // este mismo aparato.
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      final fake = await FakeAssistant.start(dialect: FakeDialect.deepseek);
+      addTearDown(fake.stop);
+      final runtime = AssistantRuntime.instance..debugForgetDay();
+      final settings = AssistantSettings.instance;
+      AssistantSettings.debugQa = true;
+      addTearDown(() {
+        AssistantSettings.debugQa = null;
+        runtime.debugForgetDay();
+      });
+      await assistantQaBase.write(fake.baseUrl);
+      await settings.setKey('deepseek', fake.apiKey);
+      await assistantDailyCap.write(25);
+
+      var step = 0;
+      fake.responder = (_) => switch (++step) {
+            1 || 2 => const FakeReply.tools(
+                [FakeToolCall('search_catalog', {'query': 'nada'})]),
+            _ => const FakeReply.text('No hay nada así.'),
+          };
+      expect(runtime.askedToday, 0);
+      await runtime.session.ask('pon algo');
+      expect(runtime.session.turns.last.text, 'No hay nada así.');
+      expect(step, 3, reason: 'el servicio recibió tres llamadas');
+      expect(runtime.askedToday, 3,
+          reason: 'una sola petición, pero tres llamadas cobradas');
+      // Y queda guardado así.
+      await Future<void>.delayed(Duration.zero);
+      expect(await assistantDay.read(), endsWith(' 3'));
+
+      // Otra petición de una sola llamada: cuatro.
+      await runtime.session.ask('gracias');
+      expect((step, runtime.askedToday), (4, 4));
+      runtime.session.clear();
+    });
+
     test('cuenta, se guarda entre arranques y empieza de cero al día siguiente',
         () async {
       final runtime = AssistantRuntime.instance..debugForgetDay();
@@ -332,7 +376,7 @@ void main() {
       await assistantDailyCap.write(25);
       expect(await runtime.limitReached(), isNull);
       for (var i = 0; i < 25; i++) {
-        await runtime.countQuestion();
+        await runtime.countCall();
       }
       expect(runtime.askedToday, 25);
       expect(await runtime.limitReached(), 25);
@@ -351,7 +395,7 @@ void main() {
       today = DateTime(2027, 2, 1, 0, 5);
       expect(runtime.askedToday, 0);
       expect(await runtime.limitReached(), isNull);
-      await runtime.countQuestion();
+      await runtime.countCall();
       expect(runtime.askedToday, 1);
     });
 

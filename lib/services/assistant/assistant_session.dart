@@ -78,6 +78,7 @@ class AssistantSession extends ChangeNotifier {
     this.onOrder,
     this.onModelGone,
     this.runOrder,
+    this.onServiceCall,
   })  : _loadConfig = loadConfig ?? AssistantSettings.instance.load,
         _playlists = playlists ?? PlaylistService.getPlaylists;
 
@@ -88,6 +89,12 @@ class AssistantSession extends ChangeNotifier {
   /// de la orden y el tipo de resultado, nunca sus datos.
   final void Function(String order, AssistantDoneKind? done)? onOrder;
   final AssistantProvider Function(AssistantConfig config) providerFor;
+
+  /// Justo antes de CADA llamada al servicio (una petición del usuario hace
+  /// varias: una por vuelta de herramientas, más la repetida si hubo que
+  /// cambiar de modelo). Es lo que el servicio cobra y lo que cuenta el tope
+  /// del día.
+  final void Function()? onServiceCall;
 
   /// Cómo se ejecuta una orden del modelo. En la app, por el registro común
   /// (`runAssistantOrder`); null, directamente en [toolbox].
@@ -301,7 +308,9 @@ class AssistantSession extends ChangeNotifier {
           timedOut = true;
           cancel.cancel();
         });
-        Future<ChatTurn> send() => provider!.chat(
+        Future<ChatTurn> send() {
+          onServiceCall?.call();
+          return provider!.chat(
               [
                 system,
                 ..._messages,
@@ -319,6 +328,8 @@ class AssistantSession extends ChangeNotifier {
               },
               cancel: cancel,
             );
+        }
+
         ChatTurn reply;
         try {
           try {
