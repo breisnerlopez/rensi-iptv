@@ -185,6 +185,11 @@ class AssistantSettings {
     }
   }
 
+  /// Se llama justo antes de cada llamada al servicio que no hace la
+  /// conversación: probar o comprobar una clave y preguntar qué modelos hay.
+  /// Cuentan para el tope del día como las demás. Lo pone la app al arrancar.
+  void Function()? onServiceCall;
+
   /// Sube al cambiar cualquier cosa: quien tenga una conversación abierta
   /// vuelve a leer con qué habla.
   final ValueNotifier<int> revision = ValueNotifier(0);

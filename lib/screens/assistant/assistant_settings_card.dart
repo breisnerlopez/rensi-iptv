@@ -8,6 +8,7 @@ import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
 import 'package:rensi_iptv/services/assistant/assistant_key_check.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/assistant/assistant_provider.dart';
+import 'package:rensi_iptv/services/assistant/assistant_session.dart';
 import 'package:rensi_iptv/services/assistant/openai_compatible_provider.dart';
 
 /// Ajustes › Asistente: qué servicio contesta y su clave. La clave guardada
@@ -124,6 +125,7 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
     String message;
     var failed = false;
     try {
+      _settings.onServiceCall?.call(); // probar también es una llamada
       await provider.test();
       message = loc.asi_test_ok(config.preset.name);
     } on AssistantException catch (e) {
@@ -194,7 +196,7 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
         RensiListRow(
           key: const ValueKey('f:ajustes:asistente-tope'),
           title: loc.asi_cap,
-          subtitle: loc.asi_cap_note(service),
+          subtitle: loc.asi_cap_note(service, AssistantSession.worstCaseCalls),
           value: _cap == 0 ? loc.asi_cap_none : '$_cap',
           onPressed: _chooseCap,
         ),

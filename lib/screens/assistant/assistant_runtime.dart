@@ -107,9 +107,9 @@ class AssistantRuntime {
   ///
   /// Se mira al EMPEZAR cada petición, no entre sus llamadas: cortar a
   /// mitad dejaría algo a medio hacer. Peor caso: la petición que empieza
-  /// con una llamada de margen hace las suyas (`AssistantSession.maxRounds`
-  /// vueltas + la respuesta, y una más si hubo que cambiar de modelo), así
-  /// que el día puede acabar, como mucho, esas llamadas por encima del tope.
+  /// con una llamada de margen hace las suyas (hasta
+  /// `AssistantSession.worstCaseCalls`, la cifra que dice la pantalla del
+  /// tope), así que el día puede acabar, como mucho, esas por encima.
   Future<int?> limitReached() async {
     await loadDay();
     final cap = await assistantDailyCap.read();

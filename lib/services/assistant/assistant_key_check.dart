@@ -14,6 +14,7 @@ Future<AssistantConfig?> repairAssistantModel(
   AssistantSettings? settings,
 }) async {
   if (provider is! AssistantModelLister) return null;
+  (settings ?? AssistantSettings.instance).onServiceCall?.call();
   final offered = await (provider as AssistantModelLister).models();
   final model = config.preset.pick(offered);
   if (model == null || model == config.model) return null;
@@ -65,6 +66,7 @@ Future<KeyCheck> checkAndSaveAssistantKey(
   KeyCheck result;
   final provider = make(config);
   try {
+    store.onServiceCall?.call();
     await provider.test();
     result = KeyCheck.saved;
   } on AssistantException catch (e) {
@@ -106,6 +108,7 @@ Future<KeyCheck> _withAnotherModel(
   if (fixed == null) return KeyCheck.noModel;
   final again = make(fixed);
   try {
+    store.onServiceCall?.call();
     await again.test();
     return KeyCheck.saved;
   } on AssistantException catch (e) {

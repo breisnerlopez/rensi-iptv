@@ -183,6 +183,42 @@ void main() {
         'deepseek-flash-2');
   });
 
+  test('el peor caso de UNA petición son worstCaseCalls llamadas, y se '
+      'cuentan todas: vueltas, respuesta, listado de modelos y repetición',
+      () async {
+    fake.models
+      ..clear()
+      ..add('deepseek-flash-2');
+    var counted = 0;
+    final settings = AssistantSettings.instance;
+    settings.onServiceCall = () => counted++;
+    addTearDown(() => settings.onServiceCall = null);
+    session.dispose();
+    session = AssistantSession(
+      toolbox: AssistantToolbox(host: host, database: db),
+      context: () => AssistantContext(
+          languageName: 'Spanish', isTv: true, now: DateTime(2027, 1, 1)),
+      providerFor: (c) => OpenAiCompatibleProvider(c,
+          connectTimeout: const Duration(seconds: 2),
+          idleTimeout: const Duration(seconds: 3)),
+      loadConfig: () async => config(),
+      onModelGone: repairAssistantModel,
+      onServiceCall: () => counted++,
+    );
+    // El modelo no deja de pedir órdenes: agota todas las vueltas.
+    fake.responder = (r) => r.toolNames.isEmpty
+        ? const FakeReply.text('Hasta aquí.')
+        : const FakeReply.tools(
+            [FakeToolCall('search_catalog', {'query': 'duna'})]);
+    await session.ask('busca sin parar');
+    expect(session.turns.last.error, isNull);
+    final real = fake.requests.length + fake.modelListings;
+    expect(fake.modelListings, 1);
+    expect(counted, real, reason: 'cada llamada que recibió el servicio');
+    expect(counted, AssistantSession.worstCaseCalls);
+    expect(AssistantSession.worstCaseCalls, 9);
+  });
+
   test('modelo retirado y ninguno que sirva: lo dice como tal, no como clave '
       'inválida', () async {
     fake.models

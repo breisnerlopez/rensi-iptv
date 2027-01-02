@@ -128,7 +128,7 @@
   "asi_model_note": "Hizmet kullandığın modeli kaldırırsa Rensi kendiliğinden hizmetin sunduğu başka bir modele geçer.",
   "asi_err_model": "{service} artık bu modeli sunmuyor. Ayarlar → Hesaplar → Asistan bölümünden başka birini seç.",
   "asi_cap": "Günlük hizmet çağrısı sınırı",
-  "asi_cap_note": "{service} her çağrı için hesabından ücret alır. Bir istek birkaç çağrı yapar: asistanın her adımı için bir tane.",
+  "asi_cap_note": "{service} her çağrı için hesabından ücret alır. Bir istek en fazla {n} çağrı yapabilir; anahtarı denemek de sayılır.",
   "asi_cap_none": "Sınır yok",
   "asi_cap_reached": "Bugünkü sınırına ulaştın ({n} hizmet çağrısı). Ayarlar → Hesaplar → Asistan bölümünden değiştirebilirsin.",
   "asi_diag_cap": "Bugünkü sınır: {n}",

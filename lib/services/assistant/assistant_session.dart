@@ -69,7 +69,7 @@ class AssistantSession extends ChangeNotifier {
     required this.providerFor,
     Future<AssistantConfig> Function()? loadConfig,
     Future<List<Playlist>> Function()? playlists,
-    this.maxRounds = 6,
+    this.maxRounds = defaultMaxRounds,
     this.maxCallsPerRound = 6,
     this.timeLimit = const Duration(seconds: 30),
     this.maxMessages = 40,
@@ -107,6 +107,14 @@ class AssistantSession extends ChangeNotifier {
       AssistantConfig config, AssistantProvider provider)? onModelGone;
   final Future<AssistantConfig> Function() _loadConfig;
   final Future<List<Playlist>> Function() _playlists;
+
+  static const defaultMaxRounds = 6;
+
+  /// Lo más que puede costar UNA petición, en llamadas al servicio: una por
+  /// vuelta de herramientas, la respuesta final, y, si el servicio retiró el
+  /// modelo, preguntarle cuáles tiene y repetir esa llamada. Es la cifra que
+  /// se enseña junto al tope del día.
+  static const worstCaseCalls = defaultMaxRounds + 3;
 
   /// Vueltas de herramientas por petición: acota el gasto y los bucles.
   final int maxRounds;

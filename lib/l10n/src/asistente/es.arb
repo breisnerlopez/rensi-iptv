@@ -128,7 +128,7 @@
   "asi_model_note": "Si el servicio retira el que usas, Rensi pasa solo a otro que ofrezca.",
   "asi_err_model": "{service} ya no ofrece ese modelo. Elige otro en Ajustes → Cuentas → Asistente.",
   "asi_cap": "Tope de llamadas al servicio al día",
-  "asi_cap_note": "{service} cobra cada llamada a tu cuenta. Una petición hace varias: una por cada paso del asistente.",
+  "asi_cap_note": "{service} cobra cada llamada a tu cuenta. Una petición puede ser hasta {n} llamadas; probar la clave también cuenta.",
   "asi_cap_none": "Sin tope",
   "asi_cap_reached": "Has llegado a tu tope de hoy ({n} llamadas al servicio). Puedes cambiarlo en Ajustes → Cuentas → Asistente.",
   "asi_diag_cap": "Tope de hoy: {n}",

@@ -103,13 +103,24 @@ void main() {
     group('comprobar al momento (${dialect.name})', () {
       late FakeAssistant fake;
       final id = dialect.name;
+      var counted = 0;
 
       setUp(() async {
         fake = await FakeAssistant.start(dialect: dialect);
         SharedPreferences.setMockInitialValues(
             {'qa_base_asistente': fake.baseUrl});
+        counted = 0;
+        settings.onServiceCall = () => counted++;
       });
-      tearDown(() => fake.stop());
+      tearDown(() async {
+        settings.onServiceCall = null;
+        // Comprobar una clave (y preguntar por los modelos) son llamadas al
+        // servicio: cuentan para el tope del día, una a una.
+        expect(counted, fake.requests.length + fake.modelListings,
+            reason: 'llamadas contadas frente a las que recibió el servicio');
+        expect(counted, greaterThan(0));
+        await fake.stop();
+      });
 
       test('buena: se guarda', () async {
         expect(await checkAndSaveAssistantKey(id, fake.apiKey), KeyCheck.saved);

@@ -206,6 +206,8 @@ void main() {
       final main = await rootBundleFreeRead('lib/main.dart');
       expect(main, contains('AssistantSettings.instance.start()'));
       expect(main, isNot(contains('AssistantSettings.instance.load()')));
+      // Y apunta en el tope del día las llamadas de probar la clave.
+      expect(main, contains('AssistantSettings.instance.onServiceCall ='));
     });
   });
 

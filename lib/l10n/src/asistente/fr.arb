@@ -128,7 +128,7 @@
   "asi_model_note": "Si le service retire celui que tu utilises, Rensi passe tout seul à un autre qu'il propose.",
   "asi_err_model": "{service} ne propose plus ce modèle. Choisis-en un autre dans Réglages → Comptes → Assistant.",
   "asi_cap": "Limite d'appels au service par jour",
-  "asi_cap_note": "{service} facture chaque appel sur ton compte. Une demande en fait plusieurs : un par étape de l'assistant.",
+  "asi_cap_note": "{service} facture chaque appel sur ton compte. Une demande peut compter jusqu'à {n} appels ; tester la clé compte aussi.",
   "asi_cap_none": "Sans limite",
   "asi_cap_reached": "Tu as atteint ta limite du jour ({n} appels au service). Tu peux la modifier dans Réglages → Comptes → Assistant.",
   "asi_diag_cap": "Limite du jour : {n}",
