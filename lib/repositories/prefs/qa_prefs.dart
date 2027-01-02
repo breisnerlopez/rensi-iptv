@@ -98,6 +98,16 @@ const qaGrabar = PrefKey<int>(
   reason: 'solo la app de pruebas: enciende una función aún oculta',
 );
 
+/// Enciende el relevo HLS (1) en la app de pruebas, para validarlo en aparatos:
+/// sale apagado de fábrica (`LiveRelay.hls`, `HlsRelaySwitch`). Se lee al
+/// arrancar: cambiarla exige reiniciar la app.
+const qaRelevoHls = PrefKey<int>(
+  'qa_relevo_hls',
+  defaultValue: 0,
+  scope: PrefScope.device,
+  reason: 'solo la app de pruebas: enciende una función aún oculta',
+);
+
 /// Claves, secretos y tablas del flujo «qa».
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 const qaPrefs = PrefsFragment(
@@ -113,6 +123,7 @@ const qaPrefs = PrefsFragment(
     qaVodHold,
     qaVodDonate,
     qaGrabar,
+    qaRelevoHls,
     PrefKey<String>(
       'qa_seed_file_done',
       defaultValue: '',

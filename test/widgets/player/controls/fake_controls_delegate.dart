@@ -544,6 +544,7 @@ class ControlsHarness {
     bool pauseInfo = false,
     Color video = const Color(0xFF5A6B70),
     Size size = const Size(960, 540),
+    DateTime Function()? clock,
   }) async {
     tester.view
       ..physicalSize = size * 2
@@ -551,7 +552,8 @@ class ControlsHarness {
     addTearDown(tester.view.reset);
     final h = ControlsHarness(tester, player);
     h.c = TvPlayerController(
-        delegate: player, clock: () => tester.binding.clock.now());
+        delegate: player,
+        clock: clock ?? () => tester.binding.clock.now());
     addTearDown(() {
       if (!h._disposed) h.c.dispose();
     });
