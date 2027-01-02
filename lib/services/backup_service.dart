@@ -205,7 +205,7 @@ class BackupService {
     try {
       await AlmaSwitches.read();
     } catch (e) {
-      debugPrint('AlmaSwitches.read tras restaurar: $e');
+      debugPrint('AlmaSwitches tras restaurar: ${e.runtimeType}');
     }
     return report;
   }

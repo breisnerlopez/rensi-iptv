@@ -80,9 +80,48 @@ void main() {
         out[e.key] = tr[e.key] ?? e.value;
       }
     }
+    // Un `select` o `plural` que en este idioma solo tiene la rama `other`
+    // dice siempre lo mismo: se deja en su texto. Cada uno cuesta código en
+    // los 10 idiomas («a la 1:05» solo cambia en español y portugués). La
+    // plantilla inglesa no se toca: de ella salen los parámetros.
+    if (lang != 'en') {
+      for (final e in out.entries.toList()) {
+        final v = e.value;
+        if (v is String && !e.key.startsWith('@')) out[e.key] = soloOther(v);
+      }
+    }
     final f = File('lib/l10n/app_$lang.arb');
     final text = '${encoder.convert(out)}\n';
     if (!f.existsSync() || f.readAsStringSync() != text) f.writeAsStringSync(text);
   }
   stdout.writeln('l10n_merge: ${langs.length} idiomas, ${fragments.length + 1} fragmentos, ${owner.length} claves');
+}
+
+final _cabecera = RegExp(r'\{\s*[A-Za-z_]\w*\s*,\s*(?:plural|select)\s*,\s*other\s*\{');
+
+/// [text] sin los `{x, select, other{…}}` y `{x, plural, other{…}}` de una
+/// sola rama: queda lo de dentro. Lo que tenga más ramas no se toca.
+String soloOther(String text) {
+  var from = 0;
+  while (true) {
+    final m = _cabecera.allMatches(text, from).firstOrNull;
+    if (m == null) return text;
+    // Cierre de la rama `other` y, justo después, el del marcador entero.
+    var depth = 1, i = m.end;
+    while (i < text.length && depth > 0) {
+      if (text[i] == '{') depth++;
+      if (text[i] == '}') depth--;
+      i++;
+    }
+    final rest = text.substring(i);
+    final close = RegExp(r'^\s*\}').firstMatch(rest);
+    if (depth != 0 || close == null) {
+      from = m.end; // tiene más ramas (o está mal cerrado): se deja
+      continue;
+    }
+    text = text.substring(0, m.start) +
+        text.substring(m.end, i - 1) +
+        rest.substring(close.end);
+    from = m.start;
+  }
 }

@@ -293,7 +293,7 @@ reproducción.
 
 | Qué | Tope | Alarma |
 |---|---|---|
-| APK armeabi-v7a (base: 48 624 705 bytes, el APK de pruebas, sabor QA) | **+250 KB** con todo dentro | +200 KB |
+| APK QA armeabi-v7a, sobre el del tren en que se integra | **+250 KB** con todo dentro | +200 KB |
 | Recursos nuevos | **0 archivos** | — |
 | Arranque en frío en la TV | diferencia de medianas **≤ 1 % o ≤ 30 ms** (lo mayor) | — |
 | Memoria en reposo (Inicio, 30 s quieto) | ≤ 1 MB de PSS | — |
@@ -303,23 +303,20 @@ reproducción.
 | Reproducción | mismos fotogramas perdidos ± ruido en 10 min del mismo archivo | — |
 
 Reparto orientativo del APK: detalles y huevos ≤ 60 KB, cada juego ≤ 50 KB, textos
-≤ 40 KB. **Aviso:** solo los textos de los cimientos (26 claves × 10 idiomas) son ya
-31 KB de ARB; con las ~45 frases del tren 2 el reparto de textos no se cumple. Lo que
-manda es el tope total de +250 KB; el reparto hay que revisarlo con la primera medida.
+≤ 40 KB. **Ese reparto no se cumple** (medida de abajo): los textos son 112 KB de
+código más sus cadenas. Lo que manda es el tope total de +250 KB.
 
 ### Cómo se mide
 
-**Tamaño (servidor, sin TV).** APK **release, armeabi-v7a** (el guion rechaza otra ABI
-o un APK universal). La base fija del diseño, 48 624 705 bytes, es la del **APK de
-pruebas** (`rensi-qa-armeabi-v7a.apk`, sabor QA, tren 0102, 79efe23b): con el APK de QA
-de la rama se compara contra ella. Con un APK de **producción** esa cifra no vale y hay
-que dar como segundo argumento el de producción de la rama de partida, construido
-igual; sin él, el guion lo dice y falla. Con BASE.apk compara además archivo a archivo:
+**Tamaño (servidor, sin TV).** Dos APK **release, armeabi-v7a, del mismo sabor**,
+construidos igual: el de la rama y, **obligatorio**, el del tren sobre el que se integra
+(la compilación QA de ese tren; no hay cifra fija, la base cambia con cada tren). El
+guion rechaza otra ABI, un APK universal y mezclar sabores; falla con un recurso nuevo o
+que crece; y dice cuánto es código y cuánto datos, y cuánto falta para bajar un escalón:
 
 ```sh
-python3 -I tool/perf/alma_tamano.py RAMA-qa.apk                 # contra la base fija de QA
-python3 -I tool/perf/alma_tamano.py RAMA-qa.apk BASE-qa.apk     # además: recursos nuevos o que crecen, y cada .so
-python3 -I tool/perf/alma_tamano.py RAMA-prod.apk BASE-prod.apk # producción: solo contra su propia base
+python3 -I tool/perf/alma_tamano.py RAMA.apk BASE.apk
+# hoy: BASE = apks/tren0102b/02dbe90d02/rensi-qa-armeabi-v7a.apk (48 772 185 bytes)
 flutter build apk --release --target-platform android-arm --analyze-size   # atribuye el aumento a lib/alma
 ```
 
@@ -341,6 +338,46 @@ flutter build apk --release --target-platform android-arm --analyze-size   # atr
    su rótulo.
 6. **Mando:** entrar por la sala de atrás, jugar, Atrás, Atrás; el foco vuelve a la
    fila de la versión.
+
+#### Medida del 2027-01-01 (integración `tren/alma` 3f1a19d3 sobre la tanda B 02dbe90d02)
+
+`libapp.so` crece a escalones de 16 384 bytes por segmento (código y datos se alinean
+cada uno por su lado), y el APK lo guarda sin comprimir: lo que crece `libapp.so` es lo
+que crece el APK.
+
+| | APK | Código (.text) | Datos (.rodata) |
+|---|---|---|---|
+| Integración tal cual | **+262 144** (tope 256 000: fuera por 6 144) | +162 736 | +99 304 |
+| Con el recorte de abajo | **+229 376** (224,0 KB: dentro; por encima de la alarma de 200) | +141 112 | +96 400 |
+
+Quién se lleva el código (tamaño de cada función, `--print-instructions-sizes-to`):
+
+| Pieza | Código | Qué es |
+|---|---|---|
+| Textos generados en 10 idiomas (43 claves nuevas) | **112 KB de 163** | cada `select`/`plural` es código en cada idioma |
+| · fichas `fic_alma_*` (11 claves) | 46,4 KB | `fic_alma_marked` sola, 11,7 KB |
+| · relojes `rep_alma_*` (5) + `rep_ends_at` | 31,7 KB | |
+| · cimientos `alma_*` (26; 8 sin usar no pesan) | 27,9 KB | `alma_left_weekday`, 6,7 KB |
+| · Inicio `nav_home_hello` | 6,1 KB | |
+| Dart de las piezas | ~50 KB | `hechos.dart` 8,2 · `alma.dart` 5,9 · `detail_alma.dart` 3,4 · el resto, repartido en las pantallas |
+
+**El recorte (−32 768 bytes, dos escalones):** un `select`/`plural` que en un idioma solo
+tiene la rama `other` dice siempre lo mismo, pero generaba su código igualmente. La forma
+de la una (`{hour, select, …}`) solo cambia en español y portugués: en los otros ocho era
+peso muerto en cada frase con hora. `tool/l10n_merge.dart` los deja ahora en su texto al
+ensamblar (menos en la plantilla inglesa, de la que salen los parámetros); los ARB de
+cada flujo no cambian y `tool/l10n_check.dart` sigue exigiendo los mismos marcadores.
+Ahorra 21,6 KB de código: 1,5–1,9 KB por cada frase con hora.
+
+**Para no volver a pasarse** (quedan 13,6 KB de código y 12,0 KB de datos hasta el
+siguiente escalón, y 26,6 KB hasta el tope):
+
+- Una frase con `select` o `plural` cuesta 2–7 KB entre los 10 idiomas; una sin ellos,
+  0,1–1 KB. Antes de añadir una, mira si se puede decir con una que ya existe.
+- Una rama que ningún idioma distingue no se escribe. Dos `select` en una frase
+  multiplican, no suman.
+- Lo que no se llama no pesa (`alma_seen_*` y `alma_eps_left*` hoy pesan 0): no hace
+  falta borrar textos sin usar para ganar tamaño, pero tampoco se gana nada con ello.
 
 Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
 

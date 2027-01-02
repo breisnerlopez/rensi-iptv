@@ -62,7 +62,7 @@ class AlmaSwitches {
     try {
       return await read();
     } catch (e) {
-      debugPrint('AlmaSwitches: no se pudieron leer; valores de fábrica ($e)');
+      debugPrint('AlmaSwitches: sin leer, de fábrica (${e.runtimeType})');
       return _now = deFabrica;
     }
   }
