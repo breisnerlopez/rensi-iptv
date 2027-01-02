@@ -11,7 +11,6 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
-import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/widgets/player_widget.dart';
 
@@ -89,9 +88,6 @@ class DirectoDePrueba {
 
   /// [motorLibre]: falso si la prueba ocupa el motor a propósito.
   Future<void> abre({bool motorLibre = true}) async {
-    // Aquí el motor es de verdad y contesta: como en el aparato.
-    PlayerState.waitForEngineInTests = true;
-    addTearDown(() => PlayerState.waitForEngineInTests = false);
     // Si no, lo que fallara aquí parecería culpa de la app.
     if (motorLibre) {
       expect(NativePlayer.lock.locked, isFalse,

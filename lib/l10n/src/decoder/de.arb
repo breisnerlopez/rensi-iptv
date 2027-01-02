@@ -10,5 +10,7 @@
   "dec_interlaced": "Flackern bei Interlaced-Sendern vermeiden",
   "dec_interlaced_help": "Live-Sender im Zeilensprungverfahren (1080i) werden über einen anderen Weg angezeigt, damit der Bildschirm nicht immer wieder kurz schwarz wird. Nur wenn der Decoder auf „Automatisch“ steht.",
   "dec_closing_previous": "Das vorherige Video wird noch geschlossen",
-  "dec_closing_previous_help": "Dieses öffnet sich von selbst, sobald das erledigt ist. Falls nicht, schließe die App und öffne sie erneut."
+  "dec_engine_slow": "Der Player braucht noch, um bereit zu sein",
+  "dec_engine_slow_help": "Die Wiedergabe startet von selbst, sobald es geht. Falls nicht, starte die App neu.",
+  "dec_restart_app": "App neu starten"
 }

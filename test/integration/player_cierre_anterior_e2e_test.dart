@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' show MediaKit, NativePlayer;
+import 'package:rensi_iptv/services/player_state.dart';
 
 import 'harness.dart';
 import 'player_e2e_support.dart';
@@ -20,7 +21,10 @@ void main() {
   tearDown(tearDownHarness);
 
   bool hay(String s) => find.textContaining(s).evaluate().isNotEmpty;
-  const aviso = 'anterior aún se está cerrando';
+  const avisoCierre = 'anterior aún se está cerrando';
+  const avisoMotor = 'tardando en prepararse';
+  const reiniciar = 'Reiniciar la app';
+  bool aviso() => hay(avisoCierre) || hay(avisoMotor);
 
   /// Lo que suelta el motor, si la prueba lo tiene ocupado.
   void Function()? suelta;
@@ -42,6 +46,7 @@ void main() {
         } finally {
           suelta?.call(); // si no, tampoco este podría cerrarse
           suelta = null;
+          PlayerState.closing = 0;
           await disposePlayerCleanly(t);
         }
       }, timeout: const Timeout(Duration(seconds: 180)));
@@ -53,7 +58,7 @@ void main() {
     var error = false, avisa = false;
     bool mira() {
       error |= p.error();
-      avisa |= hay(aviso);
+      avisa |= aviso();
       return false;
     }
 
@@ -70,34 +75,36 @@ void main() {
   prueba('tarda 15 s: lo dice, no da error, y abre sola al liberarse',
       (t) async {
     final p = PeliculaDePrueba(t);
+    PlayerState.closing = 1; // hay un reproductor anterior cerrándose
     await ocupado(p);
     var error = false;
-    await p.hasta(() {
+    bool mira() {
       error |= p.error();
       return false;
-    }, 8);
-    expect(hay(aviso), isFalse, reason: 'a los 8 s todavía es una carga normal');
-    await p.hasta(() {
-      error |= p.error();
-      return false;
-    }, 7);
-    expect(hay(aviso), isTrue, reason: 'pasado el tope se dice lo que pasa');
+    }
+
+    await p.hasta(mira, 8);
+    expect(aviso(), isFalse, reason: 'a los 8 s todavía es una carga normal');
+    expect(hay('Reintentar'), isFalse);
+    await p.hasta(mira, 7);
+    expect(hay(avisoCierre), isTrue, reason: 'pasado el tope dice lo que pasa');
+    expect(hay(reiniciar), isTrue, reason: 'y lo que se puede hacer');
     expect(error, isFalse, reason: 'no es un fallo del proveedor');
     expect(hay('Intentar de nuevo'), isFalse);
+    expect(hay('Reintentar'), isFalse);
     expect(p.peticiones, 0);
     suelta!();
-    await p.hasta(() {
-      error |= p.error();
-      return p.posicion.inSeconds >= 2;
-    }, 30);
+    await p.hasta(() => mira() || p.posicion.inSeconds >= 2, 30);
     expect(p.posicion.inSeconds, greaterThanOrEqualTo(2), reason: 'abre sola');
-    expect(hay(aviso), isFalse, reason: 'y el aviso se quita');
+    expect(aviso(), isFalse, reason: 'y el aviso se quita');
+    expect(hay(reiniciar), isFalse);
     expect(error, isFalse);
     expect(p.peticiones, 1, reason: 'una sola apertura');
   });
 
-  prueba('no se cierra nunca: el aviso se queda, sin error ni reintentos',
-      (t) async {
+  prueba(
+      'el motor no atiende nunca y no hay cierre anterior: aviso neutro, sin '
+      'error ni reintentos', (t) async {
     final p = PeliculaDePrueba(t);
     await ocupado(p);
     var error = false;
@@ -105,10 +112,57 @@ void main() {
       error |= p.error();
       return false;
     }, 60);
-    expect(hay(aviso), isTrue);
+    expect(hay(avisoMotor), isTrue);
+    expect(hay(avisoCierre), isFalse, reason: 'no había ningún vídeo anterior');
+    expect(hay(reiniciar), isTrue);
     expect(error, isFalse, reason: 'nunca «no se pudo abrir»');
     expect(hay('Intentar de nuevo'), isFalse);
     expect(hay('Reintentar'), isFalse, reason: 'no hay nada que reintentar');
     expect(p.peticiones, 0, reason: 'ni una petición al proveedor');
+  });
+
+  prueba(
+      'a mitad: un corte con el motor ocupado no reintenta contra él, lo dice '
+      'y sigue en su punto al liberarse', (t) async {
+    final p = PeliculaDePrueba(t, pausaMs: 90);
+    await p.abre();
+    await p.hasta(() => p.posicion.inSeconds >= 4, 30);
+    expect(p.posicion.inSeconds, greaterThanOrEqualTo(4));
+    final corte = p.posicion;
+    // El motor deja de atender y, con eso, se corta lo que se veía.
+    final libre = Completer<void>();
+    unawaited(NativePlayer.lock.synchronized(() => libre.future));
+    suelta = () {
+      if (!libre.isCompleted) libre.complete();
+    };
+    p.guion.addAll([500, 500, 500]); // el reenganche de mpv no basta
+    p.corta = true;
+    await p.hasta(() => p.abiertas == 0, 10);
+    p.corta = false;
+    var error = false, boton = false, avisa = false;
+    bool mira() {
+      error |= p.error();
+      boton |= hay('Reintentar') || hay('Intentar de nuevo');
+      avisa |= aviso();
+      return false;
+    }
+
+    await p.hasta(mira, 25);
+    final pedidas = p.peticiones;
+    await p.hasta(mira, 20);
+    expect(p.peticiones, pedidas, reason: 'no se insiste contra el motor');
+    expect(avisa, isTrue, reason: 'se dice que el reproductor no atiende');
+    expect(hay(reiniciar), isTrue);
+    expect(error, isFalse);
+    expect(boton, isFalse, reason: 'ningún «Reintentar», ni tapado ni a la vista');
+    suelta!();
+    await p.hasta(
+        () => mira() || p.posicion >= corte + const Duration(seconds: 6), 60);
+    expect(p.posicion, greaterThanOrEqualTo(corte + const Duration(seconds: 6)));
+    expect(aviso(), isFalse);
+    expect(error, isFalse);
+    // Lo que estaba en cola no sale en ráfaga al liberarse.
+    expect(p.peticiones - pedidas, lessThanOrEqualTo(4));
+    expect(p.simultaneas, 1);
   });
 }

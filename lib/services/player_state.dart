@@ -71,6 +71,9 @@ abstract class PlayerState {
   /// decodificador, no solo su pantalla.
   static Future<void> released = Future.value();
 
+  /// Reproductores que se están cerrando y aún no han soltado el motor.
+  static int closing = 0;
+
   /// ¿Espera cada reproductor a que el motor quede libre antes de abrir
   /// (`_engineFree` en `PlayerWidget`)? En los tests de pantalla, con reloj
   /// simulado, el motor no llega a contestar nunca y todo esperaría para

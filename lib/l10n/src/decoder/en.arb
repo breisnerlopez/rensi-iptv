@@ -17,5 +17,7 @@
   "dec_interlaced": "Avoid flicker on interlaced channels",
   "dec_interlaced_help": "Live interlaced channels (1080i) are shown through a different path so the screen doesn't black out now and then. Only with the video decoder set to “Automatic”.",
   "dec_closing_previous": "The previous video is still closing",
-  "dec_closing_previous_help": "This one will open on its own as soon as it finishes. If it doesn't, close the app and open it again."
+  "dec_engine_slow": "The player is taking a while to get ready",
+  "dec_engine_slow_help": "It will open on its own as soon as it can. If it doesn't, restart the app.",
+  "dec_restart_app": "Restart the app"
 }

@@ -10,5 +10,7 @@
   "dec_interlaced": "Éviter les clignotements sur les chaînes entrelacées",
   "dec_interlaced_help": "En direct, les chaînes entrelacées (1080i) sont affichées par un autre chemin pour que l'écran ne s'éteigne pas par moments. Uniquement avec le décodeur sur « Automatique ».",
   "dec_closing_previous": "La vidéo précédente est encore en cours de fermeture",
-  "dec_closing_previous_help": "Celle-ci s'ouvrira toute seule dès que ce sera terminé. Sinon, fermez l'application et rouvrez-la."
+  "dec_engine_slow": "Le lecteur met du temps à se préparer",
+  "dec_engine_slow_help": "La lecture démarrera toute seule dès que possible. Sinon, redémarrez l'application.",
+  "dec_restart_app": "Redémarrer l'application"
 }
