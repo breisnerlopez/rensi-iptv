@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/category_view_model.dart';
@@ -102,6 +103,11 @@ class _RedesignHomeState extends State<RedesignHome>
   late final _tasks = accountSetupTasks();
   Map<String, EpisodeLabel> _episodes = const {};
 
+  /// Con qué se puede saludar sobre el primer «Seguir viendo»; null mientras
+  /// no se sabe (o con los detalles apagados): entonces no hay saludo.
+  HomeHello? _hello;
+  String? _helloAsked;
+
   @override
   void initState() {
     super.initState();
@@ -136,6 +142,8 @@ class _RedesignHomeState extends State<RedesignHome>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_shelves.refreshIfFiltered());
+      // Las horas de fin son de cuando se pintaron: al volver, las de ahora.
+      if (AlmaSwitches.now.detalles && mounted) setState(() {});
     }
   }
 
@@ -151,6 +159,44 @@ class _RedesignHomeState extends State<RedesignHome>
       if (mounted) setState(() => _layout = next);
     } catch (_) {
       // Se queda el orden de fábrica.
+    }
+    try {
+      // Con las preferencias que ya están en memoria; Ajustes los cambia.
+      final before = AlmaSwitches.now;
+      final now = await AlmaSwitches.read();
+      if (!mounted) return;
+      if (now != before) setState(() {});
+      unawaited(_loadHello());
+    } catch (_) {
+      // Sin leerlos cuentan como apagados.
+    }
+  }
+
+  /// Averigua si el primer «Seguir viendo» se puede nombrar en el saludo: la
+  /// categoría de ESA fila, con el filtro que Inicio ya tiene. Va después de
+  /// pintar y no retiene nada; apagado, ni se pregunta.
+  Future<void> _loadHello() async {
+    final first = widget.continueWatching.firstOrNull;
+    final filter = _shelves.filter;
+    if (!AlmaSwitches.now.detalles ||
+        first == null ||
+        filter == null ||
+        watchRemaining(first) == null) {
+      _helloAsked = null;
+      if (_hello != null && mounted) setState(() => _hello = null);
+      return;
+    }
+    final key = '${first.playlistId} ${first.streamId} ${identityHashCode(filter)}';
+    if (_helloAsked == key) return;
+    _helloAsked = key;
+    try {
+      final of = await filter.categoriesOf(first.playlistId, [first]);
+      if (!mounted || _helloAsked != key) return;
+      setState(() => _hello =
+          HomeHello(first.streamId, of[first.streamId], AlmaPrivacy(filter)));
+    } catch (_) {
+      // Sin saber de quién es, no se saluda.
+      if (_helloAsked == key) _helloAsked = null;
     }
   }
 
@@ -170,6 +216,7 @@ class _RedesignHomeState extends State<RedesignHome>
         [for (final h in widget.continueWatching) h.streamId])) {
       _loadEpisodes();
     }
+    if (AlmaSwitches.now.detalles) unawaited(_loadHello());
   }
 
   @override
@@ -200,7 +247,10 @@ class _RedesignHomeState extends State<RedesignHome>
   }
 
   void _onPopular() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    // El filtro de privacidad llega con las estanterías.
+    if (AlmaSwitches.now.detalles) unawaited(_loadHello());
   }
 
   Future<void> _loadEpisodes() async {
@@ -337,6 +387,7 @@ class _RedesignHomeState extends State<RedesignHome>
         layout: _layout,
         filling: widget.loading,
         playlistId: AppState.currentPlaylist?.id ?? '',
+        hello: _hello,
         onCustomize: _customize,
         onOpenMine: _openMine,
         onResume: widget.onResume,
@@ -360,6 +411,7 @@ class _RedesignHomeState extends State<RedesignHome>
       shelves: _shelves,
       discovery: _discovery,
       layout: _layout,
+      hello: _hello,
       onCustomize: _customize,
       onOpenMine: _openMine,
       onResume: widget.onResume,

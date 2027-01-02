@@ -73,5 +73,7 @@
   "nav_voice_use_system": "Google-Spracheingabe nutzen",
   "nav_voice_system_denied": "Keine Mikrofonberechtigung: Der Google-Bildschirm wird genutzt.",
   "nav_voice_system_fix": "Um in Rensi zu diktieren, erlaube das Mikrofon in den Android-Einstellungen.",
-  "nav_voice_system_failed": "Der Sprachdienst antwortet nicht: Der Google-Bildschirm wird genutzt."
+  "nav_voice_system_failed": "Der Sprachdienst antwortet nicht: Der Google-Bildschirm wird genutzt.",
+  "nav_home_hello": "{kind, select, named_movie{{greeting}. Bis {time} schaffst du {title} noch} named_episode{{greeting}. Bis {time} schaffst du die Folge von {title} noch} movie{{greeting}. Bis {time} schaffst du deinen Film noch} other{{greeting}. Bis {time} schaffst du deine Folge noch}}",
+  "nav_home_hello_one": "{kind, select, named_movie{{greeting}. Bis {time} schaffst du {title} noch} named_episode{{greeting}. Bis {time} schaffst du die Folge von {title} noch} movie{{greeting}. Bis {time} schaffst du deinen Film noch} other{{greeting}. Bis {time} schaffst du deine Folge noch}}"
 }

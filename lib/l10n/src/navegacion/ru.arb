@@ -73,5 +73,7 @@
   "nav_voice_use_system": "Диктовка Google",
   "nav_voice_system_denied": "Нет доступа к микрофону: используется экран Google.",
   "nav_voice_system_fix": "Чтобы диктовать в Rensi, включите микрофон в настройках Android.",
-  "nav_voice_system_failed": "Речевая служба не отвечает: используется экран Google."
+  "nav_voice_system_failed": "Речевая служба не отвечает: используется экран Google.",
+  "nav_home_hello": "{kind, select, named_movie{{greeting}. До {time} вы успеете досмотреть «{title}»} named_episode{{greeting}. До {time} вы успеете досмотреть серию «{title}»} movie{{greeting}. До {time} вы успеете досмотреть фильм} other{{greeting}. До {time} вы успеете досмотреть серию}}",
+  "nav_home_hello_one": "{kind, select, named_movie{{greeting}. До {time} вы успеете досмотреть «{title}»} named_episode{{greeting}. До {time} вы успеете досмотреть серию «{title}»} movie{{greeting}. До {time} вы успеете досмотреть фильм} other{{greeting}. До {time} вы успеете досмотреть серию}}"
 }

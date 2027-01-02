@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -43,6 +44,7 @@ class _HomeRow {
     required this.keys,
     required this.build,
     required this.spotlight,
+    this.note,
     this.lead = 0,
     this.gap = true,
   });
@@ -60,6 +62,10 @@ class _HomeRow {
   final List<String> keys;
   int get count => keys.length;
   final Widget Function(BuildContext context, FocusNode node, int index) build;
+
+  /// Una línea junto al título (el saludo de «Seguir viendo»). No cambia el
+  /// alto de la fila.
+  final String? note;
   final HomeSpotlight? Function(int index) spotlight;
 
   /// Lo que queda a la vista por encima al anclarla (los chips de Populares).
@@ -89,6 +95,7 @@ class HomeTv extends StatefulWidget {
     this.layout = const HomeLayout(),
     this.filling = false,
     this.playlistId = '',
+    this.hello,
     required this.onCustomize,
     required this.onOpenMine,
     required this.onResume,
@@ -111,6 +118,9 @@ class HomeTv extends StatefulWidget {
   /// Siguen llegando filas de categorías: lo que va debajo espera a la última.
   final bool filling;
   final String playlistId;
+
+  /// De quién puede hablar el saludo de «Seguir viendo» ([homeHello]).
+  final HomeHello? hello;
   final VoidCallback onCustomize;
   final void Function(MyListCard) onOpenMine;
   final void Function(WatchHistory) onResume;
@@ -315,6 +325,7 @@ class _HomeTvState extends State<HomeTv> {
     if (next == null ||
         shown?.id == next.id &&
             shown?.title == next.title &&
+            shown?.ends == next.ends &&
             listEquals(shown?.meta, next.meta)) {
       return;
     }
@@ -410,10 +421,13 @@ class _HomeTvState extends State<HomeTv> {
     const m = RensiMetrics.tv;
     final cw = _unique(widget.continueWatching, _watchKey);
     if (cw.isEmpty) return const [];
+    final alma = Alma.of(context);
     return [
       _HomeRow(
         id: 'continue',
         title: context.loc.continue_watching,
+        note: homeHello(
+            alma, cw.first, widget.episodes[cw.first.streamId], widget.hello),
         cards: m.landscapeHeight + 2 * _ring + _caption,
         keys: [
           for (final h in cw) _watchKey(h),
@@ -431,6 +445,7 @@ class _HomeTvState extends State<HomeTv> {
                 node: node,
                 entry: cw[i],
                 episode: widget.episodes[cw[i].streamId],
+                ends: watchEnds(alma, cw[i]),
                 onTap: () => widget.onResume(cw[i]),
                 onMenu: (tile) => widget.onMenu(tile, cw[i]),
               ),
@@ -669,6 +684,7 @@ class _HomeTvState extends State<HomeTv> {
         // El título del episodio; la sinopsis es la de la serie.
         if (e != null && h.title != e.series) h.title,
       ],
+      ends: watchEnds(Alma.of(context), h),
       series: h.contentType == ContentType.series,
       lookup: () => found ??=
           spotlightOfWatched(h).catchError((Object _) => null),
@@ -905,13 +921,42 @@ class _HomeTvState extends State<HomeTv> {
               height: _HomeRow.header,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Semantics(
-                  header: true,
-                  child: Text(r.title!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.heading.copyWith(color: c.text)),
-                ),
+                child: r.note == null
+                    ? Semantics(
+                        header: true,
+                        child: Text(r.title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.heading.copyWith(color: c.text)),
+                      )
+                    // El saludo va en la misma línea y se lee con el título.
+                    : MergeSemantics(
+                        child: Semantics(
+                          header: true,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Flexible(
+                                flex: 0,
+                                child: Text(r.title!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        t.heading.copyWith(color: c.text)),
+                              ),
+                              const SizedBox(width: RensiSpace.s3),
+                              Expanded(
+                                child: Text(r.note!,
+                                    key: const ValueKey('home_hello'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.body.copyWith(color: c.text2)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
               ),
             ),
           SizedBox(
@@ -1043,7 +1088,7 @@ class _ContextStrip extends StatelessWidget {
                     const SizedBox(width: RensiSpace.s3),
                   ],
                   Flexible(
-                    child: Text(s.meta.join(' · '),
+                    child: Text(s.facts.join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: t.body.copyWith(color: c.text2)),
@@ -1092,7 +1137,7 @@ class _ContextLine extends StatelessWidget {
         valueListenable: spotlight,
         builder: (context, s, _) => ExcludeSemantics(
           child: Text(
-            [if (s != null) s.title, ...?s?.meta].join(' · '),
+            [if (s != null) s.title, ...?s?.facts].join(' · '),
             key: const ValueKey('home_context'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -1213,7 +1258,19 @@ class _SpotlightDetailState extends State<_SpotlightDetail> {
     if (!mounted) return;
     void apply() {
       if (!mounted) return;
-      setState(() => _shown = widget.spotlight.value);
+      final next = widget.spotlight.value, was = _shown;
+      // Solo ha corrido el reloj: lo ya completado (sinopsis, fondo) vale.
+      if (was != null &&
+          next != null &&
+          next.ends != was.ends &&
+          next.id == was.id &&
+          next.title == was.title &&
+          listEquals(next.meta, was.meta)) {
+        setState(() => _shown = was.withEnds(next.ends));
+        if (_isComplete(_shown!)) return;
+      } else {
+        setState(() => _shown = next);
+      }
       _complete();
     }
 
@@ -1322,11 +1379,16 @@ class _ContinueCard extends StatelessWidget {
     required this.episode,
     required this.onTap,
     required this.onMenu,
+    this.ends,
   });
 
   final FocusNode node;
   final WatchHistory entry;
   final EpisodeLabel? episode;
+
+  /// «Termina a las 23:47»: a la vista va en la franja del enfocado; aquí, en
+  /// lo que lee el lector de pantalla.
+  final String? ends;
   final VoidCallback onTap;
 
   /// OK mantenido o MENU.
@@ -1345,7 +1407,11 @@ class _ContinueCard extends StatelessWidget {
       reveal: const RensiReveal.none(),
       onPressed: onTap,
       onLongPress: () => onMenu(context),
-      semanticLabel: caption.isEmpty ? title : '$title, $caption',
+      semanticLabel: [
+        title,
+        if (caption.isNotEmpty) caption,
+        if (ends != null) ends!,
+      ].join(', '),
       footer: ExcludeSemantics(
         child: WatchLabel(
             width: m.landscapeWidth, title: title, caption: caption),
