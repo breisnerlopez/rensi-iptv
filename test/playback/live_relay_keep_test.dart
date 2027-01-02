@@ -1063,6 +1063,15 @@ void main() {
       expect(await LiveRelay.rotateRecording(url, b), isTrue);
       await _hasta(() => de('parte').isNotEmpty);
       final parte = de('parte').single;
+      // Lo que va al registro (por `onEvent`) no lleva ni direcciones ni
+      // rutas: tampoco la de la parte que sigue.
+      final alRegistro = [
+        for (final e in pasa)
+          if (e.$1 == 'grabación parte') e.$2
+      ].single;
+      expect(alRegistro.keys.toSet().intersection({'url', 'path', 'siguiente'}),
+          isEmpty);
+      expect('$alRegistro', isNot(contains(carpeta.path)));
       expect(parte['url'], url);
       expect(parte['path'], a);
       expect(parte['siguiente'], b);

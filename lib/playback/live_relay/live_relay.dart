@@ -168,7 +168,8 @@ abstract final class LiveRelay {
           // Al reproductor (que lo apunta), sin direcciones ni rutas.
           onEvent?.call(name, {
             for (final e in full.entries)
-              if (e.key != 'url' && e.key != 'path') e.key: e.value,
+              if (e.key != 'url' && e.key != 'path' && e.key != 'siguiente')
+                e.key: e.value,
           });
         case ('recdone', final String url):
           if (_closing.remove(url) && _taping?.$1 == url) _taping = null;
