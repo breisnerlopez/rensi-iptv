@@ -7,6 +7,7 @@ import 'package:rensi_iptv/utils/provider_title.dart'
     show cleanGenre, cleanGroupName;
 import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/input/input.dart';
@@ -23,6 +24,7 @@ import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
 import 'package:rensi_iptv/screens/detail/detail_rails.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
 import 'package:rensi_iptv/screens/detail/detail_watch_state.dart';
+import 'package:rensi_iptv/screens/detail/detail_alma.dart';
 import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/screens/detail/movie_detail_model.dart';
 import 'package:rensi_iptv/services/app_state.dart';
@@ -122,6 +124,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     super.initState();
     initDetailActions();
     _ahead = IndexAhead(_primary, () => _gone ? null : widget.contentItem.url);
+    _primary.addListener(_refreshAlma);
     _loadHistory();
     _loadDownload();
     _historySub = EventBus()
@@ -150,7 +153,24 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     super.dispose();
   }
 
+  /// La hora de fin se calcula al pintar y no hay temporizador: se refresca
+  /// cuando el botón principal recupera el foco (también al volver de otra
+  /// pantalla).
+  void _refreshAlma() {
+    if (mounted && _primary.hasFocus) _staleAlma();
+  }
+
+  void _staleAlma() {
+    if (mounted && _almaClock.stale(context)) setState(() {});
+  }
+
+  final _almaClock = DetailAlmaClock();
+
   Future<void> _loadHistory() async {
+    // Antes que el historial: el hueco de la frase no espera a nadie.
+    final was = detailAlmaOn;
+    await readDetailAlma();
+    if (mounted && was != detailAlmaOn) setState(() {});
     try {
       final h = await DetailServices.instance.history(_historyKey);
       if (mounted) setState(() => _history = h);
@@ -560,16 +580,42 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
     return _watch.isWatched ? loc.fic_watch_again : loc.fic_play;
   }
 
-  Widget _primaryButton({bool expand = false}) => RensiButton(
-    key: const ValueKey('f:ficha:reproducir'),
-    icon: _watch.isWatched ? RensiIcons.restart : RensiIcons.play,
-    label: _primaryLabel,
-    style: RensiButtonStyle.primary,
-    loading: _checking,
-    expand: expand,
-    autofocus: true,
-    focusNode: _primary,
-    onPressed: _play,
+  /// La frase de «Detalles con alma» de esta ficha: una o ninguna. Se calcula
+  /// al pintar, con el historial que ya está cargado.
+  List<String> get _alma {
+    if (!detailAlmaOn || _gone) return const [];
+    final w = _watch;
+    final h = _history;
+    final byHand = AlmaHechos.markedByHand(h?.watchDuration, h?.totalDuration);
+    // La duración de una fila de «Marcar vista» es simbólica (1 h, o 1 min en
+    // el catálogo): con ella la hora de fin sería falsa.
+    final total = w.total > Duration.zero && !byHand
+        ? w.total
+        : _movie.duration;
+    return _almaClock.of(context).fichaPelicula(
+      watched: w.isWatched,
+      resume: w.canResume,
+      // Vista y no a medias: el botón la empieza de cero.
+      left: w.canResume ? w.remaining : total,
+      lastWatched: w.lastWatched,
+      watchedAt: h?.watchedAt,
+      byHand: byHand,
+    );
+  }
+
+  Widget _primaryButton({bool expand = false}) => detailAlmaHint(
+    _alma,
+    RensiButton(
+      key: const ValueKey('f:ficha:reproducir'),
+      icon: _watch.isWatched ? RensiIcons.restart : RensiIcons.play,
+      label: _primaryLabel,
+      style: RensiButtonStyle.primary,
+      loading: _checking,
+      expand: expand,
+      autofocus: true,
+      focusNode: _primary,
+      onPressed: _play,
+    ),
   );
 
   Widget? _progress({double width = 160, bool tight = false}) {
@@ -722,6 +768,15 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
             text,
             const SizedBox(height: 14),
             _tvPlayRow(),
+            SizedBox(
+              width: _actionsWidth,
+              child: DetailAlmaLine(
+                _alma,
+                onReturn: _staleAlma,
+                lines: 1,
+                padding: const EdgeInsets.only(top: 6),
+              ),
+            ),
             const SizedBox(height: 8),
             _tvActionRow(),
           ],
@@ -958,6 +1013,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
                 DetailCastButton(onPressed: _sendToTv),
               ],
             ],
+          ),
+          DetailAlmaLine(
+            _alma,
+            onReturn: _staleAlma,
+            center: true,
+            padding: const EdgeInsets.only(top: 6),
           ),
         ],
       ),

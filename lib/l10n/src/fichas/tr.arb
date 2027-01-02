@@ -101,5 +101,16 @@
   "fic_download_confirm_body": "Tek tek indirilir ve çok yer kaplayabilir. Sende olanlar atlanır.",
   "fic_download_queued": "{count,plural, =1{1 bölüm indirmelere eklendi} other{{count} bölüm indirmelere eklendi}}",
   "fic_download_have_all": "Tüm sezon zaten indirmelerde",
-  "fic_download_preparing": "İndirmeler hazırlanıyor…"
+  "fic_download_preparing": "İndirmeler hazırlanıyor…",
+  "fic_alma_start": "{day, select, tomorrow{Şimdi başlarsan yarın {time} {h, select, other{saatinde}} biter} other{Şimdi başlarsan {time} {h, select, other{saatinde}} biter}}",
+  "fic_alma_resume": "{day, select, tomorrow{Şimdi devam edersen yarın {time} {h, select, other{saatinde}} biter} other{Şimdi devam edersen {time} {h, select, other{saatinde}} biter}}",
+  "fic_alma_left_ends": "{day, select, tomorrow{{left} · yarın {time} {h, select, other{saatinde}} biter} other{{left} · {time} {h, select, other{saatinde}} biter}}",
+  "fic_alma_seen_ends": "{day, select, tomorrow{{seen} · şimdi başlarsan yarın {time} {h, select, other{saatinde}} biter} other{{seen} · şimdi başlarsan {time} {h, select, other{saatinde}} biter}}",
+  "fic_alma_marked": "{unit, select, today{Bugün izlendi olarak işaretlendi} yesterday{Dün izlendi olarak işaretlendi} days{{n, plural, other{{n} gün önce izlendi olarak işaretlendi}}} weeks{{n, plural, other{{n} hafta önce izlendi olarak işaretlendi}}} months{{n, plural, other{{n} ay önce izlendi olarak işaretlendi}}} years{{n, plural, other{{n} yıl önce izlendi olarak işaretlendi}}} other{Bugün izlendi olarak işaretlendi}}",
+  "fic_alma_season_left": "{n, plural, other{Sezonu bitirmene {n} bölüm kaldı}}",
+  "fic_alma_season_left_time": "{n, plural, other{Sezonu bitirmene {n} bölüm kaldı · {time}}}",
+  "fic_alma_list_left": "{n, plural, other{Listende bu sezondan {n} bölüm kaldı}}",
+  "fic_alma_list_left_time": "{n, plural, other{Listende bu sezondan {n} bölüm kaldı · {time}}}",
+  "fic_alma_season_done": "{number}. sezon bitti",
+  "fic_alma_series_done": "Listendeki her şeyi izledin"
 }

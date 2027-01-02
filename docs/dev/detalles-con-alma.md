@@ -354,3 +354,50 @@ Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
   nombra «alma».
 - Nada se ha medido aún en la TV: los cimientos no añaden nada que se ejecute al
   arrancar, pero la cifra hay que tomarla con el APK del tren.
+
+## Fichas: la línea junto al botón principal
+
+`lib/alma/hechos.dart` (cálculos puros `AlmaHechos`; la frase, `alma.fichaPelicula` y
+`alma.fichaSerie`) y `lib/screens/detail/detail_alma.dart` (la línea, la lectura con el
+botón y el reloj de pruebas `debugDetailAlmaNow`). Una sola línea por ficha.
+
+| Ficha | Qué sale |
+|---|---|
+| Serie | lista vista entera → quedan ≤ 4 de la temporada → a medias: «Lo dejaste… · termina a las…» → «Temporada N terminada» → hora de fin |
+| Película | a medias: «Lo dejaste… · termina a las…» · vista: «Marcada como vista hace… · si empiezas ahora, termina a las…» · sin ver: hora de fin |
+
+- **La hora de fin no se tapa** en película ni al reanudar: las frases devuelven una
+  lista, de la más completa a la más corta, y `DetailAlmaLine.fit` pinta la primera que
+  cabe entera en su ancho y sus líneas (1 en película de TV; 2 en el resto). Si no
+  caben las dos cosas, queda la hora. Nunca puntos suspensivos si hay una más corta.
+- **Toda la línea, hora de fin incluida, obedece a `alma_detalles`**
+  (`Alma.permite(AlmaPieza.hora)`): apagado, la ficha de siempre. Con la app cerrada
+  con PIN solo queda la hora (`AlmaPieza.titulo` calla lo demás). «A la 1:05» sale de
+  `AlmaEnd.form`, sin regla propia.
+- Encendido, reserva su alto haya frase o no. Los interruptores se leen **antes** que
+  el historial (`readDetailAlma`) para que el hueco esté desde el primer momento.
+- **Sin temporizador.** La hora se calcula al pintar y se refresca cuando el botón
+  principal recupera el foco y al volver a la pantalla (dependencia de `ModalRoute`).
+- «Para acabar la temporada» y «Temporada N terminada» solo si los episodios de TMDb
+  **ya cargados** por la ficha confirman que la lista tiene la temporada entera (la
+  ficha solo carga los de la temporada que se mira). Sin eso: «…de esta temporada en
+  tu lista», y de «terminada» no se dice nada.
+- «Has visto todo lo que tiene tu lista» cuenta los especiales. Nunca «has terminado
+  la serie»: no hay dato de cuántas temporadas existen.
+- Un episodio repetido (dos versiones del mismo número) cuenta una vez.
+- El recorrido de episodios de la serie se guarda (`_facts`) mientras no cambien el
+  historial, los episodios ni lo cargado de TMDb; al pintar solo se formatea la hora.
+
+### Límite conocido: no se sabe si algo se vio o se marcó
+
+No hay columna de origen del «visto». La única pista de «Marcar vista» es
+posición == duración, y se pierde en cuanto el título se vuelve a abrir unos segundos
+(la fila pasa a tener otra posición y conserva `watchedAt`). Por eso:
+
+- la película no dice «La viste hace…» sino **«Marcada como vista hace…»**, que es
+  verdad en los dos casos; y con la pista a la vista no dice nada (solo la hora);
+- «Temporada N terminada» se calla si dos o más episodios tienen la pista.
+
+Propuesta (alcance nuevo, no hecho): columna `watchedBy` (reproducción / a mano /
+Trakt / otro aparato) en el historial, escrita en `saveWatchHistory`; con ella vuelven
+«La viste…» y «diez episodios en seis días» sin riesgo.

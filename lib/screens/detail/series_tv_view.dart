@@ -49,6 +49,10 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
           ? null
           : episodeItem(context.loc, '', host.view(next)).url;
     });
+    // La hora de la frase se refresca cuando el botón recupera el foco.
+    _primary.addListener(() {
+      if (mounted && _primary.hasFocus) host.refreshAlma();
+    });
     _afterFrame(_land);
   }
 
@@ -280,6 +284,7 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
     final t = RensiType.of(context);
     final c = RensiColors.of(context);
     final canPlay = host.upNext != null;
+    final alma = host.alma;
     return DetailKeys(
       node: _info,
       onRight: () {
@@ -334,14 +339,23 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
             ),
           ),
           const SizedBox(height: 12),
-          RensiButton.primary(
-            key: const ValueKey('f:ficha:reproducir'),
-            icon: RensiIcons.play,
-            label: host.primaryLabel,
-            loading: host.loading,
-            expand: true,
-            focusNode: _primary,
-            onPressed: host.loading || canPlay ? host.playUpNext : null,
+          detailAlmaHint(
+            alma,
+            RensiButton.primary(
+              key: const ValueKey('f:ficha:reproducir'),
+              icon: RensiIcons.play,
+              label: host.primaryLabel,
+              loading: host.loading,
+              expand: true,
+              focusNode: _primary,
+              onPressed: host.loading || canPlay ? host.playUpNext : null,
+            ),
+          ),
+          // La columna es estrecha: dos líneas, reservadas.
+          DetailAlmaLine(
+            alma,
+            onReturn: host.refreshAlma,
+            padding: const EdgeInsets.only(top: 8),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
