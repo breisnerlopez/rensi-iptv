@@ -689,6 +689,44 @@ void main() {
     await close(t);
   });
 
+  testPlane(
+      'la superficie se va y no vuelve sin que la app avise de que pasa '
+      'detrás: el directo se para a los 3 s, y al volver la superficie sigue',
+      (t) async {
+    Future<void> native(String method, Map<String, Object?> args) =>
+        t.binding.defaultBinaryMessenger.handlePlatformMessage(
+            MpvPlaneController.channel.name,
+            MpvPlaneController.channel.codec
+                .encodeMethodCall(MethodCall(method, args)),
+            (_) {});
+    await open(t, item: canales().first);
+    props.addAll(healthy);
+    await play(t, 20);
+    engine.ordenes.clear();
+    // Un instante sin superficie (se rehace) no es irse.
+    await native(
+        'soltado', {'handle': _handle, 'motivo': 'superficie_destruida'});
+    await settle(t, 1000);
+    await native('enganchado', {'handle': _handle, 'ok': true});
+    await settle(t, 4000);
+    expect(engine.ordenes, isNot(contains('stop')));
+    engine.ordenes.clear();
+    await native(
+        'soltado', {'handle': _handle, 'motivo': 'superficie_destruida'});
+    await settle(t, 2500);
+    expect(engine.ordenes, isNot(contains('stop')));
+    await settle(t, 1000);
+    expect(engine.ordenes, contains('stop'), reason: 'suelta la conexión');
+    engine.ordenes.clear();
+    await settle(t, 60000);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), isEmpty,
+        reason: 'sin pantalla nadie lo reabre');
+    await native('enganchado', {'handle': _handle, 'ok': true});
+    await settle(t, 2000);
+    expect(engine.ordenes.where((o) => o.startsWith('open')), hasLength(1));
+    await close(t);
+  });
+
   testPlane('tras 5 min bien, otra parada vuelve a reabrir', (t) async {
     await openPlaying(t);
     await play(t, 14, picture: false);

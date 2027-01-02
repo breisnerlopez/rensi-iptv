@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:media_kit_video/media_kit_video.dart' show SubtitleView;
 import 'package:rensi_iptv/design/player_tokens.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -14,6 +15,7 @@ import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/utils/audio_handler.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart';
@@ -314,17 +316,96 @@ void main() {
     expect(b.motor.ordenes[1], startsWith('open canal2.ts'));
   });
 
-  testReproductor('directo pausado por el usuario: INICIO no lo para', (
-    b,
-  ) async {
+  // Al apagar la TV el sistema pausa antes de que la app pase detrás: en
+  // pausa seguía con la conexión del proveedor abierta y llenando el colchón.
+  testReproductor(
+      'directo que pausó el sistema (foco o salida de audio, al apagar): '
+      'INICIO lo para ya y al volver se reabre en su borde', (b) async {
+    final cola = canales();
+    await b.reproduce(cola[1], cola: cola);
+    await GetIt.instance<MyAudioHandler>().pause();
+    await b.asienta();
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    expect(b.motor.ordenes, ['stop'], reason: 'suelta la conexión');
+    await b.avanza(const Duration(minutes: 2));
+    expect(b.motor.ordenes, ['stop'], reason: 'nadie lo reabre detrás');
+    await estados(b, vuelta);
+    expect(b.motor.ordenes[1], startsWith('open canal2.ts'));
+    expect(b.motor.state.playing, isTrue);
+  });
+
+  testReproductor(
+      'directo pausado por el usuario: INICIO no lo para si vuelve antes de '
+      '90 s, aunque después lo pause también el sistema', (b) async {
+    final cola = canales();
+    await b.reproduce(cola[1], cola: cola);
+    await b.motor.pause();
+    await b.asienta();
+    await GetIt.instance<MyAudioHandler>().pause();
+    await b.asienta();
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    await b.avanza(const Duration(seconds: 80));
+    await estados(b, vuelta);
+    expect(b.motor.ordenes, ['pausa']);
+    await b.avanza(const Duration(minutes: 3));
+    expect(b.motor.ordenes, ['pausa'], reason: 'el plazo murió al volver');
+  });
+
+  testReproductor(
+      'directo pausado por el usuario y 90 s detrás: suelta la conexión y al '
+      'volver se reabre en su borde', (b) async {
     final cola = canales();
     await b.reproduce(cola[1], cola: cola);
     await b.motor.pause();
     await b.asienta();
     b.motor.ordenes.clear();
     await estados(b, fuera);
-    await estados(b, vuelta);
+    await b.avanza(const Duration(seconds: 89));
     expect(b.motor.ordenes, ['pausa']);
+    await b.avanza(const Duration(seconds: 2));
+    expect(b.motor.ordenes, ['pausa', 'stop']);
+    await b.avanza(const Duration(minutes: 5));
+    expect(b.motor.ordenes, ['pausa', 'stop'], reason: 'nadie lo reabre detrás');
+    await estados(b, vuelta);
+    expect(b.motor.ordenes[2], startsWith('open canal2.ts'));
+    expect(b.motor.state.playing, isTrue);
+  });
+
+  testReproductor(
+      'directo pausado por el usuario y la TV se apaga (pantalla apagada): '
+      'no hay plazo, lo para ya', (b) async {
+    final m = b.t.binding.defaultBinaryMessenger;
+    const pip = MethodChannel('info.breisner.rensi.iptv/pip');
+    m.setMockMethodCallHandler(pip,
+        (c) async => c.method == 'isTelevision' || c.method == 'isScreenOff');
+    addTearDown(() => m.setMockMethodCallHandler(pip, null));
+    final cola = canales();
+    await b.reproduce(cola[1], cola: cola);
+    await b.motor.pause();
+    await b.asienta();
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    expect(b.motor.ordenes, ['stop']);
+    await estados(b, vuelta);
+    expect(b.motor.ordenes[1], startsWith('open canal2.ts'));
+  });
+
+  testReproductor('directo con la pantalla de error: INICIO no lo reabre al volver',
+      (b) async {
+    final cola = canales();
+    await b.reproduce(cola[1], cola: cola);
+    b.motor.emiteError('Decoder crashed');
+    await b.asienta();
+    expect(find.byType(PlayerWidget), findsOneWidget);
+    final error =
+        (b.t.state(find.byType(PlayerWidget)) as dynamic).hasError as bool;
+    expect(error, isTrue);
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    await estados(b, vuelta);
+    expect(b.motor.ordenes.where((o) => o.startsWith('open')), isEmpty);
   });
 
   for (final receptor in [false, true]) {

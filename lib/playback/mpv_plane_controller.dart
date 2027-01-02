@@ -84,6 +84,13 @@ class MpvPlaneController {
   /// Sube cuando hay que reabrir el título donde iba: se paró teniendo datos. Una
   /// vez por título, que se repone tras 5 min bien; si no, [fallback].
   final ValueNotifier<int> reopenRequests = ValueNotifier(0);
+
+  /// Android destruyó la superficie y no ha vuelto en [surfaceLostAfter]: no
+  /// hay pantalla en la que ver nada (la app detrás, la TV apagada). Segundo
+  /// seguro por si el aviso de la app («paused») no llega.
+  final ValueNotifier<bool> surfaceLost = ValueNotifier(false);
+  static const surfaceLostAfter = Duration(seconds: 3);
+  Timer? _surfaceTimer;
   String? _uri;
   bool _reopened = false;
 
@@ -269,6 +276,12 @@ class MpvPlaneController {
         c._note('plano soltado');
         c._attached = false;
         c._newEpoch();
+        if (args?['motivo'] == 'superficie_destruida') {
+          c._surfaceTimer?.cancel();
+          c._surfaceTimer = Timer(surfaceLostAfter, () {
+            if (!c._disposed && !c._attached) c.surfaceLost.value = true;
+          });
+        }
       case 'plano_nuevo':
         c._note('plano nuevo');
         await c._open();
@@ -287,6 +300,8 @@ class MpvPlaneController {
       return;
     }
     _attached = true;
+    _surfaceTimer?.cancel();
+    surfaceLost.value = false;
     _note('plano enganchado');
     _newEpoch();
     final first = !_attachedOnce.isCompleted;
@@ -757,6 +772,9 @@ class MpvPlaneController {
     _disposed = true;
     _watch?.cancel();
     _pulseTimer?.cancel();
+    _surfaceTimer?.cancel();
+    // Quien se guiaba por este aviso deja de tenerlo: que no se quede esperando.
+    surfaceLost.value = false;
     if (!_attachedOnce.isCompleted) {
       _attachedOnce.completeError(
           const PlaneUnavailable('el reproductor se cerró', closed: true));
