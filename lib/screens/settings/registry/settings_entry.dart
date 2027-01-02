@@ -44,6 +44,7 @@ abstract class SettingsEntry {
     required this.category,
     required this.title,
     this.help,
+    this.helpChanges,
     this.subtitle,
     this.group,
     this.order = 100,
@@ -58,6 +59,10 @@ abstract class SettingsEntry {
 
   /// Una frase. En TV sale al pie al enfocar la fila; en móvil, debajo.
   final SettingText? help;
+
+  /// [help] cuenta algo que cambia solo (dónde se guarda ahora): cuando
+  /// avisa, se repinta SOLO ese texto, sin rehacer la lista ni tocar el foco.
+  final Listenable? helpChanges;
 
   /// Segunda línea siempre visible.
   final SettingValueText? subtitle;
@@ -131,6 +136,7 @@ class ChoiceEntry<T extends Object> extends SettingsEntry {
     required this.onChanged,
     this.swatch,
     super.help,
+    super.helpChanges,
     super.subtitle,
     super.group,
     super.order,
@@ -473,6 +479,7 @@ SettingsEntry prefEntry(
   SettingTest? visibleWhen,
   SettingTest? enabledWhen,
   SettingChange<Object>? onChanged,
+  Listenable? helpChanges,
   Color Function(Object value)? swatch,
   String Function(AppLocalizations loc, double value)? format,
   bool secret = false,
@@ -511,6 +518,7 @@ SettingsEntry prefEntry(
         category: where,
         title: setting.title,
         help: setting.subtitle,
+        helpChanges: helpChanges,
         group: group,
         order: setting.order,
         audience: setting.audience,

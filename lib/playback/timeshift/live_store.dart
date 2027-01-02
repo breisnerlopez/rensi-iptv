@@ -133,10 +133,15 @@ class StoreTarget {
     this.reserve = kLiveShiftReserveBytes,
     this.why,
     this.limit,
+    this.provisional = false,
   });
 
   final StoreKind kind;
   final StoreVolume? volume;
+
+  /// El motivo es «lento», pero solo por una primera sonda: se está volviendo
+  /// a medir ([LiveStore.probing]). Aún no se le dice al usuario.
+  final bool provisional;
 
   /// Carpeta `live_shift` del volumen; null en memoria.
   final Directory? root;
@@ -165,6 +170,9 @@ class StoreStatus {
     this.freeBytes,
     this.why,
     this.holes = true,
+    this.probing = false,
+    this.probingVolume,
+    this.usbNext = false,
   });
 
   final StoreKind kind;
@@ -175,6 +183,17 @@ class StoreStatus {
   final int? freeBytes;
   final StoreWhy? why;
   final bool holes;
+
+  /// [why] es «lento» solo de momento: se está volviendo a medir. Al acabar,
+  /// [LiveStore.status] cambia solo (sin abrir otro canal).
+  final bool probing;
+
+  /// De qué volumen es la medida que se espera ([probing]).
+  final String? probingVolume;
+
+  /// Se acabó de medir y el USB vale, pero lo de ahora se guarda en otro
+  /// sitio (no se cambia a mitad de canal): se usará en el canal siguiente.
+  final bool usbNext;
 }
 
 /// Destino de las grabaciones. [maxFileBytes]: tamaño máximo de un archivo en
@@ -202,12 +221,72 @@ class LiveStore {
   /// sistema, basta con no llenarla.
   static const int usbReserveBytes = 256 * 1024 * 1024;
 
-  /// Por debajo de esto (bytes/s) el volumen no da para el caudal de un canal:
-  /// un 4K de 25 Mb/s son 3,1 MB/s y un HD, 0,8.
-  static const int minWriteBytesPerSecond = 2621440; // 2,5 MiB/s
+  /// Por debajo de esto (bytes/s) el volumen no da para el caudal de un canal.
+  ///
+  /// El caudal del canal no se conoce al elegir (se elige antes de abrirlo),
+  /// así que es un valor fijo: el canal más gordo que se espera ver
+  /// ([expectedPeakBitsPerSecond], 12 Mbit/s; un HD normal son 6) con un
+  /// 25 % de margen = 15 Mbit/s = 1,79 MiB/s. El retroceso solo necesita la
+  /// MEDIA sostenida: mpv escribe lo que recibe, sin `fsync`, y las ráfagas
+  /// (un segmento HLS entero de golpe) las absorbe la caché de páginas; leer
+  /// a la vez lo ya escrito cuesta poco en una memoria flash. La sonda, en
+  /// cambio, cuenta el `fsync` de cada muestra: mide por lo bajo. Si aun así
+  /// el volumen no da abasto en uso, el vigilante de la sesión lo deja
+  /// (`perdido=escritura`) y sigue en memoria. Números y razones en
+  /// `docs/dev/retroceso-directo.md`.
+  static const int minWriteBytesPerSecond =
+      expectedPeakBitsPerSecond * 5 ~/ 4 ~/ 8; // 1 875 000 B/s
 
-  /// Lo que escribe la sonda de velocidad (una vez por volumen y arranque).
-  static const int probeBytes = 4 * 1024 * 1024;
+  /// Caudal del canal más exigente para el que se dimensiona el USB.
+  static const int expectedPeakBitsPerSecond = 12 * 1000 * 1000;
+
+  /// La sonda de velocidad (una vez por volumen y arranque): una escritura en
+  /// frío que NO cuenta ([probeWarmUpBytes]: crear el archivo y despertar la
+  /// unidad es lo que más varía) y [probeSamples] muestras de
+  /// [probeSampleBytes], cada una con su `fsync`; vale la mediana. En total
+  /// [probeBytes], menos que los 4 MiB de una sola escritura de antes.
+  static const int probeWarmUpBytes = 256 * 1024;
+  static const int probeSampleBytes = 1024 * 1024;
+  static const int probeSamples = 3;
+  static const int probeBytes =
+      probeWarmUpBytes + probeSamples * probeSampleBytes;
+
+  /// Pasado esto no se empieza otra muestra: en un volumen muy lento decide
+  /// lo ya medido, sin alargar la apertura del canal.
+  static const probeBudget = Duration(milliseconds: 1500);
+
+  /// Una sonda por debajo del mínimo NO da el volumen por lento: el mismo
+  /// USB tiene rachas de 1–2 s (otra escritura del sistema, su propia
+  /// recolección) en las que mide 5–20 veces menos. Hasta [probeAttempts]
+  /// sondas por ronda: si la primera sale baja, otra EN EL ACTO (más corta:
+  /// [probeQuickBudget]), dentro de la apertura del canal; si también, dos
+  /// más en segundo plano, a los [probeRetryFirst] y pasados otros
+  /// [probeRetryNext], sin parar nada. Lento solo si TODAS quedan por debajo;
+  /// en cuanto una pasa, el volumen vale (desde el canal SIGUIENTE si ya fue
+  /// en segundo plano: no se cambia de almacén a mitad de canal).
+  static const int probeAttempts = 4;
+  static const probeRetryFirst = Duration(seconds: 12);
+  static const probeRetryNext = Duration(seconds: 33);
+
+  /// La segunda sonda en el acto solo si a la apertura le queda rato; y no
+  /// empieza más muestras pasado [probeQuickBudget]. Eso no corta una
+  /// escritura que ya está en curso: lo que de verdad acota la espera es
+  /// [probePatience].
+  static const probeQuickIfUnder = Duration(milliseconds: 2700);
+  static const probeQuickBudget = Duration(milliseconds: 500);
+
+  /// Tope DURO de lo que la apertura de un canal espera a las sondas, sean
+  /// las suyas o unas que ya estaban en marcha: pasado esto el canal abre con
+  /// «lento» provisional y la sonda acaba en segundo plano (su veredicto vale
+  /// para el canal siguiente).
+  static const probePatience = Duration(seconds: 3);
+
+  /// «Lento» caduca: pasado esto, el siguiente canal vuelve a medir.
+  static const slowFor = Duration(minutes: 10);
+
+  /// Desgaste: como mucho esto escrito en sondas por volumen y hora (dos
+  /// rondas enteras). Agotado, vale lo último que se supo hasta que haya cupo.
+  static const int probeHourlyBytes = 2 * probeAttempts * probeBytes;
 
   /// Un volumen que falló al escribir no se vuelve a probar hasta que se saca
   /// y se vuelve a poner, o hasta pasado este rato.
@@ -255,7 +334,13 @@ class LiveStore {
   static DateTime Function() clock = DateTime.now;
 
   static final Map<String, DateTime> _failed = {};
-  static final Map<String, bool> _slow = {};
+  static final Map<String, _Probe> _probes = {};
+
+  /// En pruebas: cómo se deja para luego un reintento de la sonda (de verdad,
+  /// un `Timer`).
+  @visibleForTesting
+  static void Function(Duration after, Future<void> Function() run)?
+      retryOverride;
   static final Map<String, (int, DateTime)> _learned = {};
 
   /// Lo aprendido de un archivo que dejó de crecer caduca: si fue un tropiezo
@@ -271,7 +356,10 @@ class LiveStore {
   @visibleForTesting
   static void debugReset() {
     _failed.clear();
-    _slow.clear();
+    _probes.clear();
+    _probeLog.clear();
+    retryOverride = null;
+    probeStall = null;
     _rates.clear();
     _learned.clear();
     _limits.clear();
@@ -352,7 +440,8 @@ class LiveStore {
     final now = clock();
     _failed.removeWhere(
         (id, until) => !present.contains(id) || !now.isBefore(until));
-    _slow.removeWhere((id, _) => !present.contains(id));
+    _probes.removeWhere((id, _) => !present.contains(id));
+    _probeLog.removeWhere((id, _) => !present.contains(id));
     _rates.removeWhere((id, _) => !present.contains(id));
     _learned.removeWhere((id, l) =>
         !present.contains(id) || now.difference(l.$2) > learnedFor);
@@ -498,13 +587,158 @@ class LiveStore {
 
   // --- Sonda de velocidad ----------------------------------------------------
 
-  /// Escribe [probeBytes] en [root] y mide. Una vez por volumen.
+  /// ¿Es lento [root]? Mide ([measureWrite]) la primera vez; si sale por
+  /// debajo del mínimo, otra vez en el acto, y si sigue, contesta «sí» para
+  /// ESTE canal y deja reintentos en segundo plano ([probeAttempts]); ver
+  /// [probing]. «Vale» dura mientras el volumen siga puesto; «lento»,
+  /// [slowFor]. Quien pregunta mientras otro está midiendo espera a esa
+  /// medida (el arranque de la app y el primer canal no se pisan).
   static Future<bool> isSlow(String id, Directory root) async {
-    if (_slow[id] case final known?) return known;
-    if ((await _qa()).contains('lento')) return _slow[id] = true;
-    final rate = await (speedOverride ?? measureWrite)(root);
+    if ((await _qa()).contains('lento')) {
+      _probes[id] = _Probe()..slow = true;
+      return true;
+    }
+    if (_probes[id]?.inline case final running?) {
+      await running.timeout(probePatience, onTimeout: () {});
+    }
+    final known = _probes[id];
+    if (known != null) {
+      final slow = known.slow;
+      // Midiéndose todavía: de momento no se usa.
+      if (slow == null) return true;
+      if (!slow) return false;
+      final until = known.until;
+      if (until == null || clock().isBefore(until) || !_probeAllowance(id)) {
+        return true;
+      }
+    }
+    final probe = _probes[id] = _Probe();
+    final round = probe.inline = _open(id, root, probe)
+        .catchError((_) {})
+        .whenComplete(() => probe.inline = null);
+    // Sin pasar de [probePatience]: si la sonda se alarga (un USB en plena
+    // racha, o lentísimo), sigue sola y este canal no la espera.
+    await round.timeout(probePatience, onTimeout: () {});
+    return _probes[id]?.slow != false;
+  }
+
+  /// La primera sonda de [id] salió lenta y aún se está volviendo a medir:
+  /// «lento» todavía no es un veredicto.
+  static bool probing(String id) {
+    final p = _probes[id];
+    return p != null && p.slow == null;
+  }
+
+  static final Map<String, List<DateTime>> _probeLog = {};
+
+  /// ¿Queda cupo de escritura en sondas para [id] en esta hora?
+  static bool _probeAllowance(String id) {
+    final now = clock();
+    final log = _probeLog[id] ??= [];
+    log.removeWhere((t) => now.difference(t).abs() >= const Duration(hours: 1));
+    return (log.length + 1) * probeBytes <= probeHourlyBytes;
+  }
+
+  /// Lo que se mide dentro de la apertura: una sonda y, si sale baja y no
+  /// tardó demasiado, otra corta. Lo demás queda para luego.
+  static Future<void> _open(String id, Directory root, _Probe probe) async {
+    final took = Stopwatch()..start();
+    await _attempt(id, root, probe);
+    if (probe.slow == null &&
+        probe.attempts == 1 &&
+        took.elapsed < probeQuickIfUnder) {
+      await _attempt(id, root, probe, budget: probeQuickBudget);
+    }
+    _later(id, root, probe);
+  }
+
+  /// Deja para luego el siguiente intento de [probe], si le quedan.
+  static void _later(String id, Directory root, _Probe probe) {
+    if (!identical(_probes[id], probe) || probe.slow != null) return;
+    if (probe.attempts == 0) {
+      // Ni se llegó a medir (sin cupo, en cuarentena): no se sabe nada.
+      _probes.remove(id);
+      return;
+    }
+    final after = probe.background == 0 ? probeRetryFirst : probeRetryNext;
+    probe.background++;
+    Future<void> again() async {
+      await _attempt(id, root, probe);
+      _later(id, root, probe);
+    }
+
+    final schedule = retryOverride;
+    if (schedule != null) {
+      schedule(after, again);
+    } else {
+      Timer(after, () => unawaited(again().catchError((_) {})));
+    }
+  }
+
+  /// Un intento de la ronda [probe]: mide, lo apunta y, si ya se sabe, deja
+  /// el veredicto.
+  static Future<void> _attempt(
+    String id,
+    Directory root,
+    _Probe probe, {
+    Duration budget = probeBudget,
+  }) async {
+    // Se sacó, se reinició o ya hay otra ronda: esta no cuenta.
+    if (!identical(_probes[id], probe) || probe.slow != null) return;
+    if (failed(id) || !_probeAllowance(id)) {
+      // Sin poder medir más, vale lo visto hasta ahora.
+      if (probe.attempts > 0) _verdict(id, probe, slow: true);
+      return;
+    }
+    _probeLog[id]!.add(clock());
+    final measure = speedOverride;
+    final rate = await (measure != null
+        ? measure(root)
+        : measureWrite(root, budget: budget));
+    if (!identical(_probes[id], probe)) return;
+    probe.attempts++;
     if (rate != null) _rates[id] = rate;
-    return _slow[id] = rate != null && rate < minWriteBytesPerSecond;
+    // No se pudo ni escribir: no se sabe (no es «lento»); como siempre.
+    final low = rate != null && rate < minWriteBytesPerSecond;
+    final more = probe.attempts < probeAttempts;
+    _log({
+      'sonda': shortId(id),
+      'intento': probe.attempts,
+      'escritura_mb_s': rate == null
+          ? '?'
+          : (rate / (1024 * 1024)).toStringAsFixed(1),
+      'minimo_mb_s':
+          (minWriteBytesPerSecond / (1024 * 1024)).toStringAsFixed(1),
+      'resultado': rate == null
+          ? 'sin_medir'
+          : !low
+              ? 'vale'
+              : more
+                  ? 'reintento'
+                  : 'lento',
+    });
+    if (!low || !more) _verdict(id, probe, slow: low);
+  }
+
+  /// Se acabó de medir. Si Ajustes estaba contando «comprobando el USB», deja
+  /// de contarlo ya, sin esperar a que se abra otro canal: o es lento de
+  /// verdad, o no había motivo (lo que se guarda ahora sigue donde está; el
+  /// canal siguiente irá al USB).
+  static void _verdict(String id, _Probe probe, {required bool slow}) {
+    probe.slow = slow;
+    probe.until = slow ? clock().add(slowFor) : null;
+    final shown = status.value;
+    // Solo si lo que Ajustes espera es la medida de ESTE volumen.
+    if (shown == null || !shown.probing || shown.probingVolume != id) return;
+    status.value = StoreStatus(
+      kind: shown.kind,
+      label: shown.label,
+      adopted: shown.adopted,
+      freeBytes: shown.freeBytes,
+      why: slow ? shown.why : null,
+      holes: shown.holes,
+      usbNext: !slow,
+    );
   }
 
   static final Map<String, double> _rates = {};
@@ -527,45 +761,94 @@ class LiveStore {
       'huecos': holes ? 'si' : 'no',
       'escritura_mb_s': switch (_rates[id]) {
         final double rate => (rate / (1024 * 1024)).toStringAsFixed(1),
-        null => _slow[id] == true ? 'lento' : '?',
+        null => _probes[id]?.slow == true ? 'lento' : '?',
       },
+      'minimo_mb_s':
+          (minWriteBytesPerSecond / (1024 * 1024)).toStringAsFixed(1),
     });
   }
 
-  /// Bytes por segundo, contando crear el archivo y asegurar lo escrito; 0 si
-  /// se pasa de tiempo y null si ni siquiera se pudo escribir.
-  static Future<double?> measureWrite(Directory root) async {
-    final file = File('${root.path}/.sonda');
+  /// La mediana de las muestras de la sonda (bytes/s): una muestra rara, por
+  /// arriba o por abajo, no decide. Con dos, la media; sin ninguna, null.
+  @visibleForTesting
+  static double? medianRate(List<double> samples) {
+    if (samples.isEmpty) return null;
+    final sorted = [...samples]..sort();
+    final mid = sorted.length ~/ 2;
+    return sorted.length.isOdd
+        ? sorted[mid]
+        : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  /// El archivo de la sonda en [root]: con el número del proceso, para que
+  /// dos procesos de la app (el principal y uno de fondo) no escriban y
+  /// borren el mismo.
+  @visibleForTesting
+  static File probeFile(Directory root) => File('${root.path}/.sonda-$pid');
+
+  /// Bytes por segundo que escribe [root]: la mediana de [probeSamples]
+  /// muestras, cada una asegurada en disco, tras una escritura en frío que no
+  /// cuenta. 0 si se pasa de tiempo y null si ni siquiera se pudo escribir.
+  static Future<double?> measureWrite(
+    Directory root, {
+    Duration budget = probeBudget,
+  }) async {
+    final file = probeFile(root);
     RandomAccessFile? out;
+    _writing.add(file.path);
     try {
-      final block = Uint8List(1024 * 1024);
+      final block = Uint8List(probeSampleBytes);
       for (var i = 0; i < block.length; i += 4096) {
         block[i] = i & 0xff;
       }
-      final clock = Stopwatch()..start();
+      final samples = <double>[];
       Future<void> write() async {
+        final total = Stopwatch()..start();
         out = await file.open(mode: FileMode.write);
-        for (var n = 0; n < probeBytes; n += block.length) {
-          await out!.writeFrom(block);
-        }
+        await out!.writeFrom(block, 0, probeWarmUpBytes);
         await out!.flush();
+        for (var n = 0; n < probeSamples; n++) {
+          if (samples.isNotEmpty && total.elapsed >= budget) break;
+          final clock = Stopwatch()..start();
+          await probeStall?.call();
+          await out!.writeFrom(block);
+          await out!.flush();
+          final micros = clock.elapsedMicroseconds;
+          samples.add(probeSampleBytes * 1e6 / (micros <= 0 ? 1 : micros));
+        }
       }
 
       const patience = Duration(seconds: 6);
       var late = false;
       await write().timeout(patience, onTimeout: () => late = true);
-      if (late) return 0;
-      final micros = clock.elapsedMicroseconds;
-      return probeBytes * 1e6 / (micros <= 0 ? 1 : micros);
+      // Ni una muestra en ese tiempo: lento sin más. Con alguna, lo medido.
+      if (late && samples.isEmpty) return 0;
+      return medianRate(samples);
     } catch (_) {
       return null;
     } finally {
       try {
         await out?.close().timeout(const Duration(seconds: 2));
       } catch (_) {}
-      unawaited(file.delete().then<void>((_) {}).catchError((_) {}));
+      // Esperando a que se borre: no queda sonda aunque se mida varias veces.
+      try {
+        await file.delete().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      _writing.remove(file.path);
     }
   }
+
+  static final Set<String> _writing = {};
+
+  /// [path] es una sonda de ESTE proceso que se está escribiendo ahora: el
+  /// barrido de restos no la toca (la borra la propia sonda al acabar). Las
+  /// de otro proceso, o una que quedó de un corte, sí se barren.
+  static bool probeInFlight(String path) => _writing.contains(path);
+
+  /// En pruebas: una espera antes de cada muestra, para un volumen que se
+  /// atasca con el reloj de verdad.
+  @visibleForTesting
+  static Future<void> Function()? probeStall;
 
   // --- Elegir ----------------------------------------------------------------
 
@@ -595,14 +878,48 @@ class LiveStore {
         : await scan();
     final qa = await _qa();
     StoreWhy? why;
+    var provisional = false;
+    String? measured;
     StoreTarget? target;
     int? targetFree;
     if (pref != StorePref.internal) {
       if (found.usb.isEmpty) why = StoreWhy.noUsb;
+      // Lo que se descarta, con su sitio libre (null = no se llegó a saber):
+      // el motivo que se cuenta es el del MEJOR situado, no el del último
+      // que se miró (un segundo volumen diminuto no tapa al grande lento).
+      final dropped = <(StoreWhy, int?, bool, String)>[];
+      void drop(StoreVolume v, StoreWhy because, [int? free]) {
+        // Si «lento» es aún provisional se mira AHORA: al acabar el bucle
+        // (otro volumen, otra sonda) puede haber cambiado.
+        dropped.add((
+          because,
+          free,
+          because == StoreWhy.usbSlow && probing(v.id),
+          v.id,
+        ));
+        _log({
+          'descarta': 'usb',
+          'volumen': shortId(v.id),
+          'motivo': because.name,
+          'libreMB': free == null ? '?' : free ~/ (1024 * 1024),
+        });
+      }
+
       final options = <(StoreVolume, int)>[];
       for (final v in found.usb) {
+        // También del que falló se mira el sitio: si es el grande, el motivo
+        // que se cuenta es el suyo y no el de otro más pequeño.
+        Future<int?> room() async {
+          try {
+            return await freeSpace(v.shiftRoot.path) ??
+                await freeSpace(v.cachePath);
+          } catch (_) {
+            return null;
+          }
+        }
+
         if (failed(v.id)) {
-          why = StoreWhy.usbFailed;
+          drop(v, StoreWhy.usbFailed, await room());
           continue;
         }
         try {
@@ -611,12 +928,12 @@ class LiveStore {
               .timeout(const Duration(seconds: 3));
         } catch (_) {
           // Montada, pero Android no deja escribir (solo lectura, rota).
-          why ??= StoreWhy.usbFailed;
+          drop(v, StoreWhy.usbFailed, await room());
           continue;
         }
         final free = await freeSpace(v.shiftRoot.path);
         if (free == null) {
-          why ??= StoreWhy.usbSmall;
+          drop(v, StoreWhy.usbSmall);
           continue;
         }
         options.add((v, free));
@@ -642,13 +959,13 @@ class LiveStore {
           } catch (_) {}
         }
         if (budget == null) {
-          why = StoreWhy.usbSmall;
+          drop(v, StoreWhy.usbSmall, free);
           continue;
         }
         final slow = await isSlow(v.id, v.shiftRoot);
         _logVolume(v, holes: holes);
         if (slow) {
-          why = StoreWhy.usbSlow;
+          drop(v, StoreWhy.usbSlow, free);
           continue;
         }
         target = StoreTarget(
@@ -662,13 +979,24 @@ class LiveStore {
         targetFree = free;
         break;
       }
+      if (target == null && dropped.isNotEmpty) {
+        // El de más sitio; a igualdad (o sin saberse), el primero que se vio.
+        var best = dropped.first;
+        for (final d in dropped.skip(1)) {
+          if ((d.$2 ?? -1) > (best.$2 ?? -1)) best = d;
+        }
+        why = best.$1;
+        provisional = best.$3;
+        measured = best.$4;
+      }
     }
     if (target == null && pref == StorePref.usb && found.usb.isNotEmpty) {
       // Pidió el USB y lo hay, pero no vale (lleno, lento, falló): nada a
       // disco, y se dice. SIN ninguno conectado (una copia restaurada en un
       // aparato sin USB, o el USB guardado en un cajón) se usa la memoria de
       // la app, como en Automático: el retroceso no se queda en un minuto.
-      target = StoreTarget(kind: StoreKind.memory, why: why);
+      target = StoreTarget(
+          kind: StoreKind.memory, why: why, provisional: provisional);
     }
     if (target == null) {
       final (t, free) = await _internal(
@@ -678,6 +1006,7 @@ class LiveStore {
         canPunch: canPunch,
         adopted: found.internalAdopted,
         why: why,
+        provisional: provisional,
       );
       target = t;
       targetFree = free;
@@ -689,11 +1018,20 @@ class LiveStore {
       freeBytes: targetFree,
       why: target.why,
       holes: target.holes,
+      probing: target.provisional,
+      // Lo que se mide es el USB descartado o, en un USB adoptado, la
+      // propia «interna».
+      probingVolume: !target.provisional
+          ? null
+          : target.why == StoreWhy.slow
+              ? StoreVolume.internalId
+              : measured,
     );
     _log({
       'sitio': target.kind.name,
       'pref': pref.name,
       if (target.why case final w?) 'motivo': w.name,
+      if (target.provisional) 'midiendo': 'si',
       if (target.limit case final l?) 'limite': l.name,
       if (found.internalAdopted) 'adoptado': 'si',
       if (target.kind != StoreKind.memory) ...{
@@ -712,10 +1050,14 @@ class LiveStore {
     required Future<bool> Function(Directory root) canPunch,
     required bool adopted,
     required StoreWhy? why,
+    required bool provisional,
   }) async {
     StoreTarget memory({LiveShiftLimit? limit, StoreWhy? because}) =>
         StoreTarget(
-            kind: StoreKind.memory, why: because ?? why, limit: limit);
+            kind: StoreKind.memory,
+            why: because ?? why,
+            limit: limit,
+            provisional: because == null && provisional);
     if (failed(StoreVolume.internalId)) {
       return (memory(because: StoreWhy.failed), null);
     }
@@ -734,7 +1076,15 @@ class LiveStore {
     if (adopted) {
       final slow = await isSlow(StoreVolume.internalId, root);
       _logVolume(null, holes: true);
-      if (slow) return (memory(because: StoreWhy.slow), free);
+      if (slow) {
+        return (
+          StoreTarget(
+              kind: StoreKind.memory,
+              why: StoreWhy.slow,
+              provisional: probing(StoreVolume.internalId)),
+          free,
+        );
+      }
     }
     return (
       StoreTarget(
@@ -742,6 +1092,7 @@ class LiveStore {
         root: root,
         budget: budget,
         why: why,
+        provisional: provisional,
       ),
       free,
     );
@@ -973,4 +1324,21 @@ void storeLog(Map<String, Object?> data) {
   final line = StringBuffer('RENSI_LIVE almacen');
   data.forEach((k, v) => line.write(' $k=$v'));
   debugPrint('$line');
+}
+
+/// Una ronda de sondas de un volumen.
+class _Probe {
+  int attempts = 0;
+
+  /// null = la primera salió lenta y se está volviendo a medir.
+  bool? slow;
+
+  /// Intentos dejados para luego.
+  int background = 0;
+
+  /// Lo que se está midiendo dentro de una apertura; null si no hay nada.
+  Future<void>? inline;
+
+  /// Hasta cuándo vale «lento»; null = mientras el volumen siga puesto.
+  DateTime? until;
 }

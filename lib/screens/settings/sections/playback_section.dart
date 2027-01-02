@@ -77,6 +77,8 @@ final playbackEntries = <SettingsEntry>[
         SettingOption('usb', (loc) => loc.alm_usb),
       ],
     ),
+    // La línea cambia sola cuando se acaba de medir el USB.
+    helpChanges: LiveStore.status,
     onChanged: (context, store, v) async {
       await store.write('store_place', v);
       // Vuelve a mirar qué hay montado (y mide el USB si no se había medido)
