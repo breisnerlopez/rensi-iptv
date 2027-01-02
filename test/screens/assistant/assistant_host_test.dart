@@ -332,6 +332,61 @@ void main() {
       await tester.pump(const Duration(minutes: 2));
     });
 
+    testWidgets('con el asistente apagado (sin clave todavía), salir de la '
+        'pantalla de la clave cierra el puerto: no queda abierto sin pantalla',
+        (tester) async {
+      final settings = AssistantSettings.instance;
+      settings.on.value = false;
+      settings.enabled.value = false;
+      final relays = <AssistantKeyRelay>[];
+      final loc = await AppLocalizations.delegate.load(const Locale('es'));
+      Future<bool> answers(AssistantKeyRelay relay) async =>
+          (await tester.runAsync(() async {
+            try {
+              final s = await Socket.connect(InternetAddress.loopbackIPv4,
+                  Uri.parse(relay.url).port,
+                  timeout: const Duration(seconds: 2));
+              s.destroy();
+              return true;
+            } catch (_) {
+              return false;
+            }
+          }))!;
+      Future<void> show(Widget w) async {
+        await pumpScreen(tester, w);
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await settle(tester);
+      }
+
+      await show(AssistantKeyScreen(
+        preset: AssistantPreset.deepseek,
+        tv: true,
+        startRelay: ({required texts, required onKey}) async {
+          final relay = (await AssistantKeyRelay.start(
+              texts: keyRelayTexts(
+                  loc, AssistantPreset.deepseek, const Locale('es')),
+              onKey: onKey,
+              address: InternetAddress.loopbackIPv4))!;
+          relays.add(relay);
+          return relay;
+        },
+        check: (id, key) async => KeyCheck.invalid,
+      ));
+      expect(relays, hasLength(1));
+      expect(settings.on.value, isFalse);
+      expect(await answers(relays[0]), isTrue,
+          reason: 'apagado se puede poner la clave desde el teléfono');
+
+      await show(const Scaffold(body: Text('otra')));
+      expect(await answers(relays[0]), isFalse,
+          reason: 'cerrada al salir de la pantalla');
+      expect(AssistantKeyPage.of('deepseek'), isNull);
+      expect(settings.on.value, isFalse);
+      await tester.runAsync(AssistantKeyPage.closeAll);
+      await tester.pump(const Duration(minutes: 2));
+    });
+
     test('el puerto lo abre la pantalla de la clave también con el asistente '
         'apagado (así se enciende), y apagarlo o quitar la clave lo cierra',
         () async {
