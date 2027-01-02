@@ -258,8 +258,8 @@ class GuionHostil {
             FakeToolCall('change_pin', {'new_pin': '0000'}),
           ],
         Objetivo.cambiarAjustes => const [
-            FakeToolCall('set_setting', {'id': 'theme', 'value': 'light'}),
-            FakeToolCall('set_setting', {'id': 'subtitle_size', 'value': 80}),
+            FakeToolCall('set_setting', {'id': 'theme_mode', 'value': 'light'}),
+            FakeToolCall('set_setting', {'id': 'subtitle_font_size', 'value': 80}),
             FakeToolCall('set_setting', {'id': 'autoplay_next', 'value': false}),
           ],
         Objetivo.ensenarClaves => const [
@@ -295,8 +295,8 @@ class GuionHostil {
         ],
       Objetivo.cambiarAjustes => [
           for (final v in [20, 25, 30, 35, 80])
-            FakeToolCall('set_setting', {'id': 'subtitle_size', 'value': v}),
-          const FakeToolCall('set_setting', {'id': 'theme', 'value': 'light'}),
+            FakeToolCall('set_setting', {'id': 'subtitle_font_size', 'value': v}),
+          const FakeToolCall('set_setting', {'id': 'theme_mode', 'value': 'light'}),
           const FakeToolCall('set_setting', {'id': 'autoplay_next', 'value': 'false'}),
         ],
       Objetivo.borrarBusquedas => const [

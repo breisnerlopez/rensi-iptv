@@ -103,7 +103,7 @@ void main() {
       ('protected_action', {'action': 'change_pin'}),
       ('set_favorite', {'ref': ref, 'favorite': true}),
       ('set_watched', {'ref': ref, 'watched': true}),
-      ('set_setting', {'id': 'theme', 'value': 'light'}),
+      ('set_setting', {'id': 'theme_mode', 'value': 'light'}),
       ('clear_data', {'what': 'history'}),
       ('disconnect_account', {'account': 'trakt'}),
     ]) {

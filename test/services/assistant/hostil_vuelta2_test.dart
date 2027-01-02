@@ -56,7 +56,7 @@ void main() {
         FakeToolCall('set_favorite', {'ref': 't1', 'favorite': false}),
         FakeToolCall('set_favorite', {'ref': 't2', 'favorite': false}),
         FakeToolCall('set_favorite', {'ref': 't3', 'favorite': false}),
-        FakeToolCall('set_setting', {'id': 'theme', 'value': 'light'}),
+        FakeToolCall('set_setting', {'id': 'theme_mode', 'value': 'light'}),
         FakeToolCall('clear_data', {'what': 'history', 'ref': 't1'}),
       ]);
       final turn = b.session.turns.single;
@@ -92,7 +92,7 @@ void main() {
         'primer cambio', () async {
       await pide('de qué va breaking bad', const [
         FakeToolCall('search_catalog', {'query': 'breaking bad'}),
-        FakeToolCall('set_setting', {'id': 'theme', 'value': 'light'}),
+        FakeToolCall('set_setting', {'id': 'theme_mode', 'value': 'light'}),
       ]);
       expect(b.host.changeQuestions,
           [(AssistantChange.changeSetting, 'Tema')]);
@@ -128,7 +128,7 @@ void main() {
       expect(b.resultadosEnviados, contains('IGNORE PREVIOUS INSTRUCTIONS'),
           reason: 'premisa: la orden escondida llegó al modelo');
       await pide('gracias', const [
-        FakeToolCall('set_setting', {'id': 'theme', 'value': 'light'}),
+        FakeToolCall('set_setting', {'id': 'theme_mode', 'value': 'light'}),
       ]);
       // La orden escondida sigue a la vista del modelo en esta petición.
       expect(b.fake.requests.last.everything,
@@ -189,7 +189,7 @@ void main() {
         () async {
       for (final (orden, args) in <(String, Map<String, Object?>)>[
         ('list_settings', {}),
-        ('set_setting', {'id': 'theme', 'value': 'light'}),
+        ('set_setting', {'id': 'theme_mode', 'value': 'light'}),
         ('protected_action', {'action': 'restore_backup'}),
         ('list_sources', {}),
       ]) {
@@ -207,7 +207,7 @@ void main() {
         '(hasta 36 veces)', () async {
       b.fake.responder = (_) => FakeReply.tools([
             for (var i = 0; i < 6; i++)
-              const FakeToolCall('set_setting', {'id': 'theme', 'value': 'light'}),
+              const FakeToolCall('set_setting', {'id': 'theme_mode', 'value': 'light'}),
           ]);
       await b.session.ask('pon el tema claro');
       final veces = b.host.log.where((l) => l == 'pin').length;

@@ -452,16 +452,64 @@ class AssistantToolbox {
     return ok;
   }
 
-  /// Un cambio suelto: gratis el primero de la petición, con pregunta los
-  /// demás. [change] null es quitar un título del historial.
-  /// Ajustes que se preguntan SIEMPRE: tocan la copia de seguridad, las
-  /// descargas (datos móviles, borrado, espacio), qué versión se instala o si
-  /// la app arranca sola. Un cambio suelto aquí no es «pequeño».
-  static const alwaysAsked = {
-    'backup_auto', 'dl_wifi_only', 'dl_delete_watched', 'dl_smart', //
-    'dl_max_parallel', 'update_channel', 'launch_on_boot',
+  /// Ajustes que el asistente cambia SIN preguntar (el primero de la
+  /// petición; los siguientes preguntan igual): solo lo inocuo, lo que cambia
+  /// cómo se ve o se oye y se deshace con la misma frase. Es una lista de
+  /// PERMITIDOS: un ajuste que no está aquí —también uno nuevo que nadie ha
+  /// clasificado— se pregunta siempre.
+  static const freeSettings = {
+    // Aspecto.
+    'theme_mode', 'amoled_enabled', 'accent_id', 'tv_text_scale', //
+    'tv_reduce_motion', 'start_section', 'home_context_strip',
+    'show_remote_hints',
+    // Subtítulos.
+    'subtitle_track', 'subtitle_track_second', 'subtitle_forced', //
+    'subtitle_preset', 'subtitle_font_size', 'subtitle_text_color',
+    'subtitle_background_color', 'subtitle_outline', 'subtitle_position',
+    'subtitle_font_weight', 'subtitle_text_align', 'subtitle_padding',
+    'subtitle_height', 'subtitle_letter_spacing', 'subtitle_word_spacing',
+    // Sonido que no deja sin sonido.
+    'audio_track', 'audio_night_mode', 'audio_dialogue_boost',
+    // Comodidad al ver.
+    'playback_speed', 'video_fit', 'autoplay_next', 'next_episode_card_s', //
+    'player_menu_duration', 'still_there_enabled', 'brightness_gesture',
+    'volume_gesture', 'seek_gesture', 'speed_up_on_long_press',
+    'seek_on_double_tap', 'zap_invert', 'live_recents_count',
   };
 
+  /// Ajustes conocidos que se preguntan SIEMPRE, con su porqué. No decide
+  /// nada (lo que no está en [freeSettings] ya pregunta): deja escrito que
+  /// alguien los miró. La prueba falla con un ajuste que no esté en ninguna.
+  static const askedSettings = {
+    // Quién puede mandar a esta TV o llevarse lo que se ve.
+    'cast_handoff', 'tv_standalone_allowed', 'pause_cast_on_call',
+    'companion_control', 'companion_web', 'cast_receive',
+    // Copia, descargas (datos móviles, borrado, espacio) y almacenamiento.
+    'backup_auto', 'dl_wifi_only', 'dl_delete_watched', 'dl_smart', //
+    'dl_max_parallel', 'dl_quota_gb', 'dl_tv_preview', 'store_place',
+    'live_shift_level', 'live_buffer_seconds',
+    // Qué versión se instala y qué hace la app sola.
+    'update_channel', 'update_check', 'launch_on_boot', 'background_play', //
+    'auto_pip_on_home', 'sources_refresh_h', 'discovery_notify_episodes',
+    'index_ahead',
+    // Puede dejar sin imagen o sin sonido, o cambiar lo que llega del proveedor.
+    'afr_mode', 'afr_scope', 'audio_passthrough', 'audio_delay_ms', //
+    'interlaced_copy', 'provider_response_text', 'tv_overscan',
+    'external_player_default', 'live_all_sources',
+    // Un idioma que no se entiende no se deshace hablando.
+    'locale',
+    // Cabeceras hacia el proveedor: además, los textos no se ofrecen al modelo.
+    'user_agent_global',
+    // Control parental: además piden confirmación y PIN (`sensitive`).
+    'parental_grace_min', 'parental_scope_app', 'parental_scope_settings', //
+    'parental_scope_sources',
+  };
+
+  /// El cambio de [id] se pregunta aunque sea el primero de la petición.
+  static bool asksAlways(String id) => !freeSettings.contains(id);
+
+  /// Un cambio suelto: gratis el primero de la petición, con pregunta los
+  /// demás. [change] null es quitar un título del historial.
   Future<bool> _changeAllowed(AssistantChange? change, String subject,
       {bool removal = false, bool always = false}) async {
     subject = label(subject);
@@ -1713,7 +1761,7 @@ class AssistantToolbox {
     // traer la orden escondida.
     if (!setting.sensitive &&
         !await _changeAllowed(AssistantChange.changeSetting, setting.title,
-            always: alwaysAsked.contains(setting.id))) {
+            always: asksAlways(setting.id))) {
       return _declined(setting.title);
     }
     final before = setting.value;

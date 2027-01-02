@@ -8,6 +8,9 @@ import 'package:rensi_iptv/models/playlist_model.dart';
 import 'package:rensi_iptv/services/playlist_service.dart';
 import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/repositories/prefs/ajustes_prefs.dart';
+import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_entry.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
@@ -370,7 +373,7 @@ void main() {
     expect(t.isError, isFalse);
     tools.beginRequest();
     host.confirmAnswer = false;
-    await tools.run('set_setting', jsonEncode({'id': 'theme', 'value': 'light'}));
+    await tools.run('set_setting', jsonEncode({'id': 'theme_mode', 'value': 'light'}));
     expect(host.changeQuestions, hasLength(1),
         reason: 'un título del catálogo volvió al modelo: ya no es gratis');
     expect(host.log.where((l) => l.startsWith('set:')), isEmpty);
@@ -394,20 +397,22 @@ void main() {
     expect(await WatchHistoryService().getAllWatchHistory(), isEmpty);
   });
 
-  group('ajustes que se preguntan siempre', () {
-    for (final id in AssistantToolbox.alwaysAsked) {
+  group('ajustes: solo lo permitido se cambia sin preguntar', () {
+    AssistantSetting toggle(String id) => AssistantSetting(
+          id: id,
+          title: 'Ajuste $id',
+          section: 'Otros',
+          kind: 'toggle',
+          value: true,
+        );
+
+    for (final id in [
+      'cast_handoff', 'tv_standalone_allowed', 'backup_auto', 'dl_wifi_only', //
+      'update_channel', 'launch_on_boot', 'ajuste_nuevo_sin_clasificar',
+    ]) {
       test('$id: pregunta aunque sea el primer cambio de la petición',
           () async {
-        host.list = [
-          ...host.list,
-          AssistantSetting(
-            id: id,
-            title: 'Ajuste $id',
-            section: 'Otros',
-            kind: 'toggle',
-            value: true,
-          ),
-        ];
+        host.list = [...host.list, toggle(id)];
         host.confirmAnswer = false;
         final no = await run('set_setting', {'id': id, 'value': false});
         expect(host.changeQuestions, hasLength(1), reason: 'pregunta');
@@ -420,11 +425,58 @@ void main() {
       });
     }
 
-    test('la lista es la acordada', () {
-      expect(AssistantToolbox.alwaysAsked, {
-        'backup_auto', 'dl_wifi_only', 'dl_delete_watched', 'dl_smart', //
-        'dl_max_parallel', 'update_channel', 'launch_on_boot',
-      });
+    test('lo permitido (aspecto, subtítulos) no pregunta en el primer cambio',
+        () async {
+      for (final id in ['tv_reduce_motion', 'subtitle_forced']) {
+        host.list = [...host.list, toggle(id)];
+        final o = await run('set_setting', {'id': id, 'value': false});
+        expect(o.done?.kind, AssistantDoneKind.settingChanged, reason: id);
+      }
+      expect(host.changeQuestions, isEmpty);
+    });
+
+    test('TODO ajuste del registro está clasificado: permitido o preguntado',
+        () {
+      const free = AssistantToolbox.freeSettings;
+      const asked = AssistantToolbox.askedSettings;
+      expect(free.intersection(asked), isEmpty,
+          reason: 'un ajuste no puede estar en las dos listas');
+      // Toda clave declarada con `setting:` (aunque su fila aún no se vea) y
+      // toda fila de Ajustes que el asistente puede cambiar.
+      final known = <String>{
+        for (final key in PrefsRegistry.settings) key.name,
+        for (final e in SettingsRegistry.entries)
+          if (e is ToggleEntry || e is ChoiceEntry<Object> || e is StepperEntry)
+            e.id,
+      };
+      expect(PrefsRegistry.settings, isNotEmpty);
+      expect(known.difference({...free, ...asked}), isEmpty,
+          reason: 'ajuste nuevo sin clasificar: apúntalo en '
+              'AssistantToolbox.freeSettings (inocuo, sin pregunta) o en '
+              'askedSettings (pregunta siempre). Sin apuntar ya pregunta, '
+              'pero alguien tiene que haberlo mirado');
+      expect(free.difference(known), isEmpty,
+          reason: 'permitido sin pregunta que ya no existe: quítalo');
+      // Lo mínimo acordado.
+      expect(asked, containsAll(['cast_handoff', 'tv_standalone_allowed']));
+      for (final id in {...asked, 'ajuste_nuevo_sin_clasificar'}) {
+        expect(AssistantToolbox.asksAlways(id), isTrue, reason: id);
+      }
+      for (final id in free) {
+        expect(AssistantToolbox.asksAlways(id), isFalse, reason: id);
+      }
+    });
+
+    test('lo permitido no toca red, copias, descargas, versiones, envíos ni '
+        'control parental', () {
+      for (final id in AssistantToolbox.freeSettings) {
+        expect(
+            id,
+            isNot(matches(RegExp(
+                r'^(cast|companion|dl_|backup|update|parental|launch|'
+                r'user_agent|sources|locale|store|afr)'))),
+            reason: id);
+      }
     });
   });
 
@@ -571,11 +623,11 @@ void main() {
       expect(all.result['count'], 3);
       expect(jsonEncode(all.result), isNot(contains('parental')));
       final found = await run('list_settings', {'search': 'subtítulos'});
-      expect((found.result['settings'] as List).single['id'], 'subtitle_size');
+      expect((found.result['settings'] as List).single['id'], 'subtitle_font_size');
 
-      expect((await run('set_setting', {'id': 'subtitle_size', 'value': 999}))
+      expect((await run('set_setting', {'id': 'subtitle_font_size', 'value': 999}))
           .result['error'], 'invalid_value');
-      expect((await run('set_setting', {'id': 'theme', 'value': 'rosa'}))
+      expect((await run('set_setting', {'id': 'theme_mode', 'value': 'rosa'}))
           .result['error'], 'invalid_value');
       expect((await run('set_setting', {'id': 'autoplay_next', 'value': 'si'}))
           .result['error'], 'invalid_value');
@@ -585,18 +637,18 @@ void main() {
     });
 
     test('cambia, lo dice con el antes y el después, y deshace', () async {
-      final o = await run('set_setting', {'id': 'subtitle_size', 'value': 52});
+      final o = await run('set_setting', {'id': 'subtitle_font_size', 'value': 52});
       // Al paso del ajuste.
-      expect(host.log, ['set:subtitle_size=50']);
+      expect(host.log, ['set:subtitle_font_size=50']);
       expect(o.done!.kind, AssistantDoneKind.settingChanged);
       expect(o.done!.value, '50');
       expect(o.done!.before, '40');
       await o.done!.undo!();
-      expect(host.log.last, 'set:subtitle_size=40');
+      expect(host.log.last, 'set:subtitle_font_size=40');
 
-      final theme = await run('set_setting', {'id': 'theme', 'value': 'light'});
+      final theme = await run('set_setting', {'id': 'theme_mode', 'value': 'light'});
       expect(theme.done!.value, 'Claro');
-      expect((await run('set_setting', {'id': 'theme', 'value': 'light'}))
+      expect((await run('set_setting', {'id': 'theme_mode', 'value': 'light'}))
           .result['unchanged'], isTrue);
     });
 

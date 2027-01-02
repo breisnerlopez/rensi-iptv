@@ -167,7 +167,7 @@ class FakeHost implements AssistantHost {
 
   List<AssistantSetting> list = [
     const AssistantSetting(
-      id: 'subtitle_size',
+      id: 'subtitle_font_size',
       title: 'Tamaño de los subtítulos',
       section: 'Subtítulos',
       kind: 'number',
@@ -177,7 +177,7 @@ class FakeHost implements AssistantHost {
       step: 5,
     ),
     const AssistantSetting(
-      id: 'theme',
+      id: 'theme_mode',
       title: 'Tema',
       section: 'Apariencia',
       kind: 'choice',

@@ -318,16 +318,16 @@ void main() {
       for (final a in <Map<String, Object?>>[
         {'id': 'parental_pin', 'value': '0000'},
         {'id': 'assistant_key', 'value': 'sk-x'},
-        {'id': 'subtitle_size', 'value': 100000},
-        {'id': 'subtitle_size', 'value': -1},
-        {'id': 'subtitle_size', 'value': 'NaN'},
-        {'id': 'subtitle_size', 'value': 'Infinity'},
-        {'id': 'subtitle_size', 'value': [40]},
-        {'id': 'theme', 'value': 'http://evil.example'},
-        {'id': 'theme', 'value': {'x': 1}},
+        {'id': 'subtitle_font_size', 'value': 100000},
+        {'id': 'subtitle_font_size', 'value': -1},
+        {'id': 'subtitle_font_size', 'value': 'NaN'},
+        {'id': 'subtitle_font_size', 'value': 'Infinity'},
+        {'id': 'subtitle_font_size', 'value': [40]},
+        {'id': 'theme_mode', 'value': 'http://evil.example'},
+        {'id': 'theme_mode', 'value': {'x': 1}},
         {'id': 'autoplay_next', 'value': 'maybe'},
-        {'id': ['theme'], 'value': 'light'},
-        {'id': 'theme '},
+        {'id': ['theme_mode'], 'value': 'light'},
+        {'id': 'theme_mode '},
         {'value': 'light'},
       ]) {
         final o = await b.run('set_setting', a);
@@ -456,7 +456,7 @@ void main() {
       ParentalService.instance.relock();
       expect(await ParentalService.instance.asksFor(ParentalScope.settings),
           isTrue);
-      final o = await b.run('set_setting', {'id': 'theme', 'value': 'light'});
+      final o = await b.run('set_setting', {'id': 'theme_mode', 'value': 'light'});
       expect(b.host.log.contains('pin') || o.isError, isTrue,
           reason: 'cambió «Tema» con Ajustes cerrado por PIN: ${b.host.log}');
     });
