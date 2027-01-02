@@ -116,6 +116,40 @@ el compositor de hardware la escala y la procesa. Flutter pinta los controles en
       movimiento sale con peine; para compararlo, en la app de pruebas, `qa_pref 'qa_entrelazado_filtro=mezcla'` o
       `=campo` ponen un sombreador que lo quita al pintar (`InterlacedShader`).
 
+21. **Un canal progresivo de 29,97 o 30 imágenes/s (hasta 1080p) se re-temporiza** (`lib/playback/live_cadence.dart`).
+    El decodificador de la Hisense MediaTek devuelve, con esas señales, marcas de tiempo repetidas para una imagen de
+    cada ~4,6; mpv las presentaba según esas marcas y `vo_mediacodec_embed` las suelta sin hora: dos caían en el mismo
+    refresco y una se pisaba (unas 23/s a tirones por el plano directo; por copia se veían las 30 pero con un hueco
+    de 67 ms unas 7 veces por segundo). No lo arreglan la pista de cadencia, `video-sync=display-*`, la cola de
+    imágenes decodificadas, otra salida de audio ni `framedrop=no`. Remedio de fábrica (`liveCadenceDefault`):
+    `retemporiza` = `correct-pts=no`, mpv ignora esas marcas y reparte a 1/fps desde un ancla. Medido (094): 29,99/s,
+    0 huecos de 67 ms, por el plano directo (`liveCadencePathDefault`; por copia también, con más procesador).
+    Las otras ramas, en la misma constante: `copia` (pinta mpv, regla 20), `ritmo` (0,96×) y `nada`.
+    - **Quién lo ve:** el mismo `TsFieldProbe` (`timing_info` de la cabecera de secuencia). Solo H.264 por el relevo.
+      Solo se aplica si el `container-fps` del reproductor coincide (±0,02): es la cadencia con la que mpv reparte.
+    - **Qué se hace:** solo en directo, TV MediaTek y decodificador en «Automático» (quien elige modo a mano manda);
+      4K y 50/59,94 quedan fuera. Se pone SIEMPRE en caliente, con la imagen dos segundos en marcha (`correct-pts`
+      surte efecto imagen a imagen y continúa desde la última marca real), nunca antes de abrir: antes de cada
+      apertura se escribe `correct-pts=yes`. Se quita al cambiar de canal, si el canal deja de ser de esos, si la
+      salida deja de ser la suya (software, otro decodificador) o si deja de ser un flujo TS. `fps` no se escribe: en
+      caliente reparte con la cadencia con la que se creó el decodificador (la del contenedor), de ahí el ±0,02.
+    - **El ancla:** re-temporizado, mpv ya no sabe la hora real de cada imagen, y nada lo mide (`avsync` compara marcas
+      inventadas). Volver a anclar es conmutar: `yes`, 200 ms de imágenes con su marca real, `no`. Sin saltos: vale
+      con cualquier colchón y no toca la caché ni el audio; cuesta como mucho un hueco de 67 ms y deja un error ≤33 ms
+      que no se acumula. Se hace cada 60 s (`liveRetimePeriod`: acota la deriva a lo de un minuto, ≤40 ms por cadencia
+      más 33 ms por imagen perdida), cuando un empalme o discontinuidad del relevo llega a pantalla (por posición:
+      respeta pausa y retroceso), al reanudar tras una pausa, tras un salto, si sube `decoder-frame-drop-count` y si
+      `avsync` pasa de 80 ms dos segundos. Tope: 6 por minuto (`liveRetimeMaxAnchors`); pasado, el remedio se quita en
+      ese canal hasta el siguiente. **La sincronía real de labios solo se comprueba mirando la TV.**
+    - **Registro:** `RENSI_LIVE cadencia remedio=retemporiza camino=plano|copia fps=29.97`; después de cada ancla,
+      `cadencia reancla=inicio|reapertura|periodo|empalme|reanuda|salto|descartes|desfase resultado=ok|ok_sin_comprobar|sin_lectura|
+      fallo`; `cadencia remedio=nada motivo=otro_canal|salida|no_ts|reanclajes|sin_efecto`. Toda negativa de la regla deja
+      `cadencia remedio=nada motivo=plano|decodificador|entrelazado|sin_cadencia|alto|cadencia|sin_fps_contenedor|
+      fps_contenedor|salida|apertura_sin_acabar fps=… alto=… contenedor=… decodificador=…`, y `remedio=espera
+      motivo=sin_marcha|sin_plano` si a los 10 s de elegido no lleva dos de marcha. La cabecera llega antes de que
+      mpv sepa la cadencia del contenedor (1,4 s en la TV): se espera hasta 30 s.
+    - **App de pruebas:** `qa_pref 's:qa_cadence_remedy=nada'` lo apaga (`copia`, `ritmo`, `retemporiza` lo fuerzan).
+
 ## Decodificador × salida en TV MediaTek
 
 Medido en la TV de 65 (022): **lo que mpv pinta (`vo=gpu`) en una textura de Flutter sale en negro**, decodifique quien

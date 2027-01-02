@@ -178,10 +178,11 @@ void main() {
     });
   });
 
-  test('la clave viaja en la copia por modelo de aparato y de fábrica es auto', () async {
+  test('la clave viaja en la copia a cualquier aparato y de fábrica es auto', () async {
     SharedPreferences.setMockInitialValues({});
     expect(await UserPreferences.getVideoSurface(), 'auto');
     final key = corePrefs.keys.firstWhere((k) => k.name == 'video_surface');
-    expect(key.scope, PrefScope.backupPerModel);
+    // La valida el aparato que la recibe: `DeviceFit`.
+    expect(key.scope, PrefScope.backup);
   });
 }

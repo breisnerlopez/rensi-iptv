@@ -6,13 +6,13 @@ import 'live_cut_support.dart';
 import 'player_e2e_support.dart';
 
 // El colchón y el relevo local juntos: el proveedor cierra cada 8 s y el
-// relevo empalma sin repetir la ráfaga, así que el colchón ya no se rellena
-// solo. Lo repone el ritmo lento, sin avisos, recargas ni vueltas atrás.
+// relevo empalma sin repetir la ráfaga, así que el colchón no se rellena
+// solo. El directo sigue a 1,00×, sin avisos, recargas ni vueltas atrás.
 void main() {
   preparaCortes();
 
-  testWidgets('con el relevo: los cortes no avisan ni recargan, y el colchón '
-      'se sigue ganando a 0,96×', (t) async {
+  testWidgets('con el relevo: los cortes no avisan ni recargan, y el ritmo '
+      'sigue a 1,00×', (t) async {
     await liveBufferSeconds.write(30);
     final d = Proveedor(t);
     await d.abre();
@@ -21,7 +21,7 @@ void main() {
     Future<double> lee(String p) async => double.tryParse(
             await t.runAsync(() => mpv.getProperty(p)) ?? '') ??
         -1;
-    await d.hasta(() => lineas('ritmo 0.96').isNotEmpty, 20);
+    await d.hasta(() => lineas('bufer tope=30').isNotEmpty, 20);
     final al = await lee('demuxer-cache-duration');
     var antes = d.posicion, atras = Duration.zero, minimo = al;
     final reloj = Stopwatch()..start();
@@ -39,7 +39,7 @@ void main() {
         'colchon ${al.toStringAsFixed(1)}→${fin.toStringAsFixed(1)} '
         '(mínimo ${minimo.toStringAsFixed(1)}) '
         'empalmes=${lineas('relevo empalme').length}\n'
-        '${[...lineas('ritmo'), ...lineas('aviso_conexion')].join('\n')}');
+        '${[...lineas('bufer tope'), ...lineas('aviso_conexion')].join('\n')}');
     expect(d.peticiones, greaterThanOrEqualTo(4));
     expect(d.maxALaVez, 1);
     expect(atras, Duration.zero);
@@ -47,11 +47,12 @@ void main() {
     expect(lineas('reapertura n='), isEmpty);
     expect(lineas('aviso_conexion'), isEmpty);
     expect(d.aviso(), isFalse);
-    expect(lineas('ritmo'), hasLength(1), reason: 'sigue ganando, sin bailar');
-    expect(await lee('speed'), closeTo(0.96, 0.001));
-    // Cada corte se come su hueco; el ritmo lento lo devuelve.
-    expect(minimo, greaterThan(al - 3));
-    expect(fin, greaterThan(al - 1));
+    expect(lineas('ritmo '), isEmpty, reason: 'no hay control de ritmo');
+    expect(await lee('speed'), closeTo(1, 0.001));
+    // Cada corte se come su hueco, y a 1,00× no vuelve: el empalme ha de ser
+    // lo bastante rápido para que en cinco cortes apenas se note.
+    expect(minimo, greaterThan(al - 4));
+    expect(fin, greaterThan(al - 4));
     expect(d.error(), isFalse);
     await d.para();
     await disposePlayerCleanly(t);

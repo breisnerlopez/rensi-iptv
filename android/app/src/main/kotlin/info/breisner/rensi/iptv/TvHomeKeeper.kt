@@ -119,13 +119,17 @@ class TvHomeKeeper(private val context: Context) {
 
     /**
      * Puts back what should be published, except what Dart's preferences say by
-     * now that should not. False if nothing is known.
+     * now that should not. False if nothing is known. [updated]: the app has
+     * just been replaced by another version, whose rules the cards of the old
+     * one may not be ready for (TvHomeWithdrawal.unkeyedChannels).
      */
-    fun republish(): Boolean {
+    fun republish(updated: Boolean = false): Boolean {
         if (!publisher.isSupported()) return false
         val recorded = load() ?: return false
         // Not marked as closed: only what is opened next could undo it.
         val snapshot = recorded.without(TvHomeRules.forbidden(dartPreferences(context))).let {
+            if (updated) it.without(TvHomeWithdrawal(unkeyedChannels = true)) else it
+        }.let {
             TvHomeSnapshot(it.rows, it.watchNext, it.deleted, recorded.closed)
         }
         val cards = snapshot.rows.values.flatMap { it.programs } + snapshot.watchNext
@@ -315,15 +319,21 @@ class TvHomeJobService : JobService() {
  * The launcher asks the app to fill in its rows: after installing it, or when
  * the launcher lost its data. With nothing on record yet (first installation)
  * there is nothing to show until a playlist is added.
+ *
+ * Also after the app is updated and when the TV starts, without waiting for the
+ * six hours: a new version may forbid what the old one published (the app
+ * behind its PIN, a locked channel), and [TvHomeKeeper.republish] takes it off.
  */
 class TvHomeInitReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION) return
+        if (intent.action !in ACTIONS) return
         val app = context.applicationContext
         val pending = goAsync()
         TvHomeThreads.provider.execute {
             try {
-                TvHomeKeeper(app).republish()
+                TvHomeKeeper(app).republish(
+                    updated = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED,
+                )
             } catch (t: Throwable) {
                 TvHomePublisher.recordError("initialize", t)
             } finally {
@@ -333,6 +343,10 @@ class TvHomeInitReceiver : BroadcastReceiver() {
     }
 
     private companion object {
-        const val ACTION = "android.media.tv.action.INITIALIZE_PROGRAMS"
+        val ACTIONS = setOf(
+            "android.media.tv.action.INITIALIZE_PROGRAMS",
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_BOOT_COMPLETED,
+        )
     }
 }

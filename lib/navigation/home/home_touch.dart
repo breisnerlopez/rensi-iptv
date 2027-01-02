@@ -245,7 +245,7 @@ class HomeTouch extends StatelessWidget {
                 kind: RensiFocusKind.ring,
                 onPressed: () => onResume(h),
                 onLongPress: () => onMenu(context, h),
-                semanticLabel: '$title, $caption',
+                semanticLabel: caption.isEmpty ? title : '$title, $caption',
                 footer: ExcludeSemantics(
                   child: WatchLabel(
                       width: m.landscapeWidth - 5,

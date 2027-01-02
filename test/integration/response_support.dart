@@ -133,13 +133,14 @@ class NoEsVideo extends DirectoDePrueba {
 }
 
 /// Lo que debe leerse en pantalla en cada caso.
-String mensaje(Caso caso) => switch (caso) {
+String mensaje(Caso caso, {bool directo = true}) => switch (caso) {
       Caso.pagina || Caso.redirige => 'El proveedor no está sirviendo este '
           'contenido ahora (respuesta 200, página web).',
       Caso.json => 'El proveedor no está sirviendo este contenido ahora '
           '(respuesta 200, datos JSON).',
-      Caso.vacio => 'El proveedor no está sirviendo este contenido ahora '
-          '(respuesta 200, vacía).',
+      Caso.vacio => directo
+          ? 'El proveedor respondió sin contenido (canal no disponible ahora).'
+          : 'El proveedor respondió sin contenido (no disponible ahora).',
       Caso.rechazo => 'El proveedor rechaza la conexión (¿cuenta caducada o '
           'demasiadas conexiones?).',
     };
@@ -161,13 +162,20 @@ Future<void> compruebaRespuesta(WidgetTester t, Caso caso,
   final d = NoEsVideo(t, caso, cine: !directo);
   await d.abre();
   final para = caso == Caso.rechazo || !directo;
-  await d.hasta(() => d.pantalla().contains(mensaje(caso)), 150, ritmo: 2);
+  // Con el relevo el mensaje sale al primer intento; un rechazo acaba en la
+  // pantalla de error tras los intentos de siempre.
+  await d.hasta(
+      () =>
+          d.pantalla().contains(mensaje(caso, directo: directo)) &&
+          (!para || d.error()),
+      150,
+      ritmo: 2);
   // ignore: avoid_print
   print('RESPUESTA ${caso.name} directo=$directo peticiones=${d.peticiones}'
       ' max_a_la_vez=${d.maxALaVez} error=${d.error()} espera=${d.espera()}\n'
       '${d.pantalla()}\n'
       '${d.apuntado().split('\n').where((l) => l.contains('respuesta')).take(2).join('\n')}');
-  expect(d.pantalla(), contains(mensaje(caso)));
+  expect(d.pantalla(), contains(mensaje(caso, directo: directo)));
   if (dice(caso) case final texto?) expect(d.pantalla(), contains(texto));
   expect(find.text('Intentar de nuevo'), findsOneWidget);
   expect(d.pantalla(), isNot(contains('dañado')));
@@ -189,10 +197,32 @@ Future<void> compruebaRespuesta(WidgetTester t, Caso caso,
   expect(linea, contains('texto="'));
   d.sinDatosPrivados();
 
+  // Se VE: está delante, no debajo de un cartel de apertura.
+  void seVe() {
+    expect(
+        find.textContaining(mensaje(caso, directo: directo)).hitTestable(),
+        findsOneWidget,
+        reason: 'el mensaje del proveedor, visible');
+    for (final cartel in [
+      'Preparando',
+      'Reproducir ahora',
+      'El servidor está tardando',
+      'Está tardando más',
+    ]) {
+      expect(d.pantalla(), isNot(contains(cartel)), reason: cartel);
+    }
+  }
+
+  seVe();
   if (!para) {
-    // Sigue probando solo, sin amontonar conexiones.
+    // Sigue probando solo, sin amontonar conexiones, y el mensaje sigue
+    // delante todo el rato.
     final antes = d.peticiones;
-    await d.hasta(() => d.peticiones > antes, 120, ritmo: 4);
+    await d.hasta(() {
+      seVe();
+      return d.peticiones > antes;
+    }, 120, ritmo: 4);
+    seVe();
     expect(d.peticiones, greaterThan(antes), reason: 'sigue reintentando');
     expect(d.error(), isFalse);
     expect(d.maxALaVez, 1);

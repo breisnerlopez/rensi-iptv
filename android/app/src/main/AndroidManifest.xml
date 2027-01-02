@@ -318,6 +318,13 @@
                 <action android:name="android.media.tv.action.INITIALIZE_PROGRAMS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Tras actualizar la app y al encender: retira lo que la versión
+                 nueva ya no publica (app tras el PIN, canal con candado) sin
+                 esperar a que se abra Rensi. Solo los envía el sistema. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
         </receiver>
 
         <!-- Media Button Receiver -->

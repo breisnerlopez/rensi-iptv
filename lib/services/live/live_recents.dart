@@ -4,6 +4,7 @@ import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/repositories/prefs/vivo_prefs.dart';
 import 'package:rensi_iptv/services/epg/epg_channels.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 
 /// Canales vistos de verdad: entra el que se ve [dwell] seguidos, no los que se
 /// cruzan haciendo zapping (el historial del reproductor sí apunta esos).
@@ -51,7 +52,10 @@ abstract final class LiveRecents {
     return own ?? (await readAll()).firstOrNull;
   }
 
+  /// En incógnito no se apunta nada, lo pida quien lo pida: de aquí salen
+  /// «Recientes» y los canales que Rensi publica en el Inicio de la TV.
   static Future<void> add(String playlistId, ContentItem item) async {
+    if (PlayerState.incognito.value) return;
     final entry = (playlistId, EpgChannels.keyOf(item));
     await liveLastChannel.write(jsonEncode([entry.$1, entry.$2]));
     await _update((all) {

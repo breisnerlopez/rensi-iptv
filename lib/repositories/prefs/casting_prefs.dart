@@ -9,11 +9,7 @@ const castingPrefs = PrefsFragment(
     PrefKey<bool>('cast_volume_keys', defaultValue: true),
     PrefKey<bool>('cast_auto_next', defaultValue: true),
     // Esta TV recibe lo que envían los teléfonos.
-    PrefKey<bool>(
-      'cast_receive',
-      defaultValue: true,
-      scope: PrefScope.backupPerModel,
-    ),
+    PrefKey<bool>('cast_receive', defaultValue: true),
     // «Enviar y traer entre aparatos»: abrir aquí lo que envía otro aparato
     // emparejado y contarle lo que se ve. La fila está en sharing_section.dart.
     // Nace apagado: nada nuevo escucha órdenes hasta que el usuario lo enciende.
@@ -24,8 +20,8 @@ const castingPrefs = PrefsFragment(
     // La página del navegador (QR) puede manejar esta TV. Nace apagado. La
     // fila es de la cara web.
     PrefKey<bool>('companion_web', defaultValue: false),
-    // Lo elige el usuario, así que viaja; pero solo vuelve al mismo modelo:
-    // dos aparatos con el mismo nombre no se distinguirían en la red.
+    // Es el nombre de ESTE aparato: solo vuelve al mismo modelo. Dos aparatos
+    // con el mismo nombre no se distinguirían en la red.
     PrefKey<String>(
       'cast_tv_name',
       defaultValue: '',

@@ -1,5 +1,5 @@
 {
   "buf_live_title": "Búfer de TV en vivo",
-  "buf_live_hint": "Ves los canales con hasta ese retraso a cambio de aguantar cortes de conexión sin perder la imagen. Con 30 o 60 s, tras cada cambio de canal va un 4 % más despacio hasta ganar ese margen (unos 20 min con 60 s).",
+  "buf_live_hint": "Hasta cuánto directo se guarda por delante cuando pausas o retrocedes. En directo puro, el margen es el que da tu proveedor al abrir el canal.",
   "buf_live_seconds": "{n} s"
 }

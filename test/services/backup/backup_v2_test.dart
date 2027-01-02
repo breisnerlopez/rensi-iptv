@@ -15,7 +15,10 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 import 'package:rensi_iptv/services/backup/backup_collector.dart';
 import 'package:rensi_iptv/services/backup/backup_format.dart';
 import 'package:rensi_iptv/services/backup/backup_restorer.dart';
+import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
+import 'package:rensi_iptv/services/backup/device_fit.dart';
 import 'package:rensi_iptv/services/backup/device_model.dart';
+import 'package:rensi_iptv/utils/video_decoder_policy.dart';
 import 'package:rensi_iptv/services/backup/restore_hooks.dart';
 import 'package:rensi_iptv/services/backup_service.dart';
 import 'package:rensi_iptv/services/history_received.dart';
@@ -302,31 +305,40 @@ void main() {
       expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
     });
 
-    test('en otro quedan guardados, y vuelven al regresar al primero',
+    test('en otro modelo también se aplican: son ajustes de la aplicación; '
+        'solo lo que es del aparato queda guardado y vuelve al suyo',
         () async {
       await UserPreferences.setVideoDecoder('hw_direct');
       await UserPreferences.setVolume(30);
+      await recordingsLocation.write('/mnt/usb/grabaciones');
       final fromTv = await BackupService.exportBackupBytes();
 
       await env.wipe();
       DeviceModel.override = 'Pixel 9';
       final report = await BackupService.importBackupBytes(fromTv);
+      expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
+      expect(await UserPreferences.getVolume(), 100,
+          reason: 'el volumen es de cada aparato');
       expect(report.waitingForModels, ['Hisense 65']);
-      expect(await UserPreferences.getVideoDecoder(), 'auto');
-      expect(await UserPreferences.getVolume(), 100);
+      expect(await recordingsLocation.read(), '');
       await UserPreferences.setVideoDecoder('software');
       final fromPhone = await BackupService.exportBackupBytes();
 
       await env.wipe();
       DeviceModel.override = 'Hisense 65';
       await BackupService.importBackupBytes(fromPhone);
-      expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
+      expect(await UserPreferences.getVideoDecoder(), 'software');
       expect(await UserPreferences.getVolume(), 30);
-      expect(await backupOtherModels.read(), contains('Pixel 9'));
+      expect(await recordingsLocation.read(), '/mnt/usb/grabaciones');
     });
 
-    test('el hw_copy de un teléfono no se impone en la TV, ni lo que aprendió',
-        () async {
+    test('el hw_copy de un teléfono no se impone en una TV donde saldría '
+        'corrupto, ni lo que aprendió', () async {
+      final before = DeviceFit.facts;
+      addTearDown(() => DeviceFit.facts = before);
+      // Una TV de la que no se sabe el chip.
+      DeviceFit.facts =
+          () async => const DeviceVideoFacts(isTelevision: true);
       DeviceModel.override = 'Pixel 9';
       await UserPreferences.setVideoDecoder('hw_copy');
       await UserPreferences.setVideoDecoderMemory('pixel', {'hevc': 'hw_copy'});
@@ -339,9 +351,15 @@ void main() {
       expect(await UserPreferences.getVideoDecoder(), 'auto');
       expect(await UserPreferences.getVideoDecoderMemory('pixel'), isEmpty);
 
-      // Ni pisa lo que la TV ya tenía elegido.
+      // Con otro modo elegido aquí, lo que no vale deja «Automático» y avisa.
       await UserPreferences.setVideoDecoder('hw_direct');
-      await BackupService.importBackupBytes(fromPhone);
+      final report = await BackupService.importBackupBytes(fromPhone);
+      expect(await UserPreferences.getVideoDecoder(), 'auto');
+      expect(report.adjustedForDevice, ['video_decoder_mode']);
+      // «Añadir solo lo que falta» no toca lo de aquí.
+      await UserPreferences.setVideoDecoder('hw_direct');
+      await BackupService.importBackupBytes(fromPhone,
+          strategy: BackupMergeStrategy.keepLocal);
       expect(await UserPreferences.getVideoDecoder(), 'hw_direct');
     });
 

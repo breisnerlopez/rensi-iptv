@@ -69,7 +69,9 @@ class _FadeRoute<T> extends PopupRoute<T> {
   Widget buildPage(BuildContext context, Animation<double> animation,
           Animation<double> secondaryAnimation) =>
       Semantics(
-          scopesRoute: true, explicitChildNodes: true, child: builder(context));
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: RensiModalFocus(child: builder(context)));
 
   @override
   Widget buildTransitions(BuildContext context, Animation<double> animation,
@@ -86,6 +88,77 @@ class _FadeRoute<T> extends PopupRoute<T> {
       child: faded,
     );
   }
+}
+
+/// Mientras el diálogo, el menú o el panel esté encima, el foco es suyo. Si la
+/// pantalla de debajo lo pide (se rehace al llegar datos y enfoca una tarjeta),
+/// se recupera en el acto: si no, el mando movería lo de debajo y los botones
+/// de aquí no se alcanzarían.
+///
+/// Lo llevan ya el diálogo, el menú y el panel de Rensi. Un diálogo que aún se
+/// abre con `showDialog` lo pone como raíz de su `builder`.
+class RensiModalFocus extends StatefulWidget {
+  const RensiModalFocus({super.key, required this.child});
+  final Widget child;
+  @override
+  State<RensiModalFocus> createState() => _RensiModalFocusState();
+}
+
+class _RensiModalFocusState extends State<RensiModalFocus> {
+  bool _queued = false;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_check);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_check);
+    super.dispose();
+  }
+
+  /// El ámbito de foco de la ruta.
+  FocusScopeNode? _scope;
+  ModalRoute<dynamic>? _route;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scope = FocusScope.of(context);
+    _route = ModalRoute.of(context);
+  }
+
+  bool get _stolen {
+    final route = _route;
+    final scope = _scope;
+    final at = FocusManager.instance.primaryFocus?.context;
+    // Una capa suelta con foco propio (sin pantalla: un panel sobre todo, un
+    // aviso con botones) no es «lo de debajo»: el foco es suyo.
+    if (at != null && at.mounted && ModalRoute.of(at) == null) return false;
+    return mounted &&
+        scope != null &&
+        route != null &&
+        route.isCurrent &&
+        route.isActive &&
+        scope.context != null &&
+        FocusManager.instance.primaryFocus != null &&
+        !scope.hasFocus;
+  }
+
+  void _check() {
+    if (_queued || !_stolen) return;
+    _queued = true;
+    // Aparte: el gestor del foco está avisando de este mismo cambio.
+    scheduleMicrotask(() {
+      _queued = false;
+      if (_stolen) _scope!.requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 Future<T?> _open<T>(

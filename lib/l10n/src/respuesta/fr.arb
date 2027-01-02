@@ -12,5 +12,7 @@
   "res_save_title": "Enregistrer le texte de la réponse du fournisseur",
   "res_save_hint": "Quand un contenu ne s'ouvre pas, enregistre et affiche les premières lignes de ce que répond le fournisseur, sans identifiant, mot de passe ni serveur.",
   "res_section": "Réponses du fournisseur",
-  "res_none": "Aucune réponse anormale pendant cette session"
+  "res_none": "Aucune réponse anormale pendant cette session",
+  "res_empty_live": "Le fournisseur a répondu sans contenu (chaîne indisponible pour le moment).",
+  "res_empty": "Le fournisseur a répondu sans contenu (indisponible pour le moment)."
 }

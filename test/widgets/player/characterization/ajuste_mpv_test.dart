@@ -83,13 +83,17 @@ void main() {
   };
   const mib = 1024 * 1024;
 
-  testWidgets('película: 64 + 16 MiB y 10 s de lectura anticipada', (t) async {
+  testWidgets('película: 64 + 16 MiB de tope, 30 s por delante y sin préstamo', (t) async {
     final esperado = {
       ...comunes,
       'demuxer-max-bytes': '${64 * mib}',
       'demuxer-max-back-bytes': '${16 * mib}',
+      'cache-secs': '30.000000',
+      'demuxer-donate-buffer': 'no',
       'demuxer-readahead-secs': '10.000000',
       'cache-pause': 'no',
+      // Dos reenganches (en el acto y al segundo): las reaperturas las lleva la app.
+      'stream-lavf-o': 'reconnect_delay_max=1',
     };
     expect(await ajuste(t, pelicula, esperado), esperado);
   });
@@ -100,7 +104,7 @@ void main() {
   const ritmo60 = {
     'demuxer-readahead-secs': '65.000000',
     'cache-pause': 'yes',
-    'cache-pause-wait': '1.500000',
+    'cache-pause-wait': '2.000000',
     'cache-pause-initial': 'no',
   };
   const como15 = {

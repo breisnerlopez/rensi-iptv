@@ -275,16 +275,20 @@ void main() {
             ))
               c['id'],
           ];
+      // Live first, then films, then series (test/services/
+      // tv_home_fila_inicio_test.dart has the order in detail).
       final full = mix(m: 20, s: 20, l: 20);
       expect(full.length, TvHomePayloads.maxCards);
-      expect(full.take(4), ['m0', 's0', 'm1', 's1']);
-      expect(full.skip(16), ['l0', 'l1', 'l2', 'l3']);
+      expect(full.take(6), ['l0', 'l1', 'l2', 'l3', 'l4', 'l5']);
+      expect(full.skip(6).take(7), ['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6']);
+      expect(full.skip(13), ['s0', 's1', 's2', 's3', 's4', 's5', 's6']);
 
       final short = mix(s: 1, l: 30);
       expect(short.length, TvHomePayloads.maxCards);
-      expect(short.take(3), ['s0', 'l0', 'l1']);
+      expect(short.take(2), ['l0', 'l1']);
+      expect(short.last, 's0');
       expect(mix(m: 30).length, TvHomePayloads.maxCards);
-      expect(mix(m: 1, s: 1, l: 1), ['m0', 's0', 'l0']);
+      expect(mix(m: 1, s: 1, l: 1), ['l0', 'm0', 's0']);
       expect(mix(), isEmpty);
 
       // What is being watched goes first and is not repeated as new.
@@ -292,9 +296,10 @@ void main() {
       expect(watching.length, TvHomePayloads.maxCards);
       expect(watching.take(8), [
         for (var i = 0; i < TvHomePayloads.maxResume; i++) 'wn$i',
-        'm6',
-        's0',
+        'l0',
+        'l1',
       ]);
+      expect(watching.skip(12).take(5), ['m6', 'm7', 'm8', 'm9', 's0']);
       expect(mix(resume: 2), ['wn0', 'wn1']);
     });
   });
@@ -627,7 +632,7 @@ void main() {
         final result = await TvHomeService.instance.sync();
         expect(
           programsOf('rensi.home').map((p) => p['id']),
-          ['movie:m1', 'series:show-uuid', 'movie:m2', 'live:c1'],
+          ['live:c1', 'movie:m1', 'movie:m2', 'series:show-uuid'],
         );
         expect(result['rensi.movies'], 2);
         expect(drawn()['series:show-uuid']!['art'], 'https://img/show.png');
@@ -963,14 +968,14 @@ void main() {
       test('everything goes in one row that takes over the old ones', () async {
         final result = await TvHomeService.instance.sync();
         expect(ids(), [
-          'movie:adult',
-          'series:s1',
-          'movie:hidden',
-          'series:s2',
-          'movie:new',
-          'movie:old',
           'live:c1',
           'live:c2',
+          'movie:adult',
+          'movie:hidden',
+          'movie:new',
+          'movie:old',
+          'series:s1',
+          'series:s2',
         ]);
         final sent = argsOf('syncChannel');
         expect(sent['name'], 'Rensi · Para ti');
@@ -991,7 +996,7 @@ void main() {
       test('the switches choose what the row includes', () async {
         await UserPreferences.setTvHomePublishMovies(false);
         await TvHomeService.instance.sync(watchNext: false);
-        expect(ids(), ['series:s1', 'series:s2', 'live:c1', 'live:c2']);
+        expect(ids(), ['live:c1', 'live:c2', 'series:s1', 'series:s2']);
 
         calls.clear();
         await UserPreferences.setTvHomePublishSeries(false);
@@ -1020,7 +1025,7 @@ void main() {
         await UserPreferences.setHiddenCategories(['H']);
         await UserPreferences.setLockedCategories(['X']);
         await TvHomeService.instance.sync(watchNext: false);
-        expect(ids(), ['movie:new', 'series:s1', 'movie:old', 'live:c1']);
+        expect(ids(), ['live:c1', 'movie:new', 'movie:old', 'series:s1']);
       });
     });
 
@@ -1565,10 +1570,11 @@ void main() {
           if (c.method == 'syncChannel')
             (((c.arguments as Map)['programs'] as List).first as Map)['poster'],
       ];
-      // The round in which nothing new came is not written.
+      // The round in which nothing new came is not written. The first card is
+      // a channel: live goes before films.
       expect(posters, [
         'content://title',
-        'content://app.tvhome.posters/adult.jpg',
+        'content://app.tvhome.posters/cc1.png',
       ]);
     });
 

@@ -15,8 +15,8 @@ import 'dart:typed_data';
 class TsFieldProbe {
   TsFieldProbe(this.onVerdict);
 
-  /// [data]: `alto`, `mbaff`, `primero` (1 en el primer veredicto) y, si el
-  /// vídeo no es H.264, `codec`. Sin nombres ni direcciones.
+  /// [data]: `alto`, `mbaff`, `primero` (1 en el primer veredicto), `fps` si
+  /// la cabecera declara la cadencia y, si el vídeo no es H.264, `codec`. Sin nombres ni direcciones.
   final void Function(bool interlaced, Map<String, Object> data) onVerdict;
 
   static const packet = 188;
@@ -193,7 +193,11 @@ class TsFieldProbe {
 
   void _seen(H264Sps sps) {
     final interlaced = !sps.framesOnly;
-    final data = {'alto': sps.height, 'mbaff': sps.mbaff ? 1 : 0};
+    final data = <String, Object>{
+      'alto': sps.height,
+      'mbaff': sps.mbaff ? 1 : 0,
+      if (sps.fps case final fps?) 'fps': (fps * 100).round() / 100,
+    };
     if (_told == null) return _tell(interlaced, data);
     if (interlaced == _told) {
       _candidate = null;
@@ -218,7 +222,8 @@ class H264Sps {
       {required this.framesOnly,
       required this.mbaff,
       required this.width,
-      required this.height});
+      required this.height,
+      this.fps});
 
   /// `frame_mbs_only_flag`: todas las imágenes son cuadros progresivos.
   final bool framesOnly;
@@ -226,6 +231,10 @@ class H264Sps {
 
   /// Tamaño codificado, sin recorte (1088 para 1080).
   final int width, height;
+
+  /// Imágenes por segundo que declara la cabecera (`timing_info` del VUI), o
+  /// `null` si no lo dice. En entrelazado, cuadros (dos campos), no campos.
+  final double? fps;
 
   static const _high = {100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135};
 
@@ -281,11 +290,48 @@ class H264Sps {
       if (width > 8192 || height > 8192) {
         return null;
       }
+      double? fps;
+      try {
+        fps = _fps(r);
+      } on RangeError {
+        // Cabecera cortada después de lo que hace falta: sin cadencia.
+      }
       return H264Sps(
-          framesOnly: framesOnly, mbaff: mbaff, width: width, height: height);
+          framesOnly: framesOnly,
+          mbaff: mbaff,
+          width: width,
+          height: height,
+          fps: fps);
     } on RangeError {
       return null;
     }
+  }
+
+  /// Lo que sigue a `frame_mbs_only_flag` (y `mbaff`) hasta `timing_info`.
+  static double? _fps(_Bits r) {
+    r.bits(1); // direct_8x8_inference
+    if (r.bits(1) == 1) {
+      for (var i = 0; i < 4; i++) {
+        r.ue();
+      }
+    }
+    if (r.bits(1) == 0) return null; // sin VUI
+    if (r.bits(1) == 1 && r.bits(8) == 255) r.bits(32); // proporción
+    if (r.bits(1) == 1) r.bits(1); // sobrebarrido
+    if (r.bits(1) == 1) {
+      r.bits(4);
+      if (r.bits(1) == 1) r.bits(24); // color
+    }
+    if (r.bits(1) == 1) {
+      r.ue();
+      r.ue();
+    }
+    if (r.bits(1) == 0) return null; // sin timing_info
+    final units = r.bits(32), scale = r.bits(32);
+    if (units == 0 || scale == 0) return null;
+    // Un «tick» es un campo: dos por imagen.
+    final fps = scale / (2 * units);
+    return fps >= 5 && fps <= 130 ? fps : null;
   }
 
   /// Quita los bytes de guarda (`00 00 03` → `00 00`).

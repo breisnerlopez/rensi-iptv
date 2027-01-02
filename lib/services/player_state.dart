@@ -57,7 +57,13 @@ abstract class PlayerState {
   /// True while a PlayerWidget is mounted. Reliable (set in initState, cleared
   /// in dispose) — unlike [currentContent], which is never nulled. Used to skip
   /// a background catalogue refresh while the user is watching (incl. PiP).
-  static bool isPlayerActive = false;
+  static bool get isPlayerActive => playerActive.value;
+  static set isPlayerActive(bool active) => playerActive.value = active;
+
+  /// [isPlayerActive], para quien necesite enterarse del cambio. Avisa DENTRO
+  /// del `initState`/`dispose` del reproductor: quien escuche no puede
+  /// reconstruir nada en ese mismo momento.
+  static final ValueNotifier<bool> playerActive = ValueNotifier(false);
 
   /// El motor del reproductor montado, para quien necesita su posición o
   /// pausarlo desde fuera (el relevo a otro aparato). Null sin reproductor.

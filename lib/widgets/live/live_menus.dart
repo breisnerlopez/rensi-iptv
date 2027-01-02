@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
+import 'package:rensi_iptv/services/tv_home_service.dart';
 import 'package:rensi_iptv/widgets/live/live_channel_source.dart';
 import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
@@ -218,5 +221,7 @@ Future<bool> preparePinForLock(BuildContext context) async {
   final pin = await showNewParentalPinDialog(context);
   if (pin == null) return false;
   await service.setPin(pin);
+  // Un alcance que trajera una copia empieza a proteger con este PIN.
+  unawaited(TvHomeService.instance.privacyChanged());
   return true;
 }
