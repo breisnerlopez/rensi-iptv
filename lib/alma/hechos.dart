@@ -105,8 +105,7 @@ abstract final class AlmaHechos {
     if (next.season == 0 || next.watched) return null;
     final all = _regular(eps).toList();
     final mine = all.where((e) => e.season == next.season);
-    if (mine.isEmpty ||
-        mine.any((e) => e.watched || e.number < next.number)) {
+    if (mine.isEmpty || mine.any((e) => e.watched || e.number < next.number)) {
       return null;
     }
     int? previous;

@@ -498,7 +498,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   String? get alma {
     final d = detail;
     final u = upNext;
-    if (!AlmaSwitches.now.detalles || d == null || u == null) return null;
+    if (!detailAlmaOn || d == null || u == null) return null;
     AlmaEp ep(EpisodeView e) {
       final s = stateOf(e);
       final whole =

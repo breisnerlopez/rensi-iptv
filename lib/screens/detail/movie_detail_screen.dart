@@ -566,7 +566,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   /// La frase de «Detalles con alma» de esta ficha: una o ninguna. Se calcula
   /// al pintar, con el historial que ya está cargado.
   String? get _alma {
-    if (!AlmaSwitches.now.detalles || _gone) return null;
+    if (!detailAlmaOn || _gone) return null;
     final w = _watch;
     final h = _history;
     final total = w.total > Duration.zero ? w.total : _movie.duration;

@@ -3,6 +3,10 @@ import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 
+/// Toda la línea de la ficha (también la hora de fin) obedece al interruptor
+/// «Detalles sobre lo que ves» y calla con la app cerrada con PIN.
+bool get detailAlmaOn => AlmaDetalle.shows(AlmaPieza.detalles);
+
 /// La línea de «Detalles con alma» de una ficha, junto al botón principal.
 ///
 /// Con el interruptor apagado no ocupa nada: la ficha queda como estaba.
@@ -29,7 +33,7 @@ class DetailAlmaLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!AlmaSwitches.now.detalles) return const SizedBox.shrink();
+    if (!detailAlmaOn) return const SizedBox.shrink();
     final style = RensiType.of(
       context,
     ).label.copyWith(color: RensiTone.of(context).secondary);
@@ -42,14 +46,16 @@ class DetailAlmaLine extends StatelessWidget {
         ),
         child: text == null
             ? null
-            : ExcludeSemantics(
-                child: Text(
-                  text,
-                  key: const ValueKey('ficha:alma'),
-                  maxLines: lines,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: center ? TextAlign.center : TextAlign.start,
-                  style: style,
+            : AlmaVisible(
+                child: ExcludeSemantics(
+                  child: Text(
+                    text,
+                    key: const ValueKey('ficha:alma'),
+                    maxLines: lines,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: center ? TextAlign.center : TextAlign.start,
+                    style: style,
+                  ),
                 ),
               ),
       ),
@@ -60,8 +66,9 @@ class DetailAlmaLine extends StatelessWidget {
 /// El botón principal con la frase como parte de lo que se lee de él. Siempre
 /// envuelve igual (con o sin frase) para que el botón no se remonte ni pierda
 /// el foco cuando la frase llega.
-Widget detailAlmaHint(String? text, Widget button) =>
-    MergeSemantics(child: Semantics(hint: text, child: button));
+Widget detailAlmaHint(String? text, Widget button) => MergeSemantics(
+  child: Semantics(hint: text, child: button),
+);
 
 /// Lee los interruptores dentro de la carga del historial que la ficha ya
 /// hace (tres consultas a preferencias en memoria). Si falla, apagado.

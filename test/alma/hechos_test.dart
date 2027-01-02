@@ -8,24 +8,25 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 const _m47 = Duration(minutes: 47);
 
 /// Temporadas con [seen] episodios vistos de cada una: `{1: (10, 10)}`.
-List<AlmaEp> _eps(Map<int, (int total, int seen)> seasons,
-        {Duration? each = _m47}) =>
-    [
-      for (final s in seasons.entries)
-        for (var n = 1; n <= s.value.$1; n++)
-          AlmaEp(
-            season: s.key,
-            number: n,
-            watched: n <= s.value.$2,
-            left: n <= s.value.$2 ? null : each,
-          ),
-    ];
+List<AlmaEp> _eps(
+  Map<int, (int total, int seen)> seasons, {
+  Duration? each = _m47,
+}) => [
+  for (final s in seasons.entries)
+    for (var n = 1; n <= s.value.$1; n++)
+      AlmaEp(
+        season: s.key,
+        number: n,
+        watched: n <= s.value.$2,
+        left: n <= s.value.$2 ? null : each,
+      ),
+];
 
 Future<Alma> _alma(DateTime now, [String lang = 'es']) async => Alma(
-      loc: await AppLocalizations.delegate.load(Locale(lang)),
-      hora: (t) => '${t.hour}:${t.minute.toString().padLeft(2, '0')}',
-      now: () => now,
-    );
+  loc: await AppLocalizations.delegate.load(Locale(lang)),
+  hora: (t) => '${t.hour}:${t.minute.toString().padLeft(2, '0')}',
+  now: () => now,
+);
 
 void main() {
   final now = DateTime(2027, 1, 5, 21, 30); // martes
@@ -39,14 +40,16 @@ void main() {
     });
 
     test('el que está a medias cuenta por lo que le queda', () {
-      final eps = [
-        ..._eps({1: (3, 1)}),
-      ]..[1] = const AlmaEp(
-          season: 1,
-          number: 2,
-          watched: false,
-          left: Duration(minutes: 10),
-        );
+      final eps =
+          [
+              ..._eps({1: (3, 1)}),
+            ]
+            ..[1] = const AlmaEp(
+              season: 1,
+              number: 2,
+              watched: false,
+              left: Duration(minutes: 10),
+            );
       expect(AlmaHechos.seasonLeft(eps, 1)!.total, const Duration(minutes: 57));
     });
 
@@ -106,15 +109,24 @@ void main() {
     test('temporada recién terminada: solo al abrir la siguiente', () {
       final eps = _eps({1: (8, 8), 2: (10, 0), 3: (6, 0)});
       expect(AlmaHechos.seasonJustDone(eps, eps[8]), 1);
-      expect(AlmaHechos.seasonJustDone(eps, eps[9]), isNull,
-          reason: 'T2 E2 no abre la temporada');
-      expect(AlmaHechos.seasonJustDone(eps, eps[18]), isNull,
-          reason: 'la T2 no está vista');
+      expect(
+        AlmaHechos.seasonJustDone(eps, eps[9]),
+        isNull,
+        reason: 'T2 E2 no abre la temporada',
+      );
+      expect(
+        AlmaHechos.seasonJustDone(eps, eps[18]),
+        isNull,
+        reason: 'la T2 no está vista',
+      );
       final started = _eps({1: (8, 8), 2: (10, 1)});
       expect(AlmaHechos.seasonJustDone(started, started[9]), isNull);
       final gap = _eps({1: (8, 7), 2: (10, 0)});
-      expect(AlmaHechos.seasonJustDone(gap, gap[8]), isNull,
-          reason: 'a la T1 le falta uno');
+      expect(
+        AlmaHechos.seasonJustDone(gap, gap[8]),
+        isNull,
+        reason: 'a la T1 le falta uno',
+      );
       final first = _eps({1: (8, 0)});
       expect(AlmaHechos.seasonJustDone(first, first.first), isNull);
     });
@@ -253,20 +265,22 @@ void main() {
       );
     });
 
-    test('rehecho el visionado: viéndola otra vez manda el «a medias»',
-        () async {
-      final a = await _alma(now);
-      expect(
-        a.fichaPelicula(
-          watched: true,
-          resume: true,
-          left: const Duration(minutes: 50),
-          lastWatched: now.subtract(const Duration(minutes: 30)),
-          watchedAt: DateTime(2026, 1, 3),
-        ),
-        'Si sigues ahora, termina a las 22:20',
-      );
-    });
+    test(
+      'rehecho el visionado: viéndola otra vez manda el «a medias»',
+      () async {
+        final a = await _alma(now);
+        expect(
+          a.fichaPelicula(
+            watched: true,
+            resume: true,
+            left: const Duration(minutes: 50),
+            lastWatched: now.subtract(const Duration(minutes: 30)),
+            watchedAt: DateTime(2026, 1, 3),
+          ),
+          'Si sigues ahora, termina a las 22:20',
+        );
+      },
+    );
   });
 
   group('serie: una frase o ninguna', () {
@@ -279,8 +293,10 @@ void main() {
         reason: 'con la temporada sin tocar no se cuentan los que faltan',
       );
       final blind = _eps({1: (3, 0)}, each: null);
-      expect(a.fichaSerie(eps: blind, next: blind.first, resume: false),
-          isNull);
+      expect(
+        a.fichaSerie(eps: blind, next: blind.first, resume: false),
+        isNull,
+      );
       expect(a.fichaSerie(eps: eps, next: null, resume: false), isNull);
     });
 
@@ -305,24 +321,26 @@ void main() {
       );
     });
 
-    test('sin constancia de la temporada entera no se afirma «acabar»',
-        () async {
-      final a = await _alma(now);
-      final eps = _eps({1: (10, 9)});
-      expect(
-        a.fichaSerie(eps: eps, next: eps[9], resume: false),
-        'Te queda 1 episodio de esta temporada en tu lista · 47 min',
-      );
-      expect(
-        a.fichaSerie(
-          eps: eps,
-          next: eps[9],
-          resume: false,
-          known: {for (var n = 1; n <= 12; n++) n},
-        ),
-        'Te queda 1 episodio de esta temporada en tu lista · 47 min',
-      );
-    });
+    test(
+      'sin constancia de la temporada entera no se afirma «acabar»',
+      () async {
+        final a = await _alma(now);
+        final eps = _eps({1: (10, 9)});
+        expect(
+          a.fichaSerie(eps: eps, next: eps[9], resume: false),
+          'Te queda 1 episodio de esta temporada en tu lista · 47 min',
+        );
+        expect(
+          a.fichaSerie(
+            eps: eps,
+            next: eps[9],
+            resume: false,
+            known: {for (var n = 1; n <= 12; n++) n},
+          ),
+          'Te queda 1 episodio de esta temporada en tu lista · 47 min',
+        );
+      },
+    );
 
     test('falta una duración: la frase, sin el tiempo', () async {
       final a = await _alma(now);
@@ -352,9 +370,8 @@ void main() {
         ),
         'Lo dejaste el sábado por la noche',
       );
-      final fresh = [
-        ...eps,
-      ]..[2] = const AlmaEp(
+      final fresh = [...eps]
+        ..[2] = const AlmaEp(
           season: 1,
           number: 3,
           watched: false,
@@ -390,27 +407,31 @@ void main() {
       );
     });
 
-    test('rehecho el visionado: viéndola otra vez no se repite «terminada»',
-        () async {
-      final a = await _alma(now);
-      final eps = [
-        ..._eps({1: (8, 8)}),
-      ]..[2] = const AlmaEp(
-          season: 1,
-          number: 3,
-          watched: true,
-          left: Duration(minutes: 20),
+    test(
+      'rehecho el visionado: viéndola otra vez no se repite «terminada»',
+      () async {
+        final a = await _alma(now);
+        final eps =
+            [
+                ..._eps({1: (8, 8)}),
+              ]
+              ..[2] = const AlmaEp(
+                season: 1,
+                number: 3,
+                watched: true,
+                left: Duration(minutes: 20),
+              );
+        expect(
+          a.fichaSerie(
+            eps: eps,
+            next: eps[2],
+            resume: true,
+            lastWatched: now.subtract(const Duration(hours: 1)),
+          ),
+          'Si sigues ahora, termina a las 21:50',
         );
-      expect(
-        a.fichaSerie(
-          eps: eps,
-          next: eps[2],
-          resume: true,
-          lastWatched: now.subtract(const Duration(hours: 1)),
-        ),
-        'Si sigues ahora, termina a las 21:50',
-      );
-    });
+      },
+    );
   });
 
   test('los diez idiomas dan cada frase entera, sin huecos', () async {
@@ -443,8 +464,11 @@ void main() {
       expect(phrases.toSet().length, phrases.length, reason: '$l');
       if (l.languageCode != 'en') {
         final en = await _alma(now, 'en');
-        expect(a.loc.fic_alma_series_done, isNot(en.loc.fic_alma_series_done),
-            reason: '$l sin traducir');
+        expect(
+          a.loc.fic_alma_series_done,
+          isNot(en.loc.fic_alma_series_done),
+          reason: '$l sin traducir',
+        );
       }
     }
   });

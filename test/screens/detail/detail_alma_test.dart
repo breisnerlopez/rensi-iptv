@@ -10,6 +10,7 @@ import 'package:rensi_iptv/screens/movies/movie_screen.dart';
 import 'package:rensi_iptv/screens/series/series_screen.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 
+import '../../alma/cero_impacto.dart';
 import 'detail_harness.dart';
 
 const _line = ValueKey('ficha:alma');
@@ -99,6 +100,8 @@ void main() {
     ) async {
       await _openMovie(tester, _movie(), on: false);
       expect(find.byKey(_line), findsNothing);
+      expect(find.byType(AlmaVisible), findsNothing);
+      expectSinJuegos(tester);
       final off = _top(tester, 'f:ficha:mi-lista');
       final play = _top(tester, 'f:ficha:reproducir');
       final m = tester.getSize(find.byKey(_playKey)).height;
@@ -166,10 +169,7 @@ void main() {
       expect(find.byKey(_line), findsNothing, reason: 'marcada a mano');
 
       await tearDownDetail();
-      await _openMovie(
-        tester,
-        _movie()..rows['m1'] = seen('m1', 124, 125),
-      );
+      await _openMovie(tester, _movie()..rows['m1'] = seen('m1', 124, 125));
       expect(find.byKey(_line), findsNothing, reason: 'sin fecha');
     });
 
@@ -179,8 +179,9 @@ void main() {
       final s = _movie();
       await _openMovie(tester, s);
       expect(focusKey(), 'f:ficha:reproducir');
-      final semantics =
-          tester.getSemantics(find.byKey(_playKey)).getSemanticsData();
+      final semantics = tester
+          .getSemantics(find.byKey(_playKey))
+          .getSemanticsData();
       expect(semantics.label, contains('Reproducir'));
       expect(semantics.hint, startsWith('Si empiezas ahora'));
       // Suelta no se repite.
@@ -225,6 +226,8 @@ void main() {
         ..rows['s1e1'] = _ep('s1e1', 47);
       await _openSeries(tester, s, on: false);
       expect(find.byKey(_line), findsNothing);
+      expect(find.byType(AlmaVisible), findsNothing);
+      expectSinJuegos(tester);
       expect(
         tester.getSemantics(find.byKey(_playKey)).getSemanticsData().hint,
         isEmpty,
@@ -294,8 +297,18 @@ void main() {
   });
 
   group('sin desbordes', () {
-    for (final lang in const ['ar', 'de', 'en', 'fr', 'hi', 'pt', 'ru', 'tr',
-        'zh', 'es']) {
+    for (final lang in const [
+      'ar',
+      'de',
+      'en',
+      'fr',
+      'hi',
+      'pt',
+      'ru',
+      'tr',
+      'zh',
+      'es',
+    ]) {
       testWidgets('$lang: la frase más larga, letra al 130 %, TV y teléfono', (
         tester,
       ) async {

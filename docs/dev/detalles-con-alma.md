@@ -243,3 +243,23 @@ Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
   nombra «alma».
 - Nada se ha medido aún en la TV: los cimientos no añaden nada que se ejecute al
   arrancar, pero la cifra hay que tomarla con el APK del tren.
+
+## Fichas: la línea junto al botón principal
+
+`lib/alma/hechos.dart` (cálculos puros `AlmaHechos` y la frase `alma.fichaPelicula` /
+`alma.fichaSerie`) y `lib/screens/detail/detail_alma.dart` (la línea y la lectura con
+el botón). Como mucho **una** frase por ficha; gana la primera que tenga algo que decir:
+
+| Ficha | Orden |
+|---|---|
+| Serie | lista vista entera → quedan ≤ 4 de la temporada → «Lo dejaste…» (≥ 12 h) → «Temporada N terminada» → hora de fin |
+| Película | a medias: «Lo dejaste…» (≥ 12 h) o, si no, hora de fin con lo que queda · vista: «La viste…» · sin ver: hora de fin |
+
+- La hora de fin va la última porque está casi siempre y taparía a las demás.
+- «Para acabar la temporada» solo si consta la temporada entera (episodios de TMDb
+  **ya cargados** por la ficha); si no, «…de esta temporada en tu lista».
+- Nunca «has terminado la serie»: no hay dato de cuántas temporadas existen.
+- «La viste…» no sale con posición == duración (pista de «Marcar vista») ni sin `watchedAt`.
+- Toda la línea, hora de fin incluida, obedece a `alma_detalles` (`detailAlmaOn`).
+  Encendido reserva su alto (1 línea; 2 en la columna de serie de TV) haya frase o no.
+- Sin temporizador: la hora se calcula al pintar y no avanza con la ficha quieta.
