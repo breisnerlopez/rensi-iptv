@@ -101,5 +101,13 @@
   "fic_download_confirm_body": "Sie werden nacheinander geladen und können viel Platz brauchen. Vorhandene werden übersprungen.",
   "fic_download_queued": "{count,plural, =1{1 Folge zu Downloads hinzugefügt} other{{count} Folgen zu Downloads hinzugefügt}}",
   "fic_download_have_all": "Die ganze Staffel ist bereits in Downloads",
-  "fic_download_preparing": "Downloads werden vorbereitet…"
+  "fic_download_preparing": "Downloads werden vorbereitet…",
+  "fic_alma_start": "{day, select, tomorrow{Wenn du jetzt startest, endet es morgen um {time}} other{Wenn du jetzt startest, endet es um {time}}}",
+  "fic_alma_resume": "{day, select, tomorrow{Wenn du jetzt weiterschaust, endet es morgen um {time}} other{Wenn du jetzt weiterschaust, endet es um {time}}}",
+  "fic_alma_season_left": "{n, plural, =1{Noch 1 Episode bis zum Staffelende} other{Noch {n} Episoden bis zum Staffelende}}",
+  "fic_alma_season_left_time": "{n, plural, =1{Noch 1 Episode bis zum Staffelende · {time}} other{Noch {n} Episoden bis zum Staffelende · {time}}}",
+  "fic_alma_list_left": "{n, plural, =1{Noch 1 Episode dieser Staffel in deiner Liste} other{Noch {n} Episoden dieser Staffel in deiner Liste}}",
+  "fic_alma_list_left_time": "{n, plural, =1{Noch 1 Episode dieser Staffel in deiner Liste · {time}} other{Noch {n} Episoden dieser Staffel in deiner Liste · {time}}}",
+  "fic_alma_season_done": "Staffel {number} beendet",
+  "fic_alma_series_done": "Du hast alles gesehen, was deine Liste hat"
 }

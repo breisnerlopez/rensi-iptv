@@ -8,6 +8,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:rensi_iptv/utils/provider_title.dart';
 import 'package:rensi_iptv/screens/trakt/trakt_unmark.dart';
 import 'package:rensi_iptv/database/database.dart' show Download;
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/fichas_icons.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -24,6 +25,7 @@ import 'package:rensi_iptv/screens/detail/detail_player_page.dart';
 import 'package:rensi_iptv/screens/detail/detail_rails.dart';
 import 'package:rensi_iptv/screens/detail/detail_services.dart';
 import 'package:rensi_iptv/screens/detail/detail_watch_state.dart';
+import 'package:rensi_iptv/screens/detail/detail_alma.dart';
 import 'package:rensi_iptv/screens/detail/detail_widgets.dart';
 import 'package:rensi_iptv/screens/detail/movie_detail_model.dart';
 import 'package:rensi_iptv/screens/detail/goto_episode_panel.dart';
@@ -249,6 +251,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   }
 
   Future<Map<String, WatchHistory>> _readRows(SeriesDetail d) async {
+    await readDetailAlma();
     try {
       final keys = {for (final e in d.episodes) e.historyKey};
       return {
@@ -488,6 +491,35 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       UpNextKind.pending => loc.fic_pending_ep(code),
       UpNextKind.rewatch => loc.fic_rewatch_ep(code),
     };
+  }
+
+  /// La frase de «Detalles con alma» de esta ficha: una o ninguna. Se calcula
+  /// al pintar, con las filas y los episodios que ya están cargados.
+  String? get alma {
+    final d = detail;
+    final u = upNext;
+    if (!AlmaSwitches.now.detalles || d == null || u == null) return null;
+    AlmaEp ep(EpisodeView e) {
+      final s = stateOf(e);
+      final whole =
+          view(e).duration ?? (s.total > Duration.zero ? s.total : null);
+      return AlmaEp(
+        season: e.season,
+        number: e.number,
+        watched: s.isWatched,
+        left: s.canResume ? s.remaining : whole,
+      );
+    }
+
+    final resume = u.kind == UpNextKind.resume;
+    final known = _tmdbSeasons[u.episode.season]?.keys.toSet();
+    return Alma.of(context).fichaSerie(
+      eps: [for (final e in d.episodes) ep(e)],
+      next: ep(u.episode),
+      resume: resume,
+      lastWatched: resume ? stateOf(u.episode).lastWatched : null,
+      known: known,
+    );
   }
 
   /// Avance del episodio a medias, bajo el botón principal.

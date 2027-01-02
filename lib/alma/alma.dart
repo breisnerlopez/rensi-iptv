@@ -13,6 +13,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 export 'fondo_seguro.dart' show AlmaPrivacy;
 export 'interruptores.dart' show AlmaSwitches;
+export 'hechos.dart';
 
 /// Cuándo acaba algo que se empieza (o se sigue) ahora.
 @immutable

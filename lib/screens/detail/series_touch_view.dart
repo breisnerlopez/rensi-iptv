@@ -44,6 +44,7 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
     final m = RensiMetrics.of(context);
     final episodes = host.episodes;
     final progress = host.progress();
+    final alma = host.alma;
 
     Widget padded(Widget child) => SliverToBoxAdapter(
       child: Padding(
@@ -67,13 +68,16 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
                 Row(
                   children: [
                     Expanded(
-                      child: RensiButton.primary(
-                        key: const ValueKey('f:ficha:reproducir'),
-                        icon: RensiIcons.play,
-                        label: host.primaryLabel,
-                        loading: host.loading,
-                        expand: true,
-                        onPressed: host.playUpNext,
+                      child: detailAlmaHint(
+                        alma,
+                        RensiButton.primary(
+                          key: const ValueKey('f:ficha:reproducir'),
+                          icon: RensiIcons.play,
+                          label: host.primaryLabel,
+                          loading: host.loading,
+                          expand: true,
+                          onPressed: host.playUpNext,
+                        ),
                       ),
                     ),
                     if (canCastFrom(context)) ...[
@@ -85,6 +89,11 @@ class _SeriesTouchViewState extends State<_SeriesTouchView> {
                       ),
                     ],
                   ],
+                ),
+                DetailAlmaLine(
+                  alma,
+                  center: true,
+                  padding: const EdgeInsets.only(top: 6),
                 ),
               ],
             ),

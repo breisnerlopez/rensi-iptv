@@ -101,5 +101,13 @@
   "fic_download_confirm_body": "Tek tek indirilir ve çok yer kaplayabilir. Sende olanlar atlanır.",
   "fic_download_queued": "{count,plural, =1{1 bölüm indirmelere eklendi} other{{count} bölüm indirmelere eklendi}}",
   "fic_download_have_all": "Tüm sezon zaten indirmelerde",
-  "fic_download_preparing": "İndirmeler hazırlanıyor…"
+  "fic_download_preparing": "İndirmeler hazırlanıyor…",
+  "fic_alma_start": "{day, select, tomorrow{Şimdi başlarsan yarın {time} saatinde biter} other{Şimdi başlarsan {time} saatinde biter}}",
+  "fic_alma_resume": "{day, select, tomorrow{Şimdi devam edersen yarın {time} saatinde biter} other{Şimdi devam edersen {time} saatinde biter}}",
+  "fic_alma_season_left": "{n, plural, other{Sezonu bitirmene {n} bölüm kaldı}}",
+  "fic_alma_season_left_time": "{n, plural, other{Sezonu bitirmene {n} bölüm kaldı · {time}}}",
+  "fic_alma_list_left": "{n, plural, other{Listende bu sezondan {n} bölüm kaldı}}",
+  "fic_alma_list_left_time": "{n, plural, other{Listende bu sezondan {n} bölüm kaldı · {time}}}",
+  "fic_alma_season_done": "{number}. sezon bitti",
+  "fic_alma_series_done": "Listendeki her şeyi izledin"
 }

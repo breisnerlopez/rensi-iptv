@@ -312,5 +312,74 @@
     }
   },
   "fic_download_have_all": "You already have the whole season in downloads",
-  "fic_download_preparing": "Preparing downloads…"
+  "fic_download_preparing": "Preparing downloads…",
+  "fic_alma_start": "{day, select, tomorrow{If you start now, it ends tomorrow at {time}} other{If you start now, it ends at {time}}}",
+  "@fic_alma_start": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_alma_resume": "{day, select, tomorrow{If you continue now, it ends tomorrow at {time}} other{If you continue now, it ends at {time}}}",
+  "@fic_alma_resume": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_alma_season_left": "{n, plural, =1{1 episode left to finish the season} other{{n} episodes left to finish the season}}",
+  "@fic_alma_season_left": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_alma_season_left_time": "{n, plural, =1{1 episode left to finish the season · {time}} other{{n} episodes left to finish the season · {time}}}",
+  "@fic_alma_season_left_time": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_alma_list_left": "{n, plural, =1{1 episode of this season left in your list} other{{n} episodes of this season left in your list}}",
+  "@fic_alma_list_left": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_alma_list_left_time": "{n, plural, =1{1 episode of this season left in your list · {time}} other{{n} episodes of this season left in your list · {time}}}",
+  "@fic_alma_list_left_time": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "fic_alma_season_done": "Season {number} finished",
+  "@fic_alma_season_done": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "fic_alma_series_done": "You've watched everything in your list"
 }
