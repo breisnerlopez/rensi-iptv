@@ -45,6 +45,11 @@ const awaitingConsumer = <String>{
   'external_player_default', // al abrir un vídeo → ExternalPlayerService
   'user_agent_global', // resolveUserAgent() en reproductor y descargas
   'launch_on_boot', // parte nativa: receptor de BOOT_COMPLETED
+  // «Detalles con alma»: la clave existe y viaja en la copia, pero la fila no
+  // se enseña hasta que haya una sorpresa o un juego detrás. Quitar la línea
+  // es lo único que hace falta para que aparezca.
+  'alma_huevos', // la primera sorpresa escondida (tren 3)
+  'alma_juegos', // la sala de atrás y su primer juego (tren 3)
 };
 
 /// La clave la aporta otra rama, y ya hay quien la lea.
@@ -55,7 +60,8 @@ final externalEntries = <SettingsEntry>[
   // «Detalles con alma»: los tres interruptores, en su grupo. Al cambiarlos
   // se refresca lo que leen las pantallas (`AlmaSwitches.now`).
   for (final key in almaPrefs.keys)
-    prefEntry(
+    if (_declared(key.name))
+      prefEntry(
       key.name,
       key.setting!,
       group: (loc) => loc.alma_group,
