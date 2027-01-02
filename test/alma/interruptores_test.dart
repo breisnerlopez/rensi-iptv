@@ -5,6 +5,7 @@ import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
 import 'package:rensi_iptv/repositories/prefs/pref_key.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/screens/settings/registry/external_entries.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_category.dart';
 import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,13 +38,21 @@ void main() {
     expect(s.juegos, isFalse);
   });
 
-  test('los tres son ajustes visibles de Apariencia y viajan en la copia', () {
+  test('los tres viajan en la copia; solo «detalles» tiene fila en Ajustes', () {
     for (final name in ['alma_detalles', 'alma_huevos', 'alma_juegos']) {
       final key = PrefsRegistry.find(name)!;
       expect(key.scope, PrefScope.backup, reason: name);
       expect(key.setting!.section, SettingSection.appearance, reason: name);
-      final entry = SettingsRegistry.entries.singleWhere((e) => e.id == name);
-      expect(entry.category, SettingsCategory.appearance, reason: name);
+    }
+    final fila =
+        SettingsRegistry.entries.singleWhere((e) => e.id == 'alma_detalles');
+    expect(fila.category, SettingsCategory.appearance);
+    // Nada a medias: sin sorpresas ni juegos detrás, su fila no se enseña. La
+    // única llave es `awaitingConsumer` (external_entries.dart).
+    expect(awaitingConsumer, containsAll(['alma_huevos', 'alma_juegos']));
+    for (final name in ['alma_huevos', 'alma_juegos']) {
+      expect(SettingsRegistry.entries.where((e) => e.id == name), isEmpty,
+          reason: name);
     }
   });
 

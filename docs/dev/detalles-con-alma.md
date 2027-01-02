@@ -42,10 +42,16 @@ if (s.detalles) …                       // s.sorpresas, s.juegos
 AlmaSwitches.now                        // lo último leído; todo apagado hasta la 1.ª lectura
 ```
 
+- **Nada a medias:** hoy solo `alma_detalles` tiene fila en Ajustes. `alma_huevos` y
+  `alma_juegos` existen y viajan en la copia, pero su fila no se enseña hasta que haya
+  una sorpresa o un juego detrás: quien entregue el primero quita su línea de
+  `awaitingConsumer` (`lib/screens/settings/registry/external_entries.dart`) y
+  regenera el inventario (`UPDATE_INVENTORY=1 flutter test test/screens/settings/settings_inventory_doc_test.dart`).
 - No se lee nada al arrancar. `read()` son tres consultas al mapa de preferencias que
   ya está en memoria.
-- Cambiarlos en Ajustes refresca `AlmaSwitches.now`. Tras restaurar una copia, el
-  siguiente `read()` trae lo restaurado.
+- Cambiarlos en Ajustes refresca `AlmaSwitches.now`, y restaurar una copia (o
+  deshacer la restauración) también: `BackupService` lo relee al terminar
+  (`test/alma/restauracion_test.dart`).
 - **Los relojes («termina a las…», A1–A7) no miran ningún interruptor.**
 
 ### Privacidad: `AlmaPrivacy` (el «fondo seguro»)
@@ -150,6 +156,8 @@ código diferido que valga: el «cero» se consigue por construcción.
 | En `lib/alma/` (fuera de juegos y sala): sin `Timer`, `Ticker`, `AnimationController`, `addListener`, `listen`, `Future.delayed`, `dart:io`, red, `getIt`, `SharedPreferences.getInstance`, recursos | ídem |
 | Los widgets de un juego se llaman `Juego…` | ídem (para `expectSinJuegos`) |
 | Con el interruptor apagado o la app bloqueada, ningún detalle se monta ni se calcula | `test/alma/cero_impacto_test.dart` |
+| El arranque no importa `sala.dart` ni ningún juego | `test/alma/estructura_test.dart` |
+| Hasta Inicio, sin historial, con los interruptores encendidos y apagados: ningún temporizador creado desde `lib/alma`, y los mismos temporizadores, motores de fotogramas, oyentes de `AppLock`/incógnito e imágenes | `test/alma/arranque_test.dart` |
 | 0 recursos nuevos (`assets/`, `pubspec.yaml`) | `test/alma/presupuesto_test.dart` |
 | Tope de código fuente de `lib/alma` y de textos `alma_*` (alarma temprana) | ídem |
 
@@ -227,9 +235,9 @@ Las cifras antes/después van en la entrega. **Sin cifras no está hecho.**
 
 ### Lo que estas pruebas no cubren (todavía)
 
-- Arrancar la app entera hasta Inicio y contar temporizadores, motores, caché de
-  imágenes y oyentes (la prueba de «ejecución» del diseño): hoy solo se prueba la
-  compuerta. Se añade cuando exista la primera pieza en Inicio.
+- `arranque_test.dart` arranca el armazón de prueba (`HomeShell` + Inicio), no el
+  `main` real con sus servicios; y atribuye temporizadores por la pila de quien los
+  crea. Cada autor que ponga una pieza en Inicio debe verla pasar con historial.
 - «Al salir no queda nada» de cada juego: la escribe el autor de cada juego.
 - Fijar la lista de pasos de `main`: hoy solo se comprueba que el arranque no
   nombra «alma».

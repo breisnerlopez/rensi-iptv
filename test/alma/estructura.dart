@@ -123,6 +123,11 @@ List<String> faltas(Grafo g) {
     if (RegExp(r'\balma', caseSensitive: false).hasMatch(texto)) {
       out.add('$f nombra «alma»: nada de esto se prepara al arrancar');
     }
+    for (final d in g.imports[f] ?? const <String>{}) {
+      if (d == sala || esJuego(d)) {
+        out.add('$f importa $d: el arranque no importa la sala ni un juego');
+      }
+    }
   }
   // 5. Fuera de los juegos, nada de temporizadores, motores, oyentes, E/S ni
   //    recursos.

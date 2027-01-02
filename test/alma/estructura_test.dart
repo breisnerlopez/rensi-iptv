@@ -96,6 +96,19 @@ void main() {
           contains('nada de esto se prepara al arrancar'));
     });
 
+    test('el arranque que importa la sala o un juego', () {
+      final f = con({
+        'lib/main.dart': "import 'package:rensi_iptv/sala_de_atras.dart';\n"
+            "import 'alma/sala.dart';\nimport 'alma/juegos/orden/orden.dart';",
+        'lib/sala_de_atras.dart': '',
+        'lib/alma/sala.dart': '',
+        'lib/alma/juegos/orden/orden.dart': '',
+      }).join('\n');
+      expect(f, contains('lib/main.dart importa lib/alma/sala.dart: el arranque'));
+      expect(f, contains('lib/main.dart importa lib/alma/juegos/orden/orden.dart: '
+          'el arranque'));
+    });
+
     test('un temporizador, un oyente o un recurso en un detalle', () {
       for (final codigo in [
         "import 'dart:async';\nfinal t = Timer.periodic(d, f);",
