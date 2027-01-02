@@ -74,7 +74,7 @@ import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show Tv
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
 import 'package:rensi_iptv/design/components/overlays.dart'
     show RensiToast, showRensiDialog, RensiDialogAction;
-import 'package:rensi_iptv/utils/adult_content.dart';
+import 'package:rensi_iptv/widgets/player/private_content.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
@@ -2726,6 +2726,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (contentItem.contentType == ContentType.liveStream) return;
     await QuickOpen.ready();
     if (!QuickOpen.running) return;
+    // Lo que este reproductor escriba es lo que se borra si pasa a incógnito.
+    if (!_quietListening) QuickOpen.newSession();
     await _quietQuickOpen();
     if (!_quietListening) {
       _quietListening = true;
@@ -6742,22 +6744,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// ¿Es [item] de los que no se enseñan sin más? Categoría oculta o con PIN,
   /// canal con candado o contenido para adultos (aunque la sesión esté
   /// desbloqueada ahora: lo grabado se queda cuando vuelva a cerrarse).
-  Future<bool> _isPrivate(ContentItem item) async {
-    final category = PlayerCategoryGate.categoryOf(item);
-    if (category != null &&
-        (PlayerCategoryGate.protectedOf?.call(category) ?? false)) {
-      return true;
-    }
-    if (isAdultTitle(item.name) ||
-        isAdultCategory(item.m3uItem?.groupTitle)) {
-      return true;
-    }
-    try {
-      return await LiveRules.hasLock(AppState.currentPlaylist?.id, item);
-    } catch (_) {
-      return false;
-    }
-  }
+  Future<bool> _isPrivate(ContentItem item) => isPrivateContent(item);
 
   /// Con qué cuentas se contestó «Seguir grabando» la última vez.
   RecordingSwitchPlan? _keptPlan;

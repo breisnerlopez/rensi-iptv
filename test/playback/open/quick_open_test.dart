@@ -527,6 +527,7 @@ void main() {
       expect(before, hasLength(2));
       provider.asked.clear();
 
+      QuickOpen.newSession(); // otro reproductor, otro día
       QuickOpen.setPrivate(true);
       final play =
           await openLikeMpv(QuickOpen.urlFor(url, resume: true), 10 * _mega);
@@ -547,6 +548,7 @@ void main() {
       await openAndSave(provider.url('3.mp4'));
       final other = files();
       saved.clear();
+      QuickOpen.newSession(); // otro reproductor
 
       final play = await openLikeMpv(
           QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
@@ -565,6 +567,27 @@ void main() {
       QuickOpen.setPrivate(false);
       await openAndSave(provider.url('1.mp4'));
       expect(files().length, other.length + 2);
+    });
+
+    test('también si al pasar a incógnito no hay nadie leyendo: entre el '
+        'principio y el índice, o ya cerrado', () async {
+      final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+      provider.holdAfter = 96 * 1024;
+      final first = await Reader.open(url, 0);
+      expectBytes(await first.read(40), film, 0, 40);
+      first.close();
+      await untilSaved(tail: false);
+      await closed(); // nadie: el título queda sin clientes
+      final second = await Reader.open(url, index);
+      expectBytes(await second.read(film.length - index), film, index);
+      second.close();
+      await untilSaved(tail: true);
+      await closed();
+      expect(files(), hasLength(2));
+
+      QuickOpen.setPrivate(true);
+      await settle();
+      expect(files(), isEmpty);
     });
 
     test('un servidor de pases de un solo uso se aprende, pero no se apunta',

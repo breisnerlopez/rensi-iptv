@@ -43,12 +43,14 @@ class _SeriesTvViewState extends State<_SeriesTvView> {
   @override
   void initState() {
     super.initState();
-    _ahead = IndexAhead(_primary, () {
-      final next = host.upNext?.episode;
-      return next == null
+    ContentItem? next() {
+      final episode = host.upNext?.episode;
+      return episode == null
           ? null
-          : episodeItem(context.loc, '', host.view(next)).url;
-    });
+          : episodeItem(context.loc, '', host.view(episode));
+    }
+
+    _ahead = IndexAhead(_primary, () => next()?.url, item: next);
     // La hora de la frase se refresca cuando el botón recupera el foco.
     _primary.addListener(() {
       if (mounted && _primary.hasFocus) host.refreshAlma();

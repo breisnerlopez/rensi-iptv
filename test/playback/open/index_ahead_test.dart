@@ -4,12 +4,16 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/database/database.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/m3u_item.dart';
+import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/playback/open/index_ahead.dart';
 import 'package:rensi_iptv/playback/open/quick_open.dart';
 import 'package:rensi_iptv/services/cast/cast_events.dart';
 import 'package:rensi_iptv/services/downloads/download_playback.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/utils/connectivity_helper.dart';
+import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
 
 import '../../helpers/download_harness.dart';
 
@@ -40,6 +44,32 @@ void main() {
     sideConnections.clear();
     ConnectivityHelper.debugIsCellularOnly = null;
     await downloads.close();
+  });
+
+  test('ni en incógnito ni con un título oculto, con PIN o para adultos: el '
+      'índice se queda en el disco', () async {
+    ContentItem film(String name) => ContentItem('1', name, '', ContentType.vod)
+      ..url = url;
+    expect(await IndexAhead.allowed(url, item: film('Una película')), isTrue);
+    expect(await IndexAhead.allowed(url, item: film('Película XXX')), isFalse);
+
+    final hidden = ContentItem('2', 'Otra', '', ContentType.vod,
+        m3uItem: M3uItem(
+            id: '2',
+            playlistId: 'p',
+            url: url,
+            contentType: ContentType.vod,
+            categoryId: 'oculta'))
+      ..url = url;
+    expect(await IndexAhead.allowed(url, item: hidden), isTrue);
+    PlayerCategoryGate.protectedOf = (id) => id == 'oculta';
+    addTearDown(() => PlayerCategoryGate.protectedOf = null);
+    expect(await IndexAhead.allowed(url, item: hidden), isFalse);
+
+    PlayerState.incognito.value = true;
+    addTearDown(() => PlayerState.incognito.value = false);
+    expect(await IndexAhead.allowed(url, item: film('Una película')), isFalse);
+    expect(await IndexAhead.allowed(url), isFalse);
   });
 
   testWidgets('solo con el foco quieto en «Reproducir»; al irse, se corta',

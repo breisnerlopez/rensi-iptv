@@ -166,6 +166,10 @@ abstract final class QuickOpen {
 
   static bool _private = false;
 
+  /// Empieza un reproductor: lo que se borra al pasar a incógnito es lo que se
+  /// escriba desde aquí.
+  static void newSession() => _server?.send('session');
+
   /// Dirección con la que abrir [url]. [resume]: no se empieza por el principio.
   static String urlFor(String url, {required bool resume}) {
     final server = _server;

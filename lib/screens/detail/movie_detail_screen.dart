@@ -125,7 +125,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
   void initState() {
     super.initState();
     initDetailActions();
-    _ahead = IndexAhead(_primary, () => _gone ? null : widget.contentItem.url);
+    _ahead = IndexAhead(_primary, () => _gone ? null : widget.contentItem.url,
+        item: () => widget.contentItem);
     _primary.addListener(_refreshAlma);
     _loadHistory();
     _loadDownload();

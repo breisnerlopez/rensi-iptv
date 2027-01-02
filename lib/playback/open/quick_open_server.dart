@@ -48,6 +48,10 @@ Future<void> quickOpenMain((SendPort, String, String) args) async {
       unawaited(proxy.ahead(id, url, agent).then((_) => done.send(null)));
       return;
     }
+    if (message == 'session') {
+      proxy.newSession();
+      return;
+    }
     if (message case ('private', final bool on)) {
       await proxy.setPrivate(on);
       return;
@@ -88,8 +92,9 @@ class _Title {
   /// escribe nada en el disco. Vale hasta que se vuelva a dar de alta.
   bool private = false;
 
-  /// Piezas (`true`, el índice) que esta apertura ha escrito sin que hubiera
-  /// ya un archivo: si pasa a incógnito a mitad, se borran.
+  /// Piezas (`true`, el índice) que este reproductor ha escrito sin que hubiera
+  /// ya un archivo: si pasa a incógnito, se borran. No depende de que en ese
+  /// momento haya alguien leyendo: entre una petición y otra puede no haberlo.
   final created = <bool>{};
   bool hadHead = false, hadTail = false;
 }
@@ -251,7 +256,13 @@ class _Proxy {
       ..requests = 0
       ..private = _private
       ..loading = null; // se lee al pedirlo: una serie entera pasa por aquí
-    t.created.clear();
+  }
+
+  /// Otro reproductor: lo que escribió el anterior ya no es «de esta vez».
+  void newSession() {
+    for (final t in _titles.values) {
+      t.created.clear();
+    }
   }
 
   bool _private = false;
@@ -259,7 +270,7 @@ class _Proxy {
   /// Con [on], nada de lo que se abra desde ahora, ni de lo que ya está
   /// abierto, deja rastro en el disco: ni piezas, ni fecha de uso, ni la nota
   /// de servidores de un solo uso. Lo guardado de otra vez sí se lee. Lo que
-  /// la apertura en curso hubiera escrito de nuevas, se borra.
+  /// este reproductor hubiera escrito de nuevas, se borra.
   Future<void> setPrivate(bool on) async {
     _private = on;
     if (!on) return;
@@ -269,7 +280,6 @@ class _Proxy {
     }
     await _written;
     for (final t in _titles.values) {
-      if (t.clients.isEmpty) continue;
       for (final tail in t.created.toList()) {
         await cache.remove(t.url, tail: tail);
       }
@@ -347,7 +357,6 @@ class _Proxy {
       ..cachedTail = null
       ..loading = null;
     t.requests = 0;
-    t.created.clear();
   }
 
   /// Cuándo se cerró la última conexión: el proveedor puede tardar en enterarse.
@@ -911,14 +920,15 @@ class _Source {
         note(false);
         throw const _Refused(HttpStatus.badGateway);
       }
+      Uri? next;
       try {
-        uri = uri.resolve(to);
-      } catch (_) {
+        next = uri.resolve(to);
+      } catch (_) {}
+      if (next == null || !(next.isScheme('http') || next.isScheme('https'))) {
+        _route.learn(null); // tampoco vale ya a dónde mandaba antes
         throw const _Refused(HttpStatus.badGateway);
       }
-      if (!uri.isScheme('http') && !uri.isScheme('https')) {
-        throw const _Refused(HttpStatus.badGateway);
-      }
+      uri = next;
     }
   }
 
