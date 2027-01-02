@@ -4,6 +4,7 @@ import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
 import 'package:rensi_iptv/screens/backup/backup_screen.dart';
 import 'package:rensi_iptv/screens/downloads_screen.dart';
+import 'package:rensi_iptv/services/call_state_service.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/tmdb_credentials_service.dart';
 import 'package:rensi_iptv/utils/backup_import_flow.dart';
@@ -89,6 +90,16 @@ final sharingEntries = <SettingsEntry>[
       order: 201,
       audience: SettingAudience.touchOnly,
     ),
+    // El permiso de llamadas se pide AQUÍ, al encenderlo a propósito, y no
+    // en mitad de un envío: enviar a la TV no lo necesita.
+    onChanged: (context, store, value) async {
+      final message = context.loc.aju_bad_value;
+      if (!await store.write('pause_cast_on_call', value)) {
+        if (context.mounted) RensiToast.show(context, message, isError: true);
+        return;
+      }
+      if (value == true) await const CallStateService().ensurePermission();
+    },
   ),
   prefEntry(
     'cast_handoff',

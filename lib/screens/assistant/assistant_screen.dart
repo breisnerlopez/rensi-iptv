@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -336,8 +337,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   // --- Pintar -----------------------------------------------------------------
 
+  // Gasta la clave y el tope del dueño y borra la conversación sin preguntar:
+  // desde fuera (el móvil o la página) se puede escribir la pregunta, pero la
+  // envía quien está delante.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyScreen(reason: 'asistente', allowsText: true, child: _page(context));
+
+  Widget _page(BuildContext context) {
     final loc = context.loc;
     final c = RensiColors.of(context);
     final t = RensiType.of(context);

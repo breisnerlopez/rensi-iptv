@@ -136,6 +136,10 @@ class FakeNetwork {
   final trust = MemoryTrust();
   final memory = FakeMemory();
   bool wifi = true;
+
+  /// La wifi deja pasar la búsqueda por la red (false: las TV están y
+  /// contestan en su dirección, pero no aparecen).
+  bool findable = true;
   int discoveries = 0;
   Duration discoverTakes = Duration.zero;
 
@@ -151,7 +155,7 @@ class FakeNetwork {
     if (discoverTakes > Duration.zero) {
       await Future<void>.delayed(discoverTakes);
     }
-    if (!wifi) return [];
+    if (!wifi || !findable) return [];
     return [for (final tv in tvs) if (!tv.asleep) tv.asDevice];
   }
 

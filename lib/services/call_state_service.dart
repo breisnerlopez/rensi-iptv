@@ -35,6 +35,17 @@ class CallStateService {
     }
   }
 
+  /// El permiso de llamadas ya está concedido. Solo lo mira: NUNCA abre el
+  /// cuadro del sistema (eso es [ensurePermission], y solo se llama cuando la
+  /// persona enciende el interruptor en Ajustes, no en mitad de un envío).
+  Future<bool> hasPermission() async {
+    try {
+      return (await Permission.phone.status).isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Requests the READ_PHONE_STATE permission (permission_handler's
   /// [Permission.phone]). Returns whether it is granted. Silent `false` when
   /// there is no native peer (unit tests / desktop) or the request throws.

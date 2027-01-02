@@ -14,6 +14,21 @@ import 'cast_handoff.dart';
 import 'cast_protocol.dart';
 import 'cast_protocol_v2.dart';
 
+/// La TV que contesta en la dirección que ella misma enseña en Ajustes
+/// («192.168.1.50» o «192.168.1.50:41000»), para cuando la búsqueda por la
+/// red no la encuentra. null si eso no es una dirección.
+CastDevice? castDeviceAtAddress(String text) {
+  final uri = Uri.tryParse('tcp://${text.trim()}');
+  if (uri == null || uri.host.isEmpty || uri.path.isNotEmpty) return null;
+  if (uri.hasQuery || uri.hasFragment || uri.userInfo.isNotEmpty) return null;
+  if (!RegExp(r'^[\w.-]+$').hasMatch(uri.host)) return null;
+  return CastDevice(
+    name: uri.host,
+    host: uri.host,
+    port: uri.hasPort ? uri.port : kCastDefaultPort,
+  );
+}
+
 /// Un Android TV descubierto en la LAN.
 class CastDevice {
   final String name;

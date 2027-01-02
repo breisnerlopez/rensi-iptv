@@ -3,6 +3,7 @@
 // cuando están puestas. Cómo contestan las órdenes a ese registro está en
 // `test/services/commands/areas/companion_commands_test.dart`.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -164,6 +165,39 @@ void main() {
       expect(keyBlocked(tester, back: true), isFalse);
       navOf(tester).pop();
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    test('las pantallas del asistente, de «Mi grupo» y de los aparatos que '
+        'actúan sin preguntar llevan la marca', () {
+      // Gastar la clave del asistente, compartir con el grupo o sincronizar
+      // se hacen con una sola pulsación, sin diálogo: sin la marca, un pase
+      // del navegador las pulsaría con `nav.key`.
+      const marked = {
+        'lib/screens/assistant/assistant_screen.dart':
+            "TvOnlyScreen(reason: 'asistente', allowsText: true",
+        'lib/screens/groups/group_home_screen.dart':
+            "TvOnlyScreen(reason: 'mi-grupo'",
+        'lib/screens/groups/group_invite_screen.dart':
+            "TvOnlyScreen(reason: 'mi-grupo-invitar'",
+        'lib/screens/drive/drive_devices_screen.dart':
+            "TvOnlyScreen(reason: 'drive-aparatos'",
+      };
+      for (final MapEntry(key: path, value: mark) in marked.entries) {
+        expect(File(path).readAsStringSync(), contains(mark), reason: path);
+      }
+    });
+
+    testWidgets('un formulario solo de la TV con la marca del asistente: se '
+        'escribe desde fuera, pero ni se mueve ni se envía', (tester) async {
+      await pumpTv(
+          tester,
+          const TvOnlyScreen(
+              reason: 'asistente', allowsText: true, child: SizedBox()));
+      expect(TvOnlyScreens.reasons, ['asistente']);
+      expect(keyBlocked(tester), isTrue);
+      expect(keyBlocked(tester, back: true), isFalse);
+      expect(textBlocked, isFalse);
+      expect(TvOnlyScreens.active, isTrue, reason: '`text.submit` da busy');
     });
 
     testWidgets('pantallas que actúan sin preguntar: copia', (tester) async {

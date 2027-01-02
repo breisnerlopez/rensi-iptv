@@ -105,9 +105,45 @@ class CastForegroundService {
           NotificationButton(id: CastFgAction.stop, text: stopLabel),
       ];
 
+  /// Ya se miró (y, si faltaba, se pidió) el permiso de avisos en este
+  /// arranque de la app.
+  static bool _askedNotifications = false;
+
+  /// Las llamadas van en fila: la segunda espera a que la primera arranque
+  /// el servicio (y conteste el cuadro del permiso) y solo lo actualiza.
+  static Future<void> _queue = Future<void>.value();
+
+  /// Solo para pruebas.
+  @visibleForTesting
+  static void resetForTest() {
+    _askedNotifications = false;
+    _queue = Future<void>.value();
+  }
+
   /// Arranca (o actualiza si ya corre) el FGS con el estado de cast actual.
   /// Best-effort: cualquier fallo del plugin no debe romper el casting.
   static Future<void> startOrUpdate({
+    required String title,
+    required String text,
+    required bool playing,
+    required String playLabel,
+    required String pauseLabel,
+    required String stopLabel,
+    String? previousLabel,
+    String? nextLabel,
+  }) =>
+      _queue = _queue.then((_) => _startOrUpdate(
+            title: title,
+            text: text,
+            playing: playing,
+            playLabel: playLabel,
+            pauseLabel: pauseLabel,
+            stopLabel: stopLabel,
+            previousLabel: previousLabel,
+            nextLabel: nextLabel,
+          ));
+
+  static Future<void> _startOrUpdate({
     required String title,
     required String text,
     required bool playing,
@@ -133,9 +169,15 @@ class CastForegroundService {
       }
       // Permiso de notificación (Android 13+). Si se niega, el FGS igual mantiene
       // vivo el proceso — solo que sin la notificación visible.
-      final perm = await FlutterForegroundTask.checkNotificationPermission();
-      if (perm != NotificationPermission.granted) {
-        await FlutterForegroundTask.requestNotificationPermission();
+      // Se pide UNA vez por arranque de la app: dos avisos seguidos (título
+      // y estado cambian a la vez al empezar) no abren dos cuadros, y quien
+      // dijo que no no vuelve a verlo en cada envío.
+      if (!_askedNotifications) {
+        _askedNotifications = true;
+        final perm = await FlutterForegroundTask.checkNotificationPermission();
+        if (perm != NotificationPermission.granted) {
+          await FlutterForegroundTask.requestNotificationPermission();
+        }
       }
       // Nota: el plugin NO lanza en fallo de arranque; devuelve un
       // ServiceRequestResult. Se loguea para diagnóstico (best-effort: un fallo
@@ -159,7 +201,11 @@ class CastForegroundService {
   }
 
   /// Retira el FGS + la notificación (y suelta WakeLock/WifiLock). Idempotente.
-  static Future<void> stop() async {
+  /// En la misma fila que [startOrUpdate]: un arranque que aún espera al
+  /// cuadro del permiso no deja el servicio vivo después de detenerlo.
+  static Future<void> stop() => _queue = _queue.then((_) => _stop());
+
+  static Future<void> _stop() async {
     try {
       if (await FlutterForegroundTask.isRunningService) {
         await FlutterForegroundTask.stopService();

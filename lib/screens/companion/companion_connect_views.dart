@@ -49,6 +49,17 @@ class CompanionTvList extends StatelessWidget {
             label: Text(loc.mtv_search_again, textAlign: TextAlign.center),
           ),
         ),
+        const SizedBox(height: RensiSpace.s2),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: RensiSpace.s4),
+          child: TextButton(
+            key: const ValueKey('companion:not-listed'),
+            style: TextButton.styleFrom(
+                minimumSize: const Size.fromHeight(kCompanionTap)),
+            onPressed: () => showCompanionAddress(context, controller),
+            child: Text(loc.cst_not_listed, textAlign: TextAlign.center),
+          ),
+        ),
       ],
     );
   }
@@ -105,6 +116,129 @@ class _TvRow extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// «No veo mi TV»: los mismos pasos y el mismo campo que «Enviar a la TV»,
+/// para escribir la dirección que la TV enseña en Ajustes cuando la búsqueda
+/// por la red no la encuentra.
+Future<void> showCompanionAddress(
+        BuildContext context, CompanionController controller) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _AddressSheet(controller),
+    );
+
+class _AddressSheet extends StatefulWidget {
+  const _AddressSheet(this.controller);
+  final CompanionController controller;
+
+  @override
+  State<_AddressSheet> createState() => _AddressSheetState();
+}
+
+class _AddressSheetState extends State<_AddressSheet> {
+  final _text = TextEditingController();
+  bool _bad = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _connect() {
+    if (widget.controller.chooseAddress(_text.text)) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _bad = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.loc;
+    final c = RensiColors.of(context);
+    final t = RensiType.of(context);
+    final steps = [
+      loc.cst_help_open,
+      loc.cst_help_wifi,
+      loc.cst_help_guest,
+      loc.cst_help_address,
+    ];
+    return SingleChildScrollView(
+      key: const ValueKey('companion:address-sheet'),
+      // Con el teclado abierto el campo y el botón siguen a la vista.
+      padding: EdgeInsets.fromLTRB(RensiSpace.s5, RensiSpace.s5, RensiSpace.s5,
+          RensiSpace.s5 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(loc.cst_not_listed,
+                style: t.heading.copyWith(color: c.text)),
+          ),
+          const SizedBox(height: RensiSpace.s3),
+          for (final (i, step) in steps.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: RensiSpace.s2),
+              child: Text('${i + 1}. $step',
+                  style: t.body.copyWith(color: c.text2)),
+            ),
+          const SizedBox(height: RensiSpace.s2),
+          // Una dirección se escribe igual en todos los idiomas.
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: TextField(
+              key: const ValueKey('companion:address'),
+              controller: _text,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: loc.cst_enter_address,
+                hintText: '192.168.1.50',
+                errorText: _bad ? loc.cst_address_invalid : null,
+                errorMaxLines: 3,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (_) {
+                if (_bad) setState(() => _bad = false);
+              },
+              onSubmitted: (_) => _connect(),
+            ),
+          ),
+          if (_bad)
+            // El error del campo ya se ve; esto lo anuncia al lector.
+            Semantics(
+              liveRegion: true,
+              label: loc.cst_address_invalid,
+              child: const SizedBox(height: 1),
+            ),
+          const SizedBox(height: RensiSpace.s4),
+          FilledButton(
+            key: const ValueKey('companion:address-connect'),
+            style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(kCompanionTap)),
+            onPressed: _connect,
+            child: Text(loc.cst_connect, textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: RensiSpace.s2),
+          TextButton(
+            key: const ValueKey('companion:address-cancel'),
+            style: TextButton.styleFrom(
+                minimumSize: const Size.fromHeight(kCompanionTap)),
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(loc.mtv_cancel, textAlign: TextAlign.center),
+          ),
+        ],
       ),
     );
   }
@@ -273,6 +407,10 @@ class CompanionProblemView extends StatelessWidget {
           detail: loc.mtv_no_tv_help,
           action: loc.mtv_retry,
           onAction: c.search,
+          // La búsqueda por la red falla en algunas wifis: queda escribir la
+          // dirección que enseña la TV, como en «Enviar a la TV».
+          secondary: loc.cst_not_listed,
+          onSecondary: () => showCompanionAddress(context, c),
         ),
       CompanionProblem.noWifi => CompanionState(
           key: const ValueKey('companion:problem:noWifi'),

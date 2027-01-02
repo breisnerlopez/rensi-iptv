@@ -8,6 +8,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/repositories/prefs/prefs_registry.dart';
 import 'package:rensi_iptv/screens/devices/conectar_movil_model.dart';
 import 'package:rensi_iptv/screens/devices/conectar_movil_screen.dart';
@@ -264,7 +265,8 @@ void main() {
 
   testWidgets('migración: un teléfono emparejado con la versión publicada '
       '(pase sin último uso ni permisos) se ve con el interruptor apagado, '
-      'puede todo lo de antes y se puede olvidar', (tester) async {
+      'puede lo de antes (enviar y traer, no manejar) y se puede olvidar',
+      (tester) async {
     // Tal como lo guardaba la versión publicada: t, iat, name, did.
     final old = HubSession.fromJson({
       't': 'pase-de-la-version-publicada',
@@ -273,7 +275,8 @@ void main() {
       'did': 'movil-antiguo',
     })!;
     expect(isTvSession(old), isFalse);
-    expect(allowedOf(old), HubPermission.all);
+    // Entonces solo existía enviar: «manejar» se lo da el dueño en la TV.
+    expect(allowedOf(old), HubPermission.inherited);
     final model = _Model(on: false, sessions: [old]);
     await _mount(tester, model);
     expect(find.text('Pixel 7'), findsOneWidget);
@@ -526,6 +529,99 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  // Una TV de 1080p (densidad 2) y una de 720p (densidad 1,33) dan a la app
+  // la misma pantalla: 960 × 540 dp. Con el navegador encendido, TODO lo que
+  // hace falta para conectar (los dos códigos, el QR entero y la dirección)
+  // se ve sin bajar: esa mitad no tiene nada que enfocar con el mando.
+  group('con el navegador encendido, en la TV cabe todo sin bajar', () {
+    const screen = Rect.fromLTWH(0, 0, 960, 540);
+    const needed = [
+      ValueKey('conectar-movil:codigo'),
+      ValueKey('conectar-movil:qr'),
+      ValueKey('conectar-movil:direccion'),
+      ValueKey('conectar-movil:codigo-web'),
+      ValueKey('conectar-movil:esperando'),
+    ];
+    bool inside(Rect r) =>
+        r.left >= screen.left - 0.01 &&
+        r.top >= screen.top - 0.01 &&
+        r.right <= screen.right + 0.01 &&
+        r.bottom <= screen.bottom + 0.01;
+
+    for (final lang in ['en', 'es', 'de', 'fr', 'pt', 'tr', 'ru', 'hi', 'ar', 'zh']) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('$lang · ×$scale', (tester) async {
+          final model = _Model(sessions: [
+            _phone('Samsung Galaxy S24 Ultra de Maximiliano',
+                const Duration(minutes: 59)),
+            _phone('Firefox', const Duration(hours: 23),
+                role: CommandRole.web, face: CommandFace.web),
+            _phone('Visita', const Duration(days: 2), role: CommandRole.guest),
+            _phone('Dormitorio de invitados', const Duration(days: 40),
+                face: CommandFace.tv),
+          ])
+            ..web()
+            ..tvName = 'Televisor grande del salón de abajo';
+          await _mount(tester, model, locale: Locale(lang), textScale: scale);
+          expect(tester.takeException(), isNull);
+          expect(find.byKey(const ValueKey('conectar-movil:fija')),
+              findsOneWidget);
+          for (final key in needed) {
+            final rect = tester.getRect(find.byKey(key));
+            expect(inside(rect), isTrue,
+                reason: '$key queda fuera de la pantalla: $rect');
+          }
+          // El QR, entero, cuadrado y de un tamaño que se escanea desde el
+          // sofá; las cifras, de las que se leen a 3 m.
+          final qr = tester.getRect(find.byKey(needed[1]));
+          expect(qr.width, closeTo(qr.height, 0.01));
+          expect(qr.width, greaterThanOrEqualTo(scale == 1.0 ? 200 : 150),
+              reason: 'QR de ${qr.width} dp');
+          for (final code in [needed[0], needed[3]]) {
+            expect(tester.getRect(find.byKey(code)).height,
+                greaterThanOrEqualTo(scale == 1.0 ? 40 : 32),
+                reason: 'cifras pequeñas: $code');
+          }
+          // Con el mando se llega a todas las filas, cada una a la vista, y
+          // lo de conectar no se mueve de su sitio mientras tanto.
+          final seen = <String>{};
+          for (var i = 0; i < 12; i++) {
+            final focus = FocusManager.instance.primaryFocus!.context!;
+            final row = focus.findAncestorWidgetOfExactType<RensiListRow>();
+            seen.add('${row?.key}');
+            expect(inside(focusedRect(tester)), isTrue,
+                reason: 'fila ${row?.key} fuera de la pantalla');
+            await press(tester, LogicalKeyboardKey.arrowDown);
+          }
+          expect(seen, contains('${_k('navegador')}'));
+          expect(seen, contains('${_k('movil:0')}'));
+          expect(seen, contains('${_k('tele:0')}'));
+          expect(seen, contains('${_k('todos')}'));
+          expect(tester.getRect(find.byKey(needed[1])), qr,
+              reason: 'el QR sigue a la vista al bajar por la lista');
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    testWidgets('sin el navegador, y en cada estado, tampoco se sale nada',
+        (tester) async {
+      final model = _Model();
+      await _mount(tester, model, locale: const Locale('ru'), textScale: 1.3);
+      expect(inside(tester.getRect(
+              find.byKey(const ValueKey('conectar-movil:codigo')))), isTrue);
+      expect(inside(tester.getRect(
+              find.byKey(const ValueKey('conectar-movil:esperando')))), isTrue);
+      model.state = ConectarMovilState.needsReceive;
+      await tester.pump();
+      expect(inside(tester.getRect(find.byKey(_k('recibir')))), isTrue);
+      model.state = ConectarMovilState.noWifi;
+      await tester.pump();
+      expect(inside(tester.getRect(find.byKey(_k('reintentar')))), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   testWidgets('en el teléfono (360 dp) tampoco se desborda', (tester) async {
     final model = _Model(sessions: [

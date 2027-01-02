@@ -199,7 +199,7 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
             key: const ValueKey('f:conectar-movil:interruptor'),
             title: loc.env_phone_title,
             subtitle: loc.env_phone_switch_help,
-            subtitleLines: 3,
+            subtitleLines: 5,
             autofocus: true,
             on: _model.on,
             onChanged: _model.setOn,
@@ -209,7 +209,8 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
               key: const ValueKey('f:conectar-movil:navegador'),
               title: loc.env_phone_web_title,
               subtitle: loc.env_phone_web_help,
-              subtitleLines: 4,
+              // Entero también con letra grande: avisa de que va sin cifrar.
+              subtitleLines: 7,
               on: _model.webOn,
               onChanged: _model.setWebOn,
             ),
@@ -272,45 +273,98 @@ class _ConectarMovilScreenState extends State<ConectarMovilScreen> {
     );
 
     final how = _How(model: _model, state: state);
+    final heading = Semantics(
+      header: true,
+      child: Text(loc.env_phone_title, style: t.heading),
+    );
+    final intro =
+        Text(loc.env_phone_intro, style: t.body.copyWith(color: c.text2));
 
     return RensiScreen(
-      child: SingleChildScrollView(
-        padding: m.screenPadding,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(loc.env_phone_title, style: t.heading),
+      child: LayoutBuilder(builder: (context, screen) {
+        final width = screen.maxWidth - m.screenPadding.horizontal;
+        final height = screen.maxHeight - m.screenPadding.vertical;
+        // En la TV (ancha y con alto conocido) nada de «cómo conectar» queda
+        // por debajo de la pantalla: esa mitad no tiene nada que enfocar, así
+        // que con el mando no se podría bajar hasta ella. Se queda quieta y
+        // entera a un lado —si no cabe a su tamaño (letra grande, idiomas
+        // largos), se encoge lo justo— y lo que se recorre con el mando (los
+        // interruptores y los aparatos) baja por su cuenta al otro lado.
+        if (width >= 720 && height.isFinite && height >= 360) {
+          return Padding(
+            key: const ValueKey('conectar-movil:fija'),
+            padding: m.screenPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading,
+                const SizedBox(height: RensiSpace.s3),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 13, child: _Whole(child: how)),
+                      const SizedBox(width: RensiSpace.s6),
+                      Expanded(
+                        flex: 9,
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              intro,
+                              const SizedBox(height: RensiSpace.s4),
+                              rows,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: RensiSpace.s2),
-            Text(loc.env_phone_intro,
-                style: t.body.copyWith(color: c.text2)),
-            const SizedBox(height: RensiSpace.s5),
-            LayoutBuilder(
-              builder: (context, box) => box.maxWidth >= 720
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 5, child: how),
-                        const SizedBox(width: RensiSpace.s6),
-                        Expanded(flex: 6, child: rows),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        how,
-                        const SizedBox(height: RensiSpace.s5),
-                        rows,
-                      ],
-                    ),
-            ),
-          ],
-        ),
-      ),
+          );
+        }
+        // Estrecha (o sin alto conocido): una columna que se desliza con el
+        // dedo.
+        return SingleChildScrollView(
+          padding: m.screenPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              heading,
+              const SizedBox(height: RensiSpace.s2),
+              intro,
+              const SizedBox(height: RensiSpace.s5),
+              how,
+              const SizedBox(height: RensiSpace.s5),
+              rows,
+            ],
+          ),
+        );
+      }),
     );
   }
+}
+
+/// Su hijo entero dentro del hueco que haya: a su tamaño si cabe y, si no,
+/// encogido lo justo. Nunca cortado ni fuera de la pantalla.
+class _Whole extends StatelessWidget {
+  const _Whole({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) => SizedBox(
+          width: box.maxWidth,
+          height: box.maxHeight,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.topStart,
+            child: SizedBox(width: box.maxWidth, child: child),
+          ),
+        ),
+      );
 }
 
 /// Cómo conectar: los pasos y el código, o por qué ahora no se puede y qué
@@ -376,74 +430,159 @@ class _How extends StatelessWidget {
         final tv = handoffName(
             model.tvName.isEmpty ? 'Rensi TV' : model.tvName);
         final invite = model.invite;
-        return Column(
+        final waiting = Semantics(
+          liveRegion: true,
+          child: Text(loc.env_phone_status_ready,
+              key: const ValueKey('conectar-movil:esperando'),
+              style: t.body.copyWith(color: c.text2)),
+        );
+        final note = Text(loc.env_phone_code_note,
+            style: t.caption.copyWith(color: c.text2));
+        if (invite == null) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (model.webAvailable && model.webOn)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: RensiSpace.s2),
+                  child: Semantics(
+                    header: true,
+                    child: Text(loc.env_phone_app_title, style: t.bodyStrong),
+                  ),
+                ),
+              Text(loc.env_phone_step1, style: t.bodyLarge),
+              const SizedBox(height: RensiSpace.s1),
+              Text(loc.env_phone_step2(tv), style: t.bodyLarge),
+              const SizedBox(height: RensiSpace.s1),
+              Text(loc.env_phone_step3, style: t.bodyLarge),
+              const SizedBox(height: RensiSpace.s3),
+              PairingCode(model.code),
+              const SizedBox(height: RensiSpace.s2),
+              note,
+              const SizedBox(height: RensiSpace.s3),
+              waiting,
+            ],
+          );
+        }
+        // Con el navegador encendido hay dos maneras, cada una en su franja:
+        // arriba la app (pasos a un lado, su código al otro) y abajo el
+        // navegador (el QR a un lado; la dirección y su código al otro). Así
+        // las dos caben en una pantalla de TV sin bajar.
+        final steps = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (model.webAvailable && model.webOn)
-              Padding(
-                padding: const EdgeInsets.only(bottom: RensiSpace.s2),
-                child: Semantics(
-                  header: true,
-                  child: Text(loc.env_phone_app_title, style: t.bodyStrong),
-                ),
-              ),
-            Text(loc.env_phone_step1, style: t.bodyLarge),
-            const SizedBox(height: RensiSpace.s1),
-            Text(loc.env_phone_step2(tv), style: t.bodyLarge),
-            const SizedBox(height: RensiSpace.s1),
-            Text(loc.env_phone_step3, style: t.bodyLarge),
-            const SizedBox(height: RensiSpace.s3),
-            PairingCode(model.code),
-            const SizedBox(height: RensiSpace.s2),
-            Text(loc.env_phone_code_note,
-                style: t.caption.copyWith(color: c.text2)),
-            if (invite != null) ...[
-              const SizedBox(height: RensiSpace.s5),
-              Semantics(
-                header: true,
-                child: Text(loc.env_phone_web_title, style: t.bodyStrong),
-              ),
-              const SizedBox(height: RensiSpace.s2),
-              Text(loc.env_phone_web_how, style: t.body),
-              const SizedBox(height: RensiSpace.s3),
-              // 220 dp en una TV de 960 dp: se lee con el teléfono a 3 m.
-              DriveQr(
-                key: const ValueKey('conectar-movil:qr'),
-                data: invite.uri.toString(),
-                label: loc.env_phone_qr_label(tv),
-                size: 220,
-              ),
-              const SizedBox(height: RensiSpace.s2),
-              // La dirección sin el secreto del QR, siempre de izquierda a
-              // derecha.
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: Text(
-                  invite.uri.removeFragment().replace(path: '').toString(),
-                  key: const ValueKey('conectar-movil:direccion'),
-                  style: t.bodyStrong.copyWith(color: c.text),
-                ),
-              ),
-              const SizedBox(height: RensiSpace.s2),
-              PairingCode(invite.code,
-                  key: const ValueKey('conectar-movil:codigo-navegador'),
-                  textKey: const ValueKey('conectar-movil:codigo-web')),
-              const SizedBox(height: RensiSpace.s2),
-              Text(loc.env_phone_web_expires,
-                  style: t.caption.copyWith(color: c.text2)),
-            ],
-            const SizedBox(height: RensiSpace.s3),
             Semantics(
-              liveRegion: true,
-              child: Text(loc.env_phone_status_ready,
-                  key: const ValueKey('conectar-movil:esperando'),
-                  style: t.body.copyWith(color: c.text2)),
+              header: true,
+              child: Text(loc.env_phone_app_title, style: t.bodyStrong),
             ),
+            const SizedBox(height: RensiSpace.s1),
+            Text(loc.env_phone_step1, style: t.body),
+            Text(loc.env_phone_step2(tv), style: t.body),
+            Text(loc.env_phone_step3, style: t.body),
           ],
         );
+        final appCode = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PairingCode(model.code),
+            const SizedBox(height: RensiSpace.s1),
+            note,
+          ],
+        );
+        final qr = DriveQr(
+          key: const ValueKey('conectar-movil:qr'),
+          data: invite.uri.toString(),
+          label: loc.env_phone_qr_label(tv),
+          size: _qrSize,
+        );
+        final web = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(loc.env_phone_web_title, style: t.bodyStrong),
+            ),
+            const SizedBox(height: RensiSpace.s1),
+            Text(loc.env_phone_web_how, style: t.body),
+            const SizedBox(height: RensiSpace.s2),
+            // La dirección sin el secreto del QR, siempre de izquierda a
+            // derecha.
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(
+                invite.uri.removeFragment().replace(path: '').toString(),
+                key: const ValueKey('conectar-movil:direccion'),
+                style: t.bodyStrong.copyWith(color: c.text),
+              ),
+            ),
+            const SizedBox(height: RensiSpace.s1),
+            PairingCode(invite.code,
+                key: const ValueKey('conectar-movil:codigo-navegador'),
+                textKey: const ValueKey('conectar-movil:codigo-web')),
+            const SizedBox(height: RensiSpace.s1),
+            Text(loc.env_phone_web_expires,
+                style: t.caption.copyWith(color: c.text2)),
+          ],
+        );
+        return LayoutBuilder(builder: (context, box) {
+          // En un teléfono (estrecho) va todo en una columna, como siempre.
+          final bands = box.maxWidth >= 440;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (bands)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: steps),
+                    const SizedBox(width: RensiSpace.s4),
+                    SizedBox(width: _side, child: appCode),
+                  ],
+                )
+              else ...[
+                steps,
+                const SizedBox(height: RensiSpace.s3),
+                appCode,
+              ],
+              const SizedBox(height: RensiSpace.s2),
+              waiting,
+              const SizedBox(height: RensiSpace.s4),
+              if (bands)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: web),
+                    const SizedBox(width: RensiSpace.s4),
+                    SizedBox(
+                      width: _side,
+                      child: Align(
+                        alignment: AlignmentDirectional.topStart,
+                        child: qr,
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                web,
+                const SizedBox(height: RensiSpace.s3),
+                qr,
+              ],
+            ],
+          );
+        });
     }
   }
+
+  /// El lado del QR. 220 dp en una TV de 960 dp: se lee con el teléfono a 3 m.
+  static const double _qrSize = 220;
+
+  /// El ancho de la columna de los códigos: caben las 6 cifras y el QR.
+  static const double _side = 232;
 }
 
 /// El código de 6 cifras, grande (se lee a 3 m), siempre de izquierda a

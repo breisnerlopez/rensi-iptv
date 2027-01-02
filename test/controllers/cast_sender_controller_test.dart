@@ -161,10 +161,18 @@ class _FakeCallState extends CallStateService {
   final bool granted;
   final _controller = StreamController<String>.broadcast();
   int permissionRequests = 0;
+  int permissionChecks = 0;
 
+  /// Abrir el cuadro del sistema: enviar nunca debe hacerlo.
   @override
   Future<bool> ensurePermission() async {
     permissionRequests++;
+    return granted;
+  }
+
+  @override
+  Future<bool> hasPermission() async {
+    permissionChecks++;
     return granted;
   }
 
@@ -1668,8 +1676,10 @@ void main() {
       expect(c.isCasting, isTrue);
       // _maybeStartCallWatch es unawaited (lee prefs + pide permiso): asentar.
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(callFake.permissionRequests, 1,
-          reason: 'se pide el permiso una vez por sesión de casting');
+      expect(callFake.permissionChecks, 1,
+          reason: 'el permiso se mira una vez por sesión de casting');
+      expect(callFake.permissionRequests, 0,
+          reason: 'enviar nunca abre el cuadro del permiso de llamadas');
       fake.commands.clear();
 
       callFake.emit('ringing');
@@ -1695,6 +1705,7 @@ void main() {
       await c.submitPin('123456');
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(callFake.permissionRequests, 0, reason: 'toggle OFF: no se pide');
+      expect(callFake.permissionChecks, 0, reason: 'ni se mira');
       fake.commands.clear();
 
       callFake.emit('ringing');
@@ -1714,7 +1725,9 @@ void main() {
       await c.beginCast(media);
       await c.submitPin('123456');
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(callFake.permissionRequests, 1);
+      expect(callFake.permissionChecks, 1);
+      expect(callFake.permissionRequests, 0,
+          reason: 'sin permiso no se insiste en mitad del envío');
       fake.commands.clear();
 
       callFake.emit('ringing');

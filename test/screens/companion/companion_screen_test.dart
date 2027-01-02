@@ -48,6 +48,64 @@ void main() {
       expect(find.text('¿Qué TV quieres manejar?'), findsOneWidget);
     });
 
+    testWidgets('«No veo mi TV»: la búsqueda no la encuentra, se escribe su '
+        'dirección y pide el código como al elegirla', (tester) async {
+      rig.net.findable = false;
+      await rig.open(tester);
+      expect(rig.c.problem, CompanionProblem.noTv);
+      await tester.tap(find.text('No veo mi TV'));
+      await settle(tester);
+      expect(k('companion:address-sheet'), findsOneWidget);
+      expect(
+          find.textContaining('escribe la dirección que muestra la TV en '
+              'Ajustes'),
+          findsOneWidget);
+      // Algo que no es una dirección: se dice y no se intenta nada.
+      await tester.enterText(k('companion:address'), 'no vale/esto');
+      await tester.tap(k('companion:address-connect'));
+      await settle(tester);
+      expect(find.text('Esa dirección no es válida'), findsOneWidget);
+      expect(rig.salon.connects, 0);
+      // La de la TV (con su puerto): entra y pide el código.
+      final tv = rig.salon.asDevice;
+      await tester.enterText(
+          k('companion:address'), ' ${tv.host}:${tv.port} ');
+      await tester.tap(k('companion:address-connect'));
+      await settle(tester);
+      expect(k('companion:address-sheet'), findsNothing);
+      expect(find.text('Escribe el código de la TV'), findsOneWidget);
+      await tester.enterText(k('companion:pin'), '111111');
+      await settle(tester);
+      expect(rig.c.phase, CompanionPhase.ready);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«No veo mi TV» también desde la lista; una dirección donde '
+        'no hay nadie lo dice y deja volver a intentarlo', (tester) async {
+      await rig.open(tester, locale: 'de', textScale: 1.3);
+      await tester.scrollUntilVisible(k('companion:not-listed'), 80);
+      await tester.tap(k('companion:not-listed'));
+      await settle(tester);
+      await tester.enterText(k('companion:address'), '192.0.2.77');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await settle(tester);
+      expect(k('companion:address-sheet'), findsNothing);
+      expect(rig.c.problem, CompanionProblem.unreachable);
+      expect(rig.c.tvName, '192.0.2.77');
+      expect(tester.takeException(), isNull);
+      // Cancelar no toca nada.
+      await rig.c.search();
+      await settle(tester);
+      await tester.scrollUntilVisible(k('companion:not-listed'), 80);
+      await tester.tap(k('companion:not-listed'));
+      await settle(tester);
+      await tester.ensureVisible(k('companion:address-cancel'));
+      await tester.pump();
+      await tester.tap(k('companion:address-cancel'));
+      await settle(tester);
+      expect(rig.c.phase, CompanionPhase.choosing);
+    });
+
     testWidgets('el móvil con datos móviles', (tester) async {
       rig.net.wifi = false;
       await rig.open(tester);

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/screens/companion/companion_marks.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -634,8 +635,12 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
 
   // ── Lo que se ve ──────────────────────────────────────────────────────────
 
+  // Compartir, salir del grupo, sus miembros: solo delante de este aparato.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvOnlyScreen(reason: 'mi-grupo', child: _page(context));
+
+  Widget _page(BuildContext context) {
     final l = context.loc;
     final working = _working;
     final Widget body;

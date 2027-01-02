@@ -17,7 +17,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../services/cast/cast_handoff.dart';
-import '../services/cast/cast_sender_channel.dart' show CastDevice;
+import '../services/cast/cast_sender_channel.dart' show CastDevice, castDeviceAtAddress;
 import '../services/commands/app_commands.dart' show CommandError;
 import '../services/commands/areas/companion_commands.dart';
 import '../services/local_hub/hub_client.dart';
@@ -287,6 +287,16 @@ class CompanionController extends ChangeNotifier {
   }
 
   Future<void> choose(CastDevice tv) => _open(tv, ++_turn);
+
+  /// «No veo mi TV»: entra en la que contesta en la dirección que ella enseña
+  /// en Ajustes, igual que al elegirla de la lista. false si no es una
+  /// dirección.
+  bool chooseAddress(String text) {
+    final tv = castDeviceAtAddress(text);
+    if (tv == null) return false;
+    unawaited(choose(tv));
+    return true;
+  }
 
   Future<void> _loadTrusted() async {
     try {

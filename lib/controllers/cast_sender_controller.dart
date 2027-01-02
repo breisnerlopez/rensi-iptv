@@ -1658,10 +1658,12 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
 
   // ── Pausa-al-recibir-llamada (solo mientras se castea) ────────────────────
 
-  /// Arranca la vigilancia de llamadas si el toggle está ON y se concede el
-  /// permiso. Idempotente (no re-suscribe si ya está activa) y best-effort: sin
-  /// permiso o sin peer nativo (tests/desktop) es un no-op silencioso, y el
-  /// permiso se pide como mucho una vez por sesión de casting.
+  /// Arranca la vigilancia de llamadas si el toggle está ON y el permiso de
+  /// llamadas YA está concedido. Idempotente (no re-suscribe si ya está
+  /// activa) y best-effort: sin permiso o sin peer nativo (tests/desktop) es
+  /// un no-op silencioso. Aquí nunca se PIDE el permiso: enviar a la TV no lo
+  /// necesita, y un cuadro del sistema en mitad del envío estorba. Se pide al
+  /// encender «Pausar la TV al recibir una llamada» en Ajustes.
   Future<void> _maybeStartCallWatch() async {
     if (_callSub != null || _callWatchRequested) return;
     bool enabled;
@@ -1671,10 +1673,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       enabled = false; // sin prefs (tests) → no vigilar
     }
     if (!enabled || _phase != CastPhase.casting) return;
-    _callWatchRequested = true; // pedir el permiso como mucho una vez por sesión
-    final granted = await _callState.ensurePermission();
-    // El casting pudo terminar mientras se resolvía el permiso, o el permiso fue
-    // denegado: no suscribir (ni reintentar/molestar más en esta sesión).
+    _callWatchRequested = true; // mirar el permiso como mucho una vez por sesión
+    final granted = await _callState.hasPermission();
+    // El casting pudo terminar mientras se miraba el permiso, o no lo hay: no
+    // suscribir.
     if (!granted || _phase != CastPhase.casting || _callSub != null) return;
     _callSub = _callState.callStates().listen(_onCallState);
   }
@@ -2427,14 +2429,9 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// Conecta a la dirección que muestra la TV en Ajustes («192.168.1.50» o
   /// «192.168.1.50:41000»). false si no es una dirección.
   bool connectToAddress(String text) {
-    final uri = Uri.tryParse('tcp://${text.trim()}');
-    if (uri == null || uri.host.isEmpty || uri.path.isNotEmpty) return false;
-    if (!RegExp(r'^[\w.-]+$').hasMatch(uri.host)) return false;
-    unawaited(connectTo(CastDevice(
-      name: uri.host,
-      host: uri.host,
-      port: uri.hasPort ? uri.port : kCastDefaultPort,
-    )));
+    final tv = castDeviceAtAddress(text);
+    if (tv == null) return false;
+    unawaited(connectTo(tv));
     return true;
   }
 

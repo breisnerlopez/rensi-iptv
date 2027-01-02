@@ -8,6 +8,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/services/commands/app_commands.dart';
 import 'package:rensi_iptv/services/commands/areas/text_commands.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/design/design.dart';
@@ -296,6 +297,41 @@ void main() {
       await settle(tester);
       expect(RemoteTextTargets.current?.kind, RemoteTextKind.search);
       expect(RemoteTextTargets.current!.read(), 'dune');
+    });
+
+    testWidgets('el móvil escribe con el foco en el teclado de letras: el '
+        'texto llega por la orden de verdad, se ve, busca y el foco no se '
+        'mueve; con el mando se sigue desde ahí', (tester) async {
+      addTearDown(RemoteTextTargets.reset);
+      await _start(tester, seed: () async {
+        await _movies(['Dune (2021)', 'Dune (1984)', 'Dunkerque']);
+      });
+      expect(focusedLabel(), 'A');
+      expect(_inside<TvKeyboard>(), isTrue,
+          reason: 'el foco está en el teclado de letras, no en un campo');
+      final registry = AppCommands()
+        ..registerAll(textCommands(() => RemoteTextTargets.current));
+      const phone = CommandContext(
+          role: CommandRole.device, face: CommandFace.app, deviceName: 'Pixel');
+      final before = await registry.dispatch(phone, TextCommands.state);
+      expect(before.data['field'], isTrue,
+          reason: 'el móvil ve que hay dónde escribir');
+      final set = await registry
+          .dispatch(phone, TextCommands.set, {'value': 'dune'});
+      expect(set.ok, isTrue, reason: '${set.error}');
+      expect(set.data['len'], 4);
+      await settle(tester);
+      expect(_query(tester), 'dune', reason: 'lo escrito no se pierde');
+      expect(find.byType(SearchOwnedCard), findsNWidgets(2));
+      expect(_inside<TvKeyboard>(), isTrue, reason: 'no roba el foco');
+      expect(focusedLabel(), 'A');
+      final after = await registry.dispatch(phone, TextCommands.state);
+      expect(after.data['value'], 'dune');
+      // Con el mando se sigue escribiendo detrás de lo del móvil.
+      await ok(tester);
+      await settle(tester);
+      expect(_query(tester), 'dunea');
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('J2: escribir con la cruceta, ir a resultados, abrir y volver',
