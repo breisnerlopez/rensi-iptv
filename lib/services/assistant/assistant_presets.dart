@@ -123,8 +123,41 @@ class AssistantSettings {
   AssistantSettings._();
   static final AssistantSettings instance = AssistantSettings._();
 
-  /// Hay clave para el servicio elegido: el asistente se ofrece en el menú.
+  /// El interruptor de Ajustes ([assistantOn]), apagado de fábrica. Con él
+  /// apagado el asistente no existe: ni entrada en el menú, ni botón, ni
+  /// tecla del mando, y nadie lee su clave. Lo pone [start] al arrancar.
+  final ValueNotifier<bool> on = ValueNotifier(false);
+
+  /// Encendido y con clave para el servicio elegido: se puede pedir ya
+  /// (la tecla «Asistente» del buscador).
   final ValueNotifier<bool> enabled = ValueNotifier(false);
+
+  /// Al arrancar la app. Con el interruptor apagado solo lee esa
+  /// preferencia: el almacén seguro ni se toca.
+  Future<void> start() async {
+    try {
+      on.value = await assistantOn.read();
+    } catch (_) {
+      on.value = false; // ante la duda, apagado
+    }
+    if (!on.value) {
+      enabled.value = false;
+      return;
+    }
+    await load();
+  }
+
+  /// Enciende o apaga el asistente (la fila de Ajustes).
+  Future<void> setOn(bool value) async {
+    await assistantOn.write(value);
+    on.value = value;
+    if (value) {
+      await _changed();
+    } else {
+      enabled.value = false;
+      revision.value++;
+    }
+  }
 
   /// Sube al cambiar cualquier cosa: quien tenga una conversación abierta
   /// vuelve a leer con qué habla.
@@ -180,7 +213,7 @@ class AssistantSettings {
 
   Future<AssistantConfig> load() async {
     final config = await configFor(AssistantPreset.byId(await providerId()));
-    enabled.value = config.hasKey;
+    enabled.value = on.value && config.hasKey;
     return config;
   }
 

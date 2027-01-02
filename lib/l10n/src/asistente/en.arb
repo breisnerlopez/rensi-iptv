@@ -176,5 +176,7 @@
   "@asi_cap_reached": {"placeholders": {"n": {"type": "int"}}},
   "asi_diag_cap": "Today's limit: {n}",
   "@asi_diag_cap": {"placeholders": {"n": {"type": "int"}}},
-  "asi_confirm_history_all": "This includes what you watched in hidden or PIN-protected categories."
+  "asi_confirm_history_all": "This includes what you watched in hidden or PIN-protected categories.",
+  "asi_switch_title": "Use the assistant",
+  "asi_switch_help": "An AI assistant that finds and plays what you ask for, with your own key for an AI service. When off, it does not appear in the app and reads nothing."
 }

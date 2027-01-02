@@ -24,7 +24,8 @@ class PhoneTopBar extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onSettings;
 
-  /// Null mientras el asistente no tenga clave: el botón no existe.
+  /// Null con el asistente apagado en Ajustes (así sale de fábrica): el
+  /// botón no existe. Encendido está aunque falte la clave: dentro se pone.
   final VoidCallback? onAssistant;
 
   @override

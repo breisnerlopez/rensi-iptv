@@ -498,6 +498,8 @@ class AssistantToolbox {
     'external_player_default', 'live_all_sources',
     // Un idioma que no se entiende no se deshace hablando.
     'locale',
+    // El propio asistente: además, la app no se lo ofrece (`_vetoed`).
+    'assistant_on',
     // Cabeceras hacia el proveedor: además, los textos no se ofrecen al modelo.
     'user_agent_global',
     // Control parental: además piden confirmación y PIN (`sensitive`).

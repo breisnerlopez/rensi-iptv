@@ -60,7 +60,8 @@ final Map<RensiAction, BuiltinAction> builtinActions = {
   RensiAction.goSearch: BuiltinAction(_playlist, _openSearch),
   RensiAction.voiceSearch:
       BuiltinAction(_playlist, (i) => _openSearch(i, voice: true)),
-  // Sin clave también abre: ahí es donde se pone.
+  // Con el asistente apagado en Ajustes no abre nada (lo frenan las propias
+  // puertas). Encendido y sin clave sí: ahí es donde se pone.
   RensiAction.goAssistant: BuiltinAction(_playlist, (i) {
     final context = appNavigatorKey.currentContext;
     // Con algo reproduciéndose, en un panel al lado: no corta el vídeo.

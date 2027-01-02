@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_diagnostics.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/design/diagnostico_sections.dart';
 import 'package:rensi_iptv/diagnostics/diagnostic_collector.dart';
@@ -217,12 +218,14 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
             title: titles.title(s),
             builder: (context) => _section(context, s),
           ),
-        RensiSection(
-          id: 'assistant',
-          icon: RensiIcons.assistant,
-          title: loc.asi_title,
-          builder: (_) => const AssistantDiagnostics(),
-        ),
+        // Con el asistente apagado en Ajustes no hay nada suyo que enseñar.
+        if (AssistantSettings.instance.on.value)
+          RensiSection(
+            id: 'assistant',
+            icon: RensiIcons.assistant,
+            title: loc.asi_title,
+            builder: (_) => const AssistantDiagnostics(),
+          ),
         RensiSection(
           id: 'log',
           icon: RensiIcons.history,

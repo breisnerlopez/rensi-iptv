@@ -1,5 +1,6 @@
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_screen.dart';
+import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/widgets/player/mobile/touch_panel.dart';
 import 'package:rensi_iptv/widgets/tv/tv_field_traversal.dart';
@@ -403,8 +404,10 @@ class _VideoSettingsOverlayState extends State<_VideoSettingsOverlay> {
                         ContentType.liveStream),
                 const SizedBox(height: 16),
                 _buildSpeedSection(context),
-                const SizedBox(height: 16),
-                _buildAssistantRow(context),
+                if (AssistantSettings.instance.on.value) ...[
+                  const SizedBox(height: 16),
+                  _buildAssistantRow(context),
+                ],
               ],
             ),
           ),

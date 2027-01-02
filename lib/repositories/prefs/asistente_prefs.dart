@@ -3,6 +3,12 @@ import 'pref_key.dart';
 /// Servicios que se ofrecen en Ajustes › Asistente. El orden es el de la lista.
 const assistantProviderIds = ['deepseek', 'openai'];
 
+/// El interruptor de Ajustes › Cuentas. Apagado de fábrica: mientras lo
+/// esté no hay entrada en el menú ni botón, no se lee la clave del almacén
+/// seguro y no se crea nada del asistente. La fila está en
+/// `external_entries.dart`.
+const assistantOn = PrefKey<bool>('assistant_on', defaultValue: false);
+
 /// Servicio elegido. Cada uno guarda su clave y su modelo: se puede tener los
 /// dos y pasar de uno a otro.
 const assistantProvider = PrefKey<String>(
@@ -87,7 +93,7 @@ const assistantApiKey = SecretPref(
 const asistentePrefs = PrefsFragment(
   'asistente',
   keys: [
-    assistantProvider, assistantModel, assistantRecent, assistantQaBase, //
+    assistantOn, assistantProvider, assistantModel, assistantRecent, assistantQaBase, //
     assistantDailyCap, assistantDay,
   ],
   secrets: [assistantApiKey],

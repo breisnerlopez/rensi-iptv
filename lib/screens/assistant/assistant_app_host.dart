@@ -345,7 +345,7 @@ class AssistantAppHost implements AssistantHost {
 
   /// Lo que no se cambia hablando: el propio asistente y lo que solo tiene
   /// sentido con la pantalla delante.
-  static const _vetoed = {'assistant_provider'};
+  static const _vetoed = {'assistant_provider', 'assistant_on'};
 
   @override
   List<AssistantSetting> settings() {
@@ -403,7 +403,8 @@ class AssistantAppHost implements AssistantHost {
   @override
   Future<bool> applySetting(String id, Object value) async {
     final context = _live;
-    if (context == null) return false;
+    // Lo vetado no se cambia aunque alguien llegue aquí con su nombre.
+    if (context == null || _vetoed.contains(id)) return false;
     final entry =
         SettingsRegistry.entries.where((e) => e.id == id).firstOrNull;
     try {

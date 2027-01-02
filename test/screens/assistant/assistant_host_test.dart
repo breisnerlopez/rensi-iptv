@@ -236,6 +236,9 @@ void main() {
       'asistente', (tester) async {
     await tester.pumpWidget(MaterialApp(
         navigatorKey: appNavigatorKey, home: const Text('bloqueo')));
+    // Encendido en Ajustes: lo que lo frena aquí es el bloqueo.
+    AssistantSettings.instance.on.value = true;
+    addTearDown(() => AssistantSettings.instance.on.value = false);
     AppLock.set(true);
     openAssistantFromAnywhere();
     await tester.pump();

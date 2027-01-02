@@ -81,8 +81,9 @@ Future<void> main() async {
   installTvOnlyChecks();
   // Búsquedas del Asistente y Google TV, e índice de búsqueda en reposo.
   unawaited(AssistantSearchService.instance.start());
-  // El asistente propio: sabe si hay clave antes de pintar el menú.
-  unawaited(AssistantSettings.instance.load());
+  // El asistente propio: apagado de fábrica. Solo con su interruptor
+  // encendido mira si hay clave (almacén seguro) antes de pintar el menú.
+  unawaited(AssistantSettings.instance.start());
   // Botón «Enviar a la TV» de la barra superior y del raíl de tableta.
   if (!ResponsiveHelper.isTelevisionDevice) CastEntry.openRemote = startCastRemote;
   // «Abrir con Rensi»: listas .m3u y vídeos de otras apps.

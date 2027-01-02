@@ -152,7 +152,7 @@ class HomeShellState extends State<HomeShell>
     HardwareKeyboard.instance.addHandler(_onAnyKey);
     // Perder el foco no siempre trae otro fotograma en el que mirarlo.
     FocusManager.instance.addListener(_watchFocus);
-    AssistantSettings.instance.enabled.addListener(_assistantChanged);
+    AssistantSettings.instance.on.addListener(_assistantChanged);
     ResumePoint.rememberSection(widget.playlist.id, _current);
     // La primera sección toma el foco con su `autofocus`; se vigila igual.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -209,7 +209,9 @@ class HomeShellState extends State<HomeShell>
     if (!widget.sections.contains(_current)) _current = AppSection.home;
   }
 
-  /// La entrada del menú aparece al poner la clave y se va al quitarla.
+  /// La entrada del menú (y el botón del teléfono) siguen al interruptor de
+  /// Ajustes › Cuentas › «Usar el asistente»: aparecen al encenderlo, aún sin
+  /// clave (dentro es donde se pone), y se van al apagarlo.
   void _assistantChanged() {
     if (mounted) setState(() {});
   }
@@ -221,7 +223,7 @@ class HomeShellState extends State<HomeShell>
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onAnyKey);
     FocusManager.instance.removeListener(_watchFocus);
-    AssistantSettings.instance.enabled.removeListener(_assistantChanged);
+    AssistantSettings.instance.on.removeListener(_assistantChanged);
     _exitTimer?.cancel();
     _settleTimer?.cancel();
     for (final n in _railNodes.values) {
@@ -728,7 +730,9 @@ class HomeShellState extends State<HomeShell>
                     icon: RensiIcons.search,
                     onSelect: widget.onSearch,
                   ),
-                  // Sin clave también: ahí es donde se pone.
+                  // Solo con el asistente encendido en Ajustes. Sin clave
+                  // también: dentro es donde se pone.
+                  if (AssistantSettings.instance.on.value)
                     RailEntry(
                       id: 'assistant',
                       label: context.loc.asi_title,
@@ -832,7 +836,9 @@ class HomeShellState extends State<HomeShell>
                   onSource: _openSources,
                   onDownloads: widget.onDownloads,
                   onSearch: widget.onSearch,
-                  onAssistant: () => openAssistant(context),
+                  onAssistant: AssistantSettings.instance.on.value
+                      ? () => openAssistant(context)
+                      : null,
                   onSettings: _openSettingsRoute,
                 ),
               Expanded(

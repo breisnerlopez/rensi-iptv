@@ -20,6 +20,7 @@ import 'package:rensi_iptv/services/assistant/assistant_session.dart';
 import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
 import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
+import 'package:rensi_iptv/widgets/player-buttons/cinema_touch_section.dart';
 import 'package:rensi_iptv/widgets/player-buttons/video_settings_widget.dart';
 
 import '../../integration/harness.dart';
@@ -443,6 +444,8 @@ void main() {
     start([]);
     await AssistantSettings.instance.setKey('deepseek', '');
     PlayerState.showVideoSettings = false;
+    AssistantSettings.instance.on.value = true; // encendido en Ajustes
+    addTearDown(() => AssistantSettings.instance.on.value = false);
     await pumpScreen(
         tester, const Scaffold(body: Center(child: VideoSettingsWidget())));
     await tester.tap(find.byIcon(Icons.settings));
@@ -649,5 +652,21 @@ void main() {
       expect(await answer, isFalse);
       expect(find.textContaining('¿Desvincular Trakt'), findsNothing);
     });
+  });
+
+  testWidgets('con el asistente apagado en Ajustes, el reproductor no tiene '
+      'su fila', (tester) async {
+    start([]);
+    AssistantSettings.instance.on.value = false;
+    PlayerState.showVideoSettings = false;
+    await pumpScreen(
+        tester, const Scaffold(body: Center(child: VideoSettingsWidget())));
+    await tester.tap(find.byIcon(Icons.settings));
+    await settle(tester);
+    expect(find.byType(CinemaTouchSection), findsOneWidget,
+        reason: 'el panel de ajustes del reproductor está abierto');
+    expect(find.byKey(const ValueKey('f:reproductor:asistente')), findsNothing);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
   });
 }

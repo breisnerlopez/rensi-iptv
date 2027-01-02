@@ -43,6 +43,9 @@ void main() {
 
   group('guardado', () {
     test('apagado hasta que hay clave; una por servicio', () async {
+      // Con el interruptor de Ajustes encendido (apagado, ni con clave).
+      await settings.setOn(true);
+      addTearDown(() => settings.on.value = false);
       expect((await settings.load()).isComplete, isFalse);
       expect(settings.enabled.value, isFalse);
 

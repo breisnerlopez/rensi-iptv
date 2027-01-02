@@ -22,27 +22,35 @@ import 'package:rensi_iptv/services/assistant/assistant_tools.dart';
 import 'package:rensi_iptv/utils/navigate_by_content_type.dart';
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 
+/// El interruptor de Ajustes: apagado, ninguna de estas puertas abre nada.
+bool get _assistantOn => AssistantSettings.instance.on.value;
+
 /// Abre el apartado «Asistente», con [request] ya pedida si se da.
-Future<void> openAssistant(BuildContext context, {String? request}) =>
-    Navigator.of(context).push<void>(MaterialPageRoute(
-      settings: const RouteSettings(name: AssistantScreen.routeName),
-      builder: (_) => AssistantScreen(initialRequest: request),
-    ));
+Future<void> openAssistant(BuildContext context, {String? request}) async {
+  if (!_assistantOn) return;
+  await Navigator.of(context).push<void>(MaterialPageRoute(
+    settings: const RouteSettings(name: AssistantScreen.routeName),
+    builder: (_) => AssistantScreen(initialRequest: request),
+  ));
+}
 
 /// El asistente en un panel lateral sobre el vídeo: se pide sin salir de lo
 /// que se está viendo. Reproducir otra cosa desde aquí cierra la actual.
-Future<void> openAssistantPanel(BuildContext context) => showRensiPanel<void>(
-      context,
-      title: context.loc.asi_title,
-      overVideo: true,
-      builder: (_) => const AssistantScreen(panel: true),
-    );
+Future<void> openAssistantPanel(BuildContext context) async {
+  if (!_assistantOn) return;
+  await showRensiPanel<void>(
+    context,
+    title: context.loc.asi_title,
+    overVideo: true,
+    builder: (_) => const AssistantScreen(panel: true),
+  );
+}
 
 /// Lo mismo desde donde no hay contexto (una tecla del mando).
 void openAssistantFromAnywhere() {
   final navigator = appNavigatorKey.currentState;
   // Con la app cerrada por PIN, ningún botón del mando lo abre.
-  if (navigator == null || AppLock.locked.value) return;
+  if (navigator == null || AppLock.locked.value || !_assistantOn) return;
   var already = false;
   navigator.popUntil((r) {
     already = r.settings.name == AssistantScreen.routeName;
