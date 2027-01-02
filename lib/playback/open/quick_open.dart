@@ -98,11 +98,13 @@ abstract final class QuickOpen {
               final int from,
               final int status,
               final int ms,
-              final int open
+              final int open,
+              final int trips
             ):
-            // Una línea por petición al proveedor, sin direcciones.
+            // Una línea por petición al proveedor, sin direcciones. `viajes`: 1,
+            // o más si el proveedor redirige.
             debugPrint('RENSI_ARRANQUE pide desde=$from estado=$status ms=$ms'
-                ' abiertas=$open');
+                ' abiertas=$open viajes=$trips');
             _status[url] = status;
             if (status >= 300) _refusedAt = DateTime.now();
           case (

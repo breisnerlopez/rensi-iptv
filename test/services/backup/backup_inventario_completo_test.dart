@@ -125,6 +125,7 @@ const _clavesQueNoViajan = <String, String>{
   'qa_vod_cache_secs': 'app de pruebas',
   'qa_vod_hold': 'app de pruebas',
   'qa_vod_donate': 'app de pruebas',
+  'qa_vod_resume_key': 'app de pruebas',
   'qa_cadence_remedy': 'app de pruebas',
   'qa_grabar': 'app de pruebas: enciende una función aún oculta',
   'qa_relevo_hls': 'app de pruebas: enciende una función aún oculta',

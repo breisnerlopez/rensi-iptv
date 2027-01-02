@@ -3377,6 +3377,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// Donde se pidió abrir, mientras no haya imagen.
   Duration? _openingStart;
 
+  /// La apertura retoma en la imagen clave anterior (`qa_vod_resume_key`).
+  bool _keyResume = false;
+  Duration? _keyTarget;
+
+  /// Con la primera imagen de una apertura en imagen clave, los saltos vuelven
+  /// a ser exactos. Mientras salta, mpv da como posición la pedida: esa no cuenta.
+  void _exactSeeksAgain(Duration position) {
+    if (!_keyResume) return;
+    final target = _keyTarget ??= _openingStart ?? Duration.zero;
+    if (position.inMilliseconds == target.inMilliseconds) return;
+    _keyResume = false;
+    unawaited(MpvProperties.write(_player, 'hr-seek', 'yes'));
+    debugPrint('RENSI_CINE retomar imagen=${position.inSeconds}');
+  }
+
   /// Agotados los reintentos. Un canal que se estaba viendo sigue esperando a un
   /// servidor caído; a uno que rechaza, no.
   Future<void> _giveUp(String message) async {
@@ -5579,6 +5594,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       // Ancla de resume que sobrevive al vaciado de _pendingWatchDuration (ver
       // el campo): solo avanza con posiciones reales (>0), nunca se anula.
       if (position > Duration.zero) {
+        _exactSeeksAgain(position);
         _lastGoodPosition = position;
         _openFailed = false;
         _openingStart = null;
@@ -7125,6 +7141,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
             qaSeconds = await qaVodCacheSecs.read();
             hold = await qaVodHold.read() == 1;
             donate = await qaVodDonate.read() == 1;
+            // Retomar en la imagen clave anterior (solo para medirlo): llegar
+            // al punto exacto obliga a bajar y descodificar todo lo que hay
+            // desde ella, hasta 10 s de película antes de la primera imagen.
+            _keyResume = await qaVodResumeKey.read() == 1;
+            if (_keyResume) set('hr-seek', 'no');
+            debugPrint('RENSI_CINE retomar=${_keyResume ? 'clave' : 'exacto'}');
           }
           VodCache.options(qaSeconds: qaSeconds, hold: hold, donate: donate)
               .forEach(set);

@@ -404,15 +404,158 @@ void main() {
     await once();
     expect(provider.asked, [0, index, got]);
     await untilSaved(tail: true);
-    expect(saved, [true], reason: 'el principio no se guarda');
-    expect([for (final f in cache.listSync()) f.path.split('.').last], ['f'],
-        reason: 'solo el índice');
+    await untilSaved(tail: false);
+    expect(
+        {for (final f in cache.listSync()) f.path.split('.').last}, {'f', 'p'},
+        reason: 'el índice, y del principio lo que llegó');
     provider
       ..asked.clear()
       ..holdAfter = null; // sin ir a por el índice, la primera conexión sigue
     await once();
     expect(provider.asked, [0]);
     expect(provider.most, 1);
+  });
+
+  test('con la red de la TV: retomar es una sola petición, la del punto', () async {
+    // Antes eran dos: del principio no llegaban los 256 KB que se pedían para
+    // guardarlo, y cada vez se volvía a pedir solo para ver dónde está el índice.
+    const got = 96 * 1024;
+    final url = provider.url('1.mp4');
+    provider.holdAfter = got;
+    final first = await openLikeMpv(QuickOpen.urlFor(url, resume: false), 52);
+    expectBytes(await first.read(200 * 1024), film, 52, 52 + 200 * 1024);
+    first.close();
+    await untilSaved(tail: true);
+    await untilSaved(tail: false);
+    while (provider.open > 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    provider
+      ..asked.clear()
+      ..most = 0
+      ..latency = const Duration(milliseconds: 300);
+
+    final clock = Stopwatch()..start();
+    final play =
+        await openLikeMpv(QuickOpen.urlFor(url, resume: true), 5 * _mega);
+    expectBytes(await play.read(100), film, 5 * _mega, 5 * _mega + 100);
+    expect(provider.asked, [5 * _mega]);
+    expect(clock.elapsedMilliseconds, lessThan(2 * 300),
+        reason: 'lo que tarda una petición, no dos');
+    expect(provider.most, 1);
+    play.close();
+  });
+
+  test('del principio llegó demasiado poco: no se guarda, y retomar lo pide',
+      () async {
+    final url = provider.url('1.mp4');
+    provider
+      ..step = 8 * 1024
+      ..holdAfter = minHead ~/ 2;
+    final first = await Reader.open(QuickOpen.urlFor(url, resume: false), 0);
+    expectBytes(await first.read(40), film, 0, 40);
+    final second = await Reader.open(QuickOpen.urlFor(url, resume: false), index);
+    first.close();
+    expectBytes(await second.read(film.length - index), film, index);
+    second.close();
+    await untilSaved(tail: true);
+    await settle();
+    expect([for (final f in cache.listSync()) f.path.split('.').last], ['f']);
+    provider
+      ..asked.clear()
+      ..holdAfter = null;
+
+    final play =
+        await openLikeMpv(QuickOpen.urlFor(url, resume: true), 5 * _mega);
+    expectBytes(await play.read(100), film, 5 * _mega, 5 * _mega + 100);
+    expect(provider.asked, [0, 5 * _mega]);
+    expect(provider.most, 1);
+    play.close();
+  });
+
+  group('proveedor que redirige', () {
+    setUp(() => provider.redirect = true);
+
+    test('la dirección a la que manda se vuelve a usar mientras se abre: un solo '
+        '302 en vez de tres', () async {
+      provider.latency = const Duration(milliseconds: 300);
+      final clock = Stopwatch()..start();
+      final play = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+      expectBytes(await play.read(3 * _mega), film, 48, 48 + 3 * _mega);
+      expect(provider.asked.take(2), [0, index]);
+      expect(provider.asked, hasLength(3));
+      expect(provider.redirects, 1);
+      expect(provider.stale, 0);
+      expect(provider.most, 1);
+      expect(clock.elapsedMilliseconds, lessThan(6 * 300),
+          reason: 'cuatro viajes, no seis');
+      expect(provider.agents.toSet(), {'libmpv'}, reason: 'el proveedor ve a mpv');
+      play.close();
+    });
+
+    test('pases de un solo uso: se pide como siempre, entero y sin un fallo, y '
+        'con ese servidor no se vuelve a intentar', () async {
+      provider.passUses = 1;
+      final play = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+      expect(play.status, 206);
+      expectBytes(await play.read(film.length - 48), film, 48);
+      expect(provider.stale, 1, reason: 'un intento, y se aprende');
+      expect(provider.redirects, 3);
+      expect(provider.most, 1);
+      play.close();
+      while (provider.open > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      // Otro título del mismo servidor: ya ni se intenta.
+      provider.files['3.mp4'] = film;
+      provider.redirects = 0;
+      final other = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('3.mp4'), resume: false), 48);
+      expectBytes(await other.read(3 * _mega), film, 48, 48 + 3 * _mega);
+      expect(provider.stale, 1);
+      expect(provider.redirects, 3);
+      other.close();
+    });
+
+    test('retomar lo ya abierto: una petición, con su 302', () async {
+      final url = provider.url('1.mp4');
+      await openAndSave(url);
+      // Otro día: del pase de entonces no queda nada.
+      await QuickOpen.stop();
+      await QuickOpen.ready();
+      provider
+        ..asked.clear()
+        ..redirects = 0;
+
+      final play =
+          await openLikeMpv(QuickOpen.urlFor(url, resume: true), 5 * _mega);
+      expectBytes(await play.read(100), film, 5 * _mega, 5 * _mega + 100);
+      expect(provider.asked, [5 * _mega]);
+      expect(provider.redirects, 1);
+      play.close();
+    });
+
+    test('un rechazo tras la redirección llega tal cual al reproductor', () async {
+      provider.refuse = true;
+      final play = await Reader.open(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 0);
+      expect(play.status, 403);
+      play.close();
+    });
+
+    test('un corte del proveedor a mitad se continúa sin que se note, sin otro 302',
+        () async {
+      provider.cutAfter = 2 * _mega;
+      final play = await Reader.open(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 0);
+      expectBytes(await play.read(film.length), film, 0);
+      expect(provider.asked, hasLength(2));
+      expect(provider.redirects, 1);
+      play.close();
+    });
   });
 
   test('si el archivo cambió, no se mezcla con lo guardado: avisa y lo olvida',
@@ -531,6 +674,24 @@ void main() {
     expect(farIndex(boxes([(500, 'free')]), 9000, 5040), 5540);
     expect(farIndex(boxes([(500, 'moov')]), 9000, 5040), isNull);
     expect(farIndex(Uint8List(64), 9000, 0), isNull);
+  });
+
+  test('del principio de un MP4 basta con ver dónde empiezan los datos', () {
+    Uint8List boxes(List<(int, String)> all) => Uint8List.fromList([
+          for (final (size, kind) in all) ...[
+            ...(ByteData(4)..setUint32(0, size)).buffer.asUint8List(),
+            ...kind.codeUnits,
+            if (size < 100) ...Uint8List(size - 8),
+          ],
+          ...Uint8List(16),
+        ]);
+    expect(leastHead(boxes([(32, 'ftyp'), (8, 'free'), (5000, 'mdat')])), minHead);
+    expect(leastHead(boxes([(32, 'ftyp'), (5000, 'moov')])), 0,
+        reason: 'el índice va delante: hace falta entero');
+    expect(leastHead(boxes([(32, 'ftyp'), (5000, 'wide')])), 0,
+        reason: 'aún no se ve dónde empiezan los datos');
+    expect(leastHead(Uint8List(64)), 0);
+    expect(leastHead(Uint8List(4)), 0);
   });
 
   test('solo películas y episodios con índice; el resto, dirección de siempre', () {

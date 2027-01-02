@@ -29,8 +29,9 @@ class FakeProvider {
 
   /// Lo que tarda en dejar de contar una conexión cerrada.
   Duration grace = Duration.zero;
-  /// Espera entre trozos de 64 KB.
+  /// Espera entre trozos de [step] bytes (64 KB).
   Duration pace = Duration.zero;
+  int step = 64 * 1024;
   /// Una red lenta, sin depender del reloj: de lo pedido desde el byte 0 solo da estos
   /// bytes y se queda esperando.
   int? holdAfter;
@@ -53,6 +54,22 @@ class FakeProvider {
   /// Cuenta de una conexión: al entrar otra, echa a la que hubiera.
   bool evict = false;
 
+  /// Como muchos paneles: la dirección de la lista contesta 302 a otra con un
+  /// pase, y cada mitad paga [latency].
+  bool redirect = false;
+
+  /// Veces que vale cada pase (0 = las que sean) y cuánto dura (null = siempre).
+  int passUses = 0;
+  Duration? passLife;
+
+  /// Los 302 contestados y, de lo pedido con pase, lo rechazado por gastado.
+  int redirects = 0, stale = 0;
+
+  /// Cada respuesta (302 incluidos): milisegundos de [clock] y qué fue.
+  final trace = <(int, String)>[];
+  final clock = Stopwatch()..start();
+  final _passes = <String, (int, DateTime)>{};
+
   final _sockets = <Socket>{};
 
   /// Echa a quien esté conectado.
@@ -69,6 +86,29 @@ class FakeProvider {
   Future<void> _serve(HttpRequest r) async {
     final from = int.parse(RegExp(r'bytes=(\d+)-')
         .firstMatch(r.headers.value('range') ?? 'bytes=0-')![1]!);
+    final withPass = r.uri.pathSegments.first == 'pase';
+    if (redirect && !withPass) {
+      // El 302 no cuenta como conexión de la cuenta: no lleva vídeo.
+      if (latency > Duration.zero) await Future<void>.delayed(latency);
+      redirects++;
+      trace.add((clock.elapsedMilliseconds, '302 desde=$from'));
+      final pass = 'p${_passes.length + 1}';
+      _passes[pass] = (0, DateTime.now());
+      r.response
+        ..statusCode = HttpStatus.found
+        ..headers.set(HttpHeaders.locationHeader,
+            'http://127.0.0.1:${_server.port}/pase/$pass/${r.uri.pathSegments.last}');
+      return r.response.close();
+    }
+    var spent = false;
+    if (withPass) {
+      final pass = r.uri.pathSegments[1];
+      final (uses, born) = _passes[pass] ?? (1 << 30, DateTime(0));
+      final life = passLife;
+      spent = (passUses > 0 && uses >= passUses) ||
+          (life != null && DateTime.now().difference(born) > life);
+      _passes[pass] = (uses + 1, born);
+    }
     asked.add(from);
     agents.add(r.headers.value('user-agent'));
     final bytes = files[r.uri.pathSegments.last]!;
@@ -97,7 +137,13 @@ class FakeProvider {
     final counted = ++_counted;
     try {
       if (latency > Duration.zero) await Future<void>.delayed(latency);
+      if (spent) stale++;
+      trace.add((
+        clock.elapsedMilliseconds,
+        '${refuse || spent ? 403 : 206} desde=$from${withPass ? ' pase' : ''}'
+      ));
       if (refuse ||
+          spent ||
           from >= (refuseFrom ?? from + 1) ||
           (maxOpen > 0 && counted > maxOpen)) {
         refused++;
@@ -115,7 +161,6 @@ class FakeProvider {
           'Connection: close\r\n\r\n');
       final cut = cutAfter;
       cutAfter = null;
-      const step = 64 * 1024;
       for (var at = from; at < bytes.length && !gone; at += step) {
         if (cut != null && at - from >= cut) return; // faltan bytes
         while (from == 0 && at >= (holdAfter ?? bytes.length) && !gone) {

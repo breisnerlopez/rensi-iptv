@@ -75,6 +75,46 @@ class _Title {
 
   /// Ya se intentó adelantar su índice: no se insiste.
   bool tried = false;
+
+  /// A dónde manda el proveedor al pedirlo, si redirige.
+  final route = _Route();
+}
+
+/// Muchos paneles contestan a la dirección de la lista con un 302 a otra, con un
+/// pase: cada petición son dos viajes. Mientras se abre un título hay varias
+/// seguidas (principio, índice, el punto donde se quedó), así que la dirección a
+/// la que mandó la primera se vuelve a usar durante [life]. Si el proveedor no la
+/// admite una segunda vez, se pide como siempre y, en lo que quede de sesión, no
+/// se vuelve a intentar con ese servidor.
+class _Route {
+  static const life = Duration(seconds: 60);
+
+  /// Lo que se espera a un pase ya usado antes de pedir como siempre.
+  static const patience = Duration(seconds: 4);
+
+  /// Servidores (los de la lista) cuyos pases valen una sola vez.
+  static final oneUse = <String>{};
+
+  Uri? _pass;
+  DateTime _since = DateTime(0);
+
+  /// Lo que medía el archivo cuando se dio el pase; -1 si no lo dijo.
+  int total = -1;
+
+  /// El pase, si aún sirve para [origin].
+  Uri? passFor(Uri origin) =>
+      _pass != null &&
+              !oneUse.contains(origin.authority) &&
+              DateTime.now().difference(_since) < life
+          ? _pass
+          : null;
+
+  void learn(Uri? pass) {
+    _pass = pass;
+    _since = DateTime.now();
+  }
+
+  void forget() => _pass = null;
 }
 
 /// La conexión del reproductor, sin la capa HTTP: así se sabe en el acto si la
@@ -411,9 +451,22 @@ class _Proxy {
 
   _Source _source(_Title t, int from, Map<String, String> headers) {
     final clock = Stopwatch()..start();
-    final source = _Source(_http, Uri.parse(t.url), from, headers,
-        (at, status) => main
-            .send(('asked', t.url, at, status, clock.elapsedMilliseconds, _live)));
+    late final _Source source;
+    source = _Source(
+        _http,
+        Uri.parse(t.url),
+        from,
+        headers,
+        t.route,
+        (at, status) => main.send((
+              'asked',
+              t.url,
+              at,
+              status,
+              clock.elapsedMilliseconds,
+              _live,
+              source.trips,
+            )));
     t.sources.add(source);
     return source;
   }
@@ -620,13 +673,18 @@ class _Proxy {
 /// Una petición al proveedor. Lee por delante hasta un tope y, si el proveedor
 /// corta antes de tiempo, continúa desde el byte siguiente.
 class _Source {
-  _Source(this._http, this._uri, this.start, this.headers, this._onAsked);
+  _Source(this._http, this._uri, this.start, this.headers, this._route,
+      this._onAsked);
 
   final HttpClient _http;
   final Uri _uri;
   final int start;
   final Map<String, String> headers;
+  final _Route _route;
   final void Function(int from, int status) _onAsked;
+
+  /// Viajes al proveedor de la última petición: 1, o más si redirige.
+  int trips = 0;
 
   int total = -1; // tamaño del archivo; -1 si no lo dice
   String type = 'application/octet-stream';
@@ -702,19 +760,84 @@ class _Source {
     }
   }
 
+  /// Pide desde [from], siguiendo a mano las redirecciones: así se sabe a dónde
+  /// mandan, y la siguiente petición del título va allí directamente.
   Future<HttpClientResponse> _send(int from) async {
+    trips = 0;
+    final pass = _route.passFor(_uri);
+    if (pass != null) {
+      HttpClientResponse? again;
+      try {
+        again = await _get(pass, from, _Route.patience);
+      } on _Refused {
+        if (_cancelled) rethrow;
+      }
+      if (again != null) {
+        if (_isTheFile(again, from)) return again;
+        _drop(again);
+        // Que ese cierre salga antes que la petición siguiente.
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        if (_cancelled) throw const _Refused(HttpStatus.badGateway);
+      }
+      // No lo admite otra vez (o ya no es lo mismo): como siempre.
+      _route.forget();
+    }
+    var uri = _uri;
+    for (var hops = 0;; hops++) {
+      final response = await _get(uri, from, const Duration(seconds: 12));
+      final to = response.isRedirect
+          ? response.headers.value(HttpHeaders.locationHeader)
+          : null;
+      if (to == null || hops == _maxHops) {
+        final ok = response.statusCode < 300;
+        if (ok) _route.learn(hops > 0 ? uri : null);
+        // El pase recién dado sí vale y el de antes no: son de un solo uso.
+        if (ok && pass != null && hops > 0) _Route.oneUse.add(_uri.authority);
+        return response;
+      }
+      _drop(response);
+      try {
+        uri = uri.resolve(to);
+      } catch (_) {
+        throw const _Refused(HttpStatus.badGateway);
+      }
+      if (!uri.isScheme('http') && !uri.isScheme('https')) {
+        throw const _Refused(HttpStatus.badGateway);
+      }
+    }
+  }
+
+  static const _maxHops = 5;
+
+  /// ¿Contesta [response] con el archivo, desde [from]? Un pase gastado puede
+  /// dar un error, una página o el archivo entero desde el principio.
+  bool _isTheFile(HttpClientResponse response, int from) {
+    if (response.statusCode != HttpStatus.partialContent) return false;
+    final range = RegExp(r'bytes (\d+)-\d+/(\d+)').firstMatch(
+        response.headers.value(HttpHeaders.contentRangeHeader) ?? '');
+    final known = total >= 0 ? total : _route.total;
+    return range != null &&
+        int.parse(range[1]!) == from &&
+        (known < 0 || int.parse(range[2]!) == known);
+  }
+
+  void _drop(HttpClientResponse response) =>
+      unawaited(response.listen(null).cancel().catchError((Object _) {}));
+
+  Future<HttpClientResponse> _get(Uri uri, int from, Duration limit) async {
     try {
-      final request = _request = await _http.getUrl(_uri);
+      trips++;
+      final request = _request = await _http.getUrl(uri);
       if (_cancelled) {
         request.abort();
         throw const _Refused(HttpStatus.badGateway);
       }
+      request.followRedirects = false;
       request.headers.removeAll(HttpHeaders.acceptEncodingHeader);
       headers.forEach(request.headers.set);
       request.persistentConnection = false; // como mpv: ninguna se queda abierta
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
-      return await request.close().timeout(const Duration(seconds: 12),
-          onTimeout: () {
+      return await request.close().timeout(limit, onTimeout: () {
         request.abort();
         throw const _Refused(HttpStatus.gatewayTimeout);
       });
@@ -746,6 +869,7 @@ class _Source {
       throw const _Refused(HttpStatus.badGateway);
     }
     type = response.headers.value(HttpHeaders.contentTypeHeader) ?? type;
+    _route.total = partial ? total : -1;
     opened = true;
     _body = StreamIterator(response);
     unawaited(_fill());
@@ -886,12 +1010,16 @@ class _Recorder {
   String first = '';
   int needed = 0;
 
+  /// Del principio de un MP4 con el índice al final, lo menos que sirve.
+  int _least = 0;
+
   void add(Uint8List chunk) {
     if (_over) return;
     _bytes.add(chunk);
     if (_need == null && _bytes.length >= 64) {
       final head = _bytes.toBytes();
       _need = neededBytes(head, start, total);
+      if (start == 0) _least = leastHead(head);
       final kind = String.fromCharCodes(head, 4, 8);
       first = RegExp(r'^[a-z0-9]{4}$').hasMatch(kind) ? kind : 'otra';
       needed = first == 'moov' ? ByteData.sublistView(head).getUint32(0) : _need!;
@@ -905,9 +1033,12 @@ class _Recorder {
   }
 
   /// El reproductor se fue. De un MKV sirve lo que haya leído; el índice de un
-  /// MP4 lo lee entero.
+  /// MP4 lo lee entero. Del principio de un MP4 con el índice al final lee hasta
+  /// ver dónde empiezan los datos y se va a por el índice: con una red lenta, con
+  /// menos de lo previsto. Eso mismo es lo que volverá a leer al reanudar.
   void finish() {
-    if (_over || _need == null || start == 0) return _stop();
+    if (_over || _need == null) return _stop();
+    if (start == 0 && (_least == 0 || _bytes.length < _least)) return _stop();
     save(IndexPiece(start, total, type, Uint8List.fromList(_bytes.toBytes())));
     _stop();
   }
@@ -946,6 +1077,26 @@ int neededBytes(Uint8List bytes, int start, int total) {
   }
   return 0;
 }
+
+/// Lo menos que hay que tener del principio de un MP4 para abrirlo sin pedirlo:
+/// hasta donde empiezan los datos, si el índice va detrás; 0 si no es el caso.
+/// Nunca menos de [minHead]: el reproductor lee por bloques.
+int leastHead(Uint8List bytes) {
+  if (bytes.length < 16 || String.fromCharCodes(bytes, 4, 8) != 'ftyp') return 0;
+  final data = ByteData.sublistView(bytes);
+  for (var at = 0; at + 16 <= bytes.length;) {
+    final kind = String.fromCharCodes(bytes, at + 4, at + 8);
+    if (kind == 'mdat') return at + 16 > minHead ? at + 16 : minHead;
+    if (kind == 'moov') return 0;
+    var size = data.getUint32(at);
+    if (size == 1) size = data.getUint32(at + 8) * 0x100000000 + data.getUint32(at + 12);
+    if (size < 8) return 0;
+    at += size;
+  }
+  return 0;
+}
+
+const minHead = 32 * 1024;
 
 /// Dónde puede estar el índice de un MP4 que lo lleva al final, según los [bytes]
 /// que hay en [start]: tras los datos, o tras un relleno.
