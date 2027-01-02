@@ -196,33 +196,40 @@ class _AssistantSettingsCardState extends State<AssistantSettingsCard> {
           chevron: true,
           onPressed: _setKey,
         ),
-        RensiListRow(
-          key: const ValueKey('f:ajustes:asistente-modelo'),
-          title: loc.asi_model,
-          subtitle: loc.asi_model_note,
-          value: config.model,
-          onPressed: _chooseModel,
-        ),
-        RensiListRow(
-          key: const ValueKey('f:ajustes:asistente-tope'),
-          title: loc.asi_cap,
-          subtitle: loc.asi_cap_note(service, AssistantSession.worstCaseCalls),
-          value: _cap == 0 ? loc.asi_cap_none : '$_cap',
-          onPressed: _chooseCap,
-        ),
+        // Sin clave solo está lo necesario para ponerla: qué servicio y la
+        // clave. El modelo, el tope de gasto y lo demás, cuando ya la hay.
         if (config.hasKey) ...[
+          RensiListRow(
+            key: const ValueKey('f:ajustes:asistente-modelo'),
+            title: loc.asi_model,
+            subtitle: loc.asi_model_note,
+            subtitleLines: 3,
+            value: config.model,
+            onPressed: _chooseModel,
+          ),
+          RensiListRow(
+            key: const ValueKey('f:ajustes:asistente-tope'),
+            title: loc.asi_cap,
+            subtitle:
+                loc.asi_cap_note(service, AssistantSession.worstCaseCalls),
+            subtitleLines: 3,
+            value: _cap == 0 ? loc.asi_cap_none : '$_cap',
+            onPressed: _chooseCap,
+          ),
           RensiListRow(
             key: const ValueKey('f:ajustes:asistente-probar'),
             title: loc.asi_test,
             value: _testing ? loc.asi_key_checking : null,
             onPressed: _test,
           ),
-          RensiListRow(
-            key: const ValueKey('f:ajustes:asistente-abrir'),
-            title: loc.asi_open,
-            chevron: true,
-            onPressed: () => openAssistant(context),
-          ),
+          // Apagado a mano no se ofrece abrirlo: no llevaría a ningún sitio.
+          if (_settings.on.value)
+            RensiListRow(
+              key: const ValueKey('f:ajustes:asistente-abrir'),
+              title: loc.asi_open,
+              chevron: true,
+              onPressed: () => openAssistant(context),
+            ),
           RensiListRow(
             key: const ValueKey('f:ajustes:asistente-quitar'),
             title: loc.asi_key_remove,

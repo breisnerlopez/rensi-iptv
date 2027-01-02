@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/playlist_model.dart';
@@ -560,6 +561,44 @@ void main() {
       expect(find.textContaining('sk-prueba'), findsNothing);
       expect(checked, ['deepseek:sk-mala-000000000', 'deepseek:$_key']);
       await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('Ajustes sin clave: solo el servicio y la clave; con clave, '
+        'modelo y tope, y nada cortado en una TV de 960 en ningún idioma',
+        (tester) async {
+      start([]);
+      Widget card() => Scaffold(
+            body: SingleChildScrollView(
+              child: AssistantSettingsCard(
+                  key: UniqueKey(), providerFor: (_) => _Script([])),
+            ),
+          );
+      Finder row(String id) => find.byKey(ValueKey('f:ajustes:asistente-$id'));
+      List<String> clipped() => [
+            for (final e in find
+                .descendant(
+                    of: find.byType(RensiListRow), matching: find.byType(RichText))
+                .evaluate())
+              if ((e.renderObject! as RenderParagraph).didExceedMaxLines)
+                (e.renderObject! as RenderParagraph).text.toPlainText(),
+          ];
+      const size = Size(960, 540);
+      await pumpScreen(tester, card(), size: size);
+      expect(row('servicio'), findsOneWidget);
+      expect(row('clave'), findsOneWidget);
+      for (final id in ['modelo', 'tope', 'probar', 'abrir', 'quitar']) {
+        expect(row(id), findsNothing, reason: id);
+      }
+      expect(clipped(), isEmpty);
+
+      await AssistantSettings.instance.setKey('deepseek', _key);
+      for (final code in ['es', 'en', 'ar', 'de', 'fr', 'hi', 'pt', 'ru', 'tr', 'zh']) {
+        await pumpScreen(tester, card(), size: size, locale: Locale(code));
+        for (final id in ['servicio', 'clave', 'modelo', 'tope', 'probar', 'abrir', 'quitar']) {
+          expect(row(id), findsOneWidget, reason: '$code $id');
+        }
+        expect(clipped(), isEmpty, reason: code);
+      }
     });
 
     testWidgets('Ajustes: servicio, cómo termina la clave y quitarla',
