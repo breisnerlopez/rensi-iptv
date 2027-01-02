@@ -310,6 +310,62 @@ void main() {
       expect(c.covers, isTrue);
     });
 
+    test('pegado y sin pintar, un salto de posición (retroceso, reapertura): '
+        'el aviso se apaga ahí, con su línea, y el cartel no sale de la nada',
+        () {
+      final c = nuevo();
+      rafagas(c, 120, pico: (n) => n % 3 == 0 ? 9.3 : 10.5);
+      // Hasta una mirada con colchón: pegado y sin pintar.
+      rafagas(c, 10, pico: (_) => 16);
+      expect(c.notice, isTrue);
+      expect(c.shown, isFalse);
+      final antes = _con('aviso_conexion').length;
+      posicion -= 60; // retrocede un minuto
+      c.update(LiveBufferSample(buffer: 12, position: posicion, input: 5e6));
+      expect(c.shown, isFalse, reason: 'ya en la primera mirada');
+      expect(c.notice, isFalse);
+      expect(_con('aviso_conexion'), hasLength(antes + 1));
+      expect(_con('aviso_conexion').last, startsWith('aviso_conexion estado=no'));
+      // Y con la reapertura pedida por el reproductor, igual.
+      final d = nuevo();
+      rafagas(d, 130, pico: (n) => n % 3 == 0 ? 9.3 : (n == 12 ? 16 : 10.5));
+      expect((d.notice, d.shown), (true, false));
+      d.reopened();
+      expect((d.notice, d.shown), (false, false));
+    });
+
+    test('un corte de verdad con sus recargas: el cartel sigue puesto aunque '
+        'se reabra, también si venía pegado', () {
+      for (final pegado in [false, true]) {
+        final c = nuevo();
+        rafagas(c, 120, pico: (n) => pegado && n % 3 == 0 ? 9.3 : 12);
+        expect(c.notice, pegado);
+        // La imagen se para: el corte.
+        for (var i = 0; i < 3; i++) {
+          c.update(LiveBufferSample(
+              buffer: 0, position: posicion, input: 0, waiting: true));
+        }
+        expect(c.shown, isTrue);
+        final lineas = _con('aviso_conexion').length;
+        for (var i = 0; i < 3; i++) {
+          c.reopened(); // recarga: sin posición un rato
+          expect(c.shown, isTrue, reason: 'pegado=$pegado, recarga ${i + 1}');
+          expect(c.notice, isTrue);
+        }
+        expect(_con('aviso_conexion'), hasLength(lineas));
+      }
+    });
+
+    test('parada larga con el aviso pegado y sin pintar: `held()` lo pinta ya',
+        () {
+      final c = nuevo();
+      rafagas(c, 130, pico: (n) => n % 3 == 0 ? 9.3 : (n == 12 ? 16 : 10.5));
+      expect((c.notice, c.shown), (true, false));
+      c.held();
+      expect(c.shown, isTrue);
+      expect(c.covers, isFalse);
+    });
+
     test('un bache aislado en un canal que va bien: se quita en cuanto hay '
         'colchón, no se queda pegado un minuto', () {
       final canal = _Canal(objetivo: 60, bufer: 12)..pasa(60);
