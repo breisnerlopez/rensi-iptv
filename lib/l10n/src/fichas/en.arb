@@ -313,7 +313,7 @@
   },
   "fic_download_have_all": "You already have the whole season in downloads",
   "fic_download_preparing": "Preparing downloads…",
-  "fic_alma_start": "{day, select, tomorrow{If you start now, it ends tomorrow at {time}} other{If you start now, it ends at {time}}}",
+  "fic_alma_start": "{day, select, tomorrow{If you start now, it ends tomorrow {h, select, other{at}} {time}} other{If you start now, it ends {h, select, other{at}} {time}}}",
   "@fic_alma_start": {
     "placeholders": {
       "day": {
@@ -327,7 +327,7 @@
       }
     }
   },
-  "fic_alma_resume": "{day, select, tomorrow{If you continue now, it ends tomorrow at {time}} other{If you continue now, it ends at {time}}}",
+  "fic_alma_resume": "{day, select, tomorrow{If you continue now, it ends tomorrow {h, select, other{at}} {time}} other{If you continue now, it ends {h, select, other{at}} {time}}}",
   "@fic_alma_resume": {
     "placeholders": {
       "day": {
@@ -341,7 +341,7 @@
       }
     }
   },
-  "fic_alma_left_ends": "{day, select, tomorrow{{left} · ends tomorrow at {time}} other{{left} · ends at {time}}}",
+  "fic_alma_left_ends": "{day, select, tomorrow{{left} · ends tomorrow {h, select, other{at}} {time}} other{{left} · ends {h, select, other{at}} {time}}}",
   "@fic_alma_left_ends": {
     "placeholders": {
       "left": {
@@ -358,7 +358,7 @@
       }
     }
   },
-  "fic_alma_seen_ends": "{day, select, tomorrow{{seen} · if you start now, it ends tomorrow at {time}} other{{seen} · if you start now, it ends at {time}}}",
+  "fic_alma_seen_ends": "{day, select, tomorrow{{seen} · if you start now, it ends tomorrow {h, select, other{at}} {time}} other{{seen} · if you start now, it ends {h, select, other{at}} {time}}}",
   "@fic_alma_seen_ends": {
     "placeholders": {
       "seen": {
