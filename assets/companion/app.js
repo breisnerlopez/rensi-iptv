@@ -1184,7 +1184,7 @@
     if (x === 100) return t('speed_normal');
     var n = x / 100;
     var numero;
-    try { numero = new Intl.NumberFormat(T.idioma, { maximumFractionDigits: 2 }).format(n); } catch (e) { numero = String(n); }
+    try { numero = new Intl.NumberFormat(T.idioma, { maximumFractionDigits: 2, numberingSystem: 'latn' }).format(n); } catch (e) { numero = String(n); }
     return t('speed_x', { n: numero });
   }
 

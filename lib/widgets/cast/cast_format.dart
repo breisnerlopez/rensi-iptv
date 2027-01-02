@@ -38,7 +38,10 @@ String castTitleLine(AppLocalizations loc, CastMedia? m) {
 String castStatusText(
     AppLocalizations loc, CastSenderController c, String device) {
   if (c.isReconnecting) return loc.cst_reconnecting;
-  if (c.connectionLost) return loc.cst_lost(device);
+  // «Sigue reproduciendo» solo si era así: en pausa no se afirma.
+  if (c.connectionLost) {
+    return c.isTvPlaying ? loc.cst_lost(device) : loc.cst_lost_body;
+  }
   if (c.isAsking) return loc.cst_still_title;
   if (c.tvError != null) return loc.cst_error_title(device);
   return loc.cst_playing_here(device);

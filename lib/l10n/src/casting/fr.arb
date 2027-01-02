@@ -9,7 +9,7 @@
   "cst_notice_stopped": "{device} a arrêté la lecture",
   "cst_unknown_phone": "un téléphone",
   "cst_pair_title": "Associer un téléphone",
-  "cst_pair_body": "Saisissez ce code sur le téléphone",
+  "cst_pair_body": "Saisissez ce code sur l’autre appareil",
   "cst_pair_close": "Fermer",
   "cst_config_title": "Recevoir la configuration ?",
   "cst_config_body": "{device} veut envoyer à cette TV ses listes (avec identifiants et mots de passe), réglages, favoris, historique et rappels, sa session Trakt, ses clés TMDB et OpenSubtitles, son code PIN parental et sa place dans le groupe. Les listes déjà présentes seront remplacées.",

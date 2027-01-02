@@ -1,5 +1,6 @@
 // De los códigos que contesta la TV a lo que se le dice a la persona. Un solo
 // sitio: la TV nunca manda frases.
+import 'package:intl/intl.dart';
 import '../../controllers/companion_controller.dart';
 import '../../controllers/companion_models.dart';
 import '../../l10n/app_localizations.dart';
@@ -125,10 +126,19 @@ String trackDetail(AppLocalizations loc, TvTrack t, int ordinal) {
   ].whereType<String>().join(' · ');
 }
 
+/// «1,5×» o «1.5×» según el idioma (como la página del navegador), siempre
+/// con cifras occidentales.
 String speedName(AppLocalizations loc, int hundredths) {
   if (hundredths == 100) return loc.mtv_speed_normal;
-  final text = (hundredths / 100)
+  final plain = (hundredths / 100)
       .toStringAsFixed(2)
       .replaceFirst(RegExp(r'0$'), '');
+  String text;
+  try {
+    text = NumberFormat('0.##', loc.localeName).format(hundredths / 100);
+    if (!RegExp(r'^[0-9.,]+$').hasMatch(text)) text = plain;
+  } catch (_) {
+    text = plain;
+  }
   return '$text×';
 }

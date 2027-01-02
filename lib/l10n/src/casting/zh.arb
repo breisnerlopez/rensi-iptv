@@ -9,7 +9,7 @@
   "cst_notice_stopped": "{device} 已停止播放",
   "cst_unknown_phone": "手机",
   "cst_pair_title": "配对手机",
-  "cst_pair_body": "在手机上输入此代码",
+  "cst_pair_body": "在另一台设备上输入此代码",
   "cst_pair_close": "关闭",
   "cst_config_title": "接收配置？",
   "cst_config_body": "{device} 想把播放列表（含用户名和密码）、设置、收藏、历史记录和提醒，以及 Trakt 登录会话、TMDB 和 OpenSubtitles 密钥、家长控制 PIN 码和群组中的位置发送到此电视。相同的列表将被替换。",

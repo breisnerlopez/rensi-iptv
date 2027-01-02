@@ -9,7 +9,7 @@
   "cst_notice_stopped": "{device} oynatmayı durdurdu",
   "cst_unknown_phone": "bir telefon",
   "cst_pair_title": "Telefon eşleştir",
-  "cst_pair_body": "Bu kodu telefona yazın",
+  "cst_pair_body": "Bu kodu diğer cihaza yazın",
   "cst_pair_close": "Kapat",
   "cst_config_title": "Ayarlar alınsın mı?",
   "cst_config_body": "{device} listelerini (kullanıcı adı ve parolalarla), ayarlarını, favorilerini, geçmişini ve hatırlatıcılarını, Trakt oturumunu, TMDB ve OpenSubtitles anahtarlarını, ebeveyn PIN’ini ve gruptaki yerini bu TV’ye göndermek istiyor. TV’deki aynı listeler değiştirilir.",

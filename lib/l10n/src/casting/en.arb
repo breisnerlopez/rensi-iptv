@@ -65,7 +65,7 @@
   },
   "cst_unknown_phone": "a phone",
   "cst_pair_title": "Pair a phone",
-  "cst_pair_body": "Type this code on the phone",
+  "cst_pair_body": "Type this code on the other device",
   "cst_pair_close": "Close",
   "cst_config_title": "Receive settings?",
   "cst_config_body": "{device} wants to send its playlists (with their usernames and passwords), settings, favorites, history and reminders, its Trakt session, its TMDB and OpenSubtitles keys, its parental PIN and its place in its group to this TV. Matching playlists on the TV will be replaced.",

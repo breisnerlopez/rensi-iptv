@@ -9,7 +9,7 @@
   "cst_notice_stopped": "{device} hat die Wiedergabe beendet",
   "cst_unknown_phone": "einem Telefon",
   "cst_pair_title": "Telefon koppeln",
-  "cst_pair_body": "Gib diesen Code am Telefon ein",
+  "cst_pair_body": "Gib diesen Code am anderen Gerät ein",
   "cst_pair_close": "Schließen",
   "cst_config_title": "Einstellungen empfangen?",
   "cst_config_body": "{device} möchte Listen (mit Benutzername und Passwort), Einstellungen, Favoriten, Verlauf und Erinnerungen, die Trakt-Anmeldung, die Schlüssel für TMDB und OpenSubtitles, die Jugendschutz-PIN und den Platz in der Gruppe an diesen Fernseher senden. Bereits vorhandene Listen werden ersetzt.",

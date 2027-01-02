@@ -671,7 +671,7 @@ void main() {
       await tester.ensureVisible(k('companion:option:speed'));
       await tester.tap(k('companion:option:speed'));
       await settle(tester);
-      await tester.tap(find.text('1.5×'));
+      await tester.tap(find.text('1,5×'));
       await settle(tester);
       expect(rig.salon.app.player.rate, 1.5);
     });

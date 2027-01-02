@@ -221,8 +221,10 @@ class _CastingScreenState extends State<CastingScreen> {
     final error = c.tvError;
     if (c.connectionLost && !c.isReconnecting) {
       return _Notice(
-        title: loc.cst_lost(device),
-        body: loc.cst_lost_body,
+        // «Sigue reproduciendo» solo si era así cuando se perdió: con la TV
+        // en pausa se dice lo que se sabe.
+        title: c.isTvPlaying ? loc.cst_lost(device) : loc.cst_lost_body,
+        body: c.isTvPlaying ? loc.cst_lost_body : loc.cst_still_body,
         actions: [
           FilledButton(
               onPressed: c.retryConnection, child: Text(loc.cast_retry)),
