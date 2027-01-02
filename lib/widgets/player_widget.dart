@@ -2744,7 +2744,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     return live &&
             (_relayWaiting ||
                 (_midPlayBuffering && _emptySamples >= 8) ||
-                (_liveBuffer?.notice ?? false))
+                (_liveBuffer?.shown ?? false))
         ? loc.vivo_conn_lost
         : null;
   }
@@ -7407,7 +7407,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
                   starved ||
                   ((_lossTries > 0 ||
                           _relayWaiting ||
-                          (_liveBuffer?.notice ?? false)) &&
+                          (_liveBuffer?.shown ?? false)) &&
                       _lossLabel(context.loc) != null)),
               bufferedSecs: _midPlayBufferedSecs,
               speedBps: _midPlaySpeedBps,

@@ -202,21 +202,38 @@ void main() {
     int encendidos() =>
         _con('aviso_conexion').where((l) => l.contains('estado=si')).length;
 
+    // El reloj y la posición siguen de una llamada a otra: un salto atrás
+    // sería otra apertura.
+    var reloj = 0.0, posicion = 100.0;
+    setUp(() {
+      reloj = 0;
+      posicion = 100;
+    });
+
     /// Un canal a ráfagas como el medido en TV: calla [calla] s de cada 10 y
     /// manda de golpe lo atrasado; el colchón sube hasta [pico] y baja hasta
     /// pico − calla. Se mira cada 2 s, como el de verdad. [s] segundos.
-    void rafagas(LiveBufferController c, int s,
-        {required double Function(int ciclo) pico, double calla = 8.5}) {
-      var posicion = 100.0;
-      for (var t = 0.0; t < s; t += 0.5) {
+    /// Devuelve el segundo de la última mirada que pilló el colchón apurado
+    /// (< 1,5 s), o -1.
+    double rafagas(LiveBufferController c, int s,
+        {required double Function(int ciclo) pico,
+        double calla = 8.5,
+        void Function(double t)? cada}) {
+      var apuro = -1.0;
+      final fin = reloj + s;
+      for (; reloj < fin; reloj += 0.5) {
         posicion += 0.5;
-        if (t % 2 != 0) continue;
-        final enCiclo = t % 10;
-        final p = pico(t ~/ 10);
-        final bufer = enCiclo < calla ? p - enCiclo : p - calla + (enCiclo - calla) * 5;
+        if (reloj % 2 != 0) continue;
+        final enCiclo = reloj % 10;
+        final p = pico(reloj ~/ 10);
+        final bufer =
+            enCiclo < calla ? p - enCiclo : p - calla + (enCiclo - calla) * 5;
+        if (bufer < noticeNow) apuro = reloj;
         c.update(LiveBufferSample(
             buffer: bufer, position: posicion, input: enCiclo < calla ? 0 : 5e6));
+        cada?.call(reloj);
       }
+      return apuro;
     }
 
     test('canal a ráfagas que baja a 1,6–2,9 s en cada pausa y se repone '
@@ -226,19 +243,71 @@ void main() {
       rafagas(c, 420, pico: (n) => 10.1 + (n * 7 % 14) / 10);
       expect(encendidos(), 0, reason: '${_con('aviso_conexion')}');
       expect(c.covers, isTrue);
+      expect(c.shown, isFalse);
     });
 
-    test('a ráfagas que apuran más (una de cada tres pausas baja de 1,5 s): se '
-        'dice, pero a los dos encendidos ya no se quita y se pone con cada '
-        'ráfaga (antes 42 encendidos en esta traza)', () {
+    test('a ráfagas que apuran más (una de cada tres pausas baja de 1,5 s): en '
+        'el registro se enciende como mucho dos veces y se queda (antes 42); '
+        'en pantalla, el cartel sale en el primer y el segundo bache y después '
+        'ya no, porque la imagen no se para', () {
       final c = nuevo();
-      rafagas(c, 420, pico: (n) => n % 3 == 0 ? 9.3 : 10.5);
+      final pintado = <double>[];
+      var antes = false;
+      final apuro = rafagas(c, 420, pico: (n) => n % 3 == 0 ? 9.3 : 10.5,
+          cada: (t) {
+        if (c.shown && !antes) pintado.add(t);
+        antes = c.shown;
+      });
       expect(encendidos(), inInclusiveRange(1, 2),
           reason: '${_con('aviso_conexion')}');
-      expect(c.notice, isTrue, reason: 'sigue apurando: sigue dicho');
-      // Deja de apurar: al minuto del último bache se quita.
-      rafagas(c, 80, pico: (_) => 16);
-      expect(c.notice, isFalse);
+      expect(c.notice, isTrue, reason: 'sigue apurando: sigue registrado');
+      expect(pintado, hasLength(2), reason: 'primer y segundo bache: $pintado');
+      expect(pintado.last, lessThan(60));
+      expect(c.shown, isFalse, reason: 'la imagen no se para: sin cartel');
+      expect(c.covers, isTrue, reason: 'se ve y hay colchón');
+      // La imagen se para de verdad: ahí sí, y al volver se quita.
+      c.update(LiveBufferSample(
+          buffer: 0, position: posicion, input: 0, waiting: true));
+      expect(c.shown, isTrue);
+      expect(c.covers, isFalse);
+      posicion += 2;
+      reloj += 2;
+      c.update(LiveBufferSample(buffer: 9, position: posicion, input: 5e6));
+      expect(c.shown, isFalse);
+      expect(c.notice, isTrue);
+      // Deja de apurar: al minuto del último bache se quita del registro.
+      final ultimo = reloj > apuro ? reloj - 2 : apuro;
+      rafagas(c, (ultimo + 50 - reloj).round(), pico: (_) => 16);
+      expect(c.notice, isTrue, reason: 'a los 50 s del último bache');
+      rafagas(c, 20, pico: (_) => 16);
+      expect(c.notice, isFalse, reason: 'a los 70 s');
+      expect(encendidos(), inInclusiveRange(1, 2));
+    });
+
+    test('el primer bache sale de la ventana de 2 min con el aviso pegado: '
+        'sigue pegado hasta un minuto sin otro', () {
+      final c = nuevo();
+      // Apura cada 50 s: cada bache renueva el minuto.
+      rafagas(c, 300, pico: (n) => n % 5 == 0 ? 9.3 : 12);
+      expect(c.notice, isTrue);
+      expect(encendidos(), inInclusiveRange(1, 2),
+          reason: '${_con('aviso_conexion')}');
+    });
+
+    test('el pegado no pasa a otro canal: en el nuevo, un aviso se quita en '
+        'cuanto hay colchón', () {
+      final c = nuevo();
+      rafagas(c, 120, pico: (n) => n % 3 == 0 ? 9.3 : 10.5);
+      expect(c.notice, isTrue);
+      // Otro canal: la posición salta.
+      posicion += 500;
+      for (var i = 0; i < 3; i++) {
+        posicion += 2;
+        c.update(LiveBufferSample(buffer: 12, position: posicion, input: 5e6));
+      }
+      expect(c.notice, isFalse, reason: 'va bien: ni pegado ni puesto');
+      expect(c.shown, isFalse);
+      expect(c.covers, isTrue);
     });
 
     test('un bache aislado en un canal que va bien: se quita en cuanto hay '
@@ -256,21 +325,22 @@ void main() {
       expect(encendidos(), 1);
     });
 
-    test('un corte de verdad (no llega nada): el aviso sale, como tarde, al '
-        'acabarse el colchón; como mucho una mirada (2 s) después que antes', () {
+    test('un corte de verdad (no llega nada): el aviso sale, como mucho, una '
+        'mirada (2 s) después de bajar de 3 s de colchón', () {
       for (final inicial in [10.0, 10.5, 11.0, 11.5, 11.9]) {
         _Canal.lineas.clear();
         final canal = _Canal(objetivo: 60, bufer: inicial)..pasa(20);
         canal.entrega = 0;
-        double? alAvisar;
-        for (var i = 0; i < 8 && alAvisar == null; i++) {
+        int? bajo, avisa;
+        for (var i = 0; i < 8 && avisa == null; i++) {
           canal.pasa(2);
-          if (canal.c.notice) alAvisar = canal.bufer;
+          if (canal.bufer < 3) bajo ??= i;
+          if (canal.c.notice) avisa = i;
         }
-        expect(alAvisar, isNotNull);
-        expect(alAvisar, greaterThanOrEqualTo(0),
-            reason: 'con $inicial s: no más tarde que la parada');
-        expect(alAvisar, lessThan(noticeNow));
+        expect(avisa, isNotNull);
+        expect(avisa! - bajo!, lessThanOrEqualTo(1),
+            reason: 'con $inicial s de colchón');
+        expect(canal.c.shown, isTrue);
         expect(canal.c.covers, isFalse);
       }
     });
