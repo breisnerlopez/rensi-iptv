@@ -314,17 +314,39 @@ void main() {
     expect(b.motor.ordenes[1], startsWith('open canal2.ts'));
   });
 
-  testReproductor('directo pausado por el usuario: INICIO no lo para', (
-    b,
-  ) async {
+  // Al apagar la TV el sistema pausa antes de que la app pase detrás: en
+  // pausa seguía con la conexión del proveedor abierta y llenando el colchón.
+  testReproductor(
+      'directo en pausa (el usuario, o el sistema al apagar): INICIO también '
+      'lo para y al volver se reabre en su borde', (b) async {
     final cola = canales();
     await b.reproduce(cola[1], cola: cola);
     await b.motor.pause();
     await b.asienta();
     b.motor.ordenes.clear();
     await estados(b, fuera);
+    expect(b.motor.ordenes, ['stop'], reason: 'suelta la conexión');
+    await b.avanza(const Duration(minutes: 2));
+    expect(b.motor.ordenes, ['stop'], reason: 'nadie lo reabre detrás');
     await estados(b, vuelta);
-    expect(b.motor.ordenes, ['pausa']);
+    expect(b.motor.ordenes[1], startsWith('open canal2.ts'));
+    expect(b.motor.state.playing, isTrue);
+  });
+
+  testReproductor('directo con la pantalla de error: INICIO no lo reabre al volver',
+      (b) async {
+    final cola = canales();
+    await b.reproduce(cola[1], cola: cola);
+    b.motor.emiteError('Decoder crashed');
+    await b.asienta();
+    expect(find.byType(PlayerWidget), findsOneWidget);
+    final error =
+        (b.t.state(find.byType(PlayerWidget)) as dynamic).hasError as bool;
+    expect(error, isTrue);
+    b.motor.ordenes.clear();
+    await estados(b, fuera);
+    await estados(b, vuelta);
+    expect(b.motor.ordenes.where((o) => o.startsWith('open')), isEmpty);
   });
 
   for (final receptor in [false, true]) {

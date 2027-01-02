@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart' hide PlayerState;
@@ -216,6 +217,63 @@ void pruebaHls(String nombre,
     expect(lineas('relevo corte'), isEmpty);
     await disposePlayerCleanly(t);
   }, timeout: const Timeout(Duration(seconds: 120)));
+}
+
+/// La TV se apaga (o se sale a INICIO) viendo un canal: la conexión con el
+/// proveedor se cierra en 5 s y detrás no se abre otra; al volver, el canal
+/// sigue solo, con una. [enPausa]: el sistema lo pausó justo antes (al apagar
+/// se pierde el audio), que no es lo mismo que pararlo.
+void pruebaApagar(String nombre, {required bool enPausa}) {
+  preparaCortes();
+  testWidgets(nombre, (t) async {
+    addTearDown(() =>
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    final d = Proveedor(t, corte: 300, rafaga: 6);
+    await d.abre();
+    await d.hasta(() => d.posicion.inSeconds >= 2, 25);
+    expect(d.aLaVez, 1);
+    if (enPausa) {
+      await t.runAsync(() => d.sonido.motor!.pause());
+      await d.hasta(() => false, 1);
+      expect(d.aLaVez, 1, reason: 'en pausa sigue ocupando la conexión');
+    }
+    for (final s in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+      await t.pump();
+    }
+    final reloj = Stopwatch()..start();
+    await d.hasta(() => d.aLaVez == 0, 5);
+    // ignore: avoid_print
+    print('APAGAR en_pausa=$enPausa suelta_ms=${reloj.elapsedMilliseconds}');
+    expect(d.aLaVez, 0, reason: 'la conexión se suelta en 5 s');
+    await d.hasta(() => false, 20);
+    expect(d.peticiones, 1, reason: 'detrás no se pide nada');
+    expect(d.aLaVez, 0);
+    expect(lineas('detras accion=para'), hasLength(1));
+
+    for (final s in const [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+      await t.pump();
+    }
+    await d.hasta(() => d.aLaVez == 1 && d.posicion.inSeconds >= 2, 25);
+    final antes = d.posicion;
+    await d.hasta(() => false, 3);
+    expect(d.posicion, greaterThan(antes), reason: 'sigue solo');
+    expect(d.sonido.motor!.state.playing, isTrue);
+    expect(d.peticiones, 2, reason: 'una conexión nueva, y solo una');
+    expect(d.maxALaVez, 1);
+    expect(d.error(), isFalse);
+    await d.para();
+    await disposePlayerCleanly(t);
+  }, timeout: const Timeout(Duration(seconds: 150)));
 }
 
 /// Como un proveedor de verdad: cada conexión empieza con una RÁFAGA de

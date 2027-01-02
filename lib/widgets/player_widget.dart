@@ -6097,18 +6097,29 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
   }
 
-  /// INICIO en TV: nada suena detrás. El directo se para, porque en pausa
-  /// seguiría ocupando la conexión de la cuenta; si se graba o ya lo había
-  /// pausado el usuario, solo se pausa.
+  /// INICIO o apagado en TV: nada suena detrás. El directo se para, porque
+  /// en pausa seguiría ocupando la conexión de la cuenta; si se graba, solo
+  /// se pausa. También el que ya estaba en pausa: al apagar la TV el sistema
+  /// lo pausa antes (pierde el audio) y, sin pantalla, se quedaba descargando
+  /// hasta llenar el colchón y con la conexión abierta.
   Future<void> _suspendTv({required bool opening}) async {
     final live = contentItem.contentType == ContentType.liveStream;
     // Una grabación que sobrevive a la pausa mantiene el canal abierto; la
     // que no, se cierra aquí (guardada, con su motivo) y el canal se para
     // como siempre: en pausa seguiría ocupando una conexión del proveedor.
     final keeps = _recording && DvrService.instance.survivesPause;
+    // Con la pantalla de error ya no hay nada abierto, y al volver sigue.
+    final held = opening || _player.state.playing || !hasError;
+    if (live) {
+      LiveEvents.instance.note('detras', {
+        'accion': !_planeFailed && !keeps && held ? 'para' : 'pausa',
+        'sonaba': _player.state.playing,
+        if (keeps) 'graba': true,
+      });
+    }
     if (live &&
         !_planeFailed && // ya parado: al volver sigue el error
-        !keeps && (opening || _player.state.playing)) {
+        !keeps && held) {
       _tvResumeOnReturn = true;
       if (_recording) {
         await _player.pause();
