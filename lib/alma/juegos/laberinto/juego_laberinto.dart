@@ -40,11 +40,15 @@ typedef _Hud = ({
 });
 
 class JuegoLaberinto extends StatefulWidget {
-  const JuegoLaberinto({super.key, this.titulos, this.semilla});
+  const JuegoLaberinto({super.key, this.titulos, this.semilla, this.alVolver});
 
   /// Los títulos que dan tema a los niveles (ya filtrados por privacidad).
   /// Sin ellos, o si falla, se juega con el tema genérico.
   final Future<List<String>> Function()? titulos;
+
+  /// Al volver de segundo plano (la sala lo usa para cerrar el juego si
+  /// enseña títulos y la gracia del PIN venció).
+  final void Function(BuildContext context)? alVolver;
 
   /// Semilla fija, para pruebas.
   final int? semilla;
@@ -78,7 +82,10 @@ class _JuegoLaberintoState extends State<JuegoLaberinto>
     // Creado aquí y parado: no pide fotogramas hasta que empieza la partida.
     _ticker = createTicker(_tick);
     // Si la app se va al fondo, la partida espera.
-    _vida = AppLifecycleListener(onInactive: _pausar, onHide: _pausar);
+    _vida = AppLifecycleListener(
+        onInactive: _pausar,
+        onHide: _pausar,
+        onResume: () => widget.alVolver?.call(context));
     _cargar();
   }
 

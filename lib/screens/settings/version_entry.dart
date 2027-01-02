@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/alma/sala.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -64,19 +63,23 @@ class _VersionRowState extends State<_VersionRow> {
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) {
+    // Se mira al pintar, sin oyentes: con la sala cerrada (apagada, o con
+    // algo reproduciéndose o enviándose) es una fila de información.
+    final disponible = salaDisponible(context);
+    return Semantics(
         // Para el lector de pantalla es un dato, no un botón (pulsarla no
         // hace nada que se pueda anunciar), pero se puede pulsar igual.
         container: true,
         label: widget.title,
         value: widget.value,
-        onTap: Alma.permite(AlmaPieza.juego) ? _toque : null,
+        onTap: disponible ? _toque : null,
         child: ExcludeSemantics(
           child: RensiListRow(
             title: widget.title,
             subtitleLines: 4,
             value: widget.value,
-            onPressed: Alma.permite(AlmaPieza.juego) ? _toque : null,
+            onPressed: disponible ? _toque : null,
             focusNode: widget.host.focusNode,
             onFocusChange: (focused) {
               if (!focused) _toques = 0;
@@ -85,4 +88,5 @@ class _VersionRowState extends State<_VersionRow> {
           ),
         ),
       );
+  }
 }

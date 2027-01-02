@@ -44,6 +44,22 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
 
   bool _pedido = false;
 
+  // Al volver de segundo plano con la gracia del PIN vencida, se cierra.
+  late final _vida = AppLifecycleListener(
+      onResume: () => AlmaRecuerdos.cerrarSiCaduco(context));
+
+  @override
+  void initState() {
+    super.initState();
+    _vida; // creado ya: un `late` sin usar no escucharía
+  }
+
+  @override
+  void dispose() {
+    _vida.dispose();
+    super.dispose();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();

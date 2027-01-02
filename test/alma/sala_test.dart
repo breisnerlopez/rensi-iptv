@@ -3,7 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/controllers/cast_sender_controller.dart';
 import 'package:flutter/semantics.dart';
 import 'package:rensi_iptv/alma/juegos/laberinto/juego_laberinto.dart';
 import 'package:rensi_iptv/alma/juegos/laberinto/motor.dart';
@@ -31,6 +33,17 @@ final _fila = VersionEntry(
   title: (loc) => loc.app_version,
   value: (_, __) => '2.30.0',
 );
+
+/// Un teléfono que está enviando (o no) a la TV.
+class _Emisor extends ChangeNotifier implements CastSenderController {
+  bool enviando = true;
+
+  @override
+  bool get isCasting => enviando;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Widget _ajustes() => Scaffold(
       body: Builder(
@@ -145,6 +158,94 @@ void main() {
     expect(find.byType(JuegoLaberinto), findsNothing);
     PlayerState.isPlayerActive = false;
     await _sinAvisos(tester);
+  });
+
+  testWidgets('con el teléfono enviando a la TV la sala no se abre, y la fila '
+      'de la versión no se ve pulsable', (tester) async {
+    final emisor = _Emisor();
+    await montar(
+        tester,
+        ChangeNotifierProvider<CastSenderController>.value(
+            value: emisor, child: _ajustes()));
+    final loc = textos(tester);
+    final fila = tester.element(find.byType(VersionEntry.fila));
+    expect(salaDisponible(fila), isFalse);
+    expect(tester.widget<RensiListRow>(_version).onPressed, isNull);
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: salaToques + 1);
+    await tester.pumpAndSettle();
+    expect(find.text(loc.jue_hint), findsNothing);
+    expect(find.byType(JuegoLaberinto), findsNothing);
+
+    // Acabado el envío, al repintarse vuelve a ser la puerta.
+    emisor.enviando = false;
+    expect(salaDisponible(fila), isTrue);
+    await montar(
+        tester,
+        ChangeNotifierProvider<CastSenderController>.value(
+            value: emisor, child: _ajustes()),
+        locale: const Locale('en'));
+    expect(tester.widget<RensiListRow>(_version).onPressed, isNotNull);
+  });
+
+  testWidgets('con algo reproduciéndose, la fila de la versión es una fila de '
+      'información', (tester) async {
+    addTearDown(() => PlayerState.isPlayerActive = false);
+    PlayerState.isPlayerActive = true;
+    final semantica = tester.ensureSemantics();
+    await montar(tester, _ajustes());
+    expect(tester.widget<RensiListRow>(_version).onPressed, isNull);
+    expect(
+        tester
+            .getSemantics(find.byType(VersionEntry.fila))
+            .getSemanticsData()
+            .hasAction(SemanticsAction.tap),
+        isFalse);
+    semantica.dispose();
+  });
+
+  testWidgets('el juego con títulos se cierra al volver de segundo plano con '
+      'la gracia del PIN vencida; sin títulos, sigue', (tester) async {
+    Future<void> irYVolver() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    addTearDown(ParentalService.instance.relock);
+    await tester.runAsync(() => ParentalService.instance.setPin('1234'));
+    await montar(tester, _ajustes());
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: salaToques);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
+    await irYVolver();
+    expect(find.byType(JuegoLaberinto), findsOneWidget,
+        reason: 'dentro de la gracia sigue abierto');
+    ParentalService.instance.relock();
+    await irYVolver();
+    expect(find.byType(JuegoLaberinto), findsNothing);
+    expect(focoEn(tester, _version), isTrue);
+    await _sinAvisos(tester);
+
+    // Sin títulos (detalles apagados) no hay nada que proteger.
+    AlmaSwitches.debugSet(
+        const AlmaSwitches(detalles: false, sorpresas: true, juegos: true));
+    await pulsar(tester, ok, veces: salaToques);
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
+    await irYVolver();
+    expect(find.byType(JuegoLaberinto), findsOneWidget);
+    await _sinAvisos(tester);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('con PIN, la sala lo pide antes de enseñar títulos; sin darlo, '

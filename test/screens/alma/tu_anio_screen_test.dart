@@ -360,6 +360,63 @@ void main() {
     });
   });
 
+  group('al volver de segundo plano', () {
+    late BuildContext puerta;
+    Future<void> abrir(WidgetTester tester) async {
+      await montar(
+          tester,
+          Builder(builder: (c) {
+            puerta = c;
+            return const Scaffold();
+          }));
+      Navigator.of(puerta).push<void>(
+          MaterialPageRoute(builder: (_) => _pantalla()));
+      await tester.pumpAndSettle();
+      expect(find.byType(TuAnioScreen), findsOneWidget);
+    }
+
+    Future<void> irYVolver(WidgetTester tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+    });
+    tearDown(() {
+      FlutterSecureStorage.setMockInitialValues({});
+      ParentalService.instance.relock();
+    });
+
+    testWidgets('con la gracia del PIN vencida, «Tu año» se cierra',
+        (tester) async {
+      await tester.runAsync(() => ParentalService.instance.setPin('1234'));
+      await abrir(tester);
+      await irYVolver(tester);
+      expect(find.byType(TuAnioScreen), findsOneWidget,
+          reason: 'dentro de la gracia sigue abierta');
+      ParentalService.instance.relock(); // la gracia vence
+      await irYVolver(tester);
+      expect(find.byType(TuAnioScreen), findsNothing);
+      expect(find.text('Gama'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sin PIN configurado, sigue abierta', (tester) async {
+      await abrir(tester);
+      await irYVolver(tester);
+      expect(find.byType(TuAnioScreen), findsOneWidget);
+    });
+  });
+
   testWidgets('si leer el historial falla, no rompe: lo trata como vacío',
       (tester) async {
     await montar(tester,

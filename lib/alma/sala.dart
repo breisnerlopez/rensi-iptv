@@ -56,7 +56,11 @@ Future<void> abrirSala(BuildContext context) async {
   if (!context.mounted || !salaDisponible(context)) return;
   await Navigator.of(context).push<void>(MaterialPageRoute(
     builder: (_) => JuegoLaberinto(
-        titulos: conTitulos ? titulosDeLaSala : () async => const []),
+      titulos: conTitulos ? titulosDeLaSala : () async => const [],
+      // Con títulos a la vista: si al volver de segundo plano el PIN ya no
+      // vale, se cierra.
+      alVolver: conTitulos ? AlmaRecuerdos.cerrarSiCaduco : null,
+    ),
   ));
 }
 

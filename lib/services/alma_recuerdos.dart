@@ -1,10 +1,12 @@
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/services/home_filter.dart';
+import 'package:rensi_iptv/services/parental_service.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
 
@@ -42,6 +44,29 @@ abstract final class AlmaRecuerdos {
   /// Cuántas veces se ha calculado el resumen en otro hilo (para pruebas).
   @visibleForTesting
   static int debugEnOtroHilo = 0;
+
+  /// ¿Sigue valiendo el PIN que se dio al entrar? Sí sin PIN configurado o
+  /// dentro de su gracia. Lo preguntan «Tu año» y el juego al volver de
+  /// segundo plano: con la gracia vencida se cierran (si no se puede saber,
+  /// también).
+  static Future<bool> pinVigente() async {
+    try {
+      final pin = ParentalService.instance;
+      return pin.isUnlocked || !await pin.hasPin();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Cierra la pantalla de [context] si el PIN ya no vale ([pinVigente]).
+  static Future<void> cerrarSiCaduco(BuildContext context) async {
+    if (await pinVigente() || !context.mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    route.isCurrent
+        ? Navigator.of(context).pop()
+        : Navigator.of(context).removeRoute(route);
+  }
 
   static final _vod = ContentType.vod.index;
   static final _serie = ContentType.series.index;
