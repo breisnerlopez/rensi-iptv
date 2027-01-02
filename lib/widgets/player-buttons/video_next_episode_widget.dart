@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/design/design.dart';
 
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/content_type.dart';
@@ -112,9 +113,11 @@ class NextEpisodePromptLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Sobre el vídeo: siempre la paleta oscura.
+    final c = RensiColors.dark();
     final title = Text(
       context.loc.next_episode,
-      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+      style: TextStyle(color: c.text, fontWeight: FontWeight.w600),
     );
     // La compuerta (`alma_detalles`) va dentro de la fachada.
     final clock = Alma.of(context)
@@ -133,7 +136,7 @@ class NextEpisodePromptLabel extends StatelessWidget {
               key: const ValueKey('touch_next_clock'),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
+              style: RensiType.of(context).caption.copyWith(color: c.text2),
             ),
           ),
         ),

@@ -1,6 +1,7 @@
 import 'package:rensi_iptv/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
@@ -145,7 +146,7 @@ class SleepTimerWidget extends StatelessWidget {
                           at,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70),
+                          style: TextStyle(color: RensiColors.dark().text2),
                         ),
                       ),
                     null => null,
