@@ -1,0 +1,20 @@
+{
+  "jue_name": "Sans coupure",
+  "jue_tagline": "Assemble chaque titre de ton historique, image par image, sans te faire rattraper par une coupure.",
+  "jue_rules": "Croix directionnelle : se déplacer. OK : utiliser un tampon et figer les coupures. Retour : pause.",
+  "jue_rules_touch": "Glisse pour te déplacer. Touche pour utiliser un tampon et figer les coupures.",
+  "jue_play": "Jouer",
+  "jue_again": "Rejouer",
+  "jue_paused": "En pause",
+  "jue_over": "Signal perdu",
+  "jue_score": "Score",
+  "jue_best": "Meilleur score",
+  "jue_new_best": "Nouveau meilleur score !",
+  "jue_level": "Bobine {n}",
+  "jue_level_done": "Assemblé !",
+  "jue_clean": "Sans une seule coupure : +{n}",
+  "jue_cut": "Coupure !",
+  "jue_signal": "Signal",
+  "jue_buffers": "Tampons",
+  "jue_hint": "Continue d'appuyer…"
+}

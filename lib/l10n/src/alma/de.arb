@@ -5,7 +5,7 @@
   "alma_set_eggs": "Versteckte Überraschungen",
   "alma_set_eggs_help": "Kleine Fundstücke für Neugierige. Nie über dem Video.",
   "alma_set_games": "Spiele im Hinterzimmer",
-  "alma_set_games_help": "Versteckte Spiele. Sie belegen keinen Speicher, bis sie geöffnet werden.",
+  "alma_set_games_help": "Versteckte Spiele. Sie belegen keinen Speicher, bis sie geöffnet werden. Tipp: Die App-Version hütet ein Geheimnis.",
   "alma_ends_tomorrow": "{hour, select, other{Endet morgen um {time}}}",
   "alma_dur_hm": "{hours} Std. {minutes} Min.",
   "alma_dur_h": "{hours} Std.",

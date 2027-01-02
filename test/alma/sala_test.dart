@@ -1,0 +1,178 @@
+// La sala de atrás: escondida pero encontrable (OK cinco veces sobre la
+// versión), apagable de verdad, y al cerrarla el foco vuelve a su fila.
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/alma/juegos/sin_cortes/juego_sin_cortes.dart';
+import 'package:rensi_iptv/alma/sala.dart';
+import 'package:rensi_iptv/design/design.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_category.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_entry.dart';
+import 'package:rensi_iptv/screens/settings/registry/settings_registry.dart';
+import 'package:rensi_iptv/screens/settings/settings_store.dart';
+import 'package:rensi_iptv/screens/settings/version_entry.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'alma2_harness.dart';
+import 'cero_impacto.dart';
+
+final _fila = VersionEntry(
+  id: 'app_version',
+  category: SettingsCategory.advanced,
+  title: (loc) => loc.app_version,
+  value: (_, __) => '2.30.0',
+);
+
+Widget _ajustes() => Scaffold(
+      body: Builder(
+        builder: (context) => ListView(children: [
+          RensiListRow(title: 'otra fila', onPressed: () {}),
+          _fila.build(context, SettingsStore(), const EntryHost(tv: true)),
+        ]),
+      ),
+    );
+
+Finder get _version => find.widgetWithText(RensiListRow, '2.30.0');
+
+Future<void> _aLaVersion(WidgetTester tester) async {
+  await pulsar(tester, abajo);
+  if (!focoEn(tester, _version)) await pulsar(tester, abajo);
+  expect(focoEn(tester, _version), isTrue);
+}
+
+/// Que el aviso se vaya solo, para no dejar su temporizador pendiente.
+Future<void> _sinAvisos(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 10));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AlmaSwitches.debugSet(
+        const AlmaSwitches(detalles: true, sorpresas: true, juegos: true));
+    AppLock.set(false);
+  });
+  tearDown(() {
+    AlmaSwitches.debugSet(AlmaSwitches.off);
+    AppLock.set(false);
+  });
+
+  testWidgets('OK cinco veces sobre la versión abre el juego; a la tercera, '
+      'una pista', (tester) async {
+    await montar(tester, _ajustes());
+    final loc = textos(tester);
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: 2);
+    expect(find.text(loc.jue_hint), findsNothing);
+    await pulsar(tester, ok);
+    expect(find.text(loc.jue_hint), findsOneWidget);
+    expect(find.byType(JuegoSinCortes), findsNothing);
+    await pulsar(tester, ok, veces: 2);
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoSinCortes), findsOneWidget);
+    expect(find.text(loc.jue_name), findsOneWidget);
+    await _sinAvisos(tester);
+  });
+
+  testWidgets('al salir (ATRÁS), el foco vuelve a la fila de la versión',
+      (tester) async {
+    await montar(tester, _ajustes());
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: salaToques);
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoSinCortes), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoSinCortes), findsNothing);
+    expectSinJuegos(tester);
+    expect(focoEn(tester, _version), isTrue);
+    expect(SchedulerBinding.instance.transientCallbackCount, 0);
+    await _sinAvisos(tester);
+  });
+
+  testWidgets('si el foco se va de la fila, la cuenta empieza de cero',
+      (tester) async {
+    await montar(tester, _ajustes());
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: 4);
+    await pulsar(tester, arriba);
+    await pulsar(tester, abajo);
+    await pulsar(tester, ok);
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoSinCortes), findsNothing);
+    await _sinAvisos(tester);
+  });
+
+  testWidgets('con «Juegos de la sala de atrás» apagado es una fila de '
+      'información: OK no hace nada, ni crea temporizadores ni oyentes',
+      (tester) async {
+    AlmaSwitches.debugSet(const AlmaSwitches(detalles: true, sorpresas: true));
+    await montar(tester, _ajustes());
+    final loc = textos(tester);
+    expect(tester.widget<RensiListRow>(_version).onPressed, isNull);
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: 8);
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.text(loc.jue_hint), findsNothing);
+    expectAlmaApagada(tester);
+    // Ningún temporizador pendiente: si lo hubiera, la prueba fallaría al
+    // terminar (aquí no se espera a ningún aviso).
+  });
+
+  testWidgets('con la app cerrada con PIN tampoco se abre', (tester) async {
+    await montar(tester, _ajustes());
+    await _aLaVersion(tester);
+    AppLock.set(true);
+    await pulsar(tester, ok, veces: 8);
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoSinCortes), findsNothing);
+    expect(find.text(textos(tester).jue_hint), findsNothing);
+  });
+
+  testWidgets('abrirSala no empuja nada con el interruptor apagado',
+      (tester) async {
+    AlmaSwitches.debugSet(AlmaSwitches.off);
+    await montar(tester, _ajustes());
+    await abrirSala(tester.element(_version));
+    await tester.pumpAndSettle();
+    expect(find.byType(JuegoSinCortes), findsNothing);
+  });
+
+  test('Ajustes: la versión es la puerta, y «Tu año» y los tres interruptores '
+      'tienen fila', () {
+    final entradas = {for (final e in SettingsRegistry.entries) e.id: e};
+    expect(entradas['app_version'], isA<VersionEntry>());
+    expect(entradas['app_version'], isA<InfoEntry>());
+    expect(entradas['alma_tu_anio'], isA<ActionEntry>());
+    for (final id in ['alma_detalles', 'alma_huevos', 'alma_juegos']) {
+      expect(entradas[id], isA<ToggleEntry>(), reason: id);
+    }
+    // La mejor marca no es un ajuste: no tiene fila.
+    expect(entradas.containsKey('alma_sin_cortes_record'), isFalse);
+  });
+
+  testWidgets('«Tu año» solo se ofrece con los detalles encendidos',
+      (tester) async {
+    final fila = SettingsRegistry.entries
+        .firstWhere((e) => e.id == 'alma_tu_anio');
+    late SettingsStore encendido, apagado;
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      encendido = SettingsStore();
+      await encendido.load();
+      SharedPreferences.setMockInitialValues({'alma_detalles': false});
+      apagado = SettingsStore();
+      await apagado.load();
+    });
+    expect(fila.isVisible(encendido, tv: true), isTrue);
+    expect(fila.isVisible(apagado, tv: true), isFalse);
+    final loc = await AppLocalizations.delegate.load(const Locale('es'));
+    expect(fila.title(loc), 'Tu año');
+    expect(fila.group!(loc), loc.alma_group);
+  });
+}

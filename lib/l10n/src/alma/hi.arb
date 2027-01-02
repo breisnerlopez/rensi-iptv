@@ -5,7 +5,7 @@
   "alma_set_eggs": "छिपे हुए सरप्राइज़",
   "alma_set_eggs_help": "जिज्ञासु लोगों के लिए छोटी खोजें। वीडियो के ऊपर कभी नहीं।",
   "alma_set_games": "पिछले कमरे के खेल",
-  "alma_set_games_help": "छिपे हुए खेल। खोलने तक कोई मेमोरी नहीं लेते।",
+  "alma_set_games_help": "छिपे हुए खेल। खोले जाने तक मेमोरी नहीं लेते। संकेत: ऐप के संस्करण में एक राज़ छिपा है।",
   "alma_ends_tomorrow": "{hour, select, other{कल {time} पर समाप्त}}",
   "alma_dur_hm": "{hours} घं {minutes} मि",
   "alma_dur_h": "{hours} घं",

@@ -1,0 +1,34 @@
+{
+  "jue_name": "No Dropouts",
+  "jue_tagline": "Piece together each title from your history, frame by frame, without letting a dropout catch you.",
+  "jue_rules": "D-pad: move. OK: spend a buffer and freeze the dropouts. Back: pause.",
+  "jue_rules_touch": "Swipe to move. Tap to spend a buffer and freeze the dropouts.",
+  "jue_play": "Play",
+  "jue_again": "Play again",
+  "jue_paused": "Paused",
+  "jue_over": "Signal lost",
+  "jue_score": "Score",
+  "jue_best": "Best score",
+  "jue_new_best": "New best score!",
+  "jue_level": "Reel {n}",
+  "@jue_level": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "jue_level_done": "Pieced together!",
+  "jue_clean": "Not a single dropout: +{n}",
+  "@jue_clean": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "jue_cut": "Dropout!",
+  "jue_signal": "Signal",
+  "jue_buffers": "Buffers",
+  "jue_hint": "Keep pressing…"
+}

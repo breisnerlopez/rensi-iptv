@@ -85,6 +85,57 @@ void main() {
       expect(f.join('\n'), contains('se alcanza desde el arranque'));
     });
 
+    test('la sala importada desde fuera de Ajustes, o desde la fachada', () {
+      final f = con({
+        'lib/alma/sala.dart': '',
+        'lib/otra.dart': "import 'package:rensi_iptv/alma/sala.dart';",
+        'lib/alma/alma.dart':
+            "export 'interruptores.dart';\nexport 'sala.dart';",
+      }).join('\n');
+      expect(f, contains('lib/otra.dart importa lib/alma/sala.dart: la sala '
+          'solo se abre desde Ajustes'));
+      expect(f, contains('lib/alma/alma.dart importa lib/alma/sala.dart'));
+    });
+
+    test('la sala importada desde Ajustes está en regla', () {
+      expect(
+          con({
+            'lib/alma/sala.dart': '',
+            'lib/screens/settings/version.dart':
+                "import 'package:rensi_iptv/alma/sala.dart';",
+          }),
+          isEmpty);
+    });
+
+    test('«Tu año» o su historial importados desde Inicio', () {
+      final f = con({
+        'lib/screens/alma/tu_anio_screen.dart':
+            "import 'package:rensi_iptv/services/alma_recuerdos.dart';",
+        'lib/services/alma_recuerdos.dart': '',
+        'lib/navigation/home/home_tv.dart':
+            "import 'package:rensi_iptv/screens/alma/tu_anio_screen.dart';\n"
+                "import 'package:rensi_iptv/services/alma_recuerdos.dart';",
+      }).join('\n');
+      expect(f, contains('lib/navigation/home/home_tv.dart importa '
+          'lib/screens/alma/tu_anio_screen.dart: «Tu año»'));
+      expect(f, contains('lib/navigation/home/home_tv.dart importa '
+          'lib/services/alma_recuerdos.dart: «Tu año»'));
+      expect(f, contains('se alcanza desde el reproductor, Inicio o la '
+          'fachada sin pasar por Ajustes'));
+    });
+
+    test('Inicio que llega a la sala a través de otra pantalla', () {
+      final f = con({
+        'lib/navigation/home/home_tv.dart':
+            "import 'package:rensi_iptv/atajo.dart';",
+        'lib/atajo.dart': "import 'package:rensi_iptv/alma/sala.dart';",
+        'lib/alma/sala.dart': "import 'juegos/orden/orden.dart';",
+        'lib/alma/juegos/orden/orden.dart': '',
+      }).join('\n');
+      expect(f, contains('lib/alma/sala.dart se alcanza desde el reproductor, '
+          'Inicio o la fachada sin pasar por Ajustes'));
+    });
+
     test('un juego importado desde el reproductor', () {
       final f = con({
         'lib/widgets/player/pausa.dart':

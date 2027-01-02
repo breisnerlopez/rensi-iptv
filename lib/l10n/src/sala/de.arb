@@ -1,0 +1,20 @@
+{
+  "jue_name": "Ohne Aussetzer",
+  "jue_tagline": "Setze jeden Titel aus deinem Verlauf Bild für Bild zusammen, ohne dass dich ein Aussetzer erwischt.",
+  "jue_rules": "Steuerkreuz: bewegen. OK: einen Puffer einsetzen und die Aussetzer einfrieren. Zurück: Pause.",
+  "jue_rules_touch": "Wischen, um dich zu bewegen. Tippen, um einen Puffer einzusetzen und die Aussetzer einzufrieren.",
+  "jue_play": "Spielen",
+  "jue_again": "Noch einmal",
+  "jue_paused": "Pausiert",
+  "jue_over": "Signal verloren",
+  "jue_score": "Punkte",
+  "jue_best": "Bestleistung",
+  "jue_new_best": "Neue Bestleistung!",
+  "jue_level": "Rolle {n}",
+  "jue_level_done": "Zusammengesetzt!",
+  "jue_clean": "Kein einziger Aussetzer: +{n}",
+  "jue_cut": "Aussetzer!",
+  "jue_signal": "Signal",
+  "jue_buffers": "Puffer",
+  "jue_hint": "Drück weiter…"
+}

@@ -1,0 +1,20 @@
+{
+  "jue_name": "Kesintisiz",
+  "jue_tagline": "Geçmişindeki her içeriği kare kare bir araya getir; kesintilere yakalanma.",
+  "jue_rules": "Yön tuşları: hareket. OK: bir arabellek harca ve kesintileri dondur. Geri: duraklat.",
+  "jue_rules_touch": "Hareket etmek için kaydır. Bir arabellek harcayıp kesintileri dondurmak için dokun.",
+  "jue_play": "Oyna",
+  "jue_again": "Tekrar oyna",
+  "jue_paused": "Duraklatıldı",
+  "jue_over": "Sinyal kesildi",
+  "jue_score": "Puan",
+  "jue_best": "En iyi skor",
+  "jue_new_best": "Yeni en iyi skor!",
+  "jue_level": "Makara {n}",
+  "jue_level_done": "Tamamlandı!",
+  "jue_clean": "Tek bir kesinti yok: +{n}",
+  "jue_cut": "Kesinti!",
+  "jue_signal": "Sinyal",
+  "jue_buffers": "Arabellekler",
+  "jue_hint": "Basmaya devam et…"
+}

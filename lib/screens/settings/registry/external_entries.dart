@@ -56,9 +56,9 @@ const awaitingConsumer = <String>{
   // «Detalles con alma»: las claves existen y viajan en la copia, pero una fila
   // no se enseña hasta que haya algo detrás. Quitar su línea es lo único que
   // hace falta para que aparezca (y regenerar docs/SETTINGS-INVENTORY.md).
-  // `alma_detalles` ya se enseña: la leen los relojes, las fichas, Inicio y
-  // «Tu año»; `alma_huevos`, las sorpresas de la ficha y de «Tu año».
-  'alma_juegos', // la sala de atrás y su primer juego
+  // Las tres se enseñan ya: `alma_detalles` (relojes, fichas, Inicio, «Tu
+  // año»), `alma_huevos` (sorpresas de la ficha y de «Tu año») y `alma_juegos`
+  // (la sala de atrás, con «Sin cortes»).
   'companion_control', // «Conectar el móvil»: la fila la pone la cara app
   'companion_web', // la página del navegador: la fila la pone la cara web
 };
@@ -88,7 +88,7 @@ final externalEntries = <SettingsEntry>[
   // «Detalles con alma»: los interruptores con fila, en su grupo.
   for (final key in almaPrefs.keys)
     if (key.setting != null && _declared(key.name)) almaEntry(key),
-  // «Tu año»; `alma_huevos`, las sorpresas de la ficha y de «Tu año». se abre desde aquí y no existe hasta que se abre. Obedece a
+  // «Tu año»: se abre desde aquí y no existe hasta que se abre. Obedece a
   // «Detalles sobre lo que ves» (habla del historial).
   ActionEntry(
     id: 'alma_tu_anio',
