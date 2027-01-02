@@ -339,6 +339,7 @@
       }
     }
   },
+  "grupos_list_pin_body": "The group list is protected by the parental PIN.",
   "grupos_loading": "Opening your group…",
   "grupos_loading_form": "One moment…",
   "grupos_member_damaged": "What they share cannot be read",
@@ -465,6 +466,7 @@
   },
   "grupos_status_syncing": "Updating the group…",
   "grupos_title": "My group",
+  "grupos_title_unlisted": "A title that is not on your list",
   "grupos_transfer": "Hand the group over to {name}",
   "@grupos_transfer": {
     "placeholders": {

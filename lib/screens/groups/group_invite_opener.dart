@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rensi_iptv/screens/groups/group_home_screen.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
 import 'package:rensi_iptv/services/groups/group_crypto.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
@@ -33,6 +34,11 @@ class GroupInviteOpener {
   static Future<bool> Function(BuildContext context) guard =
       showParentalPinDialog;
 
+  /// Se completa cuando el bloqueo de la app («Pedir el PIN al abrir») está
+  /// quitado; falso si la persona se fue sin darlo.
+  @visibleForTesting
+  static Future<bool> Function() unlocked = AppLock.opened;
+
   /// Una vez, al arrancar: recoge el enlace que abrió la app y escucha los
   /// que lleguen con ella abierta.
   static Future<void> start() async {
@@ -53,6 +59,7 @@ class GroupInviteOpener {
     service = GroupService.instance;
     navigator = _appNavigator;
     guard = showParentalPinDialog;
+    unlocked = AppLock.opened;
   }
 
   static Future<void> _open() async {
@@ -78,6 +85,13 @@ class GroupInviteOpener {
       // La app puede estar aún pintando su primera pantalla.
       for (var i = 0; i < 40 && navigator() == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      // Como los demás `rensi://`: con la app bloqueada no se pinta nada
+      // debajo del bloqueo (le robaría el foco). Ante la duda, no abre.
+      try {
+        if (!await unlocked()) return;
+      } catch (_) {
+        return;
       }
       final context = navigator()?.overlay?.context;
       if (context == null || !context.mounted) return;

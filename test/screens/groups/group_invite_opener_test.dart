@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +58,7 @@ void main() {
       pinAsked++;
       return pinOk;
     };
+    GroupInviteOpener.unlocked = () async => true;
   });
 
   tearDown(() async {
@@ -121,6 +124,55 @@ void main() {
       await arrive(tester, bad);
       expect(find.byType(GroupHomeScreen), findsNothing, reason: bad);
     }
+    expect(pinAsked, 0);
+    await finish(tester);
+  });
+
+  testWidgets('con la app bloqueada («Pedir el PIN al abrir») no se pinta '
+      'nada hasta que se desbloquea; entonces entra', (tester) async {
+    final lock = Completer<bool>();
+    GroupInviteOpener.unlocked = () => lock.future;
+    await app(tester, tvSurface);
+    pending = code;
+    // Como en el arranque: no se espera.
+    unawaited(GroupInviteOpener.start());
+    await settle(tester);
+    expect(find.byType(GroupHomeScreen), findsNothing);
+    expect(pinAsked, 0, reason: 'el PIN parental no se pide bajo el bloqueo');
+    expect(find.text('inicio'), findsOneWidget);
+    lock.complete(true);
+    await settle(tester);
+    expect(pinAsked, 1);
+    expect(find.byType(GroupJoinScreen), findsOneWidget);
+    expect(beto.service.hasGroup, isFalse);
+    await finish(tester);
+  });
+
+  testWidgets('si se marcha sin desbloquear la app, el enlace se descarta y '
+      'el siguiente vuelve a funcionar', (tester) async {
+    var open = false;
+    GroupInviteOpener.unlocked = () async => open;
+    await app(tester, phoneSurface);
+    await GroupInviteOpener.start();
+    await arrive(tester, code);
+    expect(find.byType(GroupHomeScreen), findsNothing);
+    expect(pinAsked, 0);
+    // El código no se quedó guardado para más tarde.
+    open = true;
+    await arrive(tester, null);
+    expect(find.byType(GroupHomeScreen), findsNothing);
+    await arrive(tester, code);
+    expect(find.byType(GroupJoinScreen), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('si no se puede saber si la app está bloqueada, no abre',
+      (tester) async {
+    GroupInviteOpener.unlocked = () async => throw StateError('sin bloqueo');
+    await app(tester, phoneSurface);
+    await GroupInviteOpener.start();
+    await arrive(tester, code);
+    expect(find.byType(GroupHomeScreen), findsNothing);
     expect(pinAsked, 0);
     await finish(tester);
   });

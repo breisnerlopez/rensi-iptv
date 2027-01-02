@@ -39,7 +39,8 @@ class MainActivity : AudioServiceActivity() {
     private var pendingTvLink: String? = null
     // Set when the system is re-creating the activity: its intent is then the
     // one that originally launched it, not a new selection of a card.
-    private var restoredFromState = false
+    internal var restoredFromState = false
+        private set
     // "Add this row to the home screen?" is a system dialog started for result;
     // same single-pending-Result discipline as the voice overlay below.
     private val tvBrowsableRequestCode = 0x5442 // 'TB'

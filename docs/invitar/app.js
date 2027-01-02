@@ -4,7 +4,7 @@
 //  · No guarda nada (ni cookies, ni almacenamiento local) ni hace ninguna
 //    petición: la política de contenido de index.html lo impide además.
 //  · No escribe en la página nada de la dirección salvo un código ya
-//    comprobado (ocho símbolos del alfabeto), y siempre como texto.
+//    comprobado (doce símbolos del alfabeto), y siempre como texto.
 (function () {
   'use strict';
   var L = window.RensiInvitar;

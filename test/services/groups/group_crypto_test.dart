@@ -34,14 +34,10 @@ void main() {
     expect(await c.open(big, key, 'g|m'), isNull);
   });
 
-  test('el enlace de invitación lleva el código tras la almohadilla y se '
-      'vuelve a leer al pegarlo', () {
-    expect(GroupCode.link('K7QM2XRD9ABC'), isNull,
-        reason: 'sin página publicada se comparte el código');
-    final link =
-        GroupCode.link('K7QM2XRD9ABC', base: 'https://ejemplo.github.io/grupo/');
-    expect(link, 'https://ejemplo.github.io/grupo/#K7QM-2XRD-9ABC');
-    expect(GroupCode.parse(link!), 'K7QM2XRD9ABC');
+  test('de un enlace de invitación pegado se lee el código que va tras la '
+      'almohadilla', () {
+    const link = 'https://ejemplo.github.io/grupo/#K7QM-2XRD-9ABC';
+    expect(GroupCode.parse(link), 'K7QM2XRD9ABC');
     expect(GroupCode.parse('  $link \n'), 'K7QM2XRD9ABC');
     expect(GroupCode.parse('https://ejemplo.github.io/grupo/'), isNull);
     expect(GroupCode.parse('https://ejemplo.github.io/#no'), isNull);

@@ -28,17 +28,6 @@ abstract final class GroupCode {
           code.substring(i, i + 4 > code.length ? code.length : i + 4),
       ].join('-');
 
-  /// El enlace que se comparte: el código va tras la almohadilla, que el
-  /// navegador no manda a ningún servidor. Null si la app se compiló sin
-  /// página de invitación: entonces se comparte el código a secas.
-  static String? link(String code, {String base = linkBase}) {
-    final b = base.trim();
-    return b.isEmpty ? null : '${b.split('#').first}#${format(code)}';
-  }
-
-  /// Dónde está publicada la página de invitación (`--dart-define`).
-  static const linkBase = String.fromEnvironment('GRUPOS_LINK_BASE');
-
   /// Lo que se escribió, se pegó (el código o el enlace entero) o se leyó de
   /// un QR, a código; null si no lo es.
   static String? parse(String input) {

@@ -3,8 +3,8 @@
 Lo que los tests de pantalla no pueden decir: cómo se ve a tres metros, cómo responde el mando de verdad, qué
 lee TalkBack y qué pasa con una red real. Nada de esto se ha hecho todavía en un aparato.
 
-Se apunta por cada paso: **bien / mal / dudoso**, con foto si es «mal». Un paso «mal» en las secciones 1–6 bloquea
-la salida; en 7–9, se anota y se decide.
+Se apunta por cada paso: **bien / mal / dudoso**, con foto si es «mal». Un paso «mal» en las secciones 1–6 y
+10–15 bloquea la salida; en 7–9, se anota y se decide.
 
 ## Antes de empezar
 
@@ -121,6 +121,24 @@ Rehacer un grupo en TV-A.
 1. Poner un PIN parental en TV-A. Entrar en «Mi grupo» desde Ajustes. *Pide el PIN.* Cancelar. *No entra.*
 2. Con el PIN dado, «Actividad del grupo». *Pide el PIN (si no se dio ya en esta sesión).* Cancelar. *No se ve la
    actividad de nadie, y hay salida con el mando.*
+3. **Lo que no tiene vuelta pide el PIN siempre**, aunque se acabe de dar (sin periodo de gracia). Recién dado el
+   PIN, en TV-A: ficha de la persona de TV-B → «Quitar del grupo» → confirmar. *Pide el PIN otra vez.* Cancelar.
+   *No se quita a nadie y el foco vuelve a la pantalla.* Repetir con «Traspasar el grupo», con quitar un aparato
+   (sección 4) y con «Borrar el grupo». *Los cuatro piden el PIN después de confirmar; cancelar el diálogo de
+   confirmación no llega a pedirlo.* «Salir del grupo» **no** lo pide.
+4. **«Lista del grupo» desde fuera de «Mi grupo».** Con el PIN sin dar en esta sesión (cerrar y abrir la app):
+   Inicio → fila «De tu grupo» → «Ver la lista», y también desde la ficha de un título → «Recomendar al grupo» →
+   «Ver la lista». *Las dos piden el PIN; sin darlo se lee «La lista del grupo está protegida por el PIN
+   parental» y no se ve ni un título.*
+5. **Fila «De tu grupo» con el PIN cerrado.** TV-B recomienda un título que en TV-A está en una categoría
+   **bloqueada**, otro de una categoría **oculta** y uno normal. En TV-A, recién abierta la app (PIN sin dar):
+   *en la fila de Inicio solo asoma el normal.* Dar el PIN (entrando en una categoría bloqueada) y volver a
+   Inicio: *el de la oculta no aparece nunca; se anota si el de la bloqueada aparece ahora (es lo esperado: es lo mismo
+   que hace el resto de Inicio con el PIN dado).*
+6. **Lo que no está en mi catálogo, con el PIN cerrado.** TV-B recomienda un título que TV-A no tiene. En TV-A,
+   abrir «Lista del grupo» dando el PIN, con el periodo de gracia del PIN puesto a «pedir siempre»: *bajo «No
+   está en tu proveedor» la fila dice «Un título que no está en tu lista», sin carátula ni año, y su panel no
+   ofrece «Buscar».* Con el periodo de gracia normal y el PIN recién dado: *se lee su título.*
 
 ## 9. Accesibilidad e idiomas
 
@@ -134,6 +152,121 @@ Rehacer un grupo en TV-A.
    a derecha.* Y a **alemán** y **ruso** (los textos más largos): *nada cortado en la TV.*
 5. En la TV, recorrer «Mi grupo» de arriba abajo solo con ABAJO y volver con ARRIBA: *se pasa por todo, el foco
    siempre se ve, y ATRÁS sale a Ajustes.*
+
+## 10. La compilación sin el servicio (una TV)
+
+Instalar una compilación hecha **sin** `GRUPOS_PROJECT_ID` ni `GRUPOS_API_KEY` (y, en la app de pruebas, sin
+`qa_base_grupos`).
+
+1. Ajustes → Cuentas. *No hay tarjeta «Mi grupo».* Buscar «grupo» en el buscador de Ajustes. *No sale nada.*
+2. Inicio. *No hay fila «De tu grupo», ni hueco donde iría.*
+3. Ficha de una película y de una serie. *No hay «Recomendar al grupo» ni ninguna otra entrada de grupos.*
+4. Abrir `rensi://grupo?c=K7QM-2XRD-9ABC` (desde la página de invitación o con `adb shell am start -a
+   android.intent.action.VIEW -d`). *La app se abre en Inicio y no pasa nada más.*
+5. `adb logcat` durante el arranque: *ni una línea que empiece por «grupos:».*
+
+## 11. Memoria y arranque (la TV de 2,4 GB)
+
+Cada medida, tres veces; se apunta la mediana. La TV recién reiniciada y con su lista ya cargada.
+
+1. **Arranque.** Tiempo desde pulsar el icono hasta poder mover el foco en Inicio (`adb shell am start -W` da
+   `TotalTime`; el resto, con cronómetro): (a) compilación sin el servicio, (b) con el servicio y **sin** grupo,
+   (c) con grupo de 3 personas y la lista con 30 títulos. *(b) no se distingue de (a); (c) no añade más de
+   medio segundo, y la fila «De tu grupo» aparece después sin mover el foco.*
+2. **Memoria.** `adb shell dumpsys meminfo info.breisner.rensi.iptv` (línea `TOTAL PSS`) en Inicio tras un
+   minuto quieto, en los mismos tres casos. *(b) ≈ (a); (c) no añade más de unos pocos MB.* Repetir tras abrir y
+   cerrar «Mi grupo», «Lista del grupo» y «Actividad del grupo» diez veces. *No crece de una vuelta a otra.*
+3. **Reproducción larga sin peticiones.** Con grupo, reproducir una película 90 minutos sin tocar nada. Con el
+   servicio simulado (`dart tool/fake_grupos/serve.dart`, `/fake/stats` antes y después) o, con el servicio
+   real, mirando el uso del día en la consola. *Ni una petición del grupo mientras se reproduce. Al salir del
+   reproductor sube el avance una vez, pasada la calma.* Sin cortes ni saltos achacables al grupo.
+4. **En reposo.** Con grupo, la app en Inicio una hora. *Una consulta cada cuarto de hora, no más.* Con la app en
+   segundo plano otra hora: *ninguna.*
+
+## 12. Privacidad de verdad (TV-A comparte, se mira en TV-B)
+
+Cada paso se comprueba **en TV-B**, en «Actividad del grupo» → la persona de TV-A, tras reabrir la pantalla
+(y esperar a que TV-A haya subido: medio minuto después de salir del reproductor).
+
+1. **Oculto.** TV-A ve 5 minutos de un título de una categoría que tiene **oculta** (entrando por el buscador o
+   por «Seguir viendo» antes de ocultarla). *TV-B no lo ve.*
+2. **Candado.** Lo mismo con una categoría **bloqueada** con PIN. *TV-B no lo ve, con el PIN de TV-A dado o sin
+   dar.*
+3. **Adultos.** Lo mismo con un título de una categoría de adultos y con uno cuyo nombre lo delata. *TV-B no ve
+   ninguno.*
+4. **Directo y diferido.** TV-A ve un canal en directo y un programa en diferido. *TV-B no ve ninguno.*
+5. **Incógnito desde el principio.** TV-A abre una película, activa incógnito en los primeros segundos y ve 10
+   minutos. *TV-B no la ve.*
+6. **Incógnito a mitad.** TV-A ve 10 minutos de una película **que no ha visto antes**, sale, espera un minuto.
+   *TV-B la ve.* TV-A la reanuda, ve 2 minutos, **activa incógnito**, ve 10 minutos más, sale. *En TV-B
+   desaparece de la actividad de TV-A: lo que ya se había subido se retira.* En TV-A, «Seguir viendo» sigue
+   ofreciéndola donde se quedó antes del incógnito.
+7. **Incógnito quitado antes de salir.** Como el 6, pero desactivando incógnito un minuto antes de salir.
+   *Tampoco aparece en TV-B: el título entero de esa sesión queda fuera.*
+8. **Otro día, a la vista.** TV-A vuelve a ver ese título sin incógnito. *Vuelve a aparecer en TV-B, con el
+   avance nuevo.*
+9. **«No compartir este título»** (sección 7, pasos 4 y 5) y **«Compartir lo que veo» apagado**: *en TV-B, «No
+   comparte lo que ve», sin un solo título.*
+10. **Lo que nunca viaja.** En TV-B, en ninguna pantalla del grupo: *ni el nombre del proveedor de TV-A, ni sus
+    categorías, ni carátulas de su proveedor, ni a qué hora se conectó.*
+
+## 13. El enlace con la app bloqueada y con algo reproduciéndose (Teléfono y una TV)
+
+`rensi://grupo?c=CÓDIGO` con un código vigente; en la TV, con `adb shell am start -a android.intent.action.VIEW -d`.
+
+1. **«Pedir el PIN al abrir» activado, app cerrada.** Abrir el enlace. *Se ve el bloqueo de la app y nada más:
+   ningún diálogo detrás, el foco en el bloqueo.* Dar el PIN. *Entonces aparece «Unirme con un código» con el
+   código puesto (y antes, el PIN parental si protege «Mi grupo»).* No se ha unido sola.
+2. Lo mismo, y en el bloqueo pulsar ATRÁS / salir. Volver a abrir la app a mano. *No aparece «Unirme»: el enlace
+   se descartó.*
+3. **App en segundo plano y bloqueada.** Abrir el enlace. *Igual que el 1.*
+4. **Con una película reproduciéndose.** Abrir el enlace. *Se anota qué pasa: la reproducción no debe cortarse
+   de golpe ni quedar sonando detrás de «Unirme».* (Este paso decide si hace falta más trabajo; hoy la pantalla
+   se abre encima.)
+5. **Girar el teléfono / cambiar el tamaño de letra del sistema con «Unirme» abierta desde un enlace**, y
+   **«No mantener actividades»** (opciones de desarrollo) saliendo y volviendo. *No se abre un segundo
+   «Unirme», ni reaparece tras cerrarla.*
+6. Abrir la app desde **Recientes** después de haber entrado por un enlace. *No vuelve a abrir «Unirme».*
+7. Un enlace con algo que no es un código (`rensi://grupo?c=hola`). *La app se abre y no pasa nada.*
+
+## 14. Me quitan con la pantalla abierta (TV-A lleva el grupo, TV-B mira)
+
+1. TV-B con «Mi grupo» abierta. TV-A quita a la persona de TV-B. *En TV-B, en la siguiente consulta (hasta cinco
+   minutos, o al salir y volver a entrar), la pantalla dice que ya no está en el grupo, sin quedarse a medias
+   ni perder el foco; ATRÁS sale.*
+2. Lo mismo con TV-B en «Lista del grupo», en «Actividad del grupo» y en la ficha de una persona abierta.
+   *Ninguna se queda enseñando datos del grupo; todas tienen salida con el mando.*
+3. TV-B con el diálogo de «Salir del grupo» abierto mientras la quitan; confirmar. *Mensaje claro, sin error
+   técnico.*
+4. TV-A **borra** el grupo con TV-B en «Mi grupo». *TV-B dice que el grupo ya no existe.*
+5. Tras 1 o 4, en TV-B: *la fila «De tu grupo» de Inicio desaparece y «Recomendar al grupo» deja de salir en las
+   fichas.* Unirse a otro grupo funciona.
+
+## 15. Cuota agotada (con el servicio simulado)
+
+App de pruebas con `qa_base_grupos` apuntando a `dart tool/fake_grupos/serve.dart` (en una TV, con
+`adb reverse`). Agotar con `/fake/exhaust`, renovar con `/fake/renew`, contar con `/fake/stats`.
+
+1. Con grupo, agotar la cuota y abrir «Mi grupo». *Dice que el servicio llegó a su límite de hoy y **a qué hora
+   vuelve** (hora local); no ofrece «Reintentar» en bucle.*
+2. Anotar `/fake/stats`, moverse diez minutos por «Mi grupo», «Lista», «Actividad», Inicio y una ficha. *El
+   contador de peticiones no sube: con la cuota agotada no se pide nada.*
+3. Recomendar un título y marcar «La vi» con la cuota agotada. *Se anota qué dice la app; nada se pierde: tras
+   renovar (paso 5) lo ve TV-B.*
+4. «Invitar», «Añadir otro aparato mío» y «Unirme» con la cuota agotada. *Lo explican y solo ofrecen «Volver».*
+5. Renovar. *En la siguiente consulta (o al reabrir «Mi grupo») sube lo pendiente y todo vuelve a la normalidad
+   sin tocar nada.*
+
+## Condiciones con las que sale esta versión
+
+- **«Solo en este aparato» sin conectar.** `GroupSensitive` marca el código de aparato y las confirmaciones de
+  traspasar, quitar y borrar, pero no está unido al servicio de control (`TvOnlyPrompts`) hasta que entre esa
+  rama. Hasta entonces, un mando por la red podría pulsar en esas pantallas. El PIN parental «siempre» de la
+  sección 8.3 sí está.
+- **La página «el móvil mete a la TV» sin conectar.** `GroupJoinPage.current` queda sin adaptador hasta que
+  entre la base (`LocalHub.publishOnce`): la TV ofrece solo el teclado.
+- **La página de invitación sin publicar.** `docs/invitar/` no se publica hasta que el motor esté aprobado; sin
+  `GRUPOS_INVITE_URL` se comparte el código a secas y la sección 5 se salta.
 
 ## Lo que este guion no cubre
 

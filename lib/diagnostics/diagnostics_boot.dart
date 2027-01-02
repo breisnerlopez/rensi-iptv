@@ -144,7 +144,10 @@ abstract final class DiagnosticsBoot {
       if (java != null) DiagnosticLog.instance.error('android', java);
       crash.value = await findNewCrash();
       await UpdatePrompts.start();
-      await GroupInviteOpener.start();
+      // Sin esperarlo: con la app bloqueada aguarda a que se dé el PIN.
+      unawaited(GroupInviteOpener.start().catchError(
+          (Object e, StackTrace st) =>
+              DiagnosticLog.instance.error('app', e, st)));
     } catch (e, st) {
       DiagnosticLog.instance.error('app', e, st);
     }

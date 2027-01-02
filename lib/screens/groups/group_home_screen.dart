@@ -66,6 +66,7 @@ class GroupHomeScreen extends StatefulWidget {
     this.now,
     this.initialCode,
     this.askPin = showParentalPinDialog,
+    this.confirmPin = confirmParentalPin,
   });
 
   final GroupService service;
@@ -79,6 +80,12 @@ class GroupHomeScreen extends StatefulWidget {
 
   /// El PIN parental que protege la actividad de los demás.
   final Future<bool> Function(BuildContext context) askPin;
+
+  /// El PIN parental, SIEMPRE (sin periodo de gracia), antes de lo que no
+  /// tiene vuelta: borrar el grupo, expulsar, traspasarlo o quitar un
+  /// aparato. Quien encuentra la tele desbloqueada no puede deshacer el grupo.
+  /// Cierto sin PIN puesto.
+  final Future<bool> Function(BuildContext context) confirmPin;
   final DateTime Function()? now;
 
   /// Un código que llegó por un enlace: abre «Unirme» ya relleno.
@@ -206,6 +213,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
           title: (l) => l.grp_lista_title,
           open: (context, service) => _push<void>(GroupListScreen(
             service: service,
+            askPin: widget.askPin,
             // Solo invita quien creó el grupo; al resto, «Volver».
             onInvite: (service.membership?.isOwner ?? false)
                 ? () => unawaited(_invite())
@@ -310,6 +318,19 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
     groupAnnounce(context, text);
   }
 
+  /// Tras confirmar en el diálogo y antes de hacerlo. Sin poder comprobar el
+  /// PIN, no se hace.
+  Future<bool> _pinConfirmed() async {
+    if (!mounted) return false;
+    bool ok;
+    try {
+      ok = await widget.confirmPin(context);
+    } catch (_) {
+      ok = false;
+    }
+    return ok && mounted;
+  }
+
   Future<void> _expel(GroupMember member) =>
       // La confirmación, solo en este aparato.
       GroupSensitive.during(() => _expelConfirmed(member));
@@ -331,6 +352,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       ],
     );
     if (ok != true || !mounted) return;
+    if (!await _pinConfirmed()) return;
     _known.remove(member.id);
     await _run(l.grupos_expelling(name), () => _s.expel(member.id),
         done: l.grupos_expelled_done(name));
@@ -381,6 +403,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       ],
     );
     if (ok != true || !mounted) return;
+    if (!await _pinConfirmed()) return;
     await _run(l.grupos_deleting, _s.deleteGroup, done: l.grupos_deleted_done);
   }
 
@@ -411,6 +434,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       ],
     );
     if (ok != true || !mounted) return;
+    if (!await _pinConfirmed()) return;
     await _run(l.grupos_device_removing, () => _s.removeDevice(d.id),
         done: l.grupos_device_removed);
   }
@@ -437,6 +461,7 @@ class _GroupHomeScreenState extends State<GroupHomeScreen> {
       ],
     );
     if (ok != true || !mounted) return;
+    if (!await _pinConfirmed()) return;
     await _run(l.grupos_transferring, () => _s.transferOwnership(member.id),
         done: device != null
             ? l.grupos_transfer_mine_done(device)

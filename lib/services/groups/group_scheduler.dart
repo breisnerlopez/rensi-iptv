@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
+import 'package:rensi_iptv/services/groups/group_endpoints.dart';
+import 'package:rensi_iptv/services/groups/group_private.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 import 'package:rensi_iptv/services/player_state.dart';
 
@@ -53,7 +56,9 @@ class GroupScheduler with WidgetsBindingObserver {
     this.service, {
     this.timing = const GroupTiming(),
     bool Function()? isBusy,
-  }) : _isBusy = isBusy ?? (() => PlayerState.isPlayerActive);
+    String? Function()? playlist,
+  })  : _isBusy = isBusy ?? (() => PlayerState.isPlayerActive),
+        _playlist = playlist ?? (() => AppState.currentPlaylist?.id);
 
   static GroupScheduler? _app;
 
@@ -65,6 +70,9 @@ class GroupScheduler with WidgetsBindingObserver {
   static Future<void> startForApp() async {
     if (_app != null) return;
     try {
+      // Compilada sin servicio, la función no existe: ni se crea el servicio
+      // ni se lee nada de lo suyo (almacén seguro, fichero, base de datos).
+      if (!(await GroupConfig.load()).isConfigured) return;
       final service = await GroupService.instance();
       if (!service.isConfigured || _app != null) return;
       _app = GroupScheduler(service)..start();
@@ -77,6 +85,10 @@ class GroupScheduler with WidgetsBindingObserver {
   final GroupService service;
   final GroupTiming timing;
   final bool Function() _isBusy;
+  final String? Function() _playlist;
+
+  /// Lo visto en una sesión que pasa a incógnito deja de compartirse.
+  GroupPrivateWatch? _private;
 
   static const _transient = {GroupError.offline, GroupError.server};
 
@@ -101,6 +113,11 @@ class GroupScheduler with WidgetsBindingObserver {
     _history = EventBus().on<dynamic>('history_changed').listen((_) {
       changed();
     });
+    _private = GroupPrivateWatch(
+      playlist: _playlist,
+      isPlaying: _isBusy,
+      onMarked: changed,
+    )..start();
     _first = Timer(timing.start, () => unawaited(_poll()));
     _rearm();
   }
@@ -111,6 +128,8 @@ class GroupScheduler with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     if (service.onLocalChange == changed) service.onLocalChange = null;
     unawaited(_history?.cancel());
+    _private?.stop();
+    _private = null;
     for (final t in [_first, _periodic, _push, _retry]) {
       t?.cancel();
     }

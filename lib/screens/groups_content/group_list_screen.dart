@@ -7,6 +7,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/redesign/search_redesign.dart';
+import 'package:rensi_iptv/screens/groups_content/group_activity_screen.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
@@ -17,6 +18,7 @@ import 'package:rensi_iptv/widgets/groups/group_catalog.dart';
 import 'package:rensi_iptv/widgets/groups/group_parts.dart';
 import 'package:rensi_iptv/widgets/groups/group_scope.dart';
 import 'package:rensi_iptv/widgets/groups/group_status.dart';
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
 
 /// «Lista del grupo» a pantalla completa. El servicio llega por parámetro.
 class GroupListScreen extends StatelessWidget {
@@ -26,10 +28,15 @@ class GroupListScreen extends StatelessWidget {
     this.catalog,
     this.onOpen,
     this.onInvite,
+    this.askPin = showParentalPinDialog,
   });
 
   final GroupService service;
   final GroupCatalog? catalog;
+
+  /// Como la actividad: lo que recomiendan los demás no se enseña sin el PIN
+  /// parental, se abra desde donde se abra (Inicio, una ficha, «Mi grupo»).
+  final Future<bool> Function(BuildContext) askPin;
 
   /// Abre un título de mi catálogo. Por defecto, su ficha.
   final FutureOr<void> Function(ContentItem)? onOpen;
@@ -43,11 +50,16 @@ class GroupListScreen extends StatelessWidget {
         builder: (context, _) => GroupPage(
           title: context.loc.grp_lista_title,
           subtitle: groupSafe(service.membership?.name ?? '', 40),
-          child: GroupListView(
-            service: service,
-            catalog: catalog,
-            onOpen: onOpen,
-            onInvite: onInvite,
+          child: GroupPinGate(
+            askPin: askPin,
+            title: context.loc.grp_lista_title,
+            message: context.loc.grupos_list_pin_body,
+            child: GroupListView(
+              service: service,
+              catalog: catalog,
+              onOpen: onOpen,
+              onInvite: onInvite,
+            ),
           ),
         ),
       );
@@ -177,7 +189,7 @@ class _GroupListViewState extends State<GroupListView> {
     if (fresh.isEmpty) return;
     final i = fresh.first;
     SemanticsService.announce(
-      context.loc.grp_lista_new(groupNick(i.by), groupSafe(i.title, 60)),
+      context.loc.grp_lista_new(groupNick(i.by), _titleOf(i, 60)),
       Directionality.of(context),
     );
   }
@@ -231,9 +243,17 @@ class _GroupListViewState extends State<GroupListView> {
     }
   }
 
+  /// Con el PIN parental cerrado, lo que no está en mi catálogo no se nombra.
+  bool _named(GroupListItem i) => _cross?.namesOf(i.key) ?? false;
+
+  String _titleOf(GroupListItem i, [int max = 120]) => _named(i)
+      ? groupSafe(i.title, max)
+      : context.loc.grupos_title_unlisted;
+
   Future<void> _openItem(GroupListItem item, GroupTarget? target) async {
     final loc = context.loc;
-    final title = groupSafe(item.title);
+    final title = _titleOf(item);
+    final named = _named(item);
     final pick = await showRensiPanel<_Pick>(
       context,
       title: title,
@@ -287,7 +307,8 @@ class _GroupListViewState extends State<GroupListView> {
                 on: now.mine == GroupMark.joining,
                 onChanged: (_) => _mark(now, GroupMark.joining),
               ),
-              if (target == null)
+              // Buscarlo sería escribir su nombre.
+              if (target == null && named)
                 RensiListRow(
                   key: const ValueKey('f:grp:titulo:buscar'),
                   title: loc.grp_lista_search,
@@ -338,7 +359,7 @@ class _GroupListViewState extends State<GroupListView> {
     final loc = context.loc;
     final ok = await showRensiDialog<bool>(
       context,
-      title: loc.grp_lista_remove_q(groupSafe(item.title, 60)),
+      title: loc.grp_lista_remove_q(_titleOf(item, 60)),
       message: loc.grp_lista_remove_body,
       actions: [
         RensiDialogAction(label: loc.cancel, value: false, autofocus: true),
@@ -406,19 +427,20 @@ class _GroupListViewState extends State<GroupListView> {
     final loc = context.loc;
     final by = groupNick(i.by);
     final who = _who(loc, i);
+    final named = _named(i);
     return RensiListRow(
       key: ValueKey('f:grp:lista:${i.key}'),
       focusNode: _node(i.key),
       autofocus: autofocus,
       leading: GroupThumb(
-          title: groupSafe(i.title),
-          tmdbPoster: i.poster,
+          title: named ? groupSafe(i.title) : '',
+          tmdbPoster: named ? i.poster : '',
           fallback: target?.image),
-      title: groupSafe(i.title),
+      title: _titleOf(i),
       subtitle: [
         [
           if (by.isNotEmpty) loc.grp_fila_by(by),
-          if (i.year != null) '${i.year}',
+          if (i.year != null && named) '${i.year}',
           i.isShow ? loc.grp_lista_series : loc.grp_lista_movie,
           if (target == null && (_cross?.known ?? true)) loc.grp_lista_not_here,
         ].join(' · '),

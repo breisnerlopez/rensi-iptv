@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/screens/groups/group_join_page.dart';
@@ -249,6 +250,8 @@ void groupScreenSetUp() {
     GroupJoinPage.current = null;
     GroupInviteLinks.current = const GroupInviteLinks('');
     GroupService.debugInstance = null;
+    // Sin PIN parental puesto, salvo en la prueba que lo ponga.
+    FlutterSecureStorage.setMockInitialValues({});
   });
   tearDown(() {
     DeviceModel.override = null;

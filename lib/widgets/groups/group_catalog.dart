@@ -83,8 +83,23 @@ class GroupTarget {
 /// El cruce de unas claves del grupo con mi catálogo.
 @immutable
 class GroupCross {
-  const GroupCross(
-      {this.open = const {}, this.hidden = const {}, this.known = true});
+  const GroupCross({
+    this.open = const {},
+    this.hidden = const {},
+    this.known = true,
+    this.names = false,
+  });
+
+  /// Se puede decir el título de lo que NO está en mi catálogo. Falso con el
+  /// PIN parental cerrado (o sin poder saberlo): de un título que no tengo
+  /// no hay categoría que diga si está oculto, bloqueado o es de adultos, y
+  /// el nombre solo no basta para clasificarlo. Entonces se pinta «Un título
+  /// que no está en tu lista», sin carátula.
+  final bool names;
+
+  /// El título de [key] se puede pintar: lo tengo, o se pueden nombrar los
+  /// que no.
+  bool namesOf(String key) => names || open.containsKey(key);
 
   /// Falso si mi catálogo aún no está cargado (recién instalada la app, o
   /// descargándose la lista): lo que no aparece en [open] no es que falte, es
@@ -275,7 +290,8 @@ class GroupCatalog {
     return GroupCross(
         open: shown,
         hidden: hidden,
-        known: shown.isNotEmpty || await _hasCatalogue());
+        known: shown.isNotEmpty || await _hasCatalogue(),
+        names: !filter.pinClosed);
   }
 
   /// Hay algo de cine o series en la base: el catálogo está cargado.

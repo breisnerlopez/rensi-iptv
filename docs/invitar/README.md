@@ -20,7 +20,7 @@ Lo que abre quien recibe una invitación («Compartir invitación» en «Mi grup
 
 - Ninguna petición, ni cookies, ni almacenamiento, ni nada de terceros. La política de contenido
   (`default-src 'none'; script-src 'self'; style-src 'self'`) lo impide además.
-- No escribe en la página nada de la dirección salvo un código ya comprobado (ocho símbolos del alfabeto de la
+- No escribe en la página nada de la dirección salvo un código ya comprobado (doce símbolos del alfabeto de la
   app), y siempre como texto.
 - No se deja meter en un marco de otra web.
 - No quita el código de la barra de direcciones: si se recarga la página, la invitación sigue ahí. El enlace ya

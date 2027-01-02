@@ -77,7 +77,12 @@ class GroupPinGate extends StatefulWidget {
     super.key,
     required this.child,
     this.askPin = showParentalPinDialog,
+    this.title,
+    this.message,
   });
+
+  /// Lo que se dice con el PIN sin dar. Por defecto, lo de la actividad.
+  final String? title, message;
 
   final Widget child;
   final Future<bool> Function(BuildContext) askPin;
@@ -114,8 +119,8 @@ class _GroupPinGateState extends State<GroupPinGate> {
       null => GroupLoading(label: loc.grp_estado_updating),
       false => RensiStateView.empty(
           icon: RensiIcons.lock,
-          title: loc.grp_act_title,
-          message: loc.grp_act_pin_body,
+          title: widget.title ?? loc.grp_act_title,
+          message: widget.message ?? loc.grp_act_pin_body,
           actionLabel: loc.grp_act_pin_action,
           onAction: () {
             setState(() => _allowed = null);
@@ -483,10 +488,15 @@ class _GroupMemberActivityScreenState
         isError: error, icon: error ? null : RensiIcons.check);
   }
 
-  String _title(AppLocalizations loc, GroupActivity a) => [
-        groupSafe(a.title),
-        ?groupEpisodeText(loc, a.key),
-      ].join(' · ');
+  /// Con el PIN parental cerrado, lo que no está en mi catálogo no se nombra.
+  bool _named(GroupActivity a) => _cross?.namesOf(a.key) ?? false;
+
+  String _title(AppLocalizations loc, GroupActivity a) => _named(a)
+      ? [
+          groupSafe(a.title),
+          ?groupEpisodeText(loc, a.key),
+        ].join(' · ')
+      : loc.grupos_title_unlisted;
 
   Future<void> _undo(String key) async {
     try {
@@ -575,6 +585,7 @@ class _GroupMemberActivityScreenState
     final mine = _member?.isMe ?? false;
     final followed = _service.followOf(a.key);
     final title = _title(loc, a);
+    final named = _named(a);
     final pick = await showRensiPanel<_Do>(
       context,
       title: title,
@@ -633,7 +644,16 @@ class _GroupMemberActivityScreenState
                 autofocus: target == null,
                 onPressed: () => Navigator.of(context).pop(_Do.hide),
               ),
-            if (target == null)
+            // Sin poder nombrarlo no se busca: sería escribir su nombre.
+            if (target == null && !named)
+              RensiListRow(
+                key: const ValueKey('f:grp:act:cerrar'),
+                title: loc.grupos_close,
+                icon: RensiIcons.close,
+                autofocus: !mine,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            if (target == null && named)
               RensiListRow(
                 key: const ValueKey('f:grp:act:buscar'),
                 title: loc.grp_lista_search,
@@ -798,7 +818,9 @@ class _GroupMemberActivityScreenState
     final followed = _service.followOf(a.key);
     final detail = [
       ?groupProgressText(loc, a),
-      if (a.year != null && groupEpisodeText(loc, a.key) == null)
+      if (a.year != null &&
+          _named(a) &&
+          groupEpisodeText(loc, a.key) == null)
         '${a.year}',
       if (target == null) loc.grp_lista_not_here,
       if (followed != null) loc.grp_act_from(groupNick(followed.from)),
@@ -807,7 +829,8 @@ class _GroupMemberActivityScreenState
     return RensiListRow(
       key: ValueKey('f:grp:act:${a.key}'),
       autofocus: autofocus,
-      leading: GroupThumb(title: groupSafe(a.title), fallback: target?.image),
+      leading: GroupThumb(
+          title: _named(a) ? groupSafe(a.title) : '', fallback: target?.image),
       title: _title(loc, a),
       subtitle: detail.isEmpty ? null : detail,
       subtitleLines: 2,

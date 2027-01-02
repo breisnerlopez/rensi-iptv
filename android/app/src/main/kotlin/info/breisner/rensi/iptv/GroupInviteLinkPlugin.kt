@@ -56,7 +56,11 @@ class GroupInviteLinkPlugin :
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         this.binding = binding
         binding.addOnNewIntentListener(this)
-        codeOf(binding.activity.intent)?.let { pending = it }
+        // Una actividad que el sistema vuelve a crear trae el intent de
+        // antes: nadie ha pedido abrir «Unirme» otra vez. El mismo criterio
+        // que MainActivity usa con los demás enlaces (`replayed`).
+        val replayed = (binding.activity as? MainActivity)?.restoredFromState == true
+        if (!replayed) codeOf(binding.activity.intent)?.let { pending = it }
     }
 
     override fun onDetachedFromActivity() {

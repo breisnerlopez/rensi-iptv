@@ -7,6 +7,8 @@ import 'package:rensi_iptv/screens/groups/group_ui.dart';
 import 'package:rensi_iptv/services/groups/group_backend.dart';
 import 'package:rensi_iptv/services/groups/group_service.dart';
 
+import 'package:rensi_iptv/widgets/parental_pin_dialog.dart';
+
 import 'group_screen_support.dart';
 
 /// Personas y aparatos: añadir otro aparato mío, mis aparatos, quitar uno,
@@ -293,6 +295,131 @@ void main() {
     expect(GroupSensitive.open, 0);
     expect(log, hasLength(8));
     await finish(tester);
+  });
+
+  group('con PIN parental, lo que no tiene vuelta lo pide siempre', () {
+    test('por defecto es el PIN sin periodo de gracia', () {
+      final screen = GroupHomeScreen(service: ana.service);
+      expect(screen.confirmPin, same(confirmParentalPin));
+      expect(screen.askPin, same(showParentalPinDialog));
+    });
+
+    testWidgets('quitar un aparato, traspasar, expulsar y borrar: tras '
+        'confirmar se pide el PIN, y sin él no pasa nada', (tester) async {
+      var asked = 0, allow = false;
+      final sensitive = <int>[];
+      await world.together(ana, [beto]);
+      await addPhone();
+      await show(
+        tester,
+        GroupHomeScreen(
+          service: ana.service,
+          now: () => ana.device.now,
+          askPin: (_) async => true,
+          confirmPin: (_) async {
+            asked++;
+            sensitive.add(GroupSensitive.open);
+            return allow;
+          },
+        ),
+        phoneSurface,
+      );
+      final mine = me(ana);
+      final betoId = ana.service.members.firstWhere((m) => !m.isMe).id;
+      final other =
+          ana.service.devicesOf(mine).firstWhere((d) => !d.isThis);
+
+      // Cancelar el diálogo no llega a pedir el PIN.
+      await tapKey(tester, 'f:grupo:miembro:$mine');
+      await tapKey(tester, 'f:grupo-miembro:aparato:${other.id}');
+      await tapKey(tester, 'f:dialogo:0');
+      expect(asked, 0);
+
+      await tapKey(tester, 'f:grupo:miembro:$mine');
+      await tapKey(tester, 'f:grupo-miembro:aparato:${other.id}');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 1);
+      expect(ana.service.devicesOf(mine), hasLength(2));
+      expect(find.text('Aparato quitado'), findsNothing);
+
+      await tapKey(tester, 'f:grupo:miembro:$betoId');
+      await tapKey(tester, 'f:grupo-miembro:traspasar');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 2);
+      expect(ana.service.membership!.isOwner, isTrue);
+
+      await tapKey(tester, 'f:grupo:miembro:$betoId');
+      await tapKey(tester, 'f:grupo-miembro:quitar');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 3);
+      expect(ana.service.members, hasLength(2));
+
+      await tapKey(tester, 'f:grupo:borrar');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 4);
+      expect(ana.service.hasGroup, isTrue);
+      // El PIN se pide dentro de la parte «solo en este aparato».
+      expect(sensitive, [1, 1, 1, 1]);
+      expect(GroupSensitive.open, 0);
+
+      // Con el PIN dado, se hace.
+      allow = true;
+      await tapKey(tester, 'f:grupo:miembro:$betoId');
+      await tapKey(tester, 'f:grupo-miembro:quitar');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 5);
+      expect(ana.service.members, hasLength(1));
+      await tapKey(tester, 'f:grupo:borrar');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 6);
+      expect(ana.service.hasGroup, isFalse);
+      await finish(tester);
+    });
+
+    testWidgets('si el PIN no se puede comprobar, no se hace', (tester) async {
+      await world.together(ana, [beto]);
+      await ana.device.use();
+      await show(
+        tester,
+        GroupHomeScreen(
+          service: ana.service,
+          now: () => ana.device.now,
+          askPin: (_) async => true,
+          confirmPin: (_) async => throw StateError('sin almacén'),
+        ),
+        tvSurface,
+      );
+      await tapKey(tester, 'f:grupo:borrar');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(ana.service.hasGroup, isTrue);
+      expect(hasLiveFocus(), isTrue);
+      await finish(tester);
+    });
+
+    testWidgets('salir del grupo no lo pide: siempre se puede volver a '
+        'entrar con una invitación', (tester) async {
+      var asked = 0;
+      await world.together(ana, [beto]);
+      await beto.device.use();
+      await show(
+        tester,
+        GroupHomeScreen(
+          service: beto.service,
+          now: () => beto.device.now,
+          askPin: (_) async => true,
+          confirmPin: (_) async {
+            asked++;
+            return false;
+          },
+        ),
+        phoneSurface,
+      );
+      await tapKey(tester, 'f:grupo:salir');
+      await tapKey(tester, 'f:dialogo:1');
+      expect(asked, 0);
+      expect(beto.service.hasGroup, isFalse);
+      await finish(tester);
+    });
   });
 
   testWidgets('salir llevando el grupo: «antes traspásalo o bórralo»',

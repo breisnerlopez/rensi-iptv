@@ -43,6 +43,19 @@ póster de TMDb), canales en directo, favoritos, ajustes, cuenta de Google o Tra
 del aparato, y todo lo que esté en categorías ocultas, bloqueadas o de adultos (la misma regla que Trakt,
 `TraktPrivacy`). Compartir la actividad es una casilla al unirse y se puede apagar sin salir del grupo.
 
+**Incógnito.** Lo que se abre ya en incógnito no deja fila de historial, así que no hay nada que compartir. Si el
+incógnito se activa **a mitad** de un título, la fila guardada antes sigue en el historial (para poder continuar
+donde se iba), pero deja de compartirse: `GroupPrivateWatch` (lo arranca `GroupScheduler`) apunta esa fila en
+`GroupPrivateSessions` y `GroupProgress.read` la salta. Decisiones:
+
+- Vale para el título entero de esa sesión, aunque el incógnito se quite antes de cerrar (igual que Trakt).
+- **Lo que ya se había subido de ese título se retira** en la siguiente puesta al día: los demás dejan de verlo.
+  No queda rastro en el servicio (no hay lápida: mi parte se reescribe sin él).
+- Si otro día se vuelve a ver a la vista, la fila nueva es posterior a la marca: se comparte como cualquier
+  otro y la marca se borra.
+- La marca guarda solo `lista|id del proveedor` y una fecha, en las preferencias del aparato: lo mismo que ya
+  dice el historial, nunca el título, y nunca sale del aparato.
+
 ### Identidad del contenido (independiente del proveedor)
 
 La clave es la de `TraktRef.key`, que la app ya usa:

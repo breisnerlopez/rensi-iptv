@@ -500,14 +500,18 @@ usuarios en **Authentication** › **Users**.
 ## 8. La página del enlace de invitación (opcional)
 
 Sirve para que «Compartir invitación» mande un enlace `https` además del código: quien lo abre en el móvil
-ve el código en grande y un botón para copiarlo. Sin esta página todo funciona igual, pegando el código.
+ve el código en grande, los pasos para teclearlo en la tele, un botón para copiarlo y otro para abrir la app.
+Sin esta página todo funciona igual, pegando o tecleando el código.
 
-- La página es **un solo archivo**: `docs/dev/grupos-enlace/index.html`. No carga nada de fuera, no guarda
-  nada y el código va detrás de `#`, que el navegador no envía a ningún servidor.
-- Se publica como la de Drive, en GitHub Pages: copia ese archivo a una carpeta `grupo/` del sitio
-  (por ejemplo `https://TU-USUARIO.github.io/TU-SITIO/grupo/`).
-- Mándanos esa dirección: entra al compilar como `GRUPOS_LINK_BASE`. Tampoco es un secreto.
+- La página es la carpeta `docs/invitar/` entera (`index.html`, `estilo.css`, `logica.js`, `app.js`,
+  `textos.js`). No carga nada de fuera, no guarda nada y el código va detrás de `#`, que el navegador no
+  envía a ningún servidor. Los detalles están en `docs/invitar/README.md`.
+- Se publica como la de Drive, en GitHub Pages: copia esa carpeta al sitio
+  (por ejemplo `https://TU-USUARIO.github.io/TU-SITIO/invitar/`).
+- Mándanos esa dirección: entra al compilar como `GRUPOS_INVITE_URL`. Tampoco es un secreto. Sin ese valor la
+  app comparte solo el código.
 - Comprobación: abre la dirección seguida de `#K7QM-2XRD-9ABC` y debe verse ese código con el botón «Copiar».
+- **No la publiques todavía**: se publica cuando el motor de grupos esté aprobado.
 
 ## 9. Limpieza (opcional, sin prisa)
 

@@ -5,6 +5,7 @@ import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
+import 'package:rensi_iptv/services/groups/group_private.dart';
 import 'package:rensi_iptv/services/groups/group_store.dart';
 import 'package:rensi_iptv/services/history_received.dart';
 import 'package:rensi_iptv/services/sync/merge_rules.dart' show SyncLocalItem;
@@ -144,10 +145,22 @@ class GroupProgress {
           ..orderBy([(t) => OrderingTerm.asc(t.lastWatched)]))
         .get();
     final out = <String, GroupLocalRow>{};
+    // Lo de una sesión que pasó a incógnito no sale. Una fila posterior a su
+    // marca es de otra vez, a la vista, y la marca sobra; igual que la de una
+    // fila que ya no existe.
+    final private = await GroupPrivateSessions.read();
+    final stale = {...private.keys};
     // De la más antigua a la más reciente: si el mismo título está dos veces
     // (otra calidad, otra lista) queda lo último visto.
     for (final e in await (await _library)
         .resolve([for (final r in rows) WatchHistory.fromDrift(r)])) {
+      final id = GroupPrivateSessions.idOf(e.row.playlistId, e.row.streamId);
+      final until = private[id];
+      if (until != null &&
+          e.row.lastWatched.millisecondsSinceEpoch <= until) {
+        stale.remove(id);
+        continue;
+      }
       final key = GroupContent.keyOf(e.id);
       if (key == null) continue;
       final old = out[key];
@@ -156,6 +169,7 @@ class GroupProgress {
       }
       out[key] = GroupLocalRow(e.row, e.id.title, e.id.year);
     }
+    await GroupPrivateSessions.forget(stale);
     return out;
   }
 
