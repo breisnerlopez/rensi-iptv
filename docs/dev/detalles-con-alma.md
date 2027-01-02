@@ -615,45 +615,48 @@ como decisión.
 | La puerta: cinco OK, pista, foco de vuelta, semántica, apagado sin temporizadores, app cerrada, sin títulos con los detalles apagados | `test/alma/sala_test.dart`, `test/screens/settings/settings_alma_test.dart` |
 | Nadie alcanza la sala, el juego ni «Tu año» si no es por Ajustes | `test/alma/estructura_test.dart` |
 
-### Medida del 2027-01-02 (rama `feat/alma-2` sobre el tren 0104, `d55d3f4166`)
+### Medida del 2027-01-02 (rama `feat/alma-2` sobre el tren 0104, `332b08d5de`)
 
-APK QA armeabi-v7a; base 51 787 165 bytes. `python3 -I tool/perf/alma_tamano.py RAMA BASE`.
+APK QA armeabi-v7a; base 51 787 165 bytes (`apks/tren0104/332b08d5de`).
+`python3 -I tool/perf/alma_tamano.py RAMA BASE`.
 
-| Commit | Qué añade | APK | Sobre la base | Paso |
-|---|---|---|---|---|
-| `382a6668` | «Tu año» | 51 869 085 | +81 920 | +81 920 |
-| `38d30aee` | sorpresas | 51 885 469 | +98 304 | +16 384 |
-| `054de80a` | la sala y «Sin cortes» | 52 000 157 | +212 992 | +114 688 |
-| `497fdedd` | la frase de privacidad de «Tu año», una sola vez | **51 983 773** | **+196 608 (192,0 KB)** | −16 384 |
+| Commit | Qué | APK | Sobre la base |
+|---|---|---|---|
+| `382a6668` | «Tu año» (primera versión) | 51 869 085 | +81 920 |
+| `38d30aee` | + sorpresas | 51 885 469 | +98 304 |
+| `054de80a` | + la sala y el juego | 52 000 157 | +212 992 |
+| `2db4b9cd` | primera entrega de esta rama | 51 983 773 | +196 608 |
+| `dfa67f8e` | correcciones (lectura por páginas, «Tu año» solo con lo cierto, «El Acomodador») | 52 000 157 | +212 992 |
+| `3df1c5e8` | cuatro textos menos y dos más cortos | **51 983 773** | **+196 608 (192,0 KB)** |
 
-Dentro del tope (+250 KB) y por debajo de la alarma (+200 KB), **pero por 358 bytes**: los
-datos de `libapp.so` están a 358 bytes de subir un escalón de 16 384 (volvería a
-+212 992). Código +118 992 (a 13 416 de bajar un escalón); datos +83 784.
+Dentro del tope (+250 KB) y por debajo de la alarma (+200 KB). `libapp.so` crece a
+escalones de 16 384 por segmento: código +118 144 (a 3 816 del escalón de arriba y a
+12 568 del de abajo); datos +81 472 (a 2 670 del de arriba). En la primera entrega de la
+rama los datos estaban a 358 bytes del escalón.
 
-`libapp.so` crece a escalones de 16 384 por segmento, así que el «paso» de cada commit
-es una cifra redondeada. El reparto fino, por función (`--print-instructions-sizes-to`,
-solo código):
+Reparto por función medido en `497fdedd` (`--print-instructions-sizes-to`, solo código;
+después ha cambiado poco): el juego ~55 KB, «Tu año» (cálculo, lectura y pantalla)
+~38 KB, textos en 10 idiomas ~7 KB de código más ~14 KB de cadenas, sorpresas ~2 KB, la
+sala y la fila de la versión ~2 KB. Cada KB de código Dart cuesta ~1,6 KB de APK (mapas
+de pila, descriptores y constantes que lo acompañan). Cada clave de texto cuesta en
+torno a 1 KB entre sus diez idiomas: por eso se quitaron las prescindibles.
 
-| Pieza | Código |
-|---|---|
-| «Sin cortes» (`lib/alma/juegos/`) | 54,9 KB |
-| «Tu año» (cálculo, lectura del historial y pantalla) | 38,5 KB |
-| Textos nuevos en 10 idiomas (42 claves) | 7,0 KB de código + ~16 KB de cadenas |
-| `sorpresas.dart` | 2,6 KB |
-| La sala y la fila de la versión | 1,9 KB |
-
-Los datos (+84 KB) no son sobre todo textos: unos 16 KB son cadenas y el resto es lo que
-acompaña a cada función compilada (mapas de pila, descriptores, constantes). Es decir,
-cada KB de código Dart nuevo cuesta ~1,6 KB de APK. Los textos aquí pesan poco porque
-casi ninguno lleva `select` ni `plural` (las frases con hora reutilizan
-`fic_alma_seen_ends`).
+**Qué costaría «Orden de emisión»** (no empezado; estimación con lo medido): reglas y
+pantalla de un juego de este tamaño son ~55 KB de código ≈ 90 KB de APK, más ~20 claves
+de texto ≈ 20 KB: **+100 a +120 KB**, es decir, la rama quedaría en torno a +300–315 KB
+sobre la base, por encima del tope actual de +250 KB. Trabajo: el diseño de producto lo
+cifra en 18 h; reutilizando el panel, el marcador, el arnés de pruebas y la sala, 2 o 3
+días de autor con sus pruebas y los diez idiomas.
 
 ### Lo que no está verificado sin TV
 
-- Fotogramas reales de «Sin cortes» en la TV de 32 bits (`dumpsys gfxinfo`, 60 s de
+- Fotogramas reales de «El Acomodador» en la TV de 32 bits (`dumpsys gfxinfo`, 60 s de
   partida): por construcción pinta muy poco, pero no hay cifra.
 - Memoria al abrir y al cerrar el juego y «Tu año» (PSS antes, durante y 10 s después).
 - Arranque en frío A/B y memoria en reposo con este APK (no se añadió nada al arranque
   ni a Inicio: lo vigila `estructura_test.dart`, pero la cifra hay que tomarla).
-- Tiempo de «Tu año» con un historial de miles de filas en la TV (se lee una vez, al
-  abrir; con 950 filas la prueba en el servidor tarda milisegundos).
+- «Tu año» con miles de filas en la TV: los tramos en el hilo de interfaz están medidos
+  en el servidor (máximo 1,9 ms con páginas de 100 filas), no en la TV; tampoco lo que
+  tarda en arrancar el otro hilo del cálculo.
+- El aspecto de las figuras nuevas (acomodador, Destripes) en pantalla real: solo se han
+  visto en capturas de prueba.
