@@ -10,7 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:rensi_iptv/security/lan_guard.dart';
+import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 
 /// Rango de bytes ya resuelto (absoluto, ambos extremos inclusive) contra la
 /// longitud del archivo.
@@ -21,7 +21,7 @@ class _ByteRange {
 }
 
 class LocalFileServer {
-  HttpServer? _server;
+  LanListener? _server;
   final Map<String, File> _files = {}; // ruta de la URL → archivo
   String _secret = ''; // nueva cada vez que se levanta el servidor
   StreamSubscription<HttpRequest>? _sub;
@@ -61,16 +61,21 @@ class LocalFileServer {
   }
 
   Future<String> _urlFor(String path) async {
-    final ip = await lanIp() ?? InternetAddress.loopbackIPv4.address;
-    return 'http://$ip:${_server!.port}$path';
+    // La dirección en la que de verdad se escucha.
+    final base = _server!.bases().first;
+    return 'http://${base.host}:${base.port}$path';
   }
 
   Future<void> _start() async {
-    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    // Solo en las direcciones privadas del aparato (LanListener); sin red
+    // local, solo para este aparato.
+    final server = await LanListener.open() ??
+        await LanListener.open(addresses: [InternetAddress.loopbackIPv4]);
+    if (server == null) throw const SocketException('sin red local');
     _server = server;
     final random = Random.secure();
     _secret = base64Url.encode(List.generate(12, (_) => random.nextInt(256)));
-    _sub = server.lanOnly.listen(
+    _sub = server.requests.listen(
       (request) {
         // No dejamos que un request roto tumbe el server completo.
         unawaited(_handle(request).catchError((_) async {
@@ -117,7 +122,7 @@ class LocalFileServer {
     _server = null;
     _files.clear();
     if (server != null) {
-      await server.close(force: true);
+      await server.close();
     }
   }
 

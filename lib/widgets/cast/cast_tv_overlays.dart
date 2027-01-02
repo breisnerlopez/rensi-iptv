@@ -1,6 +1,7 @@
 // Lo que el receptor de casting dibuja en la TV: el código de emparejamiento,
 // los avisos de lo que ordena el teléfono y la pregunta para recibir la
 // configuración. Todo cuelga del navegador raíz (ver CastReceiverRuntime).
+import '../../services/commands/tv_only_prompts.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'dart:async';
 
@@ -18,6 +19,7 @@ import '../../utils/responsive_helper.dart';
 class CastPinPresenter {
   Route<void>? _route;
   OverlayEntry? _card;
+  Object? _prompt;
 
   final _code = ValueNotifier('');
 
@@ -40,6 +42,9 @@ class CastPinPresenter {
               valueListenable: _code,
               builder: (_, code, __) => _PinCard(pin: code)));
       overlay.insert(card);
+      // No es un diálogo, pero es una pregunta de esta pantalla: mientras el
+      // código está a la vista, nadie de fuera pulsa teclas ni escribe.
+      _prompt = TvOnlyPrompts.enter('codigo');
       return;
     }
     final route = _route = RawDialogRoute<void>(
@@ -60,6 +65,9 @@ class CastPinPresenter {
   void hide() {
     _card?.remove();
     _card = null;
+    final prompt = _prompt;
+    _prompt = null;
+    if (prompt != null) TvOnlyPrompts.leave(prompt);
     final route = _route;
     _route = null;
     if (route != null && route.isActive) route.navigator?.removeRoute(route);
@@ -203,6 +211,9 @@ String castNoticeText(AppLocalizations loc, CastNotice n) {
     CastNoticeKind.subtitleDelay => loc.cst_notice_sub_delay(n.detail),
     CastNoticeKind.audioDelay => loc.cst_notice_audio_delay(n.detail),
     CastNoticeKind.stopped => loc.cst_notice_stopped(who),
+    CastNoticeKind.pinAsked => n.detail.isEmpty
+        ? loc.pta_pin_asked_protected(who)
+        : loc.pta_pin_asked(who, n.detail),
   };
 }
 
@@ -213,7 +224,8 @@ class CastToastPresenter {
   OverlayEntry? _entry;
   Timer? _timer;
 
-  void show(OverlayState overlay, CastNotice notice) {
+  /// [until]: se queda hasta entonces (o hasta [hide]) en vez de unos segundos.
+  void show(OverlayState overlay, CastNotice notice, {DateTime? until}) {
     // En el siguiente fotograma: «enviado desde» llega a la vez que se abre el
     // reproductor, y su ruta taparía un aviso puesto antes.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -221,7 +233,9 @@ class CastToastPresenter {
       if (!overlay.mounted) return;
       final entry = _entry = OverlayEntry(builder: (_) => _Toast(notice));
       overlay.insert(entry);
-      _timer = Timer(_visible, _remove);
+      final left = until?.difference(DateTime.now());
+      _timer = Timer(
+          left == null || left.isNegative ? _visible : left, _remove);
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -231,6 +245,8 @@ class CastToastPresenter {
     _entry?.remove();
     _entry = null;
   }
+
+  void hide() => _remove();
 
   void dispose() => _remove();
 }

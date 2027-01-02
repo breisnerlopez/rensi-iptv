@@ -87,6 +87,18 @@ class MsgType {
 
   /// TV → móvil: resultado de [config].
   static const configResult = 'config_result';
+
+  /// Orden del servicio de control (lib/services/commands/): `{m, a}` en una
+  /// caja autenticada con la clave de la sesión (cast_handoff.dart). Solo hacia
+  /// un aparato que anuncia la capacidad `cmd`. «Enviar a…» entre aparatos es
+  /// la orden `item.open`.
+  static const cmd = 'cmd';
+
+  /// Respuesta a [cmd], en su misma caja: `{re, ok, e?, r?}`.
+  static const cmdResult = 'cmd_result';
+
+  /// Aviso del servicio de control a quien se suscribió: `{ev, d}`, en caja.
+  static const event = 'event';
 }
 
 /// Comandos de control remoto (payload de MsgType.command → campo `c`).

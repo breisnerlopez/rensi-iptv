@@ -165,6 +165,7 @@ montado.
 | Ver en la TV sin el móvil | `tv_standalone_allowed` | no | sí | `tv_standalone_allowed` | `false` |
 | Pausar la TV en llamadas | `pause_cast_on_call` | no | sí | `pause_cast_on_call` | `true` |
 | Televisores con tus credenciales | `tv_standalone_grants` | no | sí | — | — |
+| Enviar y traer entre aparatos | `cast_handoff` | sí | sí | `cast_handoff` | `false` |
 
 ### Descargas
 
@@ -216,6 +217,8 @@ montado.
 | `launch_on_boot` | Ayuda y acerca de | `false` |
 | `alma_huevos` | Apariencia | `true` |
 | `alma_juegos` | Apariencia | `true` |
+| `companion_control` | fila de otro flujo | `false` |
+| `companion_web` | fila de otro flujo | `false` |
 
 <!-- tabla generada: fin -->
 

@@ -183,6 +183,12 @@ enum CastMessageKind {
   /// No hay red local con la que servirle el vídeo a la TV.
   needsWifi,
   notSent,
+
+  /// La TV no lo reproduce: no se dio su PIN, su app está cerrada con PIN, o
+  /// la cuenta no tiene conexiones libres allí.
+  refusedParental,
+  refusedLocked,
+  refusedBusy,
 }
 
 /// Un vídeo de Drive para el que no hay dirección que la TV pueda abrir.
@@ -695,6 +701,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       final tvId = _sender!.tvId;
       final token = _sender!.issuedToken;
       if (tvId != null && tvId.isNotEmpty && token != null) {
+        // El pase que ya tenía con esa TV: que lo retire de su lista.
+        try {
+          unawaited(_sender!.retireOldPass(await _trust.tokenFor(tvId)));
+        } catch (_) {}
         await _trust.save(tvId, token, name: _device?.name ?? '');
         _pin = token; // futuras reconexiones/sesiones reautentican con el token
       }
@@ -1215,6 +1225,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
   /// La TV avisó que dejó de reproducir (BACK en la TV, fin del contenido o
   /// stop en su lado): salir de "casting" hacia idle SIN reconectar.
   void _onEnded() {
+    _tvPinUntil = null;
     if (_phase == CastPhase.idle) return;
     // Bloquea SÍNCRONAMENTE que el cierre de socket que sigue dispare
     // _reconnect (stopCasting es async y aún no ha puesto phase=idle).
@@ -1523,7 +1534,16 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
           await _sender!.close();
           continue;
         }
-        if (await _sender!.pair(pin)) {
+        // El pase pudo cambiar mientras tanto: «Enviar a…» comparte almacén
+        // y, si volvió a emparejarse con código, el de antes ya está retirado.
+        var pass = pin;
+        if (tvId.isNotEmpty) {
+          try {
+            pass = await _trust.tokenFor(tvId) ?? pin;
+          } catch (_) {}
+        }
+        if (await _sender!.pair(pass)) {
+          _pin = pass;
           _device = at;
           unawaited(_rememberTv());
           _reconnecting = false;
@@ -2277,6 +2297,29 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
     _startedEmitted = false;
   }
 
+  /// La TV está pidiendo su PIN para lo enviado, y espera hasta entonces.
+  DateTime? get tvPinUntil => _tvPinUntil;
+  DateTime? _tvPinUntil;
+
+  void _onLoadRefusal(({String code, int ttl}) r) {
+    if (r.ttl > 0 && r.code == CastErrorCode.parental) {
+      _tvPinUntil = DateTime.now().add(Duration(seconds: r.ttl));
+      notifyListeners();
+      return;
+    }
+    _tvPinUntil = null;
+    // Lo que se intentaba ya no va a llegar: se vuelve a seguir lo que la TV
+    // diga que suena (si sonaba algo nuestro, sigue sonando).
+    _loadingId = null;
+    _say(switch (r.code) {
+      CastErrorCode.parental => CastMessageKind.refusedParental,
+      CastErrorCode.locked => CastMessageKind.refusedLocked,
+      CastErrorCode.busy => CastMessageKind.refusedBusy,
+      _ => CastMessageKind.notSent,
+    });
+    notifyListeners();
+  }
+
   void _say(CastMessageKind kind, {String by = ''}) {
     if (!_messages.isClosed) {
       _messages.add(CastMessage(kind, device: _device?.name ?? '', by: by));
@@ -2298,6 +2341,7 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
       ..onSuperseded = _onSuperseded;
     s.onTracks.listen(_onTracks);
     s.onState.listen(_onState);
+    s.onLoadRefusal.listen(_onLoadRefusal);
     s.onHistorySync.listen(_onHistorySync);
     s.onItem.listen(_onItem);
     s.onQueue.listen(_onQueue);
@@ -2664,7 +2708,10 @@ class CastSenderController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _applyV2State(Map<String, dynamic> msg) {
     final s = CastReceiverState.fromJson(msg);
-    if (s.itemId == _loadingId) _loadingId = null;
+    if (s.itemId == _loadingId) {
+      _loadingId = null;
+      _tvPinUntil = null; // ya suena: el PIN se dio
+    }
     if (s.caps != null) _caps = s.caps!;
     final changed = s.buffering != _buffering ||
         s.rate != _rate ||

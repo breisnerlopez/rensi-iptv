@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:rensi_iptv/security/lan_guard.dart';
+import 'package:rensi_iptv/services/local_hub/lan_listener.dart';
 import 'package:rensi_iptv/services/drive/drive_auth.dart';
 import 'package:rensi_iptv/services/drive/drive_exception.dart';
 import 'package:rensi_iptv/services/drive/drive_tokens.dart';
@@ -74,11 +74,11 @@ class DriveConsentServer {
     this.onLink,
     this.fullOnly = false,
     this.lockTime = const Duration(seconds: 30),
-  }) : _bind = bindAddress ?? InternetAddress.anyIPv4;
+  }) : _bind = bindAddress;
 
   final DriveAuth auth;
   final DriveConsentTexts texts;
-  final InternetAddress _bind;
+  final InternetAddress? _bind;
 
   /// Dirección que se enseña; null → la IP de la red local.
   final String? host;
@@ -106,7 +106,7 @@ class DriveConsentServer {
   String get pin => pinChanges.value;
   static String _newPin() => '${1000 + Random.secure().nextInt(9000)}';
   DateTime? _lockedUntil;
-  HttpServer? _server;
+  LanListener? _server;
   late var _requests = _newRequests();
 
   /// Elegir y leerlo todo. Lo pegado dice con su estado a cuál responde.
@@ -128,17 +128,24 @@ class DriveConsentServer {
   String get qrData => '$_address?k=$pin';
 
   Future<void> start() async {
-    final ip = host ?? await lanIp();
-    if (ip == null) throw const DriveException(DriveError.offline, 'lan');
-    final server = _server = await HttpServer.bind(_bind, 0);
+    // Solo en las direcciones privadas del aparato (LanListener).
+    final bind = _bind;
+    final server =
+        await LanListener.open(addresses: bind == null ? null : [bind]);
+    final ip = host ?? server?.bases().first.host;
+    if (server == null || ip == null) {
+      await server?.close();
+      throw const DriveException(DriveError.offline, 'lan');
+    }
+    _server = server;
     _address = 'http://$ip:${server.port}/drive';
-    server.lanOnly.listen((r) => unawaited(_handle(r)), onError: (_) {});
+    server.requests.listen((r) => unawaited(_handle(r)), onError: (_) {});
   }
 
   Future<void> stop() async {
     final s = _server;
     _server = null;
-    await s?.close(force: true);
+    await s?.close();
     if (!_result.isCompleted) {
       // Nadie tiene por qué estar esperando ya.
       _result.future.ignore();

@@ -41,6 +41,21 @@ class CastCap {
   static const audioDelay = 'audio_delay';
   static const remote = 'remote';
   static const config = 'config';
+
+  /// Lo dice quien PIDE en su saludo: es una TV, no un teléfono.
+  static const isTv = 'tv';
+
+  /// Acepta un LOAD sin dirección, usuario ni clave si quien lo manda PRUEBA
+  /// que tiene esa misma lista (`sp`, ver [loadSourceProof]): entonces usa los
+  /// suyos. No anuncia qué listas tiene.
+  static const loadProof = 'load_proof';
+
+  /// Atiende órdenes del servicio de control (lib/services/commands/).
+  static const commands = 'cmd';
+
+  /// Retira el pase anterior de quien se lo demuestre ([kPassRetireOrder]).
+  /// Es del emparejado: vale también con el relevo apagado.
+  static const passRetire = 'pass_retire';
 }
 
 /// Código de error del receptor (campo `err.code` de `state`).
@@ -52,6 +67,16 @@ class CastErrorCode {
   static const timeout = 'timeout'; // no arrancó a tiempo
   static const tvClosed = 'tv_closed'; // en segundo plano y sin permiso
   static const badLoad = 'bad_load'; // LOAD ilegible
+  /// LOAD sin credenciales cuya prueba no casa con ninguna lista de la TV:
+  /// quien envía lo repite con ellas, como siempre.
+  static const needCreds = 'need_creds';
+  /// La TV no reproduce el envío: pide su PIN parental y no se dio (o se
+  /// está pidiendo: viene con `ttl`), la app está cerrada con PIN, la cuenta
+  /// no tiene conexiones libres, o no pudo comprobarlo.
+  static const parental = 'parental';
+  static const locked = 'locked';
+  static const busy = 'busy';
+  static const rejected = 'rejected';
   static const unknown = 'unknown';
 
   /// Clasifica el texto de error del motor (libmpv/ffmpeg) o de HTTP.
@@ -111,7 +136,13 @@ class CastHello {
   /// Sesión en curso en la TV, o null.
   final CastSessionInfo? session;
 
+  /// Solo de quien recibe: el id con el que ESTE aparato se presenta cuando
+  /// es él quien envía (su `did` de entonces). Así el otro sabe que «a quien
+  /// envío» y «quien me envía» son el mismo aparato (envíos cruzados).
+  final String senderId;
+
   const CastHello({
+    this.senderId = '',
     this.version = kCastProtocolVersion,
     this.caps = const {},
     this.name = '',
@@ -133,6 +164,7 @@ class CastHello {
           deviceId: deviceId,
           trakt: trakt,
           source: source,
+          senderId: senderId,
           session: CastSessionInfo(id: session!.id),
         );
 
@@ -143,6 +175,7 @@ class CastHello {
         if (deviceId.isNotEmpty) 'did': deviceId,
         'trakt': trakt,
         if (source.isNotEmpty) 'src': source,
+        if (senderId.isNotEmpty) 'sdid': senderId,
         if (session != null) 'ses': session!.toJson(),
       };
 
@@ -154,6 +187,7 @@ class CastHello {
       caps: caps is List ? caps.whereType<String>().take(64).toSet() : const {},
       name: _cap(wireString(j['name']), 80),
       deviceId: _cap(wireString(j['did']), 80),
+      senderId: _cap(wireString(j['sdid']), 80),
       trakt: wireBool(j['trakt']),
       source: _cap(wireString(j['src']), 80),
       session: ses == null ? null : CastSessionInfo.fromJson(ses),
@@ -555,7 +589,14 @@ bool castIsCompleted(int posMs, int durMs) =>
     durMs > 0 && posMs >= durMs * 0.9;
 
 /// Huella de una fuente: dos aparatos con la misma cuenta la calculan igual
-/// aunque su id local de lista sea distinto. No revela servidor ni usuario.
+/// aunque su id local de lista sea distinto.
+///
+/// OJO: es un SHA-256 sin sal de dirección y usuario, igual en todas las
+/// casas: quien conozca (o adivine) la dirección y el usuario puede comprobar
+/// que son esos, así que no es un secreto ni debe tratarse como anónima. Viene
+/// del protocolo publicado (saludo y LOAD de la 2.24.1) y se mantiene por
+/// compatibilidad; lo nuevo no se apoya en ella para decidir nada: ver
+/// [loadSourceProof].
 String castSourceKey({String? url, String? username}) {
   var u = (url ?? '').trim().toLowerCase();
   if (u.isEmpty) return '';
@@ -564,4 +605,33 @@ String castSourceKey({String? url, String? username}) {
   }
   final digest = crypto.sha256.convert(utf8.encode('$u|${username ?? ''}'));
   return digest.toString().substring(0, 32);
+}
+
+/// Orden con la que un aparato recién emparejado pide retirar SU pase
+/// anterior: `{p: passRetireProof(viejo, nuevo)}`. Siempre contesta `ok`.
+const kPassRetireOrder = 'pass.retire';
+
+/// Prueba de que quien tiene el pase [fresh] tenía también [old], sin
+/// enseñarlo: HMAC-SHA256 con el pase viejo como clave sobre el nuevo. El
+/// nuevo lo genera el receptor en cada emparejado, así que la prueba no sirve
+/// para ningún otro pase.
+String passRetireProof(String old, String fresh) {
+  final mac = crypto.Hmac(crypto.sha256, utf8.encode(old))
+      .convert(utf8.encode('rensi-pass-retire\n$fresh'));
+  return base64Url.encode(mac.bytes).replaceAll('=', '');
+}
+
+/// Prueba de que quien envía tiene la lista entera —dirección, usuario Y
+/// clave—, atada a ESTA conexión: HMAC-SHA256 con la clave de la sesión. No
+/// se puede calcular sin la clave de la lista, no sirve en otra conexión y no
+/// permite reconocer la misma lista en otra casa.
+String loadSourceProof(List<int> sessionKeyBytes,
+    {required String url, required String username, required String password}) {
+  var u = url.trim().toLowerCase();
+  while (u.endsWith('/')) {
+    u = u.substring(0, u.length - 1);
+  }
+  final mac = crypto.Hmac(crypto.sha256, sessionKeyBytes)
+      .convert(utf8.encode('rensi-load-src\n$u\n$username\n$password'));
+  return base64Url.encode(mac.bytes).replaceAll('=', '');
 }

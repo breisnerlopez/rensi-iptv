@@ -26,6 +26,10 @@ enum CastNoticeKind {
   subtitleDelay,
   audioDelay,
   stopped,
+
+  /// Un envío espera el PIN de esta TV: `peerName` lo envía, `detail` es su
+  /// título ('' = contenido protegido aquí, no se nombra).
+  pinAsked,
 }
 
 class CastNotice {
@@ -40,6 +44,10 @@ class CastReceiverSession {
     required CastReceiverServer server,
     required CastPlaybackPort port,
     this.resolveStart,
+    this.admit,
+    this.admitMore,
+    this.onAdmitted,
+    this.onAdmitDropped,
     this.playlistIdFor,
     this.hides,
     this.isPrivate,
@@ -261,7 +269,112 @@ class CastReceiverSession {
 
   // ── LOAD ──────────────────────────────────────────────────────────────────
 
+  /// La puerta de la TV para todo envío: null = adelante; si no, el código
+  /// con el que se rechaza (`CastLoadGate.admit`). Mientras decide (puede
+  /// estar pidiendo el PIN en la TV) lo que sonaba sigue sonando.
+  final Future<String?> Function(CastLoadRequest load,
+      {bool Function()? current})? admit;
+
+  /// Lo mismo para lo que se quiere AÑADIR a la cola de un envío admitido
+  /// (`CastLoadGate.admitMore`): false = no se añade.
+  final Future<List<CastQueueItem>> Function(
+      CastLoadRequest load, List<CastQueueItem> items)? admitMore;
+
+  /// El envío pasó la puerta (justo antes de abrirlo): guardar lo que haya
+  /// que guardar de él. De uno rechazado no se guarda nada.
+  final void Function(CastLoadRequest load)? onAdmitted;
+
+  /// A qué pases se les acaba de mandar «se acabó» por un envío rechazado,
+  /// y cuánto dura el momento en que su «parar» de respuesta no cuenta.
+  final _refusedEnded = <String, DateTime>{};
+  Duration refusedStopWindow = const Duration(seconds: 30);
+
+  /// Lo que pasó la puerta en este envío. Con puerta, a nada más se salta.
+  final _cleared = <String>{};
+
+  /// A quien lo envió, tenga o no el control.
+  void _tellSender(
+      CastLoadRequest load, String type, Map<String, dynamic> body) {
+    final peer = load.peer;
+    peer != null
+        ? _server.sendMessageTo(peer.socket, type, body)
+        : _sendTo(load, type, body);
+  }
+
+  /// Llegó un «parar» u otro envío mientras [admit] decidía: lo que estuviera
+  /// preguntando ya no hace falta.
+  final void Function()? onAdmitDropped;
+
+  int _admitGen = 0;
+  int _admitting = 0;
+
+  /// El envío que la puerta está mirando (quizá con su pregunta en pantalla).
+  CastLoadRequest? _pendingLoad;
+
+  /// Esperas a cuyo dueño no hay nada que contarle: las retiró su propio
+  /// «parar», o las sustituyó otro envío SUYO (contarle «se acabó» haría que
+  /// contestase «parar» y se llevara por delante el envío nuevo).
+  final _quietGens = <int>{};
+
+  void _dropAdmission({bool quiet = false}) {
+    if (quiet && _admitting > 0) _quietGens.add(_admitGen);
+    _admitGen++;
+    if (_admitting > 0) onAdmitDropped?.call();
+  }
+
+  /// No se reproduce: se le dice por qué, y algo que entienda también un
+  /// teléfono anterior. Quien controlaba lo que suena sigue controlándolo.
+  void _refuse(CastLoadRequest load, String code) {
+    _tellSender(load, MsgType.error, {'e': 'load', 'code': code});
+    final token = load.peer?.token ?? '';
+    final ownsCurrent =
+        isActive && token.isNotEmpty && _load?.peer?.token == token;
+    if (ownsCurrent) {
+      // Lo suyo sigue: que vea lo que de verdad suena, no «cargando».
+      _tellSender(load, MsgType.state, state.toJson());
+    } else {
+      // «Se acabó»: deja de esperar. La 2.24.1 contesta con «parar»; ese
+      // «parar» no es una orden de nadie (ver _onCommand).
+      if (token.isNotEmpty) _refusedEnded[token] = now();
+      _tellSender(load, MsgType.ended, const {});
+    }
+  }
+
   Future<void> _onLoad(CastLoadRequest load) async {
+    final gate = admit;
+    if (gate != null) {
+      final waiting = _pendingLoad?.peer?.token ?? '';
+      _dropAdmission(
+          quiet: waiting.isNotEmpty && waiting == (load.peer?.token ?? ''));
+      final mine = _admitGen;
+      _admitting++;
+      _pendingLoad = load;
+      String? refused;
+      try {
+        refused = await gate(load, current: () => mine == _admitGen);
+      } catch (_) {
+        refused = CastErrorCode.rejected;
+      } finally {
+        _admitting--;
+        if (identical(_pendingLoad, load)) _pendingLoad = null;
+      }
+      if (mine != _admitGen) {
+        // Lo retiró su propio «parar» u otro envío suyo: nada que contarle.
+        // Si lo sustituyó el envío de otro, que no se quede esperando.
+        if (!_quietGens.remove(mine)) _refuse(load, CastErrorCode.rejected);
+        return;
+      }
+      if (refused != null) {
+        _refuse(load, refused);
+        return;
+      }
+      // Admitido: ahora sí pasa a mandar él, y se guarda lo suyo.
+      load.takeControl?.call();
+      _cleared
+        ..clear()
+        ..addAll([for (final it in load.effectiveQueue) it.id]);
+      onAdmitted?.call(load);
+    }
     final gen = ++_loadGen;
     if (isActive) _endCurrent(CastEndReason.replaced, notify: false);
     _cancelTimers();
@@ -665,7 +778,7 @@ class CastReceiverSession {
   void _armClose(Duration after) {
     _closeTimer?.cancel();
     _closeTimer = Timer(after, () {
-      if (isActive) stop();
+      if (isActive) stop(keepPending: true);
     });
   }
 
@@ -772,7 +885,7 @@ class CastReceiverSession {
     } catch (_) {/* sin catálogo: la serie acaba aquí o la sigue el móvil */}
     if (gen != _loadGen || !isActive) return;
     _fetchingGen = -1;
-    _insert(_queue.length, items);
+    _queueInsert(null, items);
   }
 
   // ── «¿Sigues ahí?» ────────────────────────────────────────────────────────
@@ -814,7 +927,10 @@ class CastReceiverSession {
     _sendState();
   }
 
-  void stop() {
+  /// Para lo que suena. Un envío que esperaba en la puerta se retira, y a su dueño se le dice
+  /// (no lo paró él). Con [keepPending] sigue esperando.
+  void stop({bool keepPending = false}) {
+    if (!keepPending) _dropAdmission();
     _port.close();
     // Puede no haber nada abierto aún: la sesión acaba igual, y con ella
     // cualquier apertura en curso.
@@ -911,7 +1027,23 @@ class CastReceiverSession {
       _unacked.removeWhere((e) => e.$2.key == k);
       return;
     }
+    // «Parar» de quien tiene un envío esperando en la puerta (quizá con la
+    // pregunta del PIN en pantalla): cancela ESE envío, no lo que suena.
+    final pending = _pendingLoad?.peer?.token ?? '';
+    if (m['c'] == CmdType.stop &&
+        from != null &&
+        pending.isNotEmpty &&
+        from.token == pending) {
+      _dropAdmission(quiet: true);
+      return;
+    }
     if (!isActive) {
+      // «Parar» mientras la TV aún pregunta su PIN: se retira la pregunta.
+      // El de OTRO pase no: cada uno cancela solo lo suyo. (Sin pase que
+      // comparar —canal antiguo— vale como antes.)
+      if (m['c'] == CmdType.stop && (from == null || pending.isEmpty)) {
+        _dropAdmission(quiet: true);
+      }
       // Un móvil que cree que seguimos: que salga del modo casting.
       if (m['c'] == CmdType.getState) _reply(from, MsgType.ended, const {});
       return;
@@ -921,6 +1053,14 @@ class CastReceiverSession {
     if (_queries.contains(m['c'])) {
       unawaited(_answer(from, m['c'] as String));
       return;
+    }
+    // Cualquier emparejado maneja lo que suena, como un mando más. Con una
+    // excepción: el «parar» con el que un teléfono contesta al «se acabó» de
+    // su envío rechazado (así lo hace la 2.24.1) no es una orden de nadie, y
+    // no corta lo que envió otro. Solo ese, y solo en ese momento.
+    if (m['c'] == CmdType.stop && from != null && from.token.isNotEmpty) {
+      final at = _refusedEnded.remove(from.token);
+      if (at != null && now().difference(at) < refusedStopWindow) return;
     }
     _commandPeer = from;
     if (_asking && m['c'] != CmdType.stop && m['c'] != CmdType.stillThere) {
@@ -984,7 +1124,9 @@ class CastReceiverSession {
         if (_playing) _port.togglePlay();
       case CmdType.stop:
         _notice(CastNoticeKind.stopped);
-        stop();
+        // Para lo que suena; el envío de otro que espera en la puerta sigue
+        // esperando (el suyo propio ya se trató arriba).
+        stop(keepPending: _commandPeer != null && _pendingLoad != null);
       case CmdType.selectAudio:
         final id = wireString(m['id']);
         _port.selectAudio(id);
@@ -1020,14 +1162,18 @@ class CastReceiverSession {
       case CmdType.jump:
         var i = _queue.indexWhere((it) => it.id == m['id']);
         if (i < 0 && m['id'] == null) i = wireInt(m['qi'], -1);
-        if (i >= 0 && i < _queue.length && i != _index) {
+        // Red de seguridad: a lo que no pasó la puerta no se salta.
+        if (i >= 0 &&
+            i < _queue.length &&
+            i != _index &&
+            (admit == null || _cleared.contains(_queue[i].id))) {
           _goTo(i);
           _notice(CastNoticeKind.jumped, detail: current?.title ?? '');
         }
       case CmdType.queueAppend:
-        _insert(_queue.length, m['items']);
+        _queueInsert(null, m['items']);
       case CmdType.queueInsert:
-        _insert(wireInt(m['at'], _index + 1), m['items']);
+        _queueInsert(wireInt(m['at'], _index + 1), m['items']);
       case CmdType.queueRemove:
         final i = _queue.indexWhere((it) => it.id == m['id']);
         // Lo que está sonando no se quita de la cola: se salta o se detiene.
@@ -1091,8 +1237,38 @@ class CastReceiverSession {
     _sendState();
   }
 
-  void _insert(int at, dynamic raw) {
+  /// Las inserciones se aplican de una en una y en el orden en que llegan:
+  /// clasificar tarda, y dos tandas seguidas no pueden adelantarse.
+  Future<void> _inserting = Future.value();
+
+  void _queueInsert(int? at, dynamic raw) {
+    _inserting = _inserting.then((_) => _insert(at, raw)).catchError((_) {});
+  }
+
+  /// [at] null = al final. Lo añadido pasa por la misma puerta que el envío,
+  /// elemento a elemento: entra lo limpio.
+  Future<void> _insert(int? at, dynamic raw) async {
     if (raw is! List<CastQueueItem> || raw.isEmpty) return;
+    final gate = admitMore, load = _load;
+    if (admit != null && load != null) {
+      final gen = _loadGen;
+      final wanted = raw.take(kCastMaxQueueTotal).toList();
+      var clean = const <CastQueueItem>[];
+      try {
+        if (gate != null) clean = await gate(load, wanted);
+      } catch (_) {}
+      // Mientras se miraba llegó otro envío o se paró: ya no es de esta cola.
+      if (gen != _loadGen || !isActive || !identical(load, _load)) return;
+      if (clean.length < wanted.length) {
+        _send(MsgType.error, {'e': 'queue', 'code': CastErrorCode.parental});
+        // Y la cola que de verdad queda, para que quien envía no cuente con
+        // lo que no entró.
+        if (clean.isEmpty) return _sendQueue();
+      }
+      _cleared.addAll([for (final it in clean) it.id]);
+      raw = clean;
+    }
+    at ??= _queue.length;
     final known = {for (final it in _queue) it.id};
     final add = [
       for (final it in raw)

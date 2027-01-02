@@ -1,0 +1,41 @@
+{
+  "pta_pin_asked": "{who} wants to play “{title}” here. Enter the PIN to allow it.",
+  "@pta_pin_asked": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "pta_pin_asked_protected": "{who} wants to play protected content here. Enter the PIN to allow it.",
+  "@pta_pin_asked_protected": {
+    "placeholders": {
+      "who": {
+        "type": "String"
+      }
+    }
+  },
+  "pta_pin_on_tv_title": "Enter the PIN on {device}",
+  "@pta_pin_on_tv_title": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "pta_pin_on_tv_body": "That TV protects this content with its PIN. {seconds} s left.",
+  "@pta_pin_on_tv_body": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "pta_refused_parental": "The PIN wasn’t entered on the TV. Nothing was sent.",
+  "pta_refused_locked": "The app on the TV is locked with a PIN. Open it there first.",
+  "pta_refused_busy": "The account has no free connections on the TV.",
+  "pta_no_device_network": "This network doesn’t let devices connect to each other. Connect this device to your home Wi-Fi or cable and try again."
+}

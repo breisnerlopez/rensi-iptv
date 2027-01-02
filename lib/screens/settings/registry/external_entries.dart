@@ -54,6 +54,8 @@ const awaitingConsumer = <String>{
   // `alma_detalles` ya se enseña: la leen los relojes, las fichas e Inicio.
   'alma_huevos', // la primera sorpresa escondida (tren 3)
   'alma_juegos', // la sala de atrás y su primer juego (tren 3)
+  'companion_control', // «Conectar el móvil»: la fila la pone la cara app
+  'companion_web', // la página del navegador: la fila la pone la cara web
 };
 
 /// La clave la aporta otra rama, y ya hay quien la lea.

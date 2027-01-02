@@ -38,6 +38,7 @@ import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/trailer_service.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 
 part 'series_tv_view.dart';
 part 'series_touch_view.dart';
@@ -886,6 +887,20 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             icon: RensiIcons.cast,
             label: loc.cast_to_tv,
             onSelected: () => sendToTv(raw),
+          ),
+        if (canHandoff(e.content))
+          DetailMenuItem(
+            id: 'enviar-aparato',
+            icon: RensiIcons.cast,
+            label: loc.env_send_to,
+            onSelected: () => sendFromDetail(
+              context,
+              e.content,
+              posMs: s.canResume ? s.position.inMilliseconds : 0,
+              seriesTitle: name,
+              seriesId: detail?.id,
+              episode: e.number,
+            ),
           ),
         DetailMenuItem(
           id: 'visto',

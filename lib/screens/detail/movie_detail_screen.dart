@@ -34,6 +34,7 @@ import 'package:rensi_iptv/services/discovery/discovery_service.dart';
 import 'package:rensi_iptv/widgets/discovery/discovery_rails.dart';
 import 'package:rensi_iptv/services/drive/drive_link.dart';
 import 'package:rensi_iptv/services/trailer_service.dart';
+import 'package:rensi_iptv/widgets/cast/handoff_sheet.dart';
 
 /// Ficha de película para TV, teléfono y tableta.
 ///
@@ -517,6 +518,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
             label: loc.fic_fix_match,
             onSelected: _fixMatch,
           ),
+        if (!RensiFormFactor.of(context).isTv &&
+            canHandoff(widget.contentItem))
+          DetailMenuItem(
+            id: 'enviar-aparato',
+            icon: RensiIcons.cast,
+            label: loc.env_send_to,
+            onSelected: _sendToDevice,
+          ),
         if (DetailServices.instance.externalPlayerSupported)
           DetailMenuItem(
             id: 'externo',
@@ -960,6 +969,13 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
             selected: download.active,
             onPressed: download.run,
           ),
+        if (canHandoff(widget.contentItem))
+          RensiButton(
+            key: const ValueKey('f:ficha:enviar-aparato'),
+            icon: RensiIcons.cast,
+            label: loc.env_send_short,
+            onPressed: _sendToDevice,
+          ),
         RensiButton(
           key: const ValueKey('f:ficha:mas'),
           icon: RensiIcons.more,
@@ -969,6 +985,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen>
       ],
     );
   }
+
+  /// «Enviar a…»: otro aparato con la app abre esta película con SU lista, por
+  /// donde se dejó aquí.
+  Future<void> _sendToDevice() => sendFromDetail(
+        context,
+        widget.contentItem,
+        posMs: _watch.canResume ? _watch.position.inMilliseconds : 0,
+      );
 
   // --- Teléfono y tableta -------------------------------------------------
 

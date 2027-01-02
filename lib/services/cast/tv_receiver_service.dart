@@ -27,6 +27,8 @@ class TvReceiverService extends CastReceiverServer {
     super.pinLockoutMax,
     super.helloBuilder,
     super.onPeerIdentified,
+    super.sourceResolver,
+    super.deferControl,
     super.onPinChanged,
   });
 

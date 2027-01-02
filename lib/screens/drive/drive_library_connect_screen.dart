@@ -45,6 +45,9 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
   DriveConsentServer? _server;
   DriveCancelToken? _waiting;
   DriveError? _error;
+
+  /// El fallo es de esta red (sin dirección privada), no de Google.
+  bool _noLan = false;
   bool _started = false;
 
   @override
@@ -65,6 +68,7 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
   Future<void> _startServer() async {
     final texts = driveConsentTexts(context);
     final old = _server;
+    _noLan = false;
     setState(() => _server = _error = null);
     await old?.stop();
     final server = widget.createServer?.call(texts) ??
@@ -80,6 +84,7 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
       await server.result;
       await _done();
     } on DriveException catch (e) {
+      _noLan = e.error == DriveError.offline && e.detail == 'lan';
       _fail(e.error);
     } catch (_) {
       _fail(DriveError.offline);
@@ -136,7 +141,9 @@ class _DriveLibraryConnectScreenState extends State<DriveLibraryConnectScreen> {
       title: l.drv_library_connect_title,
       child: error != null
           ? RensiStateView.error(
-              message: driveErrorText(l, error),
+              message: _noLan && error == DriveError.offline
+                  ? l.pta_no_device_network
+                  : driveErrorText(l, error),
               onAction: tv ? _startServer : _startBrowser,
               secondaryLabel: l.drv_cancel,
               onSecondary: () => Navigator.of(context).pop(),

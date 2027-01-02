@@ -1,0 +1,10 @@
+{
+  "pta_pin_asked": "{who} 想在这里播放“{title}”。输入 PIN 以允许。",
+  "pta_pin_asked_protected": "{who} 想在这里播放受保护的内容。输入 PIN 以允许。",
+  "pta_pin_on_tv_title": "在 {device} 上输入 PIN",
+  "pta_pin_on_tv_body": "那台电视用它的 PIN 保护此内容。还剩 {seconds} 秒。",
+  "pta_refused_parental": "电视上没有输入 PIN。未发送任何内容。",
+  "pta_refused_locked": "电视上的应用已用 PIN 锁定。请先在那里打开。",
+  "pta_refused_busy": "该账户在电视上没有空闲连接。",
+  "pta_no_device_network": "此网络不允许设备互相连接。请将本设备连接到家里的 Wi-Fi 或网线后重试。"
+}

@@ -30,6 +30,10 @@ class _FakeV2 extends PhoneSenderService {
   final state = StreamController<Map<String, dynamic>>.broadcast(sync: true);
   @override
   Stream<Map<String, dynamic>> get onState => state.stream;
+  final refusals =
+      StreamController<({String code, int ttl})>.broadcast(sync: true);
+  @override
+  Stream<({String code, int ttl})> get onLoadRefusal => refusals.stream;
   @override
   CastHello? get peerHello => const CastHello(
           name: 'Sala',
@@ -248,6 +252,54 @@ void main() {
     await t.ensureVisible(find.text('Reintentar'));
     await t.tap(find.text('Reintentar'));
     expect(fake.commands.last.$1, CmdType.play);
+  });
+
+  testWidgets('la TV pide su PIN para lo enviado: se dice dónde escribirlo y '
+      'cuánto queda; si no se da, se avisa y deja de esperar', (t) async {
+    size(t, const Size(390, 844));
+    await cast(t);
+    final said = <CastMessageKind>[];
+    // En la zona real: el controlador nació fuera del reloj de la prueba.
+    await t.runAsync(
+        () async => c.messages.listen((m) => said.add(m.kind)));
+    await t.pumpWidget(app(const CastingScreen()));
+    fake.refusals.add((code: CastErrorCode.parental, ttl: 75));
+    await t.pump();
+    expect(find.textContaining('Escribe el PIN en '), findsOneWidget);
+    expect(find.textContaining('Quedan 7'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2)); // repinta cada segundo
+    expect(said, isEmpty);
+
+    fake.refusals.add((code: CastErrorCode.parental, ttl: 0));
+    await t.pump();
+    expect(find.textContaining('Escribe el PIN en '), findsNothing);
+    fake.refusals.add((code: CastErrorCode.locked, ttl: 0));
+    fake.refusals.add((code: CastErrorCode.busy, ttl: 0));
+    fake.refusals.add((code: CastErrorCode.rejected, ttl: 0));
+    await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)));
+    expect(said, [
+      CastMessageKind.refusedParental,
+      CastMessageKind.refusedLocked,
+      CastMessageKind.refusedBusy,
+      CastMessageKind.notSent,
+    ]);
+  });
+
+  testWidgets('la TV pide su PIN y se da: al sonar, el aviso se va solo',
+      (t) async {
+    size(t, const Size(390, 844));
+    await t.runAsync(() async {
+      await c.beginCast(_ep(1), queue: [_ep(1), _ep(2), _ep(3)]);
+      await c.submitPin('123456');
+    });
+    await t.pumpWidget(app(const CastingScreen()));
+    fake.refusals.add((code: CastErrorCode.parental, ttl: 75));
+    await t.pump();
+    expect(find.textContaining('Escribe el PIN en '), findsOneWidget);
+    emit(1);
+    await t.pump();
+    expect(find.textContaining('Escribe el PIN en '), findsNothing);
   });
 
   testWidgets('«¿Sigues ahí?» y «Otra versión» en el tamaño más estrecho',

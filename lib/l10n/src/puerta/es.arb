@@ -1,0 +1,10 @@
+{
+  "pta_pin_asked": "{who} quiere reproducir aquí «{title}». Escribe el PIN para permitirlo.",
+  "pta_pin_asked_protected": "{who} quiere reproducir aquí contenido protegido. Escribe el PIN para permitirlo.",
+  "pta_pin_on_tv_title": "Escribe el PIN en {device}",
+  "pta_pin_on_tv_body": "Esa TV protege este contenido con su PIN. Quedan {seconds} s.",
+  "pta_refused_parental": "No se escribió el PIN en la TV. No se ha enviado.",
+  "pta_refused_locked": "La app de la TV está cerrada con PIN. Ábrela allí primero.",
+  "pta_refused_busy": "La cuenta no tiene conexiones libres en la TV.",
+  "pta_no_device_network": "Esta red no permite conectar aparatos entre sí. Conecta este aparato al Wi-Fi o al cable de casa y vuelve a probar."
+}

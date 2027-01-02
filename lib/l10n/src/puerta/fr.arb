@@ -1,0 +1,10 @@
+{
+  "pta_pin_asked": "{who} veut lire « {title} » ici. Saisissez le code PIN pour l’autoriser.",
+  "pta_pin_asked_protected": "{who} veut lire ici un contenu protégé. Saisissez le code PIN pour l’autoriser.",
+  "pta_pin_on_tv_title": "Saisissez le code PIN sur {device}",
+  "pta_pin_on_tv_body": "Cette TV protège ce contenu avec son code PIN. Il reste {seconds} s.",
+  "pta_refused_parental": "Le code PIN n’a pas été saisi sur la TV. Rien n’a été envoyé.",
+  "pta_refused_locked": "L’application de la TV est verrouillée par un code PIN. Ouvrez-la d’abord là-bas.",
+  "pta_refused_busy": "Le compte n’a plus de connexion libre sur la TV.",
+  "pta_no_device_network": "Ce réseau ne permet pas aux appareils de se connecter entre eux. Connectez cet appareil au Wi-Fi ou au câble de la maison et réessayez."
+}
