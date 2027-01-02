@@ -37,15 +37,22 @@ void main() {
     expect(s.juegos, isFalse);
   });
 
-  test('los tres viajan en la copia; ninguno tiene fila mientras no haya '
-      'nada detrás', () {
+  test('los tres viajan en la copia; solo «Pequeños detalles» tiene fila: '
+      'las otras dos esperan a que haya algo detrás', () {
     for (final name in ['alma_detalles', 'alma_huevos', 'alma_juegos']) {
       final key = PrefsRegistry.find(name)!;
       expect(key.scope, PrefScope.backup, reason: name);
       expect(key.setting!.section, SettingSection.appearance, reason: name);
-      // Nada a medias: la única llave es `awaitingConsumer`
-      // (external_entries.dart). Quien integre la primera pieza quita su
-      // línea y cambia esta prueba.
+    }
+    // Ya hay piezas que leen `alma_detalles` (relojes, fichas, Inicio): su
+    // fila se enseña para que se pueda apagar.
+    expect(awaitingConsumer, isNot(contains('alma_detalles')));
+    expect(SettingsRegistry.entries.where((e) => e.id == 'alma_detalles'),
+        hasLength(1));
+    // Nada a medias: la única llave es `awaitingConsumer`
+    // (external_entries.dart). Quien integre la primera sorpresa o el primer
+    // juego quita su línea y cambia esta prueba.
+    for (final name in ['alma_huevos', 'alma_juegos']) {
       expect(awaitingConsumer, contains(name));
       expect(SettingsRegistry.entries.where((e) => e.id == name), isEmpty,
           reason: name);

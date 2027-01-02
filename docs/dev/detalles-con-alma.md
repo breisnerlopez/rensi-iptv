@@ -123,7 +123,8 @@ await AlmaSwitches.read()               // releer: lo hacen ya el arranque, Ajus
   `awaitingConsumer` (`lib/screens/settings/registry/external_entries.dart`), regenera
   el inventario (`UPDATE_INVENTORY=1 flutter test test/screens/settings/settings_inventory_doc_test.dart`)
   y ajusta `test/alma/interruptores_test.dart`. Lo mismo `alma_huevos` y `alma_juegos`
-  con la primera sorpresa y el primer juego. El grupo se rotula «Pequeños detalles».
+  con la primera sorpresa y el primer juego. (Hecho para `alma_detalles` al integrar
+  relojes, fichas e Inicio en `tren/alma`: su fila ya se ve; las otras dos siguen ocultas.) El grupo se rotula «Pequeños detalles».
 - **La primera lectura ya viene hecha.** `RensiDisplay.load()` —que `main` llama antes
   de pintar, y el flujo de restauración al terminar— lee los tres junto con sus propias
   preferencias (el mapa ya está en memoria: ninguna E/S nueva, y `main` sigue sin

@@ -51,7 +51,7 @@ const awaitingConsumer = <String>{
   // «Detalles con alma»: las claves existen y viajan en la copia, pero una fila
   // no se enseña hasta que haya algo detrás. Quitar su línea es lo único que
   // hace falta para que aparezca (y regenerar docs/SETTINGS-INVENTORY.md).
-  'alma_detalles', // la primera frase en fichas o Inicio: la quita quien integre
+  // `alma_detalles` ya se enseña: la leen los relojes, las fichas e Inicio.
   'alma_huevos', // la primera sorpresa escondida (tren 3)
   'alma_juegos', // la sala de atrás y su primer juego (tren 3)
 };
