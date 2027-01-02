@@ -168,6 +168,70 @@ void main() {
     expect(FocusManager.instance.primaryFocus, same(focus));
   });
 
+  testWidgets('«Retroceso en directo»: el tamaño de la fila es cierto. Donde '
+      'se recorta, una estimación («≈»); en un USB sin trozos, el tope real; '
+      'y cambia solo al cambiar el destino, sin mover el foco', (tester) async {
+    const mb = 1024 * 1024;
+    addTearDown(LiveStore.debugReset);
+    // En la memoria interna (se recorta): lo que ocupa un canal corriente.
+    LiveStore.status.value = const StoreStatus(
+        kind: StoreKind.internal, budgetBytes: 2850 * mb);
+    await seedSource(tester);
+    await pumpTv(tester, const SettingsScreen());
+    await enterSection(tester, 'Reproducción');
+    await downTo(tester, 'Retroceso en directo');
+    expect(find.text('15 min · ≈0,7 GB'), findsOneWidget);
+    expect(find.textContaining('≤'), findsNothing);
+    final focus = FocusManager.instance.primaryFocus;
+
+    // El canal siguiente se guarda en un USB FAT32: el archivo crece hasta
+    // su tope, y eso es lo que se dice.
+    LiveStore.status.value = const StoreStatus(
+        kind: StoreKind.usb,
+        label: 'Pendrive',
+        holes: false,
+        freeBytes: 58 * 1024 * mb,
+        budgetBytes: 3584 * mb);
+    await tester.pump();
+    expect(find.text('15 min · hasta 3,5 GB en el USB'), findsOneWidget);
+    expect(find.text('15 min · ≈0,7 GB'), findsNothing);
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(focusedLabel(), 'Retroceso en directo');
+    expectFocused();
+
+    // Un USB que sí devuelve trozos se recorta como la interna.
+    LiveStore.status.value = const StoreStatus(
+        kind: StoreKind.usb, label: 'Disco', budgetBytes: 2850 * mb);
+    await tester.pump();
+    expect(find.text('15 min · ≈0,7 GB'), findsOneWidget);
+
+    // Y de vuelta a la interna (se sacó el USB).
+    LiveStore.status.value = const StoreStatus(
+        kind: StoreKind.internal, why: StoreWhy.noUsb);
+    await tester.pump();
+    expect(find.text('15 min · ≈0,7 GB'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(focus));
+  });
+
+  test('el tamaño de cada opción, en los 10 idiomas: «≈» donde se recorta y '
+      'el tope donde no', () {
+    const mb = 1024 * 1024;
+    const fat = StoreStatus(
+        kind: StoreKind.usb, holes: false, budgetBytes: 3584 * mb);
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l = lookupAppLocalizations(locale);
+      final typical = liveShiftOptionLabel(l, 60, null);
+      expect(typical, contains('≈'), reason: '$locale');
+      expect(typical, isNot(contains('≤')), reason: '$locale');
+      final capped = liveShiftOptionLabel(l, 60, fat);
+      expect(capped, isNot(contains('≈')), reason: '$locale');
+      expect(capped, contains(RegExp('USB|U 盘')),
+          reason: '$locale');
+      expect(capped, contains(RegExp(r'3[.,٫]5')), reason: '$locale $capped');
+      expect(capped, contains('60'), reason: '$locale');
+    }
+  });
+
   test('el tamaño usa el separador decimal del idioma', () {
     final options = liveShiftLevel.setting!.options;
     String label(String code) =>
