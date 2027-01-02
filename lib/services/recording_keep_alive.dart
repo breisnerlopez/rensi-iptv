@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -40,54 +41,75 @@ class RecordingKeepAlive {
   static const channel = MethodChannel('info.breisner.rensi.iptv/recording');
 
   static final _stops = StreamController<void>.broadcast();
+  static final _losses = StreamController<void>.broadcast();
   static bool _listening = false;
   static Timer? _beat;
   static int _count = 0;
+  static bool _protected = false;
+  // Lo que llevaba la grabación la última vez que se supo, y desde cuándo.
+  static int _seconds = 0;
+  static DateTime? _since;
 
   /// Solo hay servicio en Android; en el resto no hace falta y todo es un no-op.
   static bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// Se pidió mantener viva la grabación y no se ha soltado.
+  /// Se pidió mantener viva la grabación y no se ha soltado con [stop]. No
+  /// dice que el servicio esté: eso es [isProtected].
   static bool get active => _beat != null;
 
+  /// El servicio está en primer plano ahora mismo (lo último que se sabe de
+  /// él): la grabación sigue aunque Rensi no esté en pantalla. Fuera de Android
+  /// es true mientras esté [active].
+  static bool get isProtected => supported ? _protected : active;
+
   /// El usuario pulsó «Parar» en el aviso (o el servicio llegó a su tope de
-  /// 12 h): quien lleve la grabación la para y llama a [stop]. Si no lo hace en
-  /// 15 s, el servicio se para igual. Es de difusión y se puede escuchar antes
-  /// del primer [start].
+  /// 12 h de grabación): quien lleve la grabación la para y llama a [stop]. Si
+  /// no lo hace en 15 s, el servicio se para igual (y llega [lost]). Es de
+  /// difusión y se puede escuchar antes del primer [start].
   Stream<void> get stopRequested {
     _listen();
     return _stops.stream;
   }
 
-  /// Arranca el servicio (o lo refresca si ya está). false = Android no lo dejó
-  /// (con la app detrás en Android 12+): la grabación solo sigue mientras Rensi
-  /// esté en pantalla, y quien llama lo avisa (`rks_not_kept`). Fuera de
-  /// Android devuelve true: no hay nada que mantener.
-  Future<bool> start({required int count}) async {
-    if (!supported) return true;
+  /// Protección perdida: el servicio terminó sin pedirlo Dart (tarea quitada
+  /// de Recientes, «Detener» en el gestor del sistema, tope, silencio). La
+  /// grabación puede seguir, pero solo mientras Rensi esté en pantalla; el
+  /// envoltorio intenta recuperar el servicio en cada latido. De difusión.
+  Stream<void> get lost {
+    _listen();
+    return _losses.stream;
+  }
+
+  /// Arranca el servicio y espera a que esté de verdad en primer plano.
+  /// false = no lo está (Android 12+ no deja arrancarlo con la app detrás, o
+  /// falló): la grabación solo sigue mientras Rensi esté en pantalla, y quien
+  /// llama lo avisa (`rks_not_kept`); se reintenta solo en cada latido hasta
+  /// [stop]. [seconds]: lo que ya lleva la grabación. Fuera de Android
+  /// devuelve true: no hay nada que mantener.
+  Future<bool> start({required int count, int seconds = 0}) async {
     if (count <= 0) {
       await stop();
       return false;
     }
+    _count = count;
+    _mark(seconds);
+    _beat?.cancel();
+    _beat = Timer.periodic(beatEvery, (_) => unawaited(_pulse()));
+    if (!supported) return true;
     _listen();
-    final ok = await _send('start', count, 0);
-    if (ok) {
-      _count = count;
-      _beat?.cancel();
-      _beat = Timer.periodic(beatEvery, (_) => unawaited(_pulse()));
-    }
-    return ok;
+    return _protected = await _send('start', count, seconds);
   }
 
   /// Refresca el aviso: cuántas se graban y cuánto llevan. El reloj del aviso
   /// corre solo, así que basta con llamarlo de vez en cuando (≈30 s) o cuando
   /// cambie [count]. Con `count <= 0` equivale a [stop]. No arranca el servicio.
   Future<void> update({required int count, required int seconds}) async {
-    if (!supported) return;
     if (count <= 0) return stop();
     if (!active) return;
     _count = count;
+    _mark(seconds);
+    if (!supported || !_protected) return;
     await _send('update', count, seconds);
   }
 
@@ -96,10 +118,14 @@ class RecordingKeepAlive {
     _beat?.cancel();
     _beat = null;
     _count = 0;
+    _protected = false;
+    _since = null;
     if (!supported) return;
     try {
       await channel.invokeMethod<void>('stop');
-    } catch (_) {/* sin lado nativo (prueba) */}
+    } catch (_) {
+      /* sin lado nativo (prueba) */
+    }
   }
 
   /// Android 13+: pide permiso para enseñar avisos. false = denegado: el
@@ -113,6 +139,18 @@ class RecordingKeepAlive {
     } catch (_) {
       return false;
     }
+  }
+
+  static void _mark(int seconds) {
+    _seconds = seconds < 0 ? 0 : seconds;
+    _since = clock.now();
+  }
+
+  static int _elapsed() {
+    final since = _since;
+    if (since == null) return _seconds;
+    final more = clock.now().difference(since).inSeconds;
+    return _seconds + (more < 0 ? 0 : more);
   }
 
   Future<bool> _send(String method, int count, int seconds) async {
@@ -133,17 +171,32 @@ class RecordingKeepAlive {
     }
   }
 
-  /// Dart sigue vivo. Si el servicio ya no está (lo paró el sistema), se
-  /// intenta levantar otra vez: solo saldrá bien con Rensi en pantalla.
+  /// Dart sigue vivo. Si el servicio ya no está, se avisa de la pérdida y se
+  /// intenta levantar otra vez (solo saldrá bien con Rensi en pantalla), con
+  /// el tiempo que lleva la grabación: ni el reloj ni el tope vuelven a cero.
   Future<void> _pulse() async {
-    if (!active) return;
+    if (!active || !supported) return;
     bool alive;
     try {
-      alive = await channel.invokeMethod<bool>('beat') ?? false;
+      alive =
+          await channel.invokeMethod<bool>('beat', {'count': _count}) ?? false;
     } catch (_) {
       return;
     }
-    if (!alive && active) await _send('start', _count, 0);
+    if (!active) return;
+    if (alive) {
+      _protected = true;
+      return;
+    }
+    _lose();
+    final ok = await _send('start', _count, _elapsed());
+    if (active) _protected = ok;
+  }
+
+  static void _lose() {
+    if (!_protected) return;
+    _protected = false;
+    _losses.add(null);
   }
 
   static void _listen() {
@@ -151,9 +204,12 @@ class RecordingKeepAlive {
     try {
       channel.setMethodCallHandler((call) async {
         if (call.method == 'stopRequested') _stops.add(null);
+        if (call.method == 'lost') _lose();
       });
       _listening = true;
-    } catch (_) {/* aún sin motor: se reintenta en start */}
+    } catch (_) {
+      /* aún sin motor: se reintenta en start */
+    }
   }
 
   /// Los textos en el idioma elegido en Rensi (o el del sistema).
@@ -161,13 +217,18 @@ class RecordingKeepAlive {
     String? code;
     try {
       code = await UserPreferences.getLocale();
-    } catch (_) {/* el del sistema */}
+    } catch (_) {
+      /* el del sistema */
+    }
     final locale = code != null && code.isNotEmpty
         ? Locale(code)
         : PlatformDispatcher.instance.locale;
-    final loc = lookupAppLocalizations(AppLocalizations.supportedLocales
-        .firstWhere((l) => l.languageCode == locale.languageCode,
-            orElse: () => const Locale('en')));
+    final loc = lookupAppLocalizations(
+      AppLocalizations.supportedLocales.firstWhere(
+        (l) => l.languageCode == locale.languageCode,
+        orElse: () => const Locale('en'),
+      ),
+    );
     return (
       title: loc.rks_title,
       text: count > 1 ? loc.rks_count(count) : loc.rks_text,
@@ -187,6 +248,9 @@ class RecordingKeepAlive {
     _beat?.cancel();
     _beat = null;
     _count = 0;
+    _protected = false;
+    _seconds = 0;
+    _since = null;
     _listening = false;
   }
 }
