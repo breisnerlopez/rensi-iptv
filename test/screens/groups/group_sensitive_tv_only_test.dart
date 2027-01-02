@@ -124,7 +124,8 @@ void main() {
       await world.together(ana, [beto]);
       await addPhone();
       await show(tester, home(ana), tvSurface);
-      expect(TvOnlyPrompts.active, isFalse);
+      // «Mi grupo» es zona delicada: el móvil pasa y sale, sin pregunta aún.
+      expect(TvOnlyPrompts.navigable, isTrue);
 
       await open(tester);
       expect(find.text(question), findsOneWidget);
@@ -154,27 +155,28 @@ void main() {
       await key(tester, ok);
       expect(find.text(question), findsNothing);
       expect(done(), isTrue);
-      expect(TvOnlyPrompts.active, isFalse);
+      expect(TvOnlyPrompts.navigable, isTrue, reason: 'ya sin pregunta');
       expect(GroupSensitive.open, 0);
       await finish(tester);
     });
   }
 
-  testWidgets('la prueba tiene dientes: sin el cable del arranque, el móvil '
-      'SÍ traspasa el grupo', (tester) async {
+  testWidgets('aun sin el cable del arranque, «Mi grupo» es zona delicada: '
+      'el móvil no traspasa el grupo ni con el foco ya en «Traspasar»',
+      (tester) async {
     GroupSensitive.reset(); // como antes de enchufarlo
     await world.together(ana, [beto]);
     await show(tester, home(ana), tvSurface);
     await tapKey(tester, 'f:grupo:miembro:${betoId()}');
     await tapKey(tester, 'f:grupo-miembro:traspasar');
     expect(find.text('¿Traspasar el grupo a Beto?'), findsOneWidget);
-    expect(TvOnlyPrompts.active, isFalse);
-    // Con el foco ya en «Traspasar» (lo lleva el mando de la TV), al móvil le
-    // basta un OK.
+    expect(TvOnlyPrompts.active, isTrue);
     await key(tester, right);
     expect(focused(), 'f:dialogo:1');
-    expect(await phone(tester, ['ok']), [true]);
-    expect(find.text('¿Traspasar el grupo a Beto?'), findsNothing);
+    expect(await phone(tester, ['ok', 'enter']), everyElement(isFalse));
+    expect(find.text('¿Traspasar el grupo a Beto?'), findsOneWidget);
+    expect(ana.service.membership!.isOwner, isTrue);
+    await key(tester, ok);
     expect(ana.service.membership!.isOwner, isFalse);
     await finish(tester);
   });
@@ -190,7 +192,7 @@ void main() {
     expect(await phone(tester, ['ok', 'back']), everyElement(isFalse));
     expect(find.byType(GroupDeviceScreen), findsOneWidget);
     await back(tester);
-    expect(TvOnlyPrompts.active, isFalse);
+    expect(TvOnlyPrompts.navigable, isTrue, reason: 'de vuelta en «Mi grupo»');
     await finish(tester);
   });
 
