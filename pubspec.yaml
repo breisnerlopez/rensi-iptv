@@ -2,7 +2,7 @@ name: rensi_iptv
 description: "Rensi IPTV — Reproductor IPTV para móvil y Android TV"
 publish_to: "none"
 
-version: 2.24.3-rc.1+88
+version: 2.24.3-rc.2+89
 
 environment:
   sdk: ^3.9.2
