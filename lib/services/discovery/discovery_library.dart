@@ -211,8 +211,14 @@ class DiscoveryLibrary {
             '${r.read<String>('p')}|${r.read<String>('t')}|${r.read<String>('c')}',
       };
 
+  /// Clave de una fila de historial en [watchedCategories]: tipo e id. Una
+  /// película y un episodio pueden compartir número en el proveedor; sin el
+  /// tipo, la categoría de uno tapaba la del otro.
+  static String watchKey(ContentType type, String streamId) =>
+      '${type.index}|$streamId';
+
   /// La categoría de cada fila de «Seguir viendo» de [playlistId], por
-  /// `streamId`. No está la que ya no tiene título en el catálogo.
+  /// [watchKey]. No está la que ya no tiene título en el catálogo.
   Future<Map<String, String?>> watchedCategories(
       String playlistId, Iterable<WatchHistory> rows) async {
     final out = <String, String?>{};
@@ -228,7 +234,8 @@ class DiscoveryLibrary {
       for (final c in _chunks(ids)) {
         for (final r in await _run(
             '$sql IN (${_marks(c.length)})', [playlistId, ...c])) {
-          out[r.read<String>('id')] = r.readNullable<String>('c');
+          out[watchKey(type, r.read<String>('id'))] =
+              r.readNullable<String>('c');
         }
       }
     }
@@ -274,7 +281,7 @@ class DiscoveryLibrary {
           'WHERE playlist_id = ? AND series_id IN (${_marks(c.length)})',
           [playlistId, ...c])) {
         for (final id in bySeries[r.read<String>('id')]!) {
-          out[id] = r.readNullable<String>('c');
+          out[watchKey(ContentType.series, id)] = r.readNullable<String>('c');
         }
       }
     }

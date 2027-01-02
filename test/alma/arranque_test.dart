@@ -7,6 +7,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/models/content_type.dart';
+import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/navigation/app_section.dart';
 import 'package:rensi_iptv/navigation/home_shell.dart';
 import 'package:rensi_iptv/redesign/home_redesign.dart';
@@ -34,7 +36,17 @@ class _Foto {
   int get periodicos => timers.where((t) => t.periodico).length;
 }
 
-Widget _inicio() => HomeShell(
+WatchHistory _aMedias(int i) => WatchHistory(
+      playlistId: 'p1',
+      contentType: ContentType.vod,
+      streamId: 'h$i',
+      title: 'A medias $i',
+      watchDuration: const Duration(minutes: 30),
+      totalDuration: const Duration(minutes: 64),
+      lastWatched: DateTime(2026, 12, 20 + i, 22),
+    );
+
+Widget _inicio({int historial = 0}) => HomeShell(
       playlist: fakePlaylist,
       sections: AppSection.values,
       onSearch: () {},
@@ -44,7 +56,9 @@ Widget _inicio() => HomeShell(
           : RedesignHome(
               movieCategories: const [],
               seriesCategories: const [],
-              continueWatching: const [], // sin historial
+              continueWatching: [
+                for (var i = 0; i < historial; i++) _aMedias(i),
+              ],
               onOpen: (_) {},
               onPlay: (_) {},
               onResume: (_) {},
@@ -54,12 +68,13 @@ Widget _inicio() => HomeShell(
             ),
     );
 
-Future<_Foto> _arranca(WidgetTester tester, AlmaSwitches interruptores) async {
+Future<_Foto> _arranca(WidgetTester tester, AlmaSwitches interruptores,
+    {int historial = 0}) async {
   AlmaSwitches.debugSet(interruptores);
   final foto = _Foto();
   await runZoned(
     () async {
-      await pumpAt(tester, _inicio(), tv960);
+      await pumpAt(tester, _inicio(historial: historial), tv960);
       await tester.pump(const Duration(seconds: 30)); // Inicio en reposo
     },
     zoneSpecification: ZoneSpecification(
@@ -124,6 +139,30 @@ void main() {
         reason: 'oyentes de AppLock.locked');
     expect(encendido.oyeIncognito, apagado.oyeIncognito,
         reason: 'oyentes de PlayerState.incognito');
+  });
+
+  testWidgets(
+      'lo mismo con historial sembrado («Seguir viendo» con seis títulos)',
+      (tester) async {
+    final apagado = await _arranca(tester, AlmaSwitches.off, historial: 6);
+    final encendido = await _arranca(tester, todo, historial: 6);
+    expect(encendido.deAlma, isEmpty,
+        reason: encendido.deAlma.join('\n---\n'));
+    expect(apagado.timers, isNotEmpty);
+    expect(encendido.periodicos, apagado.periodicos);
+    expect(encendido.timers.length, apagado.timers.length);
+    expect(encendido.motores, apagado.motores);
+    expect(encendido.imagenes, apagado.imagenes);
+    expect(encendido.oyeBloqueo, apagado.oyeBloqueo);
+    expect(encendido.oyeIncognito, apagado.oyeIncognito);
+  });
+
+  testWidgets('con historial y todo apagado no se monta ningún detalle',
+      (tester) async {
+    AlmaSwitches.debugSet(AlmaSwitches.off);
+    await pumpAt(tester, _inicio(historial: 6), tv960);
+    expectSinJuegos(tester);
+    expect(find.byType(AlmaVisible), findsNothing);
   });
 
   testWidgets('sin historial no hay ningún detalle que decir', (tester) async {

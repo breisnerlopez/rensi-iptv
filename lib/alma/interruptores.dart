@@ -3,13 +3,17 @@ import 'package:rensi_iptv/repositories/prefs/alma_prefs.dart';
 
 /// Los tres interruptores de «Detalles con alma», leídos de una vez.
 ///
-/// No se lee nada al arrancar: cada pantalla llama a [read] dentro de la carga
-/// que ya hace (son tres consultas al mapa de preferencias que ya está en
-/// memoria) y pinta con lo que devuelve. [now] es lo último leído, para quien
-/// pinta sin poder esperar; mientras nadie haya leído, todo cuenta como
-/// apagado: mejor un hueco que un detalle que el usuario quitó.
+/// La primera lectura ya viene hecha: `RensiDisplay.load()` —que la app llama
+/// antes de pintar, y otra vez tras restaurar una copia— los lee junto con sus
+/// propias preferencias (el mapa ya está en memoria: no hay E/S nueva). Así
+/// [now] es correcto desde el primer fotograma. Cambiarlos en Ajustes y
+/// restaurar una copia también lo refrescan; una pantalla que quiera estar
+/// segura puede llamar a [read] en la carga que ya hace.
 ///
-/// Los relojes («termina a las…») no miran ningún interruptor.
+/// Si nadie hubiera leído (una prueba, un punto de entrada nuevo), todo cuenta
+/// como apagado: mejor un hueco que un detalle que el usuario quitó.
+///
+/// Nadie pregunta aquí directamente si algo se enseña: eso es `Alma.permite`.
 @immutable
 class AlmaSwitches {
   const AlmaSwitches({

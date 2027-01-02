@@ -200,7 +200,13 @@ class BackupService {
     }
     await restorer.finish();
     // Los interruptores de «Detalles con alma» se pintan con lo último leído.
-    await AlmaSwitches.read();
+    // La restauración ya está hecha: que esto falle no la da por fallida ni
+    // deja sin avisar a `RestoreHooks`.
+    try {
+      await AlmaSwitches.read();
+    } catch (e) {
+      debugPrint('AlmaSwitches.read tras restaurar: $e');
+    }
     return report;
   }
 

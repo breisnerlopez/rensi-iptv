@@ -41,7 +41,7 @@
   "rep_duration_never": "Gizleme",
   "rep_duration_normal": "Normal",
   "rep_duration_short": "Kısa",
-  "rep_ends_at": "Bitiş: {time}",
+  "rep_ends_at": "{hour, select, other{Bitiş: {time}}}",
   "rep_episode_n": "Bölüm {episode}",
   "rep_episode_settings": "Bölüm ayarları",
   "rep_episodes": "Bölümler",

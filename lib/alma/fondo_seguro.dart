@@ -3,6 +3,7 @@ import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/app_lock.dart';
+import 'package:rensi_iptv/services/discovery/discovery_library.dart';
 import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/live/live_rules.dart';
 import 'package:rensi_iptv/services/parental_categories.dart';
@@ -20,14 +21,19 @@ import 'package:rensi_iptv/utils/adult_content.dart';
 ///  - Título que por sí solo es de adultos ([isAdultTitle]) → nunca.
 ///  - Canal oculto o con candado → nunca (los mismos conjuntos que
 ///    [LiveRules.publishable]).
-///  - Categoría desconocida (la fila ya no está en el catálogo) → no: lo que
+///  - Categoría desconocida o vacía (la fila ya no está en el catálogo) → no: lo que
 ///    no se sabe de quién es no se nombra, como en `CastPrivacy.shareable`.
 ///  - Sin título o sin carátula propios → no.
 ///  - App cerrada con PIN ([AppLock]) o sesión en incógnito en marcha → nada
 ///    con título ([silent]).
 ///
-/// Es una foto: no lee preferencias ni la base. Inicio ya tiene su
-/// [HomeFilter]; quien no lo tenga usa [HomeFilter.load] en su propia carga.
+/// Es una foto: no lee preferencias ni la base, y NO se entera de lo que se
+/// oculte o bloquee después. Vive lo que una carga de pantalla: se crea con
+/// el [HomeFilter] de esa carga y se tira con ella; no se guarda en un campo
+/// estático ni se pasa a otra pantalla. Inicio rehace su [HomeFilter] cuando
+/// cambian los ajustes (`sameAs`), y con él esta regla. Quien no tenga uno
+/// usa [HomeFilter.load] en su propia carga. El bloqueo de la app y el
+/// incógnito sí se miran en cada consulta.
 /// Los detalles de una ficha (dentro de la ficha del propio título) no pasan
 /// por aquí: a la ficha ya se llegó pasando el candado.
 @immutable
@@ -60,21 +66,23 @@ class AlmaPrivacy {
     required ContentType type,
     required String? categoryId,
     required String? title,
-    bool hasCover = true,
+    required bool hasCover,
   }) =>
       !silent &&
       type != ContentType.liveStream &&
       _named(title, hasCover) &&
       categoryId != null &&
+      categoryId.isNotEmpty &&
       filter.isPublic(playlistId, categoryId, type);
 
   /// Lo mismo para un elemento del catálogo (aquí sí entran los canales, con
   /// sus reglas propias).
   bool canMentionItem(String playlistId, ContentItem item,
-      {bool hasCover = true}) {
+      {required bool hasCover}) {
     if (silent || !_named(item.name, hasCover)) return false;
     final category = categoryIdOf(item);
     if (category == null ||
+        category.isEmpty ||
         !filter.isPublic(playlistId, category, item.contentType)) {
       return false;
     }
@@ -84,9 +92,9 @@ class AlmaPrivacy {
   }
 
   /// De [rows] (historial de [playlistId]), las que se pueden nombrar.
-  /// [categoryOf] es la categoría de cada `streamId`
-  /// (`DiscoveryLibrary.watchedCategories`, la consulta que ya hace
-  /// `HomeFilter.watched`); lo que no esté en el mapa no sale.
+  /// [categoryOf] es `await filter.categoriesOf(playlistId, rows)`: la
+  /// categoría de cada fila por tipo e id ([DiscoveryLibrary.watchKey]); lo
+  /// que no esté en el mapa no sale.
   List<WatchHistory> mentionable(String playlistId,
           Iterable<WatchHistory> rows, Map<String, String?> categoryOf) =>
       [
@@ -95,7 +103,8 @@ class AlmaPrivacy {
               canMention(
                 playlistId: playlistId,
                 type: h.contentType,
-                categoryId: categoryOf[h.streamId],
+                categoryId: categoryOf[
+                    DiscoveryLibrary.watchKey(h.contentType, h.streamId)],
                 title: h.title,
                 hasCover: (h.imagePath ?? '').isNotEmpty,
               ))
