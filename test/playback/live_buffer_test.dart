@@ -154,6 +154,43 @@ void main() {
     expect(_con('aviso_conexion'), hasLength(2));
   });
 
+  test('proveedor a 0,9× (una parada cada ~25 s): el aviso no parpadea; como '
+      'mucho se quita una vez antes de ver que las paradas se repiten', () {
+    final c = LiveBufferController(
+      limit: 60,
+      maxBytes: 96 << 20,
+      log: (e, d) => _Canal.lineas.add(
+          [e, for (final x in d.entries) '${x.key}=${x.value}'].join(' ')),
+    );
+    // Un mpv de mentira con la parada a rehacer: al vaciarse espera a tener
+    // 2,5 s (2 miradas parado) y sigue.
+    var bufer = 12.0, posicion = 100.0, parado = 0;
+    for (var t = 0; t < 300; t += 2) {
+      if (parado > 0) {
+        parado--;
+        bufer += 1.8;
+      } else if (bufer < 0.2) {
+        parado = 1;
+        bufer += 1.8;
+      } else {
+        bufer -= 0.2;
+        posicion += 2;
+      }
+      c.update(LiveBufferSample(
+          buffer: bufer, position: posicion, input: 1, waiting: parado > 0));
+    }
+    final avisos = _con('aviso_conexion');
+    expect(avisos.where((l) => l.contains('estado=si')).length,
+        lessThanOrEqualTo(2), reason: '$avisos');
+    expect(c.notice, isTrue, reason: 'sigue parándose: sigue dicho');
+    // Se arregla (1× sin más paradas): al minuto de la última se quita.
+    for (var t = 0; t < 70; t += 2) {
+      posicion += 2;
+      c.update(LiveBufferSample(buffer: bufer, position: posicion, input: 1));
+    }
+    expect(c.notice, isFalse);
+  });
+
   test('al abrir, con el colchón aún bajo, no avisa; en pausa tampoco', () {
     final canal = _Canal(objetivo: 30, bufer: 0)
       ..pausa = true

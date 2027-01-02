@@ -199,6 +199,13 @@ class LiveBufferController {
   static const noticeBelow = 3.0;
   static const noticeClear = 5.0;
 
+  /// Con paradas que se repiten (dos en [repeatWindow] miradas), el aviso no
+  /// se quita por «lleva un rato sin bajar» hasta [calmSamples] miradas sin
+  /// otra parada (2 min y 1 min): un proveedor a 0,9× se para cada 20–40 s, y quitarlo y
+  /// ponerlo cada vez es un parpadeo. Con colchón ([noticeClear]) se quita
+  /// siempre.
+  static const repeatWindow = 60, calmSamples = 30;
+
   bool notice = false;
 
   /// La imagen se mueve y queda colchón: lo que pase con la conexión no se ve.
@@ -209,12 +216,20 @@ class LiveBufferController {
 
   bool _announced = false;
   bool _played = false;
-  int _still = 0, _steady = 0;
+  int _still = 0, _steady = 0, _samples = 0;
+  bool _wasWaiting = false;
+  final List<int> _stops = [];
   double? _lastPosition, _logged;
   final List<double> _recent = [];
 
   void update(LiveBufferSample s) {
     refilling = s.waiting;
+    _samples++;
+    if (s.waiting && !_wasWaiting && !s.userPaused) {
+      _stops.add(_samples);
+      _stops.removeWhere((n) => _samples - n > repeatWindow);
+    }
+    _wasWaiting = s.waiting;
     _picture(s);
     if (!_announced) {
       // En cada apertura, y no al crearlo: el registro solo apunta con el
@@ -247,6 +262,10 @@ class LiveBufferController {
   /// quita lo de siempre: colchón rehecho o un rato sin bajar.
   void held() {
     _played = true;
+    if (!_wasWaiting) {
+      _wasWaiting = true;
+      _stops.add(_samples);
+    }
     _say(
       true,
       LiveBufferSample(buffer: 0, position: _lastPosition ?? 0, waiting: true),
@@ -261,6 +280,8 @@ class LiveBufferController {
     _still = _steady = 0;
     _lastPosition = null;
     _recent.clear();
+    _stops.clear();
+    _wasWaiting = false;
     _announced = false;
   }
 
@@ -300,7 +321,12 @@ class LiveBufferController {
     // rato sin bajar.
     final before = _recent.isEmpty ? s.buffer : _recent.last;
     _steady = s.buffer >= before - 0.2 ? _steady + 1 : 0;
-    if (s.buffer >= noticeClear || _steady >= 3) _say(false, s, '');
+    if (s.buffer >= noticeClear) return _say(false, s, '');
+    _stops.removeWhere((n) => _samples - n > repeatWindow);
+    final calm = _stops.length >= 2 ? calmSamples : 3;
+    if (_steady >= 3 && (_stops.isEmpty || _samples - _stops.last >= calm)) {
+      _say(false, s, '');
+    }
   }
 
   void _say(bool on, LiveBufferSample s, String why) {

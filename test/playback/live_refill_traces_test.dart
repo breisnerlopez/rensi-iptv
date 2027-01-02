@@ -274,7 +274,7 @@ void main() {
       'tiempo parado que antes', () async {
     final m = await mide('lento', _lento);
     expect(m.parado, lessThanOrEqualTo(_antes['lento']!.$2));
-    expect(m.larga, lessThanOrEqualTo(3));
+    expect(m.larga, lessThanOrEqualTo(3.5));
     expect(m.juntas, greaterThanOrEqualTo(10));
   });
 }

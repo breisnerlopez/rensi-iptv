@@ -39,11 +39,10 @@ abstract final class LiveStart {
 
   /// El suelo de esta parada: [refillSeconds], y 1 s más por cada vaciado
   /// anterior en [floorWithin] ([recent] los cuenta, con este), hasta
-  /// [refillFloorCeiling] y nunca más que el objetivo ([target]).
-  static double floorFor({required int recent, required double target}) {
-    var floor = refillSeconds + (recent > 1 ? recent - 1 : 0);
-    if (floor > refillFloorCeiling) floor = refillFloorCeiling;
-    return floor > target ? target : floor.toDouble();
+  /// [refillFloorCeiling]. El objetivo nunca es menos que el suelo.
+  static double floorFor({required int recent}) {
+    final floor = refillSeconds + (recent > 1 ? recent - 1 : 0);
+    return (floor > refillFloorCeiling ? refillFloorCeiling : floor).toDouble();
   }
 
   /// Techo del objetivo.
@@ -147,6 +146,10 @@ class LiveStartGate {
   DateTime? _backAt, _stalledSince, _stopAt;
   String? _why;
   bool _toldStop = false;
+
+  /// El usuario pausó en mitad de una parada a rehacer, y mpv sigue sin tener
+  /// con qué seguir: al quitar la pausa es la MISMA parada, no otro vaciado.
+  bool _userPaused = false;
   double _longest = 0, _floor = 0;
   double? _cacheEnd, _applied, _told;
   final List<(DateTime, double)> _pauses = [];
@@ -162,7 +165,8 @@ class LiveStartGate {
   Future<void> arm() async {
     if (_disposed || !active) return;
     _opening = seconds > 0;
-    _forced = _released = _held = _played = false;
+    _forced = _released = _held = _played = _userPaused = false;
+    _floor = 0;
     _armedAt = _now();
     _dataAt = _backAt = _stalledSince = _stopAt = null;
     _why = null;
@@ -205,7 +209,9 @@ class LiveStartGate {
       if (sofar > longest) longest = sofar;
     }
     _longest = longest;
-    return LiveStart.refillFor(longestPause: longest, limit: limit);
+    final wait = LiveStart.refillFor(longestPause: longest, limit: limit);
+    // Con vaciados encadenados el suelo sube, y el objetivo con él.
+    return _floor > wait && _floor <= limit ? _floor : wait;
   }
 
   bool _repeated(DateTime now) =>
@@ -262,7 +268,16 @@ class LiveStartGate {
       _delivery(double.tryParse(v[4]), idle: v[5] == 'yes', now: now);
 
       final draining = held && !userPaused && _played;
-      if (draining && !_held) {
+      if (!held) _userPaused = false;
+      if (draining && !_held && _userPaused) {
+        // Vuelve de una pausa del usuario y sigue vacío: la parada continúa.
+        _userPaused = false;
+        _stopAt = now;
+        _toldStop = false;
+        _why = null;
+        _released = false;
+        _log('bufer rehacer sigue', {'espera_s': _refill(now), 'suelo_s': _floor});
+      } else if (draining && !_held) {
         // Se ha vaciado: se para lo justo a rehacer colchón.
         _drains.add(now);
         _drains.removeWhere(
@@ -272,24 +287,24 @@ class LiveStartGate {
         _backAt = null;
         _why = null;
         _released = false;
-        final wait = _refill(now);
-        _applied = _told = wait;
         _floor = LiveStart.floorFor(
           recent: _drains
               .where((d) => now.difference(d) <= LiveStart.floorWithin)
               .length,
-          target: wait,
         );
+        final wait = _refill(now);
+        _applied = _told = wait;
         await _write('cache-pause-wait', '$wait');
         _log('bufer rehacer', {
           'espera_s': wait,
-          'motivo': wait > LiveStart.refillSeconds ? 'pausa' : 'minimo',
+          'motivo': _longest * 1.3 > LiveStart.refillSeconds ? 'pausa' : 'minimo',
           'pausa_s': _longest.toStringAsFixed(1),
           'suelo_s': _floor,
           'repetido': _repeated(now) ? 1 : 0,
         });
       } else if (!draining && _held) {
         // Ha vuelto la imagen (o la ha parado el usuario): lo que costó.
+        _userPaused = userPaused && held;
         _finished(now, buffer, userPaused ? 'usuario' : _why ?? 'lleno');
       }
       _held = draining;
