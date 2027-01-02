@@ -733,6 +733,66 @@ void main() {
       await a.dispose();
     });
 
+    test('el veredicto del USB llega mientras se mira la interna (después '
+        'de descartarlo, antes de contar dónde se guarda): no queda '
+        '«Comprobando…» pegado ni se avisa de más', () async {
+      for (final ends in ['vale', 'lento']) {
+        LiveStore.debugReset();
+        hooks();
+        LiveStore.limitProbeOverride = (_) async => true;
+        notices.clear();
+        var measured = 0;
+        LiveStore.scanOverride = () async => StoreScan(usb: [usb()]);
+        LiveStore.speedOverride = (_) async =>
+            ++measured >= 3 && ends == 'vale' ? 12.0 * mb : 0.5 * mb;
+        free = {usbDir.path: 58 * gb};
+        final lines = await logged(() async {
+          final s = (await LiveShiftSession.open(
+            engine: engine,
+            minutes: 15,
+            pref: StorePref.auto,
+            freeSpace: freeOf,
+            canPunch: (root) async {
+              if (!root.path.startsWith(internal.path)) return false;
+              // Justo aquí, con el USB ya descartado como «provisional»,
+              // acaban los reintentos en segundo plano.
+              expect(LiveStore.probing('1A2B-3C4D'), isTrue);
+              while (retries.isNotEmpty) {
+                await retry();
+              }
+              expect(LiveStore.probing('1A2B-3C4D'), isFalse);
+              return true;
+            },
+            onNotice: notices.add,
+          ))!;
+          expect(s.volume, isNull);
+          expect(s.directory!.path, startsWith(internal.path));
+          await s.dispose();
+        });
+        final status = LiveStore.status.value!;
+        expect(status.kind, StoreKind.internal, reason: ends);
+        expect(status.probing, isFalse, reason: ends);
+        expect(status.probingVolume, isNull, reason: ends);
+        expect(label(), isNot(contains('Comprobando')), reason: ends);
+        expect(lines.where((l) => l.contains('midiendo=si')), isEmpty,
+            reason: ends);
+        expect(notices, isNot(contains(LiveShiftNotice.storageChecking)));
+        if (ends == 'vale') {
+          expect(measured, 3);
+          expect(status.why, isNull);
+          expect(status.usbNext, isTrue);
+          expect(label(), contains('se usará en el siguiente canal'));
+          expect(notices, isEmpty);
+        } else {
+          expect(measured, 4);
+          expect(status.why, StoreWhy.usbSlow);
+          expect(status.usbNext, isFalse);
+          expect(label(), contains('demasiado despacio'));
+          expect(notices, [LiveShiftNotice.storageSlow]);
+        }
+      }
+    });
+
     test('tope duro con el reloj de verdad: un USB que se atasca no para la '
         'apertura más de 3 s; la sonda acaba sola y borra su archivo; y quien '
         'llega con ella en marcha tampoco espera más', () async {

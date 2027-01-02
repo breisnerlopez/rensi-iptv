@@ -1011,6 +1011,31 @@ class LiveStore {
       target = t;
       targetFree = free;
     }
+    // Lo que se mide es el USB descartado o, en un USB adoptado, la propia
+    // «interna».
+    final waiting = !target.provisional
+        ? null
+        : target.why == StoreWhy.slow
+            ? StoreVolume.internalId
+            : measured;
+    var usbNext = false;
+    if (target.provisional && (waiting == null || !probing(waiting))) {
+      // «Provisional» se apuntó al descartar el USB, y desde entonces se ha
+      // tardado (mirar la interna): la sonda en segundo plano puede haber
+      // dado ya su veredicto, y entonces nadie apagaría el «comprobando».
+      // Se cuenta lo definitivo: lento de verdad, o vale para el siguiente.
+      usbNext = waiting != null && _probes[waiting]?.slow == false;
+      target = StoreTarget(
+        kind: target.kind,
+        volume: target.volume,
+        root: target.root,
+        budget: target.budget,
+        holes: target.holes,
+        reserve: target.reserve,
+        why: usbNext ? null : target.why,
+        limit: target.limit,
+      );
+    }
     status.value = StoreStatus(
       kind: target.kind,
       label: target.volume?.label,
@@ -1019,13 +1044,8 @@ class LiveStore {
       why: target.why,
       holes: target.holes,
       probing: target.provisional,
-      // Lo que se mide es el USB descartado o, en un USB adoptado, la
-      // propia «interna».
-      probingVolume: !target.provisional
-          ? null
-          : target.why == StoreWhy.slow
-              ? StoreVolume.internalId
-              : measured,
+      probingVolume: target.provisional ? waiting : null,
+      usbNext: usbNext,
     );
     _log({
       'sitio': target.kind.name,
