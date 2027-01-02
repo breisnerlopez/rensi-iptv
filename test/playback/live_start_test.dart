@@ -18,6 +18,7 @@ class _Motor {
       },
       log: (e, d) => lineas
           .add([e, for (final x in d.entries) '${x.key}=${x.value}'].join(' ')),
+      onLongStop: () => avisos.add(ahora),
     );
   }
 
@@ -28,6 +29,9 @@ class _Motor {
   final opciones = <String, String>{};
   final escritos = <String>[];
   final lineas = <String>[];
+
+  /// Cuándo se pidió el aviso de parada larga.
+  final avisos = <DateTime>[];
 
   bool abierto = true, calla = false, empezado = false, parado = false;
   double bufer = 0, posicion = 0, fin = 0;
@@ -267,6 +271,38 @@ void main() {
     expect(m.lineas.last,
         startsWith('bufer rehacer fin motivo=sin_entrega parado_s=6.'));
     expect(m.lineas.last, contains('sin_datos_s=5.'));
+  });
+
+  test('una parada por vaciado que llega a 3 s pide el aviso (una vez por '
+      'parada, también en la primera del canal); una más corta, no', () async {
+    final m = _Motor(seconds: 0)..bufer = 1;
+    await m.gate.arm();
+    await m.pasa(0.5);
+    // Primer vaciado, nada más abrir: 6 s sin nada.
+    m.calla = true;
+    final desde = m.ahora;
+    await m.pasa(3.5);
+    expect(m.avisos, isEmpty, reason: 'aún no lleva 3 s parado');
+    await m.pasa(1);
+    expect(m.avisos, hasLength(1));
+    expect(m.avisos.single.difference(desde).inMilliseconds,
+        inInclusiveRange(3750, 4500), reason: '1 s de colchón + 3 s parado');
+    await m.pasa(3);
+    expect(m.avisos, hasLength(1), reason: 'una vez por parada');
+    m.calla = false;
+    await m.pasa(30);
+    // Otro, corto: 2 s parado.
+    final antes = m.bufer;
+    m.calla = true;
+    await m.pasa(antes + 1.5);
+    m
+      ..calla = false
+      ..bufer += 12
+      ..fin += 12;
+    await m.pasa(10);
+    expect(m.lineas.where((l) => l.startsWith('bufer rehacer espera_s')),
+        hasLength(2));
+    expect(m.avisos, hasLength(1), reason: 'la corta no avisa');
   });
 
   test('otro canal: las pausas del anterior no cuentan', () async {

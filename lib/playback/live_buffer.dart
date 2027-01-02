@@ -240,6 +240,20 @@ class LiveBufferController {
     });
   }
 
+  /// [LiveStartGate] avisa: la imagen lleva unos segundos parada rellenando
+  /// tras un vaciado. Se dice ya, sin esperar a la mirada siguiente y aunque
+  /// aquí aún no constara que el canal se veía (un vaciado a los pocos
+  /// segundos de abrir: antes esa primera parada pasaba entera sin aviso). Lo
+  /// quita lo de siempre: colchón rehecho o un rato sin bajar.
+  void held() {
+    _played = true;
+    _say(
+      true,
+      LiveBufferSample(buffer: 0, position: _lastPosition ?? 0, waiting: true),
+      'parada_vaciado',
+    );
+  }
+
   /// Otra apertura (cambio de canal, recarga): lo visto hasta aquí no cuenta.
   void reopened() {
     _played = false;
@@ -370,6 +384,13 @@ class LiveBufferDriver {
     } finally {
       _busy = false;
     }
+  }
+
+  /// La parada por vaciado ya dura: el aviso, ahora ([LiveBufferController.held]).
+  void held() {
+    if (_disposed || controller.notice) return;
+    controller.held();
+    onChange?.call();
   }
 
   void dispose() {

@@ -125,6 +125,35 @@ void main() {
     expect(_con('aviso_conexion').single, contains('motivo=imagen_parada'));
   });
 
+  test('parada por vaciado que ya dura (lo avisa LiveStartGate): el aviso sale '
+      'en el momento, también en la PRIMERA parada de un canal recién abierto, '
+      'y no parpadea: se quita con colchón o tras un rato sin bajar', () {
+    // Recién abierto: una sola mirada, aún no consta que se viera.
+    final canal = _Canal(objetivo: 60, bufer: 2)..pasa(2);
+    expect(canal.c.notice, isFalse);
+    canal.c.held();
+    expect(canal.c.notice, isTrue);
+    expect(canal.c.covers, isFalse);
+    expect(_con('aviso_conexion').single,
+        startsWith('aviso_conexion estado=si motivo=parada_vaciado'));
+    canal.c.held(); // otra vez: ni otra línea
+    expect(_con('aviso_conexion'), hasLength(1));
+    // Sigue parado rellenando: sigue dicho.
+    canal.bufer = 0;
+    for (var i = 0; i < 3; i++) {
+      canal.c.update(LiveBufferSample(
+          buffer: 0.5 * i, position: canal.posicion, waiting: true));
+    }
+    expect(canal.c.notice, isTrue);
+    // Vuelve con 2,3 s y sigue llegando justo: no se quita a la primera.
+    canal.bufer = 2.3;
+    canal.pasa(2);
+    expect(canal.c.notice, isTrue, reason: 'sin parpadeo');
+    canal.pasa(6);
+    expect(canal.c.notice, isFalse, reason: 'lleva un rato sin bajar');
+    expect(_con('aviso_conexion'), hasLength(2));
+  });
+
   test('al abrir, con el colchón aún bajo, no avisa; en pausa tampoco', () {
     final canal = _Canal(objetivo: 30, bufer: 0)
       ..pausa = true

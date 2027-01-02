@@ -5978,6 +5978,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
             seconds: 0,
             paced: LiveBuffer.paced(seconds),
             limit: seconds,
+            onLongStop: () => _liveBuffer?.held(),
           );
         } else {
           set('cache', 'yes');

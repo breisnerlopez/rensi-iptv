@@ -68,6 +68,11 @@ abstract final class LiveStart {
   /// 11,5 s, sobre lo que hubiera durado la pausa.)
   static const refillPatience = Duration(milliseconds: 3500);
 
+  /// Una parada por vaciado que dure esto se explica en pantalla (el aviso de
+  /// conexión), también la primera del canal: nunca más de unos segundos
+  /// parado solo con la rueda.
+  static const noticeAfter = Duration(seconds: 3);
+
   /// El objetivo tras un vaciado: algo más que la pausa de entrega más larga
   /// vista ([longestPause], en segundos), para que la siguiente no lo vuelva a
   /// vaciar. Nunca más que el tope del ajuste «Búfer» ([limit]). Un proveedor
@@ -102,6 +107,7 @@ class LiveStartGate {
     DateTime Function()? clock,
     void Function(String event, Map<String, Object?> data)? log,
     bool timer = true,
+    this.onLongStop,
   })  : _write = write ?? ((n, v) => MpvProperties.write(player!, n, v)),
         _read = read ??
             ((n) => MpvProperties.read(player!, n)
@@ -118,6 +124,10 @@ class LiveStartGate {
 
   /// El tope del ajuste «Búfer».
   final int limit;
+
+  /// La parada por vaciado en curso ya dura [LiveStart.noticeAfter]: hay que
+  /// decirlo. Una vez por parada.
+  final void Function()? onLongStop;
   final Future<void> Function(String name, String value) _write;
   final Future<String> Function(String name) _read;
   final DateTime Function() _now;
@@ -136,6 +146,7 @@ class LiveStartGate {
   bool _played = false, _held = false, _released = false;
   DateTime? _backAt, _stalledSince, _stopAt;
   String? _why;
+  bool _toldStop = false;
   double _longest = 0, _floor = 0;
   double? _cacheEnd, _applied, _told;
   final List<(DateTime, double)> _pauses = [];
@@ -257,6 +268,7 @@ class LiveStartGate {
         _drains.removeWhere(
             (d) => now.difference(d) > LiveStart.repeatWithin);
         _stopAt = now;
+        _toldStop = false;
         _backAt = null;
         _why = null;
         _released = false;
@@ -297,6 +309,12 @@ class LiveStartGate {
         _log('bufer rehacer sube', {'espera_s': wait});
       }
       if (!draining) return;
+      if (!_toldStop &&
+          _stopAt != null &&
+          now.difference(_stopAt!) >= LiveStart.noticeAfter) {
+        _toldStop = true;
+        onLongStop?.call();
+      }
       // Sin nada que enseñar no hay qué decidir: manda el proveedor (y, si
       // calla del todo, el relevo y el reintento de siempre).
       if (buffer < 0.5) return;
