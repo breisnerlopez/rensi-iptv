@@ -92,7 +92,8 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
     } else if (summary == null) {
       body = RensiStateView.empty(
         title: loc.anio_empty_title,
-        message: loc.anio_empty,
+        // Dos frases enteras: qué falta y qué no entra nunca.
+        message: '${loc.anio_empty} ${loc.anio_private}',
         actionLabel: loc.dis_close,
         onAction: () => Navigator.of(context).maybePop(),
       );
@@ -328,7 +329,7 @@ class _TuAnioResumen extends StatelessWidget {
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(
               m.rowPadding, RensiSpace.s5, m.rowPadding, RensiSpace.s5),
-          child: Text(loc.anio_note,
+          child: Text('${loc.anio_note} ${loc.anio_private}',
               style: t.caption.copyWith(color: c.text3)),
         ),
       ],

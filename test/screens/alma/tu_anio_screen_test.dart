@@ -167,7 +167,7 @@ void main() {
     AlmaSwitches.debugSet(const AlmaSwitches(detalles: true));
     await montar(tester, _pantalla());
     final loc = textos(tester);
-    await tester.scrollUntilVisible(find.text(loc.anio_note), 200,
+    await tester.scrollUntilVisible(find.textContaining(loc.anio_note), 200,
         scrollable: find.byType(Scrollable).last);
     expect(find.text(loc.sor_title.toUpperCase()), findsNothing);
     expect(find.text(loc.sor_owl), findsNothing);
@@ -217,7 +217,7 @@ void main() {
     final loc = AppLocalizations.of(
         tester.element(find.byType(TuAnioScreen)))!;
     expect(find.text(loc.anio_empty_title), findsOneWidget);
-    expect(find.text(loc.anio_empty), findsOneWidget);
+    expect(find.text('${loc.anio_empty} ${loc.anio_private}'), findsOneWidget);
     expectConFoco();
     await pulsar(tester, ok);
     await tester.pumpAndSettle();
@@ -246,7 +246,7 @@ void main() {
             of: find.widgetWithText(RensiListRow, loc.movies),
             matching: find.text('1')),
         findsOneWidget);
-    await tester.scrollUntilVisible(find.text(loc.anio_note), 300,
+    await tester.scrollUntilVisible(find.textContaining(loc.anio_note), 300,
         scrollable: find.byType(Scrollable).last);
     expect(tester.takeException(), isNull);
   });
@@ -263,7 +263,8 @@ void main() {
           loc.anio_days, loc.anio_top.toUpperCase(),
           loc.anio_moments.toUpperCase(), loc.anio_first, loc.anio_last,
           loc.anio_streak, loc.anio_marathon, loc.anio_best_month,
-          loc.anio_note, loc.sor_title.toUpperCase(), loc.sor_first_today,
+          '${loc.anio_note} ${loc.anio_private}',
+          loc.sor_title.toUpperCase(), loc.sor_first_today,
           loc.sor_owl, loc.movies, loc.anio_episodes, loc.series_plural,
         };
         final lista = find.byType(Scrollable).last;
