@@ -120,31 +120,37 @@ object TvHomeRules {
      * The channels hidden or locked one by one, by playlist: `{playlist: [key]}`
      * in each of [raws] (LiveRules in Dart). Null if one can't be read.
      */
-    fun channels(vararg raws: Any?): Map<String, Set<String>>? = try {
+    fun channels(vararg raws: Any?): Map<String, Set<String>>? {
         val out = HashMap<String, MutableSet<String>>()
-        for (raw in raws) {
-            if (raw == null) continue
-            val all = JSONObject(raw as String)
-            for (playlist in all.keys()) {
-                val keys = all.optJSONArray(playlist) ?: continue
-                val set = out.getOrPut(playlist) { HashSet() }
-                for (i in 0 until keys.length()) (keys.opt(i) as? String)?.let(set::add)
+        try {
+            for (raw in raws) {
+                if (raw == null) continue
+                val all = JSONObject(raw as String)
+                for (playlist in all.keys()) {
+                    // Anything else than a list of texts is not what Dart
+                    // writes: a lock could be in what is not understood.
+                    val keys = all.optJSONArray(playlist) ?: return null
+                    val set = out.getOrPut(playlist) { HashSet() }
+                    for (i in 0 until keys.length()) {
+                        set.add(keys.opt(i) as? String ?: return null)
+                    }
+                }
             }
+        } catch (_: Exception) {
+            return null
         }
-        out
-    } catch (_: Exception) {
-        null
+        return out
     }
 
     /**
      * What Dart's preferences [prefs] forbid right now, for when it is not running
      * to say it: hidden and locked categories and channels, and all if the app is
      * behind its PIN ([appLocked]), no playlist is open or they can't be read.
-     * [updated]: the app has just been replaced by another version, and the
-     * channel cards of the old one may not say which channel they are
-     * (TvHomeWithdrawal.unkeyedChannels).
+     * Also the channel cards of an older version that can't be matched with a
+     * lock (TvHomeWithdrawal.unkeyedChannels): every time, not only right after
+     * the update, which may not get to finish.
      */
-    fun forbidden(prefs: Map<String, Any?>, updated: Boolean = false): TvHomeWithdrawal {
+    fun forbidden(prefs: Map<String, Any?>): TvHomeWithdrawal {
         val hidden = stringList(prefs["flutter.hidden_categories"])
         val locked = stringList(prefs["flutter.locked_categories"])
         val channels = channels(
@@ -159,8 +165,24 @@ object TvHomeRules {
             TvHomeWithdrawal(
                 categories = (hidden + locked).toSet(),
                 channels = channels,
-                unkeyedChannels = updated,
+                unkeyedChannels = true,
             )
+        }
+    }
+
+    /**
+     * What to leave on record and on the home screen when the cards are put
+     * back without Dart (TvHomeKeeper.republish): [recorded] without what
+     * [prefs] forbid. Null: nothing to do. Without a record (none yet, one that
+     * can't be read, or of another version) there is nothing to put back, but
+     * if all is forbidden whatever is on screen still has to go: an empty one.
+     */
+    fun republished(recorded: TvHomeSnapshot?, prefs: Map<String, Any?>): TvHomeSnapshot? {
+        val forbidden = forbidden(prefs)
+        if (recorded == null) return if (forbidden.everything) TvHomeSnapshot() else null
+        // Not marked as closed: only what is opened next could undo it.
+        return recorded.without(forbidden).let {
+            TvHomeSnapshot(it.rows, it.watchNext, it.deleted, recorded.closed)
         }
     }
 
@@ -185,10 +207,10 @@ class TvHomeWithdrawal(
     private val resumeKeys: Set<String> = emptySet(),
     val everything: Boolean = false,
     private val channels: Map<String, Set<String>> = emptyMap(),
-    /** After an update: the channel cards that do not say which channel they
-     *  are (`channel`), those of a version older than the locks by channel, go
-     *  until the app publishes them again if nobody can tell whether one of
-     *  them is hidden or locked. That is only so in a playlist with a channel
+    /** The channel cards that do not say which channel they are (`channel`),
+     *  those of a version older than the locks by channel, go until the app
+     *  publishes them again if nobody can tell whether one of them is hidden
+     *  or locked. That is only so in a playlist with a channel
      *  in [channels] known by something other than what follows in the id of
      *  a card ([isM3uKey]). In any other playlist they stay: the update must
      *  not empty a row that was fine. */
