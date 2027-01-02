@@ -520,6 +520,129 @@ void main() {
       other.close();
     });
 
+    test('y se recuerda al arrancar otra vez, sin el nombre del servidor',
+        () async {
+      provider.passUses = 1;
+      final play = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+      expectBytes(await play.read(3 * _mega), film, 48, 48 + 3 * _mega);
+      play.close();
+      expect(provider.stale, 1);
+      await settle();
+      final note = File('${cache.path}/un-uso').readAsStringSync();
+      expect(note, matches(RegExp(r'^[0-9a-f]{40}\n$')));
+      expect(note, isNot(contains('127.0.0.1')));
+      expect(note, isNot(contains('${provider.port}')));
+
+      await QuickOpen.stop();
+      await QuickOpen.ready();
+      provider.files['3.mp4'] = film;
+      final other = await openLikeMpv(
+          QuickOpen.urlFor(provider.url('3.mp4'), resume: false), 48);
+      expectBytes(await other.read(3 * _mega), film, 48, 48 + 3 * _mega);
+      expect(provider.stale, 1, reason: 'ni un intento más');
+      other.close();
+    });
+
+    for (final answer in ['200', 'total']) {
+      test('un pase ya usado que contesta otra cosa ($answer): no se sirve, se '
+          'pide como siempre y el servidor queda como de un solo uso', () async {
+        provider
+          ..passUses = 1
+          ..spentAnswer = answer;
+        final play = await openLikeMpv(
+            QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 48);
+        expectBytes(await play.read(film.length - 48), film, 48);
+        expect(provider.stale, 1);
+        expect(provider.redirects, 3);
+        expect(provider.most, 1);
+        play.close();
+      });
+    }
+
+    test('un pase ya usado que no contesta: 4 s de espera y se pide como '
+        'siempre; una vez puede ser la red, a la segunda se deja', () async {
+      provider
+        ..passUses = 1
+        ..spentAnswer = 'calla';
+      final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+      final first = await Reader.open(url, 0);
+      expectBytes(await first.read(40), film, 0, 40);
+      final clock = Stopwatch()..start();
+      final second = await Reader.open(url, index);
+      first.close();
+      expectBytes(await second.read(film.length - index), film, index);
+      expect(clock.elapsedMilliseconds, inInclusiveRange(3800, 7000));
+      expect(provider.stale, 1);
+      expect(File('${cache.path}/un-uso').existsSync(), isFalse,
+          reason: 'un retraso no condena al servidor');
+
+      // Otra vez calla: ya son dos.
+      // Lejos de lo ya recibido del principio: hay que pedirlo.
+      final third = await Reader.open(url, 10 * _mega);
+      second.close();
+      expectBytes(await third.read(100), film, 10 * _mega, 10 * _mega + 100);
+      expect(provider.stale, 2);
+      third.close();
+      await settle();
+      expect(File('${cache.path}/un-uso').existsSync(), isTrue);
+      final last = await Reader.open(url, 11 * _mega);
+      expectBytes(await last.read(100), film, 11 * _mega, 11 * _mega + 100);
+      expect(provider.stale, 2, reason: 'ya no se intenta');
+      expect(provider.most, 1);
+      last.close();
+    });
+
+    test('a otro servidor no van las credenciales; al mismo, sí', () async {
+      const more = 'Authorization: Basic YTpi\r\nCookie: s=1\r\n';
+      final url = QuickOpen.urlFor(provider.url('1.mp4'), resume: false);
+      final same = await Reader.open(url, 0, more: more);
+      expectBytes(await same.read(100), film, 0, 100);
+      same.close();
+      expect(provider.secrets, hasLength(2));
+      expect(provider.secrets.map((s) => s.$2).toSet(), {'Basic YTpi'});
+      expect(provider.secrets.map((s) => s.$3).toSet(), {'s=1'});
+      while (provider.open > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      provider
+        ..secrets.clear()
+        ..agents.clear()
+        ..passHost = 'localhost';
+      final away = await Reader.open(
+          QuickOpen.urlFor('${provider.url('1.mp4')}?b', resume: false),
+          0,
+          more: more);
+      expect(away.status, 206);
+      expectBytes(await away.read(100), film, 0, 100);
+      away.close();
+      expect(provider.secrets, hasLength(2));
+      expect(provider.secrets.first, ('127.0.0.1', 'Basic YTpi', 's=1'));
+      expect(provider.secrets.last, ('localhost', null, null));
+      expect(provider.agents, ['libmpv'], reason: 'lo demás sí llega');
+    });
+
+    test('redirecciones sin fin: 502 al reproductor tras seis viajes', () async {
+      provider.loop = true;
+      final play = await Reader.open(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 0);
+      expect(play.status, 502);
+      expect(provider.redirects, 6);
+      expect(provider.asked, isEmpty);
+      play.close();
+    });
+
+    test('redirección a algo que no es http: 502, y no se sigue', () async {
+      provider.location = 'ftp://127.0.0.1/1.mp4';
+      final play = await Reader.open(
+          QuickOpen.urlFor(provider.url('1.mp4'), resume: false), 0);
+      expect(play.status, 502);
+      expect(provider.redirects, 1);
+      expect(provider.asked, isEmpty);
+      play.close();
+    });
+
     test('retomar lo ya abierto: una petición, con su 302', () async {
       final url = provider.url('1.mp4');
       await openAndSave(url);

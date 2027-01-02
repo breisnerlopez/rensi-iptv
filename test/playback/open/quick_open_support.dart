@@ -62,6 +62,22 @@ class FakeProvider {
   int passUses = 0;
   Duration? passLife;
 
+  /// Servidor al que manda el 302 (el mismo, con otro nombre, vale como «otro»).
+  String passHost = '127.0.0.1';
+
+  /// Si no es null, a dónde manda el 302 tal cual.
+  String? location;
+
+  /// Redirige también lo pedido con pase: vueltas sin fin.
+  bool loop = false;
+
+  /// Qué contesta a un pase gastado: null, 403; `200`, el archivo entero sin
+  /// rangos; `total`, un 206 de un archivo de otro tamaño; `calla`, nada.
+  String? spentAnswer;
+
+  /// De cada petición: servidor pedido y credenciales que traía.
+  final secrets = <(String, String?, String?)>[];
+
   /// Los 302 contestados y, de lo pedido con pase, lo rechazado por gastado.
   int redirects = 0, stale = 0;
 
@@ -87,7 +103,12 @@ class FakeProvider {
     final from = int.parse(RegExp(r'bytes=(\d+)-')
         .firstMatch(r.headers.value('range') ?? 'bytes=0-')![1]!);
     final withPass = r.uri.pathSegments.first == 'pase';
-    if (redirect && !withPass) {
+    secrets.add((
+      r.headers.host ?? '',
+      r.headers.value('authorization'),
+      r.headers.value('cookie')
+    ));
+    if (redirect && (!withPass || loop)) {
       // El 302 no cuenta como conexión de la cuenta: no lleva vídeo.
       if (latency > Duration.zero) await Future<void>.delayed(latency);
       redirects++;
@@ -96,8 +117,10 @@ class FakeProvider {
       _passes[pass] = (0, DateTime.now());
       r.response
         ..statusCode = HttpStatus.found
-        ..headers.set(HttpHeaders.locationHeader,
-            'http://127.0.0.1:${_server.port}/pase/$pass/${r.uri.pathSegments.last}');
+        ..headers.set(
+            HttpHeaders.locationHeader,
+            location ??
+                'http://$passHost:${_server.port}/pase/$pass/${r.uri.pathSegments.last}');
       return r.response.close();
     }
     var spent = false;
@@ -138,12 +161,31 @@ class FakeProvider {
     try {
       if (latency > Duration.zero) await Future<void>.delayed(latency);
       if (spent) stale++;
+      if (spent && spentAnswer == 'calla') {
+        while (!gone) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        return;
+      }
+      if (spent && spentAnswer != null) {
+        final all = spentAnswer == '200';
+        socket.write('HTTP/1.1 ${all ? 200 : 206} OK\r\nContent-Type: video/mp4\r\n'
+            '${all ? 'Content-Length: ${bytes.length}' : 'Content-Length: ${bytes.length + 7 - from}\r\n'
+                'Content-Range: bytes $from-${bytes.length + 6}/${bytes.length + 7}'}\r\n'
+            'Connection: close\r\n\r\n');
+        socket.add(Uint8List(64 * 1024));
+        await socket.flush();
+        while (!gone) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        return;
+      }
       trace.add((
         clock.elapsedMilliseconds,
         '${refuse || spent ? 403 : 206} desde=$from${withPass ? ' pase' : ''}'
       ));
       if (refuse ||
-          spent ||
+          (spent && spentAnswer == null) ||
           from >= (refuseFrom ?? from + 1) ||
           (maxOpen > 0 && counted > maxOpen)) {
         refused++;
@@ -234,13 +276,13 @@ class Reader {
     });
   }
 
-  static Future<Reader> open(String url, int from) async {
+  static Future<Reader> open(String url, int from, {String more = ''}) async {
     final u = Uri.parse(url);
     final socket = await Socket.connect(u.host, u.port);
     // SO_RCVBUF fijo: si no, el sistema admite megas que FFmpeg no habría leído.
     socket.setRawOption(RawSocketOption.fromInt(1, 8, 64 * 1024));
     socket.write('GET ${u.path} HTTP/1.1\r\nHost: ${u.host}\r\n'
-        'User-Agent: libmpv\r\nRange: bytes=$from-\r\nConnection: close\r\n\r\n');
+        'User-Agent: libmpv\r\n${more}Range: bytes=$from-\r\nConnection: close\r\n\r\n');
     final reader = Reader._(socket);
     await reader._until(() => reader._bodyAt >= 0 || reader.closed);
     return reader;

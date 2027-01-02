@@ -120,6 +120,10 @@ abstract final class QuickOpen {
                 ' reproductor=$player caja=$box pieza=$size');
           case ('ahead', final int bytes, final int ms, final bool whole):
             debugPrint('RENSI_ARRANQUE adelanta bytes=$bytes ms=$ms entero=$whole');
+          case ('pass', final int status, final int ms, final bool oneUse):
+            // La dirección a la que redirige el proveedor no valió otra vez.
+            debugPrint('RENSI_ARRANQUE pase estado=$status ms=$ms'
+                ' un_uso=${oneUse ? 1 : 0}');
           case 'dropped':
             debugPrint('RENSI_ARRANQUE adelanta: cortado, se deja');
             _droppedAt = DateTime.now();

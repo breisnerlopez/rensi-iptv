@@ -31,6 +31,7 @@ Future<void> quickOpenMain((SendPort, String, String) args) async {
   final (main, secret, cachePath) = args;
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final proxy = _Proxy(main, secret, IndexCache(Directory(cachePath)));
+  _Route.oneUse.addAll(await proxy.cache.oneUse());
   final commands = ReceivePort();
   commands.listen((message) async {
     if (message case (final int id, final String url, final bool resume)) {
@@ -84,27 +85,44 @@ class _Title {
 /// pase: cada petición son dos viajes. Mientras se abre un título hay varias
 /// seguidas (principio, índice, el punto donde se quedó), así que la dirección a
 /// la que mandó la primera se vuelve a usar durante [life]. Si el proveedor no la
-/// admite una segunda vez, se pide como siempre y, en lo que quede de sesión, no
-/// se vuelve a intentar con ese servidor.
+/// admite una segunda vez, se pide como siempre y con ese servidor no se vuelve
+/// a intentar: se recuerda también entre arranques, sin su nombre.
 class _Route {
   static const life = Duration(seconds: 60);
 
   /// Lo que se espera a un pase ya usado antes de pedir como siempre.
   static const patience = Duration(seconds: 4);
 
-  /// Servidores (los de la lista) cuyos pases valen una sola vez.
+  /// Servidores (los de la lista) cuyos pases valen una sola vez: el resumen de
+  /// `servidor:puerto`, nunca el nombre.
   static final oneUse = <String>{};
+
+  /// Veces que un pase ya usado no ha contestado, por servidor. Una puede ser
+  /// la red; a la segunda se deja de intentar.
+  static final _silent = <String, int>{};
+  static const silences = 2;
+
+  static String keyOf(Uri origin) =>
+      '${sha1.convert(utf8.encode(origin.authority.toLowerCase()))}';
 
   Uri? _pass;
   DateTime _since = DateTime(0);
+  String? _key;
 
   /// Lo que medía el archivo cuando se dio el pase; -1 si no lo dijo.
   int total = -1;
 
+  /// Avisa de un pase que no sirvió: qué contestó (504 si calló), cuánto tardó y
+  /// si con eso el servidor queda como de un solo uso.
+  void Function(int status, int ms, bool oneUse)? onFailed;
+
+  /// El servidor queda como de un solo uso.
+  void Function(String key)? onOneUse;
+
   /// El pase, si aún sirve para [origin].
   Uri? passFor(Uri origin) =>
       _pass != null &&
-              !oneUse.contains(origin.authority) &&
+              !oneUse.contains(_key ??= keyOf(origin)) &&
               DateTime.now().difference(_since) < life
           ? _pass
           : null;
@@ -114,7 +132,19 @@ class _Route {
     _since = DateTime.now();
   }
 
-  void forget() => _pass = null;
+  /// El pase ya usado no sirvió para [origin]. [refused]: contestó otra cosa y
+  /// acto seguido el proveedor dio uno nuevo que sí vale. [silent]: lo mismo,
+  /// pero no contestó a tiempo.
+  void failed(Uri origin, int status, int ms,
+      {required bool refused, required bool silent}) {
+    _pass = null;
+    final key = _key ??= keyOf(origin);
+    if (silent) _silent[key] = (_silent[key] ?? 0) + 1;
+    if ((refused || (_silent[key] ?? 0) >= silences) && oneUse.add(key)) {
+      onOneUse?.call(key);
+    }
+    onFailed?.call(status, ms, oneUse.contains(key));
+  }
 }
 
 /// La conexión del reproductor, sin la capa HTTP: así se sabe en el acto si la
@@ -451,6 +481,10 @@ class _Proxy {
 
   _Source _source(_Title t, int from, Map<String, String> headers) {
     final clock = Stopwatch()..start();
+    t.route
+      ..onFailed = ((status, ms, oneUse) =>
+          main.send(('pass', status, ms, oneUse)))
+      ..onOneUse = cache.addOneUse;
     late final _Source source;
     source = _Source(
         _http,
@@ -765,37 +799,63 @@ class _Source {
   Future<HttpClientResponse> _send(int from) async {
     trips = 0;
     final pass = _route.passFor(_uri);
+    // Lo que contestó el pase ya usado, si no sirvió (504: no contestó).
+    int? failed;
+    var failedMs = 0;
     if (pass != null) {
+      final clock = Stopwatch()..start();
       HttpClientResponse? again;
       try {
         again = await _get(pass, from, _Route.patience);
-      } on _Refused {
+      } on _Refused catch (e) {
         if (_cancelled) rethrow;
+        failed = e.status;
       }
+      failedMs = clock.elapsedMilliseconds;
       if (again != null) {
         if (_isTheFile(again, from)) return again;
+        // Contesta, pero no con esto: un error, una página, el archivo desde el
+        // principio u otro archivo.
+        failed = again.statusCode;
         _drop(again);
         // Que ese cierre salga antes que la petición siguiente.
         await Future<void>.delayed(const Duration(milliseconds: 40));
         if (_cancelled) throw const _Refused(HttpStatus.badGateway);
       }
-      // No lo admite otra vez (o ya no es lo mismo): como siempre.
-      _route.forget();
     }
+    // Solo es cosa del pase si el recién dado sí vale ([fresh]) y el de antes
+    // no: contestó otra cosa o, lo que a la primera pudo ser la red, calló.
+    void note(bool fresh) {
+      final status = failed;
+      if (status == null) return;
+      final quiet = status == HttpStatus.gatewayTimeout;
+      _route.failed(_uri, status, failedMs,
+          refused: fresh && !quiet && status != HttpStatus.badGateway,
+          silent: fresh && quiet);
+    }
+
     var uri = _uri;
     for (var hops = 0;; hops++) {
-      final response = await _get(uri, from, const Duration(seconds: 12));
-      final to = response.isRedirect
-          ? response.headers.value(HttpHeaders.locationHeader)
-          : null;
-      if (to == null || hops == _maxHops) {
+      final HttpClientResponse response;
+      try {
+        response = await _get(uri, from, const Duration(seconds: 12));
+      } on _Refused {
+        note(false);
+        rethrow;
+      }
+      if (!response.isRedirect) {
         final ok = response.statusCode < 300;
+        note(ok && hops > 0);
         if (ok) _route.learn(hops > 0 ? uri : null);
-        // El pase recién dado sí vale y el de antes no: son de un solo uso.
-        if (ok && pass != null && hops > 0) _Route.oneUse.add(_uri.authority);
         return response;
       }
       _drop(response);
+      final to = response.headers.value(HttpHeaders.locationHeader);
+      // Sin destino o dando vueltas: como lo daba antes quien las seguía.
+      if (to == null || hops == _maxHops) {
+        note(false);
+        throw const _Refused(HttpStatus.badGateway);
+      }
       try {
         uri = uri.resolve(to);
       } catch (_) {
@@ -808,6 +868,15 @@ class _Source {
   }
 
   static const _maxHops = 5;
+
+  /// Cabeceras que no se llevan a otro servidor al seguir una redirección.
+  static const _private = {
+    'authorization',
+    'proxy-authorization',
+    'www-authenticate',
+    'cookie',
+    'cookie2',
+  };
 
   /// ¿Contesta [response] con el archivo, desde [from]? Un pase gastado puede
   /// dar un error, una página o el archivo entero desde el principio.
@@ -834,7 +903,13 @@ class _Source {
       }
       request.followRedirects = false;
       request.headers.removeAll(HttpHeaders.acceptEncodingHeader);
-      headers.forEach(request.headers.set);
+      // A otro servidor no van las credenciales que el reproductor mandó a este.
+      final away = uri.host.toLowerCase() != _uri.host.toLowerCase();
+      headers.forEach((name, value) {
+        if (!away || !_private.contains(name.toLowerCase())) {
+          request.headers.set(name, value);
+        }
+      });
       request.persistentConnection = false; // como mpv: ninguna se queda abierta
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
       return await request.close().timeout(limit, onTimeout: () {
@@ -1165,6 +1240,35 @@ class IndexCache {
       await _trim();
     } catch (_) {
       // Sin sitio o sin permiso: la próxima vez se pide otra vez.
+    }
+  }
+
+  /// Servidores cuyos pases valen una sola vez: un resumen por línea, sin
+  /// nombres, direcciones ni claves.
+  File get _oneUse => File('${directory.path}/un-uso');
+
+  Future<Set<String>> oneUse() async {
+    try {
+      return {
+        for (final line in await _oneUse.readAsLines())
+          if (RegExp(r'^[0-9a-f]{40}$').hasMatch(line)) line,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> addOneUse(String key) async {
+    try {
+      await directory.create(recursive: true);
+      final all = {...await oneUse(), key};
+      // Los últimos: la lista no crece sin fin.
+      final kept = all.length > 64 ? all.skip(all.length - 64) : all;
+      final part = File('${_oneUse.path}.parte');
+      await part.writeAsString('${kept.join('\n')}\n', flush: true);
+      await part.rename(_oneUse.path);
+    } catch (_) {
+      // Sin sitio o sin permiso: se volverá a aprender.
     }
   }
 

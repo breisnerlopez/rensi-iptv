@@ -3392,9 +3392,19 @@ class _PlayerWidgetState extends State<PlayerWidget>
     debugPrint('RENSI_CINE retomar imagen=${position.inSeconds}');
   }
 
+  /// La apertura no llegó a dar imagen. Si mientras tanto se apagó el
+  /// interruptor, los saltos vuelven a ser exactos ya, sin esperar a otro título.
+  Future<void> _recheckKeyResume() async {
+    if (!_keyResume || await qaVodResumeKey.read() == 1) return;
+    if (_playerDisposed) return;
+    _keyResume = false;
+    await MpvProperties.write(_player, 'hr-seek', 'yes');
+  }
+
   /// Agotados los reintentos. Un canal que se estaba viendo sigue esperando a un
   /// servidor caído; a uno que rechaza, no.
   Future<void> _giveUp(String message) async {
+    unawaited(_recheckKeyResume());
     final key = PlayerLinks.recallKey(contentItem);
     if (contentItem.contentType == ContentType.liveStream &&
         message.contains('Failed to open') &&
@@ -7144,8 +7154,11 @@ class _PlayerWidgetState extends State<PlayerWidget>
             // Retomar en la imagen clave anterior (solo para medirlo): llegar
             // al punto exacto obliga a bajar y descodificar todo lo que hay
             // desde ella, hasta 10 s de película antes de la primera imagen.
+            // Con el interruptor apagado se repone: una apertura anterior
+            // que no llegó a dar imagen pudo dejarlo en «no».
             _keyResume = await qaVodResumeKey.read() == 1;
-            if (_keyResume) set('hr-seek', 'no');
+            _keyTarget = null;
+            set('hr-seek', _keyResume ? 'no' : 'yes');
             debugPrint('RENSI_CINE retomar=${_keyResume ? 'clave' : 'exacto'}');
           }
           VodCache.options(qaSeconds: qaSeconds, hold: hold, donate: donate)
