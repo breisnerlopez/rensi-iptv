@@ -2507,5 +2507,115 @@ void main() {
       expect(published('tv-sala', 'history_marks'), isEmpty);
       expect(published('tv-sala', 'history'), hasLength(1));
     });
+    Future<void> movie(_Device d, String list, String id, String name,
+            {String category = '1'}) =>
+        d.db.customStatement(
+          'INSERT INTO vod_streams (stream_id, name, stream_icon, '
+          'category_id, rating, rating5based, container_extension, '
+          "playlist_id) VALUES (?, ?, '', ?, '0', 0, 'mp4', ?)",
+          [id, name, category, list],
+        );
+
+    test('la marca de una fila que aquí es privada no sale, como su fila',
+        () async {
+      await sala.use();
+      await source('a');
+      await movie(sala, 'a', '1', 'Normal');
+      await movie(sala, 'a', '2', 'Con PIN', category: '7');
+      await UserPreferences.setLockedCategories(['7']);
+      await watch('a', '1', 40);
+      await watch('a', '2', 40);
+      await mark('a', '1', {'g': 1});
+      await mark('a', '2', {'g': 1});
+      await sala.run();
+      expect(published('tv-sala', 'history').keys.single, endsWith('|1'));
+      expect(published('tv-sala', 'history_marks').keys.single, endsWith('|1'));
+    });
+
+    test('la marca de una fila que este aparato tiene retenida por privacidad '
+        'no se repite en su archivo; cuando la fila entra, se entrega',
+        () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '5', 40);
+      await mark('a', '5', {'g': 1});
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await UserPreferences.setHiddenCategories(['8']);
+      await cuarto.run();
+      expect(await minutes('b', '5'), isNull, reason: 'falla en cerrado');
+      expect(published('tv-cuarto', 'history_marks'), isEmpty,
+          reason: 'ni en la primera pasada');
+      expect(utf8.decode(fileOf('tv-cuarto').bytes), isNot(contains('|5"')));
+      later();
+      await cuarto.run();
+      expect(published('tv-cuarto', 'history_marks'), isEmpty);
+      expect(delivered, isEmpty);
+      // En la sala no se ha quitado nada.
+      await sala.run();
+      expect(published('tv-sala', 'history_marks'), hasLength(1));
+      // Llega el catálogo al cuarto: era de una categoría abierta.
+      await cuarto.use();
+      await movie(cuarto, 'b', '5', 'Cinco');
+      later(const Duration(minutes: 31));
+      await cuarto.run();
+      expect(await minutes('b', '5'), 40);
+      expect(delivered, ['tv-cuarto:b/5:{g: 1}']);
+      later();
+      await cuarto.run();
+      expect(published('tv-cuarto', 'history_marks'), hasLength(1),
+          reason: 'ya la tiene puesta: ahora sí es suya');
+    });
+
+    test('una marca que lleva un mes esperando a su fila se descarta: no se '
+        'publica ni en esa pasada, ni se entrega después', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '5', 40);
+      await mark('a', '5', {'g': 1});
+      await sala.run();
+      await cuarto.use();
+      await source('b');
+      await UserPreferences.setHiddenCategories(['8']);
+      await cuarto.run();
+      // A los 29 días sigue esperando.
+      later(const Duration(days: 29));
+      await cuarto.run();
+      expect(published('tv-cuarto', 'history_marks'), isEmpty);
+      // Pasado el mes se da por vista.
+      later(const Duration(days: 2));
+      await cuarto.run();
+      expect(published('tv-cuarto', 'history_marks'), isEmpty,
+          reason: 'tampoco en la pasada en que caduca');
+      later();
+      await cuarto.run();
+      expect(published('tv-cuarto', 'history_marks'), isEmpty);
+      await movie(cuarto, 'b', '5', 'Cinco');
+      later(const Duration(minutes: 31));
+      await cuarto.run();
+      expect(delivered, isEmpty, reason: 'caducó');
+      // La sala la conserva.
+      await sala.run();
+      expect(published('tv-sala', 'history_marks'), hasLength(1));
+      expect(store['tv-sala'], hasLength(1));
+    });
+
+    test('las marcas no cuentan como títulos en «Mis aparatos»', () async {
+      await sala.use();
+      await source('a');
+      await watch('a', '7', 40);
+      await mark('a', '7', {'g': 1});
+      await sala.run();
+      expect(sala.sync.devices.single.items, 1);
+      await cuarto.use();
+      await source('b');
+      await cuarto.run();
+      later();
+      await cuarto.run();
+      expect(published('tv-cuarto', 'history_marks'), hasLength(1));
+      expect({for (final d in cuarto.sync.devices) d.name: d.items},
+          {'Tele del cuarto': 1, 'Tele del salón': 1});
+    });
   });
 }

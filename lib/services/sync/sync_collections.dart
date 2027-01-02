@@ -914,10 +914,13 @@ class HistoryMarksSync extends SyncCollection {
         final here = row == null ? null : sources.toShared(row.lastWatched);
         if (here == null || here < session - tolerance.inMilliseconds) {
           // La fila aún no está (o no puede estar: es privada aquí). Espera;
-          // pasado un mes se deja de mirar.
+          // pasado un mes se deja de mirar. Caducada o no, este aparato no
+          // la tiene: no va a su archivo.
+          withheld.add(k);
           if (expired(r, sources)) done.add(k);
           continue;
         }
+        withheld.remove(k);
         if (_sameSession(here, session)) {
           out.add((
             playlistId: playlistId,
