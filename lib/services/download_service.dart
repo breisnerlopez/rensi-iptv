@@ -38,6 +38,7 @@ import 'downloads/download_account.dart';
 import 'downloads/download_catalog.dart';
 import 'downloads/download_engine.dart';
 import 'downloads/download_playback.dart';
+import 'dvr_service.dart';
 import 'downloads/download_request.dart';
 import 'downloads/download_storage.dart';
 
@@ -151,6 +152,19 @@ class DownloadService {
   final DownloadEngine _direct;
   final DownloadStorage _storage;
   final List<ActivePlayback> Function() _playback;
+
+  /// ¿Se graba por detrás un canal de esa lista? Ocupa una conexión de la
+  /// cuenta que no es la de ver. (Sin saber de qué lista es, cuenta.)
+  @visibleForTesting
+  bool Function(String playlistId) recordingApart = _recordingApart;
+
+  static bool _recordingApart(String playlistId) {
+    final dvr = DvrService.instance;
+    if (!dvr.holdsConnection) return false;
+    // Cerrándose ya no se sabe de qué lista era: cuenta para todas.
+    final its = dvr.saving.value ? null : dvr.recordingPlaylistId;
+    return its == null || its == playlistId;
+  }
   final Future<DownloadNetwork> Function() _network;
   final DateTime Function() _now;
   final bool Function() _isTv;
@@ -758,6 +772,7 @@ class DownloadService {
         };
     int slots(String? account, String playlistId) => downloadSlots(
           limit: limits.of(account: account, playlistId: playlistId),
+          recording: recordingApart(playlistId),
           playing: _isWatched(watching, account, playlistId) ||
               _reserved.entries.any((r) =>
                   r.value.isAfter(_now()) && sameAccount(r.key, account)),
@@ -1551,6 +1566,7 @@ class DownloadService {
       final max = downloadSlots(
         limit: limits.of(account: run.account, playlistId: run.playlistId),
         playing: true,
+        recording: recordingApart(run.playlistId),
       );
       final live = _runs.values
           .where((r) => r.stop == null && sameAccount(r.account, account))

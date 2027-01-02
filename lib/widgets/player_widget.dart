@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'package:rensi_iptv/playback/timeshift/live_shift_host.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
@@ -23,6 +24,12 @@ import 'package:rensi_iptv/services/app_state.dart';
 import 'package:rensi_iptv/services/channel_number_buffer.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
+import 'package:rensi_iptv/screens/downloads/play_download.dart'
+    show offlinePlaylistId;
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
+import 'package:rensi_iptv/services/dvr/recording_switch.dart';
+import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
+import 'package:rensi_iptv/widgets/recording/recording_switch_dialog.dart';
 import 'package:rensi_iptv/services/event_bus.dart';
 import 'package:rensi_iptv/services/pip_service.dart';
 import 'package:rensi_iptv/services/sleep_timer_service.dart';
@@ -31,6 +38,8 @@ import 'package:rensi_iptv/repositories/favorites_repository.dart';
 import 'package:rensi_iptv/utils/channel_order.dart';
 import 'package:rensi_iptv/utils/credential_scrubber.dart';
 import 'package:rensi_iptv/utils/resume_position.dart';
+import 'package:rensi_iptv/utils/recording_text.dart';
+import 'package:rensi_iptv/widgets/player/controls/tv_recording_mark.dart';
 import 'package:rensi_iptv/widgets/player/opening_status.dart';
 import 'package:rensi_iptv/widgets/channel_number_overlay.dart';
 import 'package:rensi_iptv/input/player_remote_actions.dart';
@@ -63,6 +72,9 @@ import 'package:rensi_iptv/widgets/player/controls/tv_player_controller.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_controls.dart';
 import 'package:rensi_iptv/widgets/player/controls/tv_player_parts.dart' show TvKeyText;
 import 'package:rensi_iptv/widgets/player/player_category_gate.dart';
+import 'package:rensi_iptv/design/components/overlays.dart'
+    show RensiToast, showRensiDialog, RensiDialogAction;
+import 'package:rensi_iptv/utils/adult_content.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 import 'package:rensi_iptv/design/rensi_tokens.dart';
 import 'package:rensi_iptv/design/rensi_typography.dart';
@@ -773,7 +785,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
         liftSubtitles(context, PlayerState.subtitleConfiguration.padding,
             _tvSubtitlesUp ? 245 : 0);
       },
-      canRecord: () => _dvrEnabled,
+      canRecord: () => _canRecord,
+      recordBlocked: () => _recordBlocked,
+      recordSaving: () => DvrService.instance.saving.value,
       isRecording: () => _recording,
       recordingSince: () => DvrService.instance.since.value,
       shift: _shift,
@@ -1662,6 +1676,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
   Future<void> _recastToTv(CastSenderController cast) async {
     final url = contentItem.url;
     final isLocalFile = !url.startsWith('http');
+    if (!isLocalFile && !await _mayCastWhileRecording()) {
+      // «Quedarme aquí»: ni se envía ni se abre; se vuelve a donde se estaba.
+      if (!mounted) return;
+      _player.stop();
+      _popAfterCastHandoff();
+      return;
+    }
+    if (!mounted) return;
     // Solo un stream normal lleva ficha TMDb; el archivo local no. Resolver
     // (acotado) antes del re-LOAD para que el meta viaje si está disponible.
     if (!isLocalFile) {
@@ -1735,6 +1757,15 @@ class _PlayerWidgetState extends State<PlayerWidget>
   }
 
   Future<void> _onGateSendToTv() async {
+    // Grabando aquí, la tele sería una segunda conexión: se pregunta antes.
+    // «Quedarme aquí» deja la elección como estaba (aún se puede ver aquí).
+    // Mientras se contesta, la cuenta atrás (que abriría aquí) no corre.
+    _castGateTimer?.cancel();
+    if (!await _mayCastWhileRecording()) {
+      if (mounted && _castGateActive) _startCastGateCountdown();
+      return;
+    }
+    if (!mounted) return;
     // Comprometer el envío a la TV: mata la cuenta atrás y bloquea cualquier
     // resolución a reproducción local mientras se descubre/empareja.
     _castCommitted = true;
@@ -1862,6 +1893,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   @override
   void initState() {
+    _open++;
     WidgetsBinding.instance.addObserver(this);
     contentItem = widget.contentItem;
     // Una película va sola: ni «siguiente» ni salto a otra de su categoría al
@@ -1930,11 +1962,14 @@ class _PlayerWidgetState extends State<PlayerWidget>
     unawaited(planeIsDefaultHere().then((v) => _softwareBroken = v));
     watchHistoryService = WatchHistoryService();
 
-    // Grabar: solo en directo y con el motor propio.
-    _dvrEnabled = isLiveStream &&
-        _player.platform is NativePlayer &&
-        DvrService.instance.engineCanRecord;
-    DvrService.instance.onStopped = _onRecordingStopped;
+    // Grabar: solo en directo; con qué, lo decide [_canRecord] en cada canal.
+    _dvrEnabled = RecordingGate.on &&
+        isLiveStream &&
+        _player.platform is NativePlayer;
+    if (RecordingGate.on) {
+      DvrService.instance.onStopped = _onRecordingStopped;
+      DvrService.instance.saving.addListener(_onSavingChanged);
+    }
 
     super.initState();
     videoTrackSubscription = EventBus()
@@ -2138,6 +2173,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   @override
   void dispose() {
+    _open--;
     PlayerState.isPlayerActive = false;
     _detachRemote?.call();
     _tvControls?.dispose();
@@ -2277,12 +2313,47 @@ class _PlayerWidgetState extends State<PlayerWidget>
     if (DvrService.instance.onStopped == _onRecordingStopped) {
       DvrService.instance.onStopped = null;
     }
-    if (DvrService.instance.isRecording) {
+    DvrService.instance.saving.removeListener(_onSavingChanged);
+    if (DvrService.instance.outlivesPlayer) {
+      // La lleva el relevo: sigue sin esta pantalla, por la misma conexión.
+      // Se dice (si era lo que se veía), y desde ahora la enseña la marca
+      // global de la app.
+      final dvr = DvrService.instance;
+      final shown = dvr.presenter.value == this;
+      dvr.detach(this);
+      if (shown) {
+        // Después de este fotograma: aquí el árbol se está desmontando y no
+        // admite ni un aviso nuevo.
+        final locked = dvr.recordingLocked;
+        final channel = dvr.recordingChannel;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final where = appNavigatorKey.currentState?.overlay;
+          if (where == null || !where.mounted || !dvr.isRecording) return;
+          try {
+            final l = where.context.loc;
+            RensiToast.show(
+                where.context,
+                l.ret_rec_continues(
+                    locked ? l.ret_rec_protected_channel : channel));
+          } catch (_) {
+            // La app entera se está cerrando: no hay dónde decirlo.
+          }
+        });
+        WidgetsBinding.instance.scheduleFrame();
+      }
+    } else if (DvrService.instance.isRecording) {
       try {
         // Con límite: si mpv no responde, aún hay que soltar el decodificador.
-        await DvrService.instance
-            .stop(_player)
-            .timeout(const Duration(seconds: 1), onTimeout: () => null);
+        // El relevo necesita algo más para escribir lo que tenía en cola.
+        final relay = DvrService.instance.engine == DvrEngine.relay;
+        final closing = DvrService.instance.activePath;
+        final saved = await DvrService.instance
+            .stop(_player, why: DvrProblem.channelClosed)
+            // Vencido el tope, el archivo se acaba de cerrar por detrás: si
+            // ya tiene algo, está guardado (no se dice «falló»).
+            .timeout(Duration(seconds: relay ? 3 : 1),
+                onTimeout: () => _hasData(closing) ? closing : null);
+        _tellRecordingClosed(saved);
       } catch (_) {}
     }
     // Primero el decodificador y la Surface; luego el reproductor.
@@ -4822,6 +4893,20 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   Future<void> _initializePlayer() async {
     if (!mounted) return;
+    // Se está grabando otro canal: abrir esto sería una segunda conexión con
+    // el proveedor. Antes de abrir nada, se pregunta.
+    if (!_recordingGatePassed) {
+      if (!await _mayOpenWhileRecording(contentItem)) {
+        if (mounted) {
+          final nav = Navigator.of(context);
+          if (nav.canPop()) nav.pop();
+        }
+        return;
+      }
+      _recordingGatePassed = true;
+      if (!mounted) return;
+    }
+    _syncRecording();
     final live = contentItem.contentType == ContentType.liveStream;
     // Dónde se va el tiempo hasta la imagen, y que la programación no se pida
     // al proveedor mientras tanto ([LiveOpenTrace]).
@@ -5413,6 +5498,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
     // Keep the screen on while actually playing; release it on pause/stop so
     // we don't hold the wakelock in the background.
     _playingSubscription = _player.stream.playing.listen((playing) {
+      if (!playing) unawaited(_stopRecordingForPause());
       // Arranque quien arranque (reconexión, siguiente episodio, una orden de
       // fuera): con la app cerrada con PIN no suena nada.
       if (playing && AppLock.locked.value) unawaited(_player.pause());
@@ -5787,6 +5873,12 @@ class _PlayerWidgetState extends State<PlayerWidget>
                 return;
               }
             }
+            // Grabando este canal (u otro): el nuevo sería otra conexión.
+            if (!await _mayOpenWhileRecording(item, zapping: true)) {
+              if (mounted) _tvControls?.channelRefused();
+              return;
+            }
+            if (!mounted) return;
             // Capture the channel we're leaving (by ID, before reassignment) for
             // "last channel" recall — robust to the queue changing underneath.
             _previousChannelKey = recallIdAfterSwitch(_previousChannelKey,
@@ -5805,13 +5897,9 @@ class _PlayerWidgetState extends State<PlayerWidget>
             _currentItemIndex = index;
             // -------------------------------------------
 
-            // A live channel switch finalizes any in-flight DVR recording: it
-            // belongs to the channel being left, and leaving stream-record set
-            // would splice the new channel into the same file.
-            if (DvrService.instance.isRecording) {
-              await DvrService.instance.stop(_player);
-              if (mounted) setState(() => _recording = false);
-            }
+            // La grabación que siga (por el relevo, de otro canal) ya no es
+            // de lo que se ve; y si se vuelve a su canal, vuelve a serlo.
+            _syncRecording();
 
             // Salir de un canal caído quita su pantalla de error.
             if (hasError && mounted) {
@@ -6012,10 +6100,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
   /// pausado el usuario, solo se pausa.
   Future<void> _suspendTv({required bool opening}) async {
     final live = contentItem.contentType == ContentType.liveStream;
+    // Una grabación que sobrevive a la pausa mantiene el canal abierto; la
+    // que no, se cierra aquí (guardada, con su motivo) y el canal se para
+    // como siempre: en pausa seguiría ocupando una conexión del proveedor.
+    final keeps = _recording && DvrService.instance.survivesPause;
     if (live &&
         !_planeFailed && // ya parado: al volver sigue el error
-        !_recording && (opening || _player.state.playing)) {
+        !keeps && (opening || _player.state.playing)) {
       _tvResumeOnReturn = true;
+      if (_recording) {
+        await _player.pause();
+        await _stopRecordingForPause(confirm: false);
+      }
       await _player.stop();
     } else {
       await _player.pause();
@@ -6031,6 +6127,18 @@ class _PlayerWidgetState extends State<PlayerWidget>
     }
     switch (state) {
       case AppLifecycleState.resumed:
+        // La actividad murió (ATRÁS hasta salir) y el motor siguió vivo porque
+        // se grababa: esta pantalla se quedó con el reproductor ya liberado.
+        // Se vuelve a la de antes (con la marca «REC» de la app), sin abrir
+        // nada: volver al canal lo decide el usuario.
+        if (_playerDisposed && _detached) {
+          _detached = false;
+          if (mounted) {
+            final nav = Navigator.of(context);
+            if (nav.canPop()) nav.pop();
+          }
+          break;
+        }
         if (_reopenOnResume && !_playerDisposed) {
           _reopenOnResume = false;
           if (!hasError) unawaited(_reopenWhenFree());
@@ -6105,6 +6213,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
         // already-disposed player/content if the engine survives detach.
         _periodicHistoryTimer?.cancel();
         _liveWatchdogTimer?.cancel();
+        _detached = true;
+        // (Una grabación que lleva el relevo no se cierra aquí: sigue.)
         await _disposePlayer();
         _audioHandler.setPlayer(null);
         await _audioHandler.stop();
@@ -6123,39 +6233,543 @@ class _PlayerWidgetState extends State<PlayerWidget>
     final loc = context.loc;
     try {
       if (_recording) {
+        // Ya la está parando otro (sin sitio, duración máxima): su aviso
+        // basta; aquí no se dice «falló».
+        if (!DvrService.instance.isRecording) {
+          if (mounted) setState(() => _recording = false);
+          return;
+        }
         final path = await DvrService.instance.stop(_player);
         if (!mounted) return;
         setState(() => _recording = false);
-        _showNotice(path != null ? loc.ret_rec_saved : loc.dvr_failed);
+        _tellRecording(path != null ? loc.ret_rec_saved : loc.dvr_failed,
+            isError: path == null);
+      } else if (DvrService.instance.isRecording) {
+        // Se graba otro canal (solo una a la vez): se ofrece pararla.
+        await askStopRecording(context);
       } else {
         final shift = _shift;
         final from = shift != null && shift.active ? shift.oldestPts : null;
+        // En pausa el reproductor no lee y el relevo no copia: no se empieza
+        // una grabación que nacería parada.
+        if (_recordNeedsPlaying && !_player.state.playing) {
+          _tellRecording(loc.ret_rec_need_play, isError: true);
+          return;
+        }
+        // El canal para el que se pidió: su nombre, su programa y su clave
+        // van juntos aunque algo cambie mientras se espera a la guía.
+        final item = contentItem;
+        final program = await _programNow(item);
+        if (!mounted) return;
+        if (!identical(item, contentItem)) return; // ya es otro canal
+        // De un canal protegido, o en incógnito: la grabación lo hereda.
+        var locked = await _isPrivate(item);
+        if (!mounted) return;
+        if (_incognitoNow) {
+          final sure = await showRensiDialog<bool>(
+            context,
+            overVideo: true,
+            title: loc.ret_rec_incognito_title,
+            message: loc.ret_rec_incognito_body,
+            actions: [
+              RensiDialogAction(
+                  label: loc.dvr_record, value: true, autofocus: true),
+              RensiDialogAction(label: loc.cancel, value: false),
+            ],
+          );
+          if (sure != true || !mounted) return;
+          if (!identical(item, contentItem)) return;
+          locked = true;
+        }
+        // ¿Desde ahora, o desde lo ya visto? Solo se pregunta si hay al menos
+        // un minuto guardado de ESTE canal.
+        var backlog = Duration.zero;
+        // (Si graba el propio motor desde su retroceso, ya lo incluye.)
+        if (!(DvrService.instance.engineCanRecord && from != null)) {
+          final kept = await DvrService.instance.keptBack(_relayedUrl);
+          if (!mounted) return;
+          if (!identical(item, contentItem)) return;
+          if (DvrService.offersBack(kept)) {
+            final back = await showRensiDialog<bool?>(
+              context,
+              overVideo: true,
+              title: loc.ret_rec_from_title,
+              actions: [
+                RensiDialogAction(
+                    label: loc.ret_rec_from_now, value: false, autofocus: true),
+                RensiDialogAction(
+                    label: loc.ret_rec_from_back(
+                        kept.inMinutes < 1 ? 1 : kept.inMinutes),
+                    value: true),
+                RensiDialogAction(label: loc.cancel, value: null),
+              ],
+            );
+            if (back == null || !mounted) return;
+            if (!identical(item, contentItem)) return;
+            // Mientras se decidía pudo pausarse.
+            if (_recordNeedsPlaying && !_player.state.playing) {
+              _tellRecording(loc.ret_rec_need_play, isError: true);
+              return;
+            }
+            if (back) backlog = kept;
+          }
+        }
         final problem = await DvrService.instance.record(
           _player,
-          channelName: contentItem.name,
+          backlog: backlog,
+          channelName: item.name,
+          channelKey: PlayerLinks.recallKey(item),
+          locked: locked,
+          programName: program,
+          relayUrl: _relayedUrl,
           fromPts: from,
           kept: from == null ? Duration.zero : shift!.available,
         );
-        if (!mounted) return;
-        if (problem != null) {
-          _showNotice(problem == DvrProblem.noSpace
-              ? loc.ret_rec_no_space
-              : loc.dvr_failed);
+        if (!mounted) {
+          // Se salió mientras arrancaba. Al irse el reproductor se cierra el
+          // canal y lo normal es que no llegue a empezar: se dice sobre la
+          // pantalla que haya, que no se quede creyendo que graba. (Si llegó
+          // a empezar, sigue por detrás con la marca REC global.) Pero no
+          // sobre OTRO canal: si ya hay otro reproductor abierto, «este
+          // canal» sería el que se ve ahora.
+          final overlay = appNavigatorKey.currentState?.overlay;
+          if (problem != null &&
+              problem != DvrProblem.saving &&
+              _open == 0 &&
+              overlay != null &&
+              overlay.mounted) {
+            RensiToast.show(overlay.context,
+                _recordProblemText(overlay.context.loc, problem),
+                isError: true);
+          }
           return;
         }
-        setState(() => _recording = true);
-        _showNotice(loc.dvr_recording);
+        if (problem != null) {
+          // (El zapeo espera a que arranque; por si acaso, nunca se dice de
+          // un canal lo que le pasó a otro.)
+          if (!identical(item, contentItem)) return;
+          _tellRecording(_recordProblemText(loc, problem),
+              isError: problem != DvrProblem.saving);
+          return;
+        }
+        // Lo que se graba, ¿es lo que se ve? (Si no, la lleva la marca global.)
+        _syncRecording();
+        if (!_recording) return;
+        // Se pausó mientras arrancaba: igual que pausar grabando.
+        if (!_player.state.playing) {
+          await _stopRecordingForPause(confirm: false);
+          return;
+        }
+        final fits = await DvrService.instance.fits(
+            bytesPerSecond: await _inputRate());
+        if (!mounted) return;
+        _tellRecording(fits == null
+            ? loc.dvr_recording
+            : '${loc.dvr_recording} '
+                '${loc.ret_rec_fits(recordingRoughTime(fits, loc))}');
       }
     } finally {
       _dvrBusy = false;
     }
   }
 
+  /// El programa que la guía dice que se emite ahora en este canal; vacío si
+  /// no hay guía (o tarda: grabar no espera por un nombre).
+  Future<String> _programNow(ContentItem item) async {
+    try {
+      final now = DateTime.now();
+      final list = await MediaKitControlsDelegate.programmesOf(item)
+          .timeout(const Duration(seconds: 2));
+      for (final p in list) {
+        if (!p.start.isAfter(now) && p.end.isAfter(now)) return p.title.trim();
+      }
+    } catch (_) {}
+    return '';
+  }
+
   void _onRecordingStopped(DvrProblem problem, String? saved) {
     if (!mounted) return;
     setState(() => _recording = false);
     _tvDelegate?.refresh();
-    _showNotice(context.loc.ret_rec_stopped_space);
+    final loc = context.loc;
+    _tellRecording(recordingStopText(loc, problem, saved),
+        isError: recordingStopIsError(problem, saved));
+  }
+
+  bool _stoppingForPause = false;
+
+  /// La actividad se destruyó con esta pantalla abierta.
+  bool _detached = false;
+
+  /// Ya se contestó «Estás grabando…» al abrir esta pantalla (un reintento
+  /// de la apertura no vuelve a preguntar).
+  bool _recordingGatePassed = false;
+
+  /// ¿Gasta una conexión del proveedor? Un archivo del aparato (una descarga,
+  /// o una grabación que se ve por el servidor propio), no.
+  static bool _usesProvider(ContentItem item) {
+    if (PlayerLinks.keyOf(item).$1 == offlinePlaylistId) return false;
+    return Uri.tryParse(item.url)?.scheme.startsWith('http') ?? false;
+  }
+
+  /// Se va a abrir [next] (al entrar, o zapeando). Si se está grabando OTRO
+  /// canal, eso es una segunda conexión: se pregunta siempre, y «Seguir
+  /// grabando» solo se ofrece si se sabe que cabe en la cuenta. Falso: no se
+  /// abre (se queda donde estaba).
+  Future<bool> _mayOpenWhileRecording(ContentItem next,
+      {bool zapping = false}) async {
+    final dvr = DvrService.instance;
+    // Empezando a grabar (se espera a la guía y al relevo): el canal no se
+    // mueve hasta saber si graba; si no, se grabaría uno viendo otro.
+    if (zapping && _dvrBusy && !_recording) {
+      _tellRecording(context.loc.ret_rec_wait_start);
+      return false;
+    }
+    // «Guardando…»: el relevo retiene la conexión de la grabación hasta
+    // soltar el archivo. Abrir otra cosa ahora sería una segunda, sin haber
+    // preguntado: se espera.
+    if (dvr.saving.value && _usesProvider(next) && !_sameAsPlaying(next)) {
+      _tellRecording(context.loc.ret_rec_wait_saving);
+      return false;
+    }
+    if (!dvr.isRecording) return true;
+    // El mismo canal que se graba: el relevo lo da sin conexión nueva.
+    if (dvr.recordingKey == PlayerLinks.recallKey(next)) return true;
+    if (!dvr.outlivesPlayer) {
+      // La graba el propio reproductor: el archivo es del canal que se deja.
+      if (!zapping) return true;
+      final saved = await dvr.stop(_player, why: DvrProblem.channelClosed);
+      if (mounted) setState(() => _recording = false);
+      _tellRecordingClosed(saved);
+      return true;
+    }
+    if (!_usesProvider(next)) return true;
+    // Ya se contestó «Seguir grabando» y se está viendo otro canal: cambiar
+    // a un tercero sustituye esa conexión, no añade ninguna. Solo se vuelve
+    // a preguntar si el hueco de la cuenta ha cambiado (una descarga más).
+    final kept = _keptPlan;
+    if (zapping && kept != null && dvr.presenter.value != this) {
+      final now = await RecordingSwitchPlan.of(AppState.currentPlaylist);
+      if (!mounted) return false;
+      if (now.max == kept.max && now.needed <= kept.needed && now.canKeep) {
+        return true;
+      }
+    }
+    return _askAboutRecording(overVideo: zapping);
+  }
+
+  bool get _incognitoNow =>
+      (_tvDelegate?.incognito ?? false) || PlayerState.incognito.value;
+
+  /// ¿Es [item] de los que no se enseñan sin más? Categoría oculta o con PIN,
+  /// canal con candado o contenido para adultos (aunque la sesión esté
+  /// desbloqueada ahora: lo grabado se queda cuando vuelva a cerrarse).
+  Future<bool> _isPrivate(ContentItem item) async {
+    final category = PlayerCategoryGate.categoryOf(item);
+    if (category != null &&
+        (PlayerCategoryGate.protectedOf?.call(category) ?? false)) {
+      return true;
+    }
+    if (isAdultTitle(item.name) ||
+        isAdultCategory(item.m3uItem?.groupTitle)) {
+      return true;
+    }
+    try {
+      return await LiveRules.hasLock(AppState.currentPlaylist?.id, item);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Con qué cuentas se contestó «Seguir grabando» la última vez.
+  RecordingSwitchPlan? _keptPlan;
+
+  bool _sameAsPlaying(ContentItem next) =>
+      !_playerDisposed &&
+      _recordingGatePassed &&
+      PlayerLinks.recallKey(next) == PlayerLinks.recallKey(contentItem);
+
+  /// «Estás grabando {canal}.» Verdadero: se puede abrir la otra conexión
+  /// (porque se paró la grabación, o porque cabe y se eligió seguir).
+  Future<bool> _askAboutRecording({required bool overVideo}) async {
+    final dvr = DvrService.instance;
+    if (_askingCategory || !mounted) return false;
+    _askingCategory = true;
+    final RecordingSwitchChoice choice;
+    try {
+      final plan = await RecordingSwitchPlan.of(AppState.currentPlaylist);
+      if (!mounted) return false;
+      // Pudo pararse sola mientras se contaba: ya no hay nada que preguntar.
+      if (!dvr.outlivesPlayer) return true;
+      choice = await askRecordingSwitch(context,
+          channel: recordingChannelLabel(context.loc),
+          plan: plan,
+          overVideo: overVideo);
+      _keptPlan = choice == RecordingSwitchChoice.keep ? plan : null;
+    } finally {
+      _askingCategory = false;
+    }
+    switch (choice) {
+      case RecordingSwitchChoice.stay:
+        return false;
+      case RecordingSwitchChoice.keep:
+        _recordingAsked = true;
+        return true;
+      case RecordingSwitchChoice.stop:
+        _recordingAsked = true;
+        if (dvr.isRecording) {
+          final saved = await dvr.stop(_player);
+          if (mounted) setState(() => _recording = false);
+          _tellRecordingSaved(saved);
+        }
+        return true;
+    }
+  }
+
+  /// Ya se preguntó (y se contestó seguir o parar) al abrir esto: enviarlo a
+  /// la tele no vuelve a preguntar.
+  bool _recordingAsked = false;
+
+  /// Enviar a la tele mientras se graba aquí: la tele abre SU conexión con la
+  /// misma cuenta (aunque sea el mismo canal). Es la segunda: se pregunta.
+  Future<bool> _mayCastWhileRecording() async {
+    if (_recordingAsked || !DvrService.instance.outlivesPlayer) return true;
+    return _askAboutRecording(overVideo: false);
+  }
+
+  /// ¿Lo que se graba es lo que enseña esta pantalla? Entonces la marca y el
+  /// «Parar» son los de aquí; si no, los lleva la marca global de la app.
+  void _syncRecording() {
+    final dvr = DvrService.instance;
+    final mine = dvr.isRecording &&
+        (!dvr.outlivesPlayer ||
+            dvr.recordingKey == PlayerLinks.recallKey(contentItem));
+    if (mine) {
+      dvr.presenter.value = this;
+    } else if (dvr.presenter.value == this) {
+      dvr.presenter.value = null;
+    }
+    if (_recording != mine && mounted && !_playerDisposed) {
+      setState(() => _recording = mine);
+      _tvDelegate?.refresh();
+    }
+  }
+
+  void _tellRecordingSaved(String? saved) {
+    final where = _anywhere();
+    if (where == null) return;
+    RensiToast.show(
+        where, saved == null ? where.loc.dvr_failed : where.loc.ret_rec_saved,
+        isError: saved == null);
+  }
+
+  /// Un sitio donde avisar, aunque esta pantalla ya no esté.
+  BuildContext? _anywhere() {
+    if (mounted) return context;
+    final overlay = appNavigatorKey.currentState?.overlay;
+    return overlay != null && overlay.mounted ? overlay.context : null;
+  }
+
+  /// «Guardando…» aparece y se va: las fichas lo enseñan.
+  void _onSavingChanged() {
+    if (!mounted) return;
+    _tvDelegate?.refresh();
+    setState(() {});
+  }
+
+  /// Con lo que grabaría este canal, pausar corta la copia: hay que estar
+  /// reproduciendo para empezar. (Con muxers en mpv, o con el relevo R1, no.)
+  bool get _recordNeedsPlaying =>
+      !DvrService.instance.engineCanRecord &&
+      _relayedUrl != null &&
+      !DvrService.relayKeepsAlive;
+
+  /// Lo que llega del canal ahora, en bytes por segundo; null si no se sabe.
+  Future<int?> _inputRate() async {
+    try {
+      final v = double.tryParse(await MpvProperties.read(_player, 'cache-speed')
+          .timeout(const Duration(seconds: 1)));
+      // Por debajo de 100 kb/s no es un canal de TV: es un dato sin asentar.
+      return v == null || v < 12500 ? null : v.round();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// El canal deja de leerse (pausa, o la app en segundo plano): el relevo
+  /// dejaría de copiar sin decirlo, con REC contando en falso. La grabación
+  /// se cierra aquí, guardada y con su aviso.
+  ///
+  /// [confirm]: mira antes si de verdad es una pausa. Al recargar o reconectar
+  /// el canal el reproductor también deja de «reproducir» un instante, y eso
+  /// no es una pausa (si el canal se cierra, lo dice el relevo con su motivo).
+  Future<void> _stopRecordingForPause({bool confirm = true}) async {
+    final dvr = DvrService.instance;
+    if (!_recording || !dvr.isRecording || _stoppingForPause) return;
+    // mpv con muxers graba lo que llega aunque la imagen esté parada; y con
+    // el relevo R1 la grabación tampoco dependerá del reproductor.
+    if (dvr.survivesPause) return;
+    _stoppingForPause = true;
+    try {
+      if (confirm) {
+        final path = dvr.activePath;
+        final paused = await MpvProperties.read(_player, 'pause')
+            .timeout(const Duration(seconds: 1), onTimeout: () => 'yes');
+        if (paused != 'yes' || dvr.activePath != path || !dvr.isRecording) {
+          return;
+        }
+      }
+      final saved = await dvr.stop(_player, why: DvrProblem.paused);
+      _onRecordingStopped(DvrProblem.paused, saved);
+    } catch (_) {
+    } finally {
+      _stoppingForPause = false;
+    }
+  }
+
+  static bool _hasData(String? path) {
+    try {
+      return path != null && File(path).lengthSync() > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Los avisos de grabar salen arriba: abajo taparían las fichas.
+  void _tellRecording(String text, {bool isError = false}) {
+    if (!mounted) return;
+    RensiToast.show(context, text, isError: isError);
+  }
+
+  /// Reproductores abiertos ahora mismo (para no decir de «este canal» algo
+  /// que le pasó a otro que ya se cerró).
+  static int _open = 0;
+
+  /// Por qué no se pudo empezar a grabar, con su texto.
+  static String _recordProblemText(AppLocalizations loc, DvrProblem problem) =>
+      switch (problem) {
+        DvrProblem.noSpace => loc.ret_rec_no_space,
+        DvrProblem.spaceUnknown => loc.ret_rec_no_storage,
+        DvrProblem.saving => loc.ret_rec_wait_saving,
+        _ => loc.dvr_failed,
+      };
+
+  /// Zapear o salir cierra la grabación: se dice, aunque esta pantalla ya no
+  /// esté (el aviso sale sobre la que quede).
+  void _tellRecordingClosed(String? saved) {
+    final overlay = appNavigatorKey.currentState?.overlay;
+    final BuildContext where;
+    if (mounted) {
+      where = context;
+    } else if (overlay != null && overlay.mounted) {
+      where = overlay.context;
+    } else {
+      return;
+    }
+    final loc = where.loc;
+    RensiToast.show(
+        where, saved == null ? loc.dvr_failed : loc.ret_rec_stopped_channel,
+        isError: saved == null);
+  }
+
+  /// Lo que hace la ficha «Grabar», y si se ofrece.
+  @visibleForTesting
+  Future<void> debugToggleRecording() => _toggleRecording();
+  @visibleForTesting
+  bool get debugCanRecord => _canRecord;
+  @visibleForTesting
+  Player get debugPlayer => _player;
+
+  /// El relevo vio que este canal no es un flujo continuo y lo mandó directo.
+  /// (Se apunta el canal: el siguiente vuelve a empezar.)
+  String? _bypassedUrl;
+  bool get _relayBypassed => _bypassedUrl == contentItem.url;
+
+  /// La dirección de verdad del canal si lo que ve mpv es el relevo local;
+  /// null si va directo (HLS, relevo apagado…).
+  String? get _relayedUrl {
+    if (!_dvrEnabled || _relayBypassed || _playerDisposed) return null;
+    try {
+      final list = _player.state.playlist;
+      if (list.medias.isEmpty) return null;
+      final open = list.medias[list.index.clamp(0, list.medias.length - 1)].uri;
+      final original = LiveRelay.original(open);
+      return original == open ? null : original;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// «Grabar» se ofrece: el motor sabe escribir, o el canal va por el relevo.
+  bool get _canRecord =>
+      _dvrEnabled && DvrService.instance.canRecord(relayUrl: _relayedUrl);
+
+  /// La app graba, pero este canal no (no va por el relevo: HLS…): el botón
+  /// sale apagado y dice por qué, en vez de desaparecer.
+  bool get _recordBlocked =>
+      _dvrEnabled && !_canRecord && DvrService.instance.offered;
+
+  void _onRelayEvent(String event, Map<String, Object> data) {
+    LiveOpenTrace.instance.relay(event, data);
+    // Solo cuenta para el desglose de la apertura.
+    if (event == 'pide') return;
+    if (event == 'respuesta') {
+      // Ya apuntada (enmascarada) por quien la recibió. Solo cuenta la
+      // de ESTE canal: la de otro (el que se acaba de dejar) no es de
+      // lo que se ve. Y si aún queda colchón, la imagen sigue: se dirá
+      // cuando falte (el relevo la repite en cada intento).
+      if (_wasPlaying && (_liveBuffer?.covers ?? false)) return;
+      _noteResponse(ProviderResponses.instance.of(contentItem.url));
+      return;
+    }
+    // Al registro, nunca la ruta de un archivo (la parte siguiente de una
+    // grabación la lleva en `siguiente`).
+    LiveEvents.instance.note('relevo $event', {
+      for (final e in data.entries)
+        if (e.key != 'siguiente' && e.key != 'path' && e.key != 'url')
+          e.key: e.value,
+    });
+    if (event == 'empalme' || event == 'discontinuidad') {
+      unawaited(_retimeSpliced());
+    }
+    // Lo ya visto dejó de guardarse (poco sitio, disco lento): se dice, que
+    // «Grabar» ya no ofrecerá empezar antes. Solo a quien lo encendió.
+    if (event == 'anillo' && _dvrEnabled && DvrService.instance.ringWentOff()) {
+      _tellRecording(context.loc.ret_rec_ring_off, isError: true);
+    }
+    // Ya no es un flujo continuo: la regla no lo cubre.
+    if (event == 'directo' && _retimed != null) {
+      unawaited(_clearRetime('no_ts'));
+    }
+    // No es un flujo continuo: el relevo no puede decir cómo es. Si se
+    // abrió por copia porque se recordaba entrelazado, ya no vale.
+    if (event == 'directo' && (_plane?.forInterlaced ?? false)) {
+      unawaited(_onFields(_relayOwner, contentItem.url, false,
+          const {'primero': 1, 'codec': 'no_ts'}));
+    }
+    // El relevo lleva rato sin nada que entregar: el aviso de siempre
+    // («Se perdió la conexión. Reintentando…») hasta que vuelva a haber.
+    final waiting = relayWaits(event, _relayWaiting);
+    if (waiting != _relayWaiting && mounted && !_playerDisposed) {
+      _relayWaiting = waiting;
+      _bufferHudTick.value++;
+    }
+    // Este canal no va por el relevo: aquí no se puede grabar. Un aviso que
+    // llega tarde, de un canal que ya se dejó, no es de este.
+    final about = data['canal'];
+    final mine = about is! String ||
+        about == LiveRelay.channelKey(LiveRelay.original(contentItem.url));
+    if (event == 'directo' &&
+        mine &&
+        !_relayBypassed &&
+        mounted &&
+        !_playerDisposed) {
+      _bypassedUrl = contentItem.url;
+      _tvDelegate?.refresh();
+      setState(() {});
+    }
+    // Los avisos de la grabación no pasan por aquí: los oye `DvrService`
+    // por `LiveRelay.onRecording`, haya reproductor o no.
   }
 
   void _onShiftNotice(LiveShiftNotice notice) {
@@ -6244,41 +6858,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final isLive =
           widget.contentItem.contentType == ContentType.liveStream;
       if (isLive) {
-        LiveRelay.onEvent = (event, data) {
-          LiveOpenTrace.instance.relay(event, data);
-          // Solo cuenta para el desglose de la apertura.
-          if (event == 'pide') return;
-          if (event == 'respuesta') {
-            // Ya apuntada (enmascarada) por quien la recibió. Solo cuenta la
-            // de ESTE canal: la de otro (el que se acaba de dejar) no es de
-            // lo que se ve. Y si aún queda colchón, la imagen sigue: se dirá
-            // cuando falte (el relevo la repite en cada intento).
-            if (_wasPlaying && (_liveBuffer?.covers ?? false)) return;
-            _noteResponse(ProviderResponses.instance.of(contentItem.url));
-            return;
-          }
-          LiveEvents.instance.note('relevo $event', data);
-          if (event == 'empalme' || event == 'discontinuidad') {
-            unawaited(_retimeSpliced());
-          }
-          // Ya no es un flujo continuo: la regla no lo cubre.
-          if (event == 'directo' && _retimed != null) {
-            unawaited(_clearRetime('no_ts'));
-          }
-          // No es un flujo continuo: el relevo no puede decir cómo es. Si se
-          // abrió por copia porque se recordaba entrelazado, ya no vale.
-          if (event == 'directo' && (_plane?.forInterlaced ?? false)) {
-            unawaited(_onFields(_relayOwner, contentItem.url, false,
-                const {'primero': 1, 'codec': 'no_ts'}));
-          }
-          // El relevo lleva rato sin nada que entregar: el aviso de siempre
-          // («Se perdió la conexión. Reintentando…») hasta que vuelva a haber.
-          final waiting = relayWaits(event, _relayWaiting);
-          if (waiting != _relayWaiting && mounted && !_playerDisposed) {
-            _relayWaiting = waiting;
-            _bufferHudTick.value++;
-          }
-        };
+        LiveRelay.onEvent = _onRelayEvent;
         LiveRelay.onFields = _onFields;
         await LiveRelay.ready();
         LiveOpenTrace.instance.mark('relevo');
@@ -7625,7 +8205,7 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
           // Experimental DVR: record-while-watching a live channel (opt-in flag).
           // En TV, grabar está en las opciones del mando (OK › Más).
-          if (_dvrEnabled &&
+          if ((_canRecord || _recordBlocked) &&
               !ResponsiveHelper.isTenFoot(context) &&
               contentItem.contentType == ContentType.liveStream)
             ValueListenableBuilder<bool>(
@@ -7641,18 +8221,46 @@ class _PlayerWidgetState extends State<PlayerWidget>
                     (ResponsiveHelper.isTenFoot(context)
                         ? 0
                         : MediaQuery.paddingOf(context).left),
-                child: IconButton(
-                  onPressed: _toggleRecording,
-                  tooltip: _recording ? context.loc.dvr_stop : context.loc.dvr_record,
-                  icon: Icon(
-                    _recording
-                        ? Icons.stop_circle
-                        : Icons.fiber_manual_record,
-                    color: _recording ? Colors.red : Colors.white,
-                    size: 24,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    key: const ValueKey('player_record_button'),
+                    // Un canal que no se puede grabar: apagado, y al tocarlo
+                    // dice por qué.
+                    onPressed: _canRecord
+                        ? _toggleRecording
+                        : () => _tellRecording(context.loc.ret_rec_why_format),
+                    tooltip: !_canRecord
+                        ? '${context.loc.dvr_record}: '
+                            '${context.loc.ret_rec_chip_off}'
+                        : _recording
+                            ? context.loc.dvr_stop
+                            : context.loc.dvr_record,
+                    // Diana de 48 dp.
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    icon: Icon(
+                      _recording
+                          ? Icons.stop_circle
+                          : Icons.fiber_manual_record,
+                      color: !_canRecord
+                          ? Colors.white38
+                          : _recording
+                              ? Colors.red
+                              : Colors.white,
+                      size: 24,
+                    ),
+                    style:
+                        IconButton.styleFrom(backgroundColor: Colors.black54),
                   ),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                ),
+                  if (_recording && DvrService.instance.since.value != null) ...[
+                    const SizedBox(width: 8),
+                    TvRecordingMark(
+                      since: DvrService.instance.since.value!,
+                      label: context.loc.ret_rec,
+                      spoken: context.loc.ret_rec_sr_recording,
+                    ),
+                  ],
+                ]),
               ),
             ),
 

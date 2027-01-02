@@ -430,6 +430,31 @@ void main() {
       await directoReproduciendo(b);
       expect(find.byIcon(Icons.fiber_manual_record), findsNothing);
     });
+    testReproductor('la app graba pero este canal no: el botón sale apagado y '
+        'al tocarlo dice por qué', (b) async {
+      // Sin muxers y con relevo (Android), y un canal que no va por él.
+      DvrService.canMuxOverride = false;
+      DvrService.relayOffered = true;
+      addTearDown(() => DvrService.relayOffered = null);
+      await directoReproduciendo(b);
+      final button = find.byKey(const ValueKey('player_record_button'));
+      if (b.tv) {
+        expect(button, findsNothing);
+        return;
+      }
+      expect(button, findsOneWidget);
+      final icon = b.t.widget<Icon>(find.descendant(
+          of: button, matching: find.byIcon(Icons.fiber_manual_record)));
+      expect(icon.color, Colors.white38, reason: 'apagado');
+      expect(b.t.widget<IconButton>(button).tooltip, 'Grabar: No disponible');
+      expect(b.t.getSize(button).shortestSide, greaterThanOrEqualTo(48));
+      await b.t.tap(button);
+      await b.asienta();
+      expect(find.textContaining('Este canal no se puede grabar'),
+          findsOneWidget);
+      expect(DvrService.instance.isRecording, isFalse);
+      await b.t.pump(const Duration(seconds: 8));
+    });
   });
 
   testReproductor('entrar en imagen flotante cierra las capas', (b) async {

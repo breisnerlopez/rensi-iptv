@@ -28,7 +28,7 @@
   "ret_rec_stopped_space": "Recording stopped because storage is almost full. What was recorded is saved.",
   "ret_recordings": "Recordings",
   "ret_recordings_help": "Watch and delete what you recorded from live channels.",
-  "ret_recordings_empty": "No recordings yet. On a live channel: OK › More › Record.",
+  "ret_recordings_empty": "No recordings yet. Open a channel and press Record.",
   "ret_rec_location": "Recordings folder",
   "ret_rec_location_help": "Where your recordings are saved.",
   "ret_loc_internal": "Device storage",
@@ -109,5 +109,280 @@
   "alm_no_usb": "No USB drive is connected: live rewind is kept in internal storage.",
   "alm_why_checking": "Checking the USB drive’s speed…",
   "alm_checking": "Checking the USB drive’s speed: for now only the last minute can be rewound.",
-  "alm_why_usb_next": "The USB drive is fine: it will be used from the next channel."
+  "alm_why_usb_next": "The USB drive is fine: it will be used from the next channel.",
+  "ret_rec_chip_start": "Start",
+  "ret_rec_chip_stop": "Stop",
+  "ret_rec_stopped_slow": "Recording stopped: the storage it saves to is too slow. What was recorded is saved.",
+  "ret_rec_stopped_error": "Recording stopped because of a write error. What was recorded up to then is saved.",
+  "ret_rec_stopped_channel": "Recording saved: it was closed when you changed channel or left.",
+  "ret_rec_max": "Maximum recording length",
+  "ret_rec_max_help": "A recording stops by itself when it reaches this time, and is kept.",
+  "ret_rec_max_hours": "{hours} h",
+  "ret_rec_max_none": "No limit",
+  "ret_rec_stopped_limit": "The recording reached the maximum length. It has been saved.",
+  "ret_rec_summary": "Recorded: {used} · Free: {free} GB",
+  "@ret_rec_max_hours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_summary": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_end_space": "Stopped: storage was almost full",
+  "ret_rec_end_slow": "Stopped: the storage was too slow",
+  "ret_rec_end_error": "Stopped by a write error",
+  "ret_rec_end_channel": "Closed when you changed channel or left",
+  "ret_rec_end_limit": "Reached the maximum length",
+  "ret_rec_end_killed": "Recovered after an unexpected shutdown",
+  "ret_rec_recovered": "{count, plural, =1{We recovered 1 recording after an unexpected shutdown.} other{We recovered {count} recordings after an unexpected shutdown.}}",
+  "ret_rec_resume": "Resume from {time}",
+  "ret_rec_from_start": "Watch from the start",
+  "ret_rec_seen": "Watched",
+  "ret_rec_left_at": "You are at {time}",
+  "ret_rec_manage": "Delete several",
+  "ret_rec_pick": "Choose which",
+  "ret_rec_delete_seen": "{count, plural, =1{Delete the watched one (1)} other{Delete the watched ones ({count})}}",
+  "ret_rec_delete_n": "{count, plural, =1{Delete 1 recording} other{Delete {count} recordings}}",
+  "ret_rec_delete_n_confirm": "{count, plural, =1{Delete 1 recording?} other{Delete {count} recordings?}}",
+  "ret_rec_deleted_n": "{count, plural, =1{Recording deleted} other{{count} recordings deleted}}",
+  "ret_rec_size_freed": "Frees {size}.",
+  "ret_rec_rename": "Rename",
+  "ret_rec_go_live": "Go to Live TV",
+  "ret_rec_summary_used": "Recorded: {used}",
+  "ret_size_gb": "{n} GB",
+  "ret_size_mb": "{n} MB",
+  "ret_rec_sr_recording": "{minutes, plural, =0{Recording} =1{Recording, 1 minute} other{Recording, {minutes} minutes}}",
+  "ret_rec_chip_off": "Unavailable",
+  "ret_rec_why_format": "This channel can't be recorded: its provider sends it in a format the app can't record yet.",
+  "ret_rec_fits": "About {time} fit here.",
+  "ret_dur_hm": "{hours} h {minutes} min",
+  "ret_dur_m": "{minutes} min",
+  "@ret_rec_recovered": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_resume": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_left_at": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_delete_seen": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_delete_n": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_delete_n_confirm": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_deleted_n": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_size_freed": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_summary_used": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_size_gb": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_size_mb": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_rec_sr_recording": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_rec_fits": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "@ret_dur_hm": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "@ret_dur_m": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_stopped_pause": "The recording stopped when you paused the channel. It has been saved.",
+  "ret_rec_end_pause": "Stopped when the channel was paused",
+  "ret_rec_stopped_filesize": "The recording reached this drive's maximum file size (4 GB). It has been saved.",
+  "ret_rec_end_filesize": "Reached the drive's maximum file size (4 GB)",
+  "ret_rec_open_failed": "The recording could not be opened.",
+  "ret_rec_need_play": "To record, resume the channel first.",
+  "ret_rec_saving": "Saving…",
+  "ret_rec_wait_saving": "Wait a moment: the previous recording is being saved.",
+  "ret_rec_stopped_provider": "The recording stopped: the provider stopped sending the channel. What was recorded has been saved.",
+  "ret_rec_end_provider": "Stopped: the provider stopped sending the channel",
+  "ret_rec_switch_title": "You are recording {channel}.",
+  "@ret_rec_switch_title": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_switch_stop": "Stop and switch",
+  "ret_rec_switch_keep": "Keep recording (uses {n} of your {max} connections)",
+  "@ret_rec_switch_keep": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_switch_stay": "Stay here",
+  "ret_rec_switch_unknown": "Your playlist does not say how many connections you have: to switch, the recording has to stop.",
+  "ret_rec_switch_full": "There is no free connection left on your account (maximum: {max}): to switch, the recording has to stop.",
+  "@ret_rec_switch_full": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_continues": "Still recording {channel}. To stop it, open Recordings.",
+  "@ret_rec_continues": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_now": "Recording now",
+  "ret_rec_stop_confirm": "Stop recording {channel}?",
+  "@ret_rec_stop_confirm": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_stop_confirm_body": "What has been recorded so far is kept.",
+  "ret_rec_keep_going": "Keep recording",
+  "ret_rec_exit_keeps": "You are recording {channel}. The recording continues even if you exit; to stop it, open Rensi again.",
+  "@ret_rec_exit_keeps": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_exit_cuts": "You are recording {channel}. If you exit, the recording may be cut short (what was recorded is kept).",
+  "@ret_rec_exit_cuts": {
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_rec_exit_stop": "Stop recording and exit",
+  "ret_rec_wait_start": "Wait a moment: the recording is starting.",
+  "ret_rec_stopped_storage": "The recording stopped: the drive it was being saved to is gone. What was written is still on it.",
+  "ret_rec_no_storage": "Cannot record: the free space in the recordings folder is unknown. Check the drive or choose another folder.",
+  "ret_rec_end_storage": "Stopped: the drive was removed",
+  "ret_rec_protected": "Protected recording",
+  "ret_rec_protected_channel": "a protected channel",
+  "ret_rec_incognito_title": "This recording will be saved",
+  "ret_rec_incognito_body": "You are in incognito mode, but what you record stays on the device. It will be saved as a protected recording: without the channel name in sight.",
+  "ret_rec_back": "Keep what you just watched, to record it",
+  "ret_rec_back_help": "When you press “Record” you can start from what you have already watched of the channel. While you watch TV it writes to the device storage continuously.",
+  "ret_rec_back_off": "No",
+  "ret_rec_back_min": "{n} min",
+  "@ret_rec_back_min": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_from_title": "Record from when?",
+  "ret_rec_from_now": "Record from now",
+  "ret_rec_from_back": "Record from {n} min ago",
+  "@ret_rec_from_back": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ret_rec_ring_off": "What you just watched is no longer being kept (low space or slow storage): “Record” will start from that moment.",
+  "ret_rec_gap": "This recording is missing a piece of what had already been watched.",
+  "ret_rec_partial": "There was not enough time to include everything already watched in the recording.",
+  "ret_rec_end_gap": "Missing a piece of what was already watched",
+  "ret_rec_exit_slow": "The recording is taking long to close, so the app did not exit. Wait for it to finish and try again."
 }

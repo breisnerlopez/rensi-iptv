@@ -1,6 +1,7 @@
 // Transporte (línea de tiempo y botones) y fichas de opciones.
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
 import 'package:rensi_iptv/design/rensi_icons.dart';
 
@@ -373,24 +374,67 @@ class TvOptionsBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final ids = c.optionIds;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        for (var i = 0; i < ids.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          // Flexible: con siete fichas o letra grande encogen antes que salirse.
-          Flexible(child: _chip(context, ids[i])),
+    // Sin «Grabar» (apagada de fábrica), la fila de siempre, sin tocar.
+    if (!RecordingGate.on) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (var i = 0; i < ids.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            // Flexible: con siete fichas o letra grande encogen antes que salirse.
+            Flexible(child: _chip(context, ids[i], PlayerTokens.chipWidth)),
+          ],
         ],
-      ],
-    );
+      );
+    }
+    // Las fichas encogen hasta un mínimo legible; si aun así no caben (diez
+    // fichas: grabar, último canal y «volver al directo» a la vez), la fila
+    // se desplaza y la ficha con el foco queda siempre a la vista.
+    return LayoutBuilder(builder: (context, box) {
+      const gap = 8.0;
+      final n = ids.length;
+      final extra = ids.contains('go_live') ? _goLiveExtra : 0.0;
+      final room = box.maxWidth.isFinite
+          ? (box.maxWidth - gap * (n - 1) - extra) / n
+          : PlayerTokens.chipWidth;
+      final width =
+          room.clamp(PlayerTokens.chipMinWidth, PlayerTokens.chipWidth);
+      final row = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < n; i++) ...[
+            if (i > 0) const SizedBox(width: gap),
+            _InView(
+              show: c.focusId == ids[i],
+              child: _chip(context, ids[i],
+                  ids[i] == 'go_live' ? width + _goLiveExtra : width),
+            ),
+          ],
+        ],
+      );
+      return Center(
+        child: SingleChildScrollView(
+          key: const ValueKey('f:player:opts:scroll'),
+          scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
+          child: row,
+        ),
+      );
+    });
   }
 
-  Widget _chip(BuildContext context, String id) {
+  /// «Volver al directo» no tiene rótulo corto en ningún idioma: más ancha.
+  static const _goLiveExtra = 56.0;
+
+  Widget _chip(BuildContext context, String id, double width) {
     final c = controller;
     final s = c.snap;
     final loc = c.loc;
     final focused = c.focusId == id;
-    final tone = TvTone.of(context, focused: focused);
+    // «Grabar» en un canal que no se puede: apagada (pero con foco y OK, que
+    // dice por qué).
+    final off = id == 'record' && (!s.canRecord || s.recordSaving);
+    final tone = TvTone.of(context, focused: focused, enabled: !off || focused);
     final (icon, name, value) = switch (id) {
       'go_live' => (RensiIcons.liveOn, loc.rep_back_to_live, loc.rep_live),
       'pause' => (
@@ -408,6 +452,17 @@ class TvOptionsBar extends StatelessWidget {
           episodeCode(s.season, s.episode, loc).isEmpty
               ? '${s.queueIndex + 1} / ${s.queueLength}'
               : episodeCode(s.season, s.episode, loc),
+        ),
+      'record' => (
+          RensiIcons.record,
+          loc.dvr_record,
+          s.recordSaving
+              ? loc.ret_rec_saving
+              : !s.canRecord
+                  ? loc.ret_rec_chip_off
+                  : s.recording
+                  ? loc.ret_rec_chip_stop
+                  : loc.ret_rec_chip_start,
         ),
       'channels' => (
           PlayerIcons.channelList,
@@ -431,7 +486,7 @@ class TvOptionsBar extends StatelessWidget {
       key: ValueKey('f:player:opt:$id'),
       focused: focused,
       semanticLabel: '$name, $value',
-      width: PlayerTokens.chipWidth,
+      width: width,
       height: PlayerTokens.chipHeight,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       onTap: () => c.activate(id),
@@ -466,5 +521,26 @@ class TvOptionsBar extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+/// Trae a la vista a su hijo cuando le toca ([show]): la ficha con el foco en
+/// una fila que no cabe entera.
+class _InView extends StatelessWidget {
+  const _InView({required this.show, required this.child});
+  final bool show;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (show) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        final position = Scrollable.maybeOf(context)?.position;
+        if (position == null || position.maxScrollExtent <= 0) return;
+        Scrollable.ensureVisible(context, alignment: 0.5);
+      });
+    }
+    return child;
   }
 }

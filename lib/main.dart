@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
+import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/diagnostics/glyph_guard.dart';
 import 'package:rensi_iptv/services/backup/auto_backup.dart';
 import 'package:rensi_iptv/controllers/playlist_controller.dart';
@@ -9,6 +10,8 @@ import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
+import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/download_service.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -86,6 +89,11 @@ Future<void> main() async {
   startEpgBackground();
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
+  // Una grabación que quedó a medias por un cierre a la fuerza: se cierra bien.
+  await RecordingGate.load();
+  if (RecordingGate.on) unawaited(DvrService.instance.recover());
+  // Lo ya visto («grabar desde hace N min»), si se encendió en Ajustes.
+  await DvrService.instance.applyKeepBack();
   // Restos del retroceso tras un cierre brusco, y si cabe en este aparato.
   unawaited(liveShiftMinutes()
       .then((minutes) => LiveShiftSession.startUp(minutes: minutes)));
@@ -246,6 +254,8 @@ class MyApp extends StatelessWidget {
               // el estado del CastSenderController (mantiene viva la conexión en
               // segundo plano + notificación con controles).
               const CastForegroundBridge(),
+              // «REC» sobre cualquier pantalla mientras se graba por detrás.
+              const RecordingLayers(),
             ]);
         if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(app);
         // Las pantallas antiguas pasan por un puente que lleva sus tamaños a la

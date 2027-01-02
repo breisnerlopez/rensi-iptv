@@ -62,6 +62,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     required this.currentPhase,
     required this.onStartNow,
     this.canRecord,
+    this.recordBlocked,
+    this.recordSaving,
     this.isRecording,
     this.onToggleRecording,
     this.recordingSince,
@@ -119,6 +121,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
   final PlayerPhase Function() currentPhase;
   final VoidCallback onStartNow;
   final bool Function()? canRecord;
+  final bool Function()? recordBlocked;
+  final bool Function()? recordSaving;
   final bool Function()? isRecording;
   final VoidCallback? onToggleRecording;
   final DateTime? Function()? recordingSince;
@@ -357,6 +361,8 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
           (kind != PlayerContentKind.episode || _series != null),
       sleepRemaining: SleepTimerService.instance.remaining.value,
       canRecord: canRecord?.call() ?? false,
+      recordBlocked: recordBlocked?.call() ?? false,
+      recordSaving: recordSaving?.call() ?? false,
       recording: isRecording?.call() ?? false,
       recordingSince: recordingSince?.call(),
       incognito: _incognito,
@@ -546,6 +552,13 @@ class MediaKitControlsDelegate implements PlayerControlsDelegate {
     final item = q != null && queueIndex >= 0 && queueIndex < q.length
         ? q[queueIndex]
         : content();
+    return programmesOf(item, wanted: wanted);
+  }
+
+  /// La guía de [item] desde ahora (también sin controles de TV: el
+  /// reproductor táctil la usa para poner nombre a una grabación).
+  static Future<List<PlayerProgramme>> programmesOf(ContentItem item,
+      {bool Function()? wanted}) async {
     // Primero la guía completa (XMLTV) si está cargada: no cuesta red.
     final channelId = item.liveStream?.epgChannelId ?? item.m3uItem?.tvgId ?? '';
     final playlistId = AppState.currentPlaylist?.id;

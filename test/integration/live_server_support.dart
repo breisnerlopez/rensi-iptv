@@ -86,6 +86,9 @@ class DirectoDePrueba {
     await r.response.flush().catchError((_) {});
   }
 
+  /// Dónde va el reproductor. Por defecto, solo en la pantalla.
+  Widget envuelve(Widget player) => Scaffold(body: player);
+
   Future<void> abre() async {
     // flutter_test contesta 400 a todo HttpClient, y la app usa uno.
     HttpOverrides.global = null;
@@ -112,12 +115,10 @@ class DirectoDePrueba {
       locale: const Locale('es'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(
-          body: 
-          PlayerWidget(
-              contentItem: item,
-              queue: cola(item, base),
-              startPositionMs: empiezaEn)),
+      home: envuelve(PlayerWidget(
+          contentItem: item,
+          queue: cola(item, base),
+          startPositionMs: empiezaEn)),
     ));
   }
 

@@ -105,6 +105,9 @@ class TvPlayerController extends ChangeNotifier {
 
   final PlayerControlsDelegate delegate;
   final DateTime Function() _now;
+
+  /// El reloj del reproductor, para lo que pinta duraciones.
+  DateTime now() => _now();
   final PlayerKeyResolver? _resolver;
 
   /// Textos del idioma activo; los fija la vista antes de pintar.
@@ -343,6 +346,7 @@ class TvPlayerController extends ChangeNotifier {
           'audio',
           'subs',
           'fit',
+          if (_snap.canRecord || _snap.recordBlocked) 'record',
           if (_snap.queueLength > 1) 'channels',
           // Con el retroceso encendido DERECHA ya no es «último canal»: aquí
           // lo tiene cualquier mando.
@@ -1647,6 +1651,18 @@ class TvPlayerController extends ChangeNotifier {
           _close();
           _lastChannel();
         }
+      case 'record':
+        if (_snap.recordSaving) {
+          // Cerrando la anterior: ni se para otra vez ni se empieza otra.
+          showToast(loc.ret_rec_wait_saving);
+        } else if (_snap.canRecord) {
+          delegate.toggleRecording();
+        } else {
+          // Apagada: dice por qué, y las fichas siguen.
+          showToast(loc.ret_rec_why_format);
+        }
+        _navigated = true;
+        _arm();
       case 'favorite':
         _toggleFavorite();
         _navigated = true;

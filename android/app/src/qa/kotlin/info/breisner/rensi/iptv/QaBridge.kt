@@ -46,6 +46,7 @@ object QaBridge : Application.ActivityLifecycleCallbacks {
     fun install(application: Application) {
         app = application
         application.registerActivityLifecycleCallbacks(this)
+        application.registerActivityLifecycleCallbacks(info.breisner.rensi.iptv.sondas.SondaGrabar)
     }
 
     /** Encola lo que traiga [intent] y avisa a Dart si ya está escuchando. */

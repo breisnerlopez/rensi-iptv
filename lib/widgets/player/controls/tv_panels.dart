@@ -470,14 +470,6 @@ TvPanelData buildTvPanel(TvPanelKind kind, TvPlayerController c) {
             opensPanel: true,
             onOk: () => c.openPanel(TvPanelKind.video),
           ),
-        if (s.canRecord)
-          TvPanelRow(
-            id: 'more_record',
-            kind: TvRowKind.toggle,
-            label: loc.rep_record,
-            selected: s.recording,
-            onOk: d.toggleRecording,
-          ),
         if (s.isLive && PlayerLinks.startOver != null)
           TvPanelRow(
             id: 'more_start_over',

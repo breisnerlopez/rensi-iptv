@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:rensi_iptv/diagnostics/provider_response.dart';
+import 'package:rensi_iptv/playback/live_relay/live_relay.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
 
 import 'player_controls_delegate.dart';
@@ -31,9 +32,30 @@ abstract final class PlayerLinks {
 
   /// La pregunta es la petición de diagnóstico: una, corta y cerrada. De paso
   /// deja apuntado (enmascarado) lo que contestan si no es vídeo.
+  ///
+  /// Si el relevo está grabando ese canal NO se pregunta: la pregunta es una
+  /// conexión más con el proveedor, al mismo canal, y la cuenta tiene un tope.
+  /// Se contesta null («calla»): quien pregunta lo trata como un fallo
+  /// pasajero y reintenta por el relevo, que reengancha sin conexión nueva.
   static Future<int?> _httpStatus(
-          String url, String userAgent, Duration within) =>
-      ProviderProbe.ask(url, userAgent, within, live: askingLive);
+      String url, String userAgent, Duration within) async {
+    if (recordingThere(url)) {
+      askSkipped++;
+      return null;
+    }
+    return asker(url, userAgent, within);
+  }
+
+  /// ¿Graba el relevo ese canal? Las pruebas lo sustituyen.
+  static bool Function(String url) recordingThere = LiveRelay.isRecording;
+
+  /// La pregunta de verdad; las pruebas cuentan cuántas se hacen.
+  static Future<int?> Function(String url, String userAgent, Duration within)
+      asker = (url, userAgent, within) =>
+          ProviderProbe.ask(url, userAgent, within, live: askingLive);
+
+  /// Preguntas que no se hicieron por estar grabando (para el diagnóstico).
+  static int askSkipped = 0;
 
   /// Identidad en la cola: dos listas pueden usar el mismo id para canales
   /// distintos, y la búsqueda las mezcla.

@@ -22,6 +22,8 @@ abstract final class PlayerAppLinks {
         : locked.contains(id) && !ParentalService.instance.isUnlocked
             ? CategoryAccess.locked
             : CategoryAccess.open;
+    PlayerCategoryGate.protectedOf =
+        (id) => hidden.contains(id) || locked.contains(id);
     PlayerCategoryGate.unlock = (context, _) => showParentalPinDialog(context);
     PlayerLinks.openSection = (to) {
       AppNavigation.openSection(switch (to) {

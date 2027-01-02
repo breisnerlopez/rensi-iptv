@@ -5,10 +5,18 @@ import 'package:rensi_iptv/services/downloads/download_storage.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/repositories/prefs/setting_descriptor.dart';
+import 'package:rensi_iptv/l10n/app_localizations.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/playback/timeshift/live_store.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart'
-    show gbLabel, liveShiftMinutes, storeStatusLabel;
+    show
+        gbLabel,
+        liveShiftMinutes,
+        recordingBackChoices,
+        recordingBackMinutes,
+        recordingMaxChoices,
+        recordingMaxMinutes,
+        storeStatusLabel;
 import 'package:rensi_iptv/services/pip_service.dart';
 
 import '../registry/settings_category.dart';
@@ -30,9 +38,13 @@ Future<List<(String path, String? volume, int? free)>> Function()
 
 Future<List<(String, String?, int?)>> _recordingTargets() async => [
       for (final v in await DownloadStorage().volumes())
-        v.isInternal
-            ? ('', null, v.freeBytes)
-            : ('${v.directory.parent.path}/recordings', v.id, v.freeBytes),
+        if (v.isInternal)
+          ('', null, v.freeBytes)
+        // Una unidad solo se ofrece si es una carpeta normal en la que se
+        // puede escribir: el relevo y mpv graban con rutas de archivo.
+        else if (await DvrService.usableFolderAsync(
+            '${v.directory.parent.path}/recordings'))
+          ('${v.directory.parent.path}/recordings', v.id, v.freeBytes),
     ];
 
 String _gb(int? bytes, String locale) =>
@@ -58,6 +70,50 @@ Future<void> _chooseRecordingFolder(
     current: targets.any((t) => t.$1 == current) ? current : '',
   );
   if (chosen != null) await store.write('rec_location', chosen);
+}
+
+String _maxLabel(AppLocalizations loc, int minutes) =>
+    minutes <= 0 ? loc.ret_rec_max_none : loc.ret_rec_max_hours(minutes ~/ 60);
+
+Future<void> _chooseRecordingMax(
+    BuildContext context, SettingsStore store) async {
+  final loc = context.loc;
+  final current = store.value('rec_max_minutes', recordingMaxMinutes.defaultValue);
+  final chosen = await askSettingChoice<int>(
+    context,
+    title: loc.ret_rec_max,
+    options: [
+      for (final m in recordingMaxChoices) (m, _maxLabel(loc, m)),
+    ],
+    current: current is int && recordingMaxChoices.contains(current)
+        ? current
+        : recordingMaxMinutes.defaultValue,
+  );
+  if (chosen != null) await store.write('rec_max_minutes', chosen);
+}
+
+String _backLabel(AppLocalizations loc, int minutes) =>
+    minutes <= 0 ? loc.ret_rec_back_off : loc.ret_rec_back_min(minutes);
+
+Future<void> _chooseRecordingBack(
+    BuildContext context, SettingsStore store) async {
+  final loc = context.loc;
+  final current =
+      store.value('rec_back_minutes', recordingBackMinutes.defaultValue);
+  final chosen = await askSettingChoice<int>(
+    context,
+    title: loc.ret_rec_back,
+    options: [
+      for (final m in recordingBackChoices) (m, _backLabel(loc, m)),
+    ],
+    current: current is int && recordingBackChoices.contains(current)
+        ? current
+        : recordingBackMinutes.defaultValue,
+  );
+  if (chosen == null) return;
+  await store.write('rec_back_minutes', chosen);
+  // Desde el próximo canal que se abra.
+  await DvrService.instance.applyKeepBack();
 }
 
 final playbackEntries = <SettingsEntry>[
@@ -92,8 +148,8 @@ final playbackEntries = <SettingsEntry>[
   ),
   ActionEntry(
     id: 'recordings',
-    // Sin un motor que sepa grabar no hay nada que enseñar.
-    visibleWhen: (_) => DvrService.instance.engineCanRecord,
+    // Sin nada que sepa grabar no hay nada que enseñar.
+    visibleWhen: (_) => DvrService.instance.offered,
     category: SettingsCategory.of(_playback),
     order: 42,
     title: (loc) => loc.ret_recordings,
@@ -104,8 +160,8 @@ final playbackEntries = <SettingsEntry>[
   ),
   ActionEntry(
     id: 'rec_location',
-    // Sin un motor que sepa grabar no hay nada que enseñar.
-    visibleWhen: (_) => DvrService.instance.engineCanRecord,
+    // Sin nada que sepa grabar no hay nada que enseñar.
+    visibleWhen: (_) => DvrService.instance.offered,
     category: SettingsCategory.of(_playback),
     order: 43,
     title: (loc) => loc.ret_rec_location,
@@ -117,6 +173,34 @@ final playbackEntries = <SettingsEntry>[
       return path == '' ? null : path;
     },
     onPressed: _chooseRecordingFolder,
+  ),
+  ActionEntry(
+    id: 'rec_max_minutes',
+    visibleWhen: (_) => DvrService.instance.offered,
+    category: SettingsCategory.of(_playback),
+    order: 44,
+    title: (loc) => loc.ret_rec_max,
+    help: (loc) => loc.ret_rec_max_help,
+    value: (loc, s) {
+      final v = s.value('rec_max_minutes', recordingMaxMinutes.defaultValue);
+      return _maxLabel(loc, v is int ? v : recordingMaxMinutes.defaultValue);
+    },
+    onPressed: _chooseRecordingMax,
+  ),
+  ActionEntry(
+    id: 'rec_back_minutes',
+    // Solo donde graba el relevo: si graba el motor, ya parte de su retroceso.
+    visibleWhen: (_) =>
+        DvrService.instance.offered && !DvrService.instance.engineCanRecord,
+    category: SettingsCategory.of(_playback),
+    order: 45,
+    title: (loc) => loc.ret_rec_back,
+    help: (loc) => loc.ret_rec_back_help,
+    value: (loc, s) {
+      final v = s.value('rec_back_minutes', recordingBackMinutes.defaultValue);
+      return _backLabel(loc, v is int ? v : recordingBackMinutes.defaultValue);
+    },
+    onPressed: _chooseRecordingBack,
   ),
   prefEntry(
     'video_decoder_mode',

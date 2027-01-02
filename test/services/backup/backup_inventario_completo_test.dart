@@ -120,6 +120,7 @@ const _clavesQueNoViajan = <String, String>{
   'qa_vod_hold': 'app de pruebas',
   'qa_vod_donate': 'app de pruebas',
   'qa_cadence_remedy': 'app de pruebas',
+  'qa_grabar': 'app de pruebas: enciende una función aún oculta',
   'qa_seed_file_done': 'app de pruebas',
   'qa_base_trakt': 'app de pruebas',
 };
@@ -157,6 +158,7 @@ const _tablasQueNoViajan = <String, String>{
 const _deCadaAparato = <String, String>{
   'rec_location': 'ruta del almacenamiento de ese aparato',
   'store_place': 'depende de si ese aparato tiene un USB conectado',
+  'rec_back_minutes': 'gasta almacenamiento de ese aparato: cada uno decide',
   'dl_location': 'unidad conectada a ese aparato',
   'cast_tv_name': 'nombre de ese aparato en la red',
   'volume': 'el aparato no tiene otro control para subirlo: un 0 ajeno lo '

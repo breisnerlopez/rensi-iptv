@@ -287,6 +287,18 @@
             android:foregroundServiceType="connectedDevice"
             android:exported="false" />
 
+        <!-- Grabar un canal con otra app delante o la pantalla apagada. Solo
+             mantiene vivo el proceso: graba el relevo, en Dart. mediaPlayback es
+             el tipo que la guía de Android da para grabar la tele (DVR) y no
+             tiene tope de horas; su permiso ya está declarado arriba. Se para
+             con la tarea: sin la pantalla de Rensi no hay motor que grabe.
+             Ver recording/RecordingService.kt y docs/dev/grabar-servicio.md. -->
+        <service
+            android:name=".recording.RecordingService"
+            android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="true"
+            android:exported="false" />
+
         <!-- Descargas (background_downloader usa WorkManager): sin el tipo, Android
              14+ no deja ponerlas en primer plano y las corta cada 9 minutos. -->
         <service

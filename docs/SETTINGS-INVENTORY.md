@@ -65,6 +65,8 @@ montado.
 | Imagen dentro de imagen al salir | `auto_pip_on_home` | no | sí | `auto_pip_on_home` | `true` |
 | Grabaciones | `recordings` | sí | sí | — | — |
 | Carpeta de grabaciones | `rec_location` | sí | sí | `rec_location` | — |
+| Duración máxima al grabar | `rec_max_minutes` | sí | sí | `rec_max_minutes` | `180` |
+| Guardar lo ya visto para grabarlo | `rec_back_minutes` | sí | sí | `rec_back_minutes` | `0` |
 | Controles en pantalla | `player_menu_duration` | sí | sí | `player_menu_duration` | `normal` |
 | Reproducir el siguiente episodio | `autoplay_next` | sí | sí | `autoplay_next` | `true` |
 | Ofrecer el siguiente | `next_episode_card_s` | sí | sí | `next_episode_card_s` | `30` |

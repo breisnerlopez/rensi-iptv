@@ -116,7 +116,34 @@ String storeStatusLabel(AppLocalizations l, StoreStatus? status) {
   return notes.isEmpty ? now : l.alm_now_because(now, notes.join(' '));
 }
 
+/// Minutos que puede durar una grabación; 0 = sin límite (solo el del espacio
+/// libre). Para la que se queda olvidada.
+const recordingMaxChoices = [60, 120, 180, 240, 0];
+final recordingMaxMinutes = PrefKey<int>(
+  'rec_max_minutes',
+  defaultValue: 180,
+  normalize: (v) => recordingMaxChoices.contains(v) ? v : null,
+);
+
+/// Minutos de lo ya visto de cada canal que se guardan en el aparato para
+/// poder empezar una grabación por ahí («grabar desde hace N min»); 0 =
+/// apagado (de fábrica): el directo no escribe nada en disco por esto.
+const recordingBackChoices = [0, 5, 15, 30];
+final recordingBackMinutes = PrefKey<int>(
+  'rec_back_minutes',
+  defaultValue: 0,
+  // Gasta almacenamiento de ESTE aparato: vuelve al mismo modelo, no a otro.
+  scope: PrefScope.backupPerModel,
+  normalize: (v) => recordingBackChoices.contains(v) ? v : null,
+);
+
 final retrocesoPrefs = PrefsFragment(
   'retroceso',
-  keys: [liveShiftLevel, recordingsLocation, storePlace],
+  keys: [
+    liveShiftLevel,
+    recordingsLocation,
+    storePlace,
+    recordingMaxMinutes,
+    recordingBackMinutes,
+  ],
 );
