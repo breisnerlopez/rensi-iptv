@@ -24,6 +24,7 @@ import 'package:rensi_iptv/services/download_service.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/screens/downloads/play_download.dart'
     show offlinePlaylistId;
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/services/dvr/recording_switch.dart';
 import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
 import 'package:rensi_iptv/widgets/recording/recording_switch_dialog.dart';
@@ -1955,9 +1956,13 @@ class _PlayerWidgetState extends State<PlayerWidget>
     watchHistoryService = WatchHistoryService();
 
     // Grabar: solo en directo; con qué, lo decide [_canRecord] en cada canal.
-    _dvrEnabled = isLiveStream && _player.platform is NativePlayer;
-    DvrService.instance.onStopped = _onRecordingStopped;
-    DvrService.instance.saving.addListener(_onSavingChanged);
+    _dvrEnabled = RecordingGate.on &&
+        isLiveStream &&
+        _player.platform is NativePlayer;
+    if (RecordingGate.on) {
+      DvrService.instance.onStopped = _onRecordingStopped;
+      DvrService.instance.saving.addListener(_onSavingChanged);
+    }
 
     super.initState();
     videoTrackSubscription = EventBus()
@@ -2305,10 +2310,21 @@ class _PlayerWidgetState extends State<PlayerWidget>
       final dvr = DvrService.instance;
       final shown = dvr.presenter.value == this;
       dvr.detach(this);
-      final where = appNavigatorKey.currentState?.overlay;
-      if (shown && where != null && where.mounted) {
-        RensiToast.show(where.context,
-            where.context.loc.ret_rec_continues(dvr.recordingChannel));
+      if (shown) {
+        // Después de este fotograma: aquí el árbol se está desmontando y no
+        // admite ni un aviso nuevo.
+        final channel = dvr.recordingChannel;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final where = appNavigatorKey.currentState?.overlay;
+          if (where == null || !where.mounted || !dvr.isRecording) return;
+          try {
+            RensiToast.show(
+                where.context, where.context.loc.ret_rec_continues(channel));
+          } catch (_) {
+            // La app entera se está cerrando: no hay dónde decirlo.
+          }
+        });
+        WidgetsBinding.instance.scheduleFrame();
       }
     } else if (DvrService.instance.isRecording) {
       try {

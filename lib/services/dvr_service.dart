@@ -14,6 +14,7 @@ import 'package:rensi_iptv/playback/timeshift/live_shift.dart';
 import 'package:rensi_iptv/playback/timeshift/live_shift_session.dart';
 import 'package:rensi_iptv/repositories/prefs/retroceso_prefs.dart';
 import 'package:rensi_iptv/services/dvr/recording_card.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/services/dvr/ts_head.dart';
 import 'package:rensi_iptv/services/dvr/ts_info.dart';
 import 'package:rensi_iptv/services/mpv_properties.dart';
@@ -206,7 +207,8 @@ class DvrService {
 
   /// Se puede grabar el canal abierto. [relayUrl]: su dirección de verdad si
   /// va por el relevo local, null si no (HLS, relevo apagado…).
-  bool canRecord({String? relayUrl}) => engineCanRecord || relayUrl != null;
+  bool canRecord({String? relayUrl}) =>
+      RecordingGate.on && (engineCanRecord || relayUrl != null);
 
   /// En pruebas, si hay relevo local (ahí no arranca solo).
   @visibleForTesting
@@ -216,8 +218,9 @@ class DvrService {
   /// relevo viene encendido; que un canal concreto vaya por él se mira al
   /// abrirlo ([canRecord]).
   bool get offered =>
-      engineCanRecord ||
-      (relayOffered ?? !Platform.environment.containsKey('FLUTTER_TEST'));
+      RecordingGate.on &&
+      (engineCanRecord ||
+          (relayOffered ?? !Platform.environment.containsKey('FLUTTER_TEST')));
 
   /// En pruebas, un relevo de mentira.
   @visibleForTesting
@@ -585,6 +588,7 @@ class DvrService {
     double? fromPts,
     Duration kept = Duration.zero,
   }) async {
+    if (!RecordingGate.on) return DvrProblem.failed;
     if (_activePath != null || _starting) return DvrProblem.failed;
     _pendingKey = channelKey;
     if (saving.value) return DvrProblem.saving;

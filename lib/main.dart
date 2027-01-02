@@ -10,6 +10,7 @@ import 'package:rensi_iptv/input/remote_key_interceptor.dart';
 import 'package:rensi_iptv/screens/app_initializer_screen.dart';
 import 'package:rensi_iptv/screens/settings/settings_app_frame.dart';
 import 'package:flutter/material.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/widgets/recording/recording_bridge.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/services/download_service.dart';
@@ -89,7 +90,7 @@ Future<void> main() async {
   // Variante QA (docs/QA.md): constante falsa en la app real, se elimina.
   if (kRensiQa) unawaited(QaRuntime.instance.start());
   // Una grabación que quedó a medias por un cierre a la fuerza: se cierra bien.
-  unawaited(DvrService.instance.recover());
+  if (RecordingGate.on) unawaited(DvrService.instance.recover());
   // Restos del retroceso tras un cierre brusco, y si cabe en este aparato.
   unawaited(liveShiftMinutes()
       .then((minutes) => LiveShiftSession.startUp(minutes: minutes)));
@@ -251,7 +252,7 @@ class MyApp extends StatelessWidget {
               // segundo plano + notificación con controles).
               const CastForegroundBridge(),
               // «REC» sobre cualquier pantalla mientras se graba por detrás.
-              const RecordingBridge(),
+              ...recordingLayers(),
             ]);
         if (!ResponsiveHelper.isDesktopOrTV(context)) return withCast(app);
         // Las pantallas antiguas pasan por un puente que lleva sus tamaños a la

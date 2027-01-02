@@ -9,6 +9,7 @@ import 'package:rensi_iptv/design/components/overlays.dart';
 import 'package:rensi_iptv/design/components/buttons.dart';
 import 'package:rensi_iptv/l10n/localization_extension.dart';
 import 'package:rensi_iptv/services/app_navigator.dart';
+import 'package:rensi_iptv/services/dvr/recording_gate.dart';
 import 'package:rensi_iptv/services/dvr_service.dart';
 import 'package:rensi_iptv/services/recording_keep_alive.dart';
 import 'package:rensi_iptv/utils/recording_text.dart';
@@ -45,6 +46,11 @@ Future<bool> askStopRecording(BuildContext context) async {
   }
   return true;
 }
+
+/// Lo que «Grabar» pone sobre toda la app. Con la compuerta apagada, nada:
+/// ni marca, ni quien arranque el servicio de Android.
+List<Widget> recordingLayers() =>
+    RecordingGate.on ? const [RecordingBridge()] : const [];
 
 class RecordingBridge extends StatefulWidget {
   const RecordingBridge({
