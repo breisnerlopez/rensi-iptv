@@ -416,7 +416,7 @@ class HomeHelloNotifier extends ValueNotifier<HomeHello?> {
 ///
 /// Regla sobria: solo habla cuando decirlo sirve de algo.
 ///  - De noche (de 20:00 a 0:30), si lo que queda acaba antes de la 1:00.
-///  - A cualquier hora, si quedan 45 minutos o menos.
+///  - De 7:00 a 0:30, si quedan 45 minutos o menos.
 /// El resto del día calla. También calla con los detalles apagados, mientras
 /// no se sabe de quién se puede hablar ([hello] es de otra fila), con la app
 /// bloqueada o una sesión en incógnito, y sin duración fiable. El saludo solo,
@@ -441,8 +441,12 @@ String? homeHello(Alma alma, WatchHistory first, EpisodeLabel? episode,
   final end = alma.end(left);
   if (end == null) return null;
   final now = alma.now();
-  if (left > const Duration(minutes: 45)) {
-    final night = now.hour >= 20 || now.hour == 0 && now.minute <= 30;
+  final late = now.hour == 0 && now.minute <= 30;
+  if (left <= const Duration(minutes: 45)) {
+    // De madrugada «te da tiempo» no se refiere a nada.
+    if (now.hour < 7 && !late) return null;
+  } else {
+    final night = now.hour >= 20 || late;
     // La 1:00 de esta noche: de mañana si aún no son las doce.
     final one = DateTime(now.year, now.month, now.day + (now.hour >= 20 ? 1 : 0), 1);
     if (!night || !end.at.isBefore(one)) return null;

@@ -174,12 +174,12 @@ void main() {
       String? at(int hour) => homeHello(
           _alma('es', DateTime(2027, 1, 5, hour)), h, null, _verdict(h));
       expect(at(9), 'Buenos días. Te da tiempo a acabar $_title');
-      expect(at(5), startsWith('Buenos días. '));
+      expect(at(7), startsWith('Buenos días. '));
       expect(at(11), startsWith('Buenos días. '));
       expect(at(12), startsWith('Buenas tardes. '));
       expect(at(19), startsWith('Buenas tardes. '));
       expect(at(20), startsWith('Buenas noches. '));
-      expect(at(4), startsWith('Buenas noches. '));
+      expect(at(0), startsWith('Buenas noches. '));
       expect(at(22), at(22));
       // La hora exacta ya la da la franja: aquí no hay otra.
       expect(at(22), isNot(contains(RegExp(r'\d'))));
@@ -204,11 +204,16 @@ void main() {
       expect(at(fifty, 0, 10), isNull); // acaba 1:00
       expect(at(fifty, 0, 31), isNull); // ya no es la franja
       expect(at(fifty, 15), isNull);
-      // 45 o menos: a cualquier hora.
+      // 45 o menos: de día y hasta las 0:30.
       final short =
           _watch('m', seen: Duration.zero, total: const Duration(minutes: 45));
       expect(at(short, 15), 'Buenas tardes. Te da tiempo a acabar $_title');
-      expect(at(short, 3), isNotNull);
+      // …pero solo de 7:00 a 0:30: de madrugada calla.
+      expect(at(short, 7), isNotNull);
+      expect(at(short, 0, 30), isNotNull);
+      expect(at(short, 0, 31), isNull);
+      expect(at(short, 3), isNull);
+      expect(at(short, 6, 59), isNull);
       expect(
           at(_watch('m', seen: Duration.zero, total: const Duration(minutes: 46)),
               15),
@@ -419,6 +424,16 @@ void main() {
       await _still(t);
       expect(_hello, findsNothing);
       expect(_stripText(t), contains('Quedan 2 h · Termina a las 17:00'));
+      await _close(t);
+    });
+
+    _at(DateTime(2027, 1, 5, 3), 'de madrugada, aunque queden 34 min: sin '
+        'saludo, y la franja sigue dando la hora', (t) async {
+      await harnessDb.insertVodStreams([_movie('m', _title)]);
+      await pumpAt(t, _home([_watch('m')]), tv960);
+      await _still(t);
+      expect(_hello, findsNothing);
+      expect(_stripText(t), contains('Quedan 34 min · Termina a las 3:34'));
       await _close(t);
     });
 
