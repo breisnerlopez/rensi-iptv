@@ -1,4 +1,5 @@
 // Transporte (línea de tiempo y botones) y fichas de opciones.
+import 'package:rensi_iptv/alma/alma.dart';
 import 'package:flutter/material.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/player_tokens.dart';
@@ -63,6 +64,7 @@ class TvPlayerHeader extends StatelessWidget {
             final now = DateTime.now();
             final left = p.duration - controller.displayPosition;
             final speed = s.speed <= 0 ? 1.0 : s.speed;
+            final ends = clockLabel(context, now.add(left * (1 / speed)));
             return Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -94,7 +96,7 @@ class TvPlayerHeader extends StatelessWidget {
                     const SizedBox.shrink()
                 else if (p.duration > Duration.zero)
                   Text(
-                    loc.rep_ends_at(clockLabel(context, now.add(left * (1 / speed)))),
+                    loc.rep_ends_at(ends, Alma.hourForm(ends)),
                     style: PlayerTokens.label.copyWith(color: PlayerTokens.text2),
                   ),
                 if (badges.isNotEmpty) ...[

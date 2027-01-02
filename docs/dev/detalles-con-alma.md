@@ -12,15 +12,84 @@ frase o `null` («mejor un hueco que una frase falsa»).
 
 ```dart
 final alma = Alma.of(context);            // idioma y formato 12/24 h del aparato
-alma.endsAt(restante, speed: 1.25);       // «Termina a las 23:47» · «Termina mañana a las 0:12» · null
-alma.end(restante, speed: v);             // AlmaEnd(at, time, tomorrow) para frases propias
+alma.endsAt(restante, speed: 1.25);       // «Termina a las 23:47» · «Termina a la 1:05» · «Termina mañana a las 0:12» · null
+alma.end(restante, speed: v);             // AlmaEnd(at, time, tomorrow, form) para frases propias
 alma.duration(d);                         // «1 h 34 min» · «2 h» · «38 min» · null
 alma.episodesLeft(n, total: suma);        // «Te quedan 2 episodios · 1 h 34 min» · null si n ≤ 0
 alma.leftOff(h.lastWatched);              // «Lo dejaste el martes por la noche» · null con < 12 h
 alma.seenAgo(h.watchedAt!);               // «La viste hace un año» (solo películas)
 alma.ago(fecha);                          // AlmaAgo(unit, n, days): para frases propias
-alma.hora(t); alma.now();                 // hora formateada; reloj
+alma.hora(t); alma.now();                 // hora formateada; reloj (siempre local)
+Alma.hourForm(hora); alma.horaForma(t);   // 'one' | 'other': «a la 1:05» / «a las 2:05» (también AlmaEnd.form)
+Alma.permite(AlmaPieza.hora);             // LA regla: ¿se enseña ahora una pieza de esta clase?
 ```
+
+### La regla, una sola: `Alma.permite(AlmaPieza)`
+
+> El bloqueo de la app calla lo que lleva título; las horas, no. Todo lo nuevo obedece
+> a su interruptor. La hora de fin que ya existía en la cabecera del reproductor de TV
+> se muestra siempre.
+
+| `AlmaPieza` | Qué es | Interruptor | Con la app bloqueada |
+|---|---|---|---|
+| `hora` | una hora de reloj nueva: ficha, Inicio, pausa, velocidad, temporizador, siguiente episodio, táctil | `alma_detalles` | se enseña |
+| `titulo` | una frase sobre un título o el historial: «lo dejaste…», «te quedan…», saludo | `alma_detalles` | calla |
+| `sorpresa` | un huevo de pascua | `alma_huevos` | calla |
+| `juego` | la sala de atrás y sus juegos | `alma_juegos` | calla |
+| — | «Termina a las…» de la cabecera de TV (`tv_transport.dart`, ya existía) | ninguno: siempre | se enseña |
+
+Es el **único punto de consulta** (`lib/alma/detalle.dart`). Nadie mira
+`AlmaSwitches.now.detalles` ni `AppLock` por su cuenta, ni define su propio
+«¿está encendido?». Tres formas de usarla, todas la misma regla:
+
+1. Las frases de `Alma` ya la aplican: `endsAt`/`end` como `hora`; `episodesLeft`,
+   `leftOff` y `seenAgo` como `titulo`. Devuelven `null` si no toca, así que una frase
+   pintada por descuido fuera de la compuerta tampoco sale.
+2. `AlmaDetalle(pieza: AlmaPieza.hora, builder: …)` para lo que se pinta (no llama al
+   `builder` si no toca, y deja la marca `AlmaVisible` que buscan las pruebas).
+3. `Alma.permite(AlmaPieza.hora)` para lo que cada pieza calcule por su cuenta.
+
+`duration`, `ago`, `hora` y `hourForm` solo dan formato o datos y no miran nada. Si un
+título concreto puede nombrarse es otra pregunta: `AlmaPrivacy` (abajo).
+
+**Nunca lanzan.** `end` descarta en `double`, antes de redondear, todo lo que no sea un
+plan: sin duración, velocidad que no es un número positivo (0, negativa, NaN, infinita),
+o un final a más de 48 h o pasado mañana. `duration` devuelve `null` a partir de 1000 h.
+Hay pruebas con los extremos (`Duration` máxima, `1e-300`…).
+
+**Textos con hora:** `rep_ends_at(time, hour)` y `alma_ends_tomorrow(time, hour)` llevan
+la forma de la una: en español y portugués es «a la 1:05». Quien escriba una frase nueva
+con hora añade el mismo `{hour, select, one{…} other{…}}` y le pasa `AlmaEnd.form`,
+`alma.horaForma(t)` o `Alma.hourForm(texto)`. Ninguna pieza escribe su propia expresión
+regular para esto.
+
+### Repintado: cuándo se recalcula
+
+- **Sin oyentes.** `AlmaSwitches.now` ya es correcto al pintar (ver «Interruptores»):
+  no hace falta pasar de apagado a encendido en el primer pintado, ni un
+  `addListener`, `ValueListenableBuilder` o `WidgetsBindingObserver` para esto.
+- **`endsAt` no va en el tic del segundo.** La hora de fin cambia una vez por minuto: se
+  calcula al pintar la pantalla o el rótulo, no dentro de un `builder` que se repinta
+  cada segundo con la posición. En el reproductor, si el rótulo vive junto a la
+  posición, que el texto solo cambie cuando cambia el minuto.
+- **Que la hora no envejezca con la pantalla quieta, sin temporizadores:**
+  `AlmaFresca` (`lib/alma/fresca.dart`). Envuelve la zona con los elementos enfocables
+  y la hora, y vuelve a llamar al `builder` con un `Alma` recién hecho cuando se pulsa
+  una tecla del mando con el foco dentro, cuando el foco entra o sale, y cuando la ruta
+  vuelve a estar delante; solo repinta si cambió el minuto. Quien ya tenga su
+  `onFocusChange` (táctil, foco programado) llama a `AlmaFresca.refrescar(context)`.
+  No se queda con ninguna tecla ni entra en el recorrido del foco.
+
+  ```dart
+  AlmaFresca(builder: (context, alma) => Column(children: [
+    botones,
+    if (alma.endsAt(restante) case final hora?) Text(hora),
+  ]))
+  ```
+  Con la pantalla quieta y nadie tocando el mando no hace nada: la hora se corrige en
+  cuanto alguien actúa. Única excepción con temporizador del diseño: A2, en pausa.
+- `Alma.of(context)` es barato (dos búsquedas en el árbol): se crea en el `build`, no se
+  guarda en un campo.
 
 - **Reloj inyectable:** `Alma(loc: …, hora: …, now: () => fijo)`, `Alma.of(context, now: …)`
   o `withClock(Clock.fixed(…), …)` del paquete `clock` (es el reloj por defecto).
@@ -32,27 +101,36 @@ alma.hora(t); alma.now();                 // hora formateada; reloj
 
 ### Interruptores: `AlmaSwitches`
 
-Tres `PrefKey<bool>` (`lib/repositories/prefs/alma_prefs.dart`), visibles en
-Ajustes › Apariencia, grupo «Detalles con alma», y que viajan en la copia:
+Tres `PrefKey<bool>` (`lib/repositories/prefs/alma_prefs.dart`), de Ajustes ›
+Apariencia, grupo «Pequeños detalles», y que viajan en la copia:
 `alma_detalles`, `alma_huevos`, `alma_juegos`.
 
 ```dart
-final s = await AlmaSwitches.read();   // en la carga que la pantalla YA hace
-if (s.detalles) …                       // s.sorpresas, s.juegos
-AlmaSwitches.now                        // lo último leído; todo apagado hasta la 1.ª lectura
+Alma.permite(AlmaPieza.titulo)          // lo que usan las piezas
+AlmaSwitches.now                        // lo leído (correcto desde el primer fotograma)
+await AlmaSwitches.read()               // releer: lo hacen ya el arranque, Ajustes y la restauración
 ```
 
-- **Nada a medias:** hoy solo `alma_detalles` tiene fila en Ajustes. `alma_huevos` y
-  `alma_juegos` existen y viajan en la copia, pero su fila no se enseña hasta que haya
-  una sorpresa o un juego detrás: quien entregue el primero quita su línea de
-  `awaitingConsumer` (`lib/screens/settings/registry/external_entries.dart`) y
-  regenera el inventario (`UPDATE_INVENTORY=1 flutter test test/screens/settings/settings_inventory_doc_test.dart`).
-- No se lee nada al arrancar. `read()` son tres consultas al mapa de preferencias que
-  ya está en memoria.
+- **Nada a medias:** hoy NINGUNO tiene fila en Ajustes. Las tres claves existen y
+  viajan en la copia, pero una fila no se enseña hasta que haya algo detrás. Quien
+  integre la primera pieza que lea `alma_detalles` (fichas o Inicio) quita su línea de
+  `awaitingConsumer` (`lib/screens/settings/registry/external_entries.dart`), regenera
+  el inventario (`UPDATE_INVENTORY=1 flutter test test/screens/settings/settings_inventory_doc_test.dart`)
+  y ajusta `test/alma/interruptores_test.dart`. Lo mismo `alma_huevos` y `alma_juegos`
+  con la primera sorpresa y el primer juego. El grupo se rotula «Pequeños detalles».
+- **La primera lectura ya viene hecha.** `RensiDisplay.load()` —que `main` llama antes
+  de pintar, y el flujo de restauración al terminar— lee los tres junto con sus propias
+  preferencias (el mapa ya está en memoria: ninguna E/S nueva, y `main` sigue sin
+  nombrar «alma»). `AlmaSwitches.now` es correcto desde el primer fotograma
+  (`test/alma/primera_lectura_test.dart`). Solo si nadie hubiera leído cuenta todo
+  como apagado.
 - Cambiarlos en Ajustes refresca `AlmaSwitches.now`, y restaurar una copia (o
-  deshacer la restauración) también: `BackupService` lo relee al terminar
-  (`test/alma/restauracion_test.dart`).
-- **Los relojes («termina a las…», A1–A7) no miran ningún interruptor.**
+  deshacer la restauración) también (`test/alma/restauracion_test.dart`).
+- Nadie consulta `AlmaSwitches.now` directamente para decidir si pinta: `Alma.permite`.
+- **Todo lo nuevo obedece a su interruptor, también las horas nuevas.** Solo la hora
+  de fin que ya existía en la cabecera del reproductor de TV se muestra siempre
+  (decisión de producto del 2027-01-01; corrige la sección D del diseño, que decía que
+  los relojes A1–A7 no dependían de ningún interruptor).
 
 ### Privacidad: `AlmaPrivacy` (el «fondo seguro»)
 
@@ -62,7 +140,7 @@ de su sitio habitual: saludo de Inicio, «Tu año», entradas, juegos.
 ```dart
 final p = AlmaPrivacy(homeFilter, live: liveRules);   // foto; sin E/S
 p.silent                                   // app bloqueada o incógnito en marcha: nada con título
-p.canMention(playlistId: …, type: …, categoryId: …, title: …, hasCover: …)
+p.canMention(playlistId: …, type: …, categoryId: …, title: …, hasCover: …)   // hasCover es obligatorio
 p.canMentionItem(playlistId, contentItem)  // también canales (necesita `live`)
 p.mentionable(playlistId, filas, await homeFilter.categoriesOf(playlistId, filas))
 ```
@@ -74,7 +152,7 @@ No inventa criterio; aplica los que ya existían:
 | Categoría oculta, con candado o de adultos (con o sin PIN dado) | no | `HomeFilter.isPublic` |
 | Título que por sí solo es de adultos | no | `isAdultTitle` (`lib/utils/adult_content.dart`) |
 | Canal oculto o con candado | no | `LiveRules.isHidden` / `isLocked` (los conjuntos de `LiveRules.publishable`) |
-| Categoría desconocida (la fila ya no está en el catálogo) | no | como `CastPrivacy.shareable` |
+| Categoría desconocida o vacía (la fila ya no está en el catálogo) | no | como `CastPrivacy.shareable` |
 | Sin título o sin carátula propios | no | diseño, sección E |
 | App cerrada con PIN (`AppLock.locked`) | nada | se mira en cada consulta, sin oyentes |
 | Sesión en incógnito en marcha (`PlayerState.incognito`) | nada | ídem; además el incógnito no escribe historial |
@@ -83,8 +161,18 @@ Los detalles **dentro de la ficha del propio título** (A15, A16…) no pasan po
 a la ficha ya se llegó pasando el candado. En Inicio, si el título no pasa, la frase
 va sin título o no sale.
 
-`HomeFilter.categoriesOf` es **una** consulta (la misma que ya hace
-`HomeFilter.watched`). Inicio ya tiene su `HomeFilter`: no se carga otro.
+`HomeFilter.categoriesOf` son las mismas consultas que ya hace `HomeFilter.watched`;
+se llama en la carga de la pantalla, nunca al pintar. Devuelve la categoría por
+**tipo e id** (`DiscoveryLibrary.watchKey`): una película y un episodio pueden llevar
+el mismo número en el proveedor, y antes la categoría de uno tapaba la del otro
+(también en «Seguir viendo»; corregido, `test/alma/colision_ids_test.dart`).
+
+**Vida de la foto.** `AlmaPrivacy` no se entera de lo que se oculte o bloquee después
+de crearla. Vive lo que una carga de pantalla: se crea con el `HomeFilter` de esa carga
+y se tira con ella; no se guarda en un campo estático ni se pasa a otra pantalla. Inicio
+ya rehace su `HomeFilter` cuando cambian los ajustes. El bloqueo de la app y el
+incógnito sí se miran en cada consulta. `HomeFilter.debug` es solo para pruebas (una
+aserción lo rechaza fuera de `flutter test`).
 
 ## Dudas del retador, respondidas por lectura
 
@@ -153,18 +241,19 @@ código diferido que valga: el «cero» se consigue por construcción.
 | Un juego (`lib/alma/juegos/<juego>/`) solo lo nombra `lib/alma/sala.dart` (constructor de la ruta) | ídem |
 | Ni el arranque, ni el reproductor (`player_widget.dart`, `lib/widgets/player/`, `lib/playback/`), ni Inicio, ni `alma.dart` alcanzan un juego sin cruzar `sala.dart` | ídem (recorre los imports) |
 | `main.dart`, `main_tv.dart` y `service_locator.dart` no nombran «alma» | ídem |
-| En `lib/alma/` (fuera de juegos y sala): sin `Timer`, `Ticker`, `AnimationController`, `addListener`, `listen`, `Future.delayed`, `dart:io`, red, `getIt`, `SharedPreferences.getInstance`, recursos | ídem |
+| En `lib/alma/` (fuera de juegos y sala): sin `Timer`, `Ticker`, `AnimationController`, `addListener`, `listen`, `Future.delayed`, `ValueListenableBuilder`/`ListenableBuilder`/`StreamBuilder`/`FutureBuilder`, animaciones implícitas (`Animated…`, `TweenAnimationBuilder`), `WidgetsBindingObserver`, `DateTime.now()` (el reloj se inyecta), `dart:io`, red, `getIt`, `SharedPreferences.getInstance`, recursos | ídem |
 | Los widgets de un juego se llaman `Juego…` | ídem (para `expectSinJuegos`) |
-| Con el interruptor apagado o la app bloqueada, ningún detalle se monta ni se calcula | `test/alma/cero_impacto_test.dart` |
+| Con el interruptor apagado o la app bloqueada, ningún detalle se monta ni se calcula; y una frase fuera de la compuerta tampoco sale | `test/alma/cero_impacto_test.dart`, `test/alma/alma_test.dart` |
 | El arranque no importa `sala.dart` ni ningún juego | `test/alma/estructura_test.dart` |
-| Hasta Inicio, sin historial, con los interruptores encendidos y apagados: ningún temporizador creado desde `lib/alma`, y los mismos temporizadores, motores de fotogramas, oyentes de `AppLock`/incógnito e imágenes | `test/alma/arranque_test.dart` |
+| Hasta Inicio, sin historial y con historial sembrado, con los interruptores encendidos y apagados: ningún temporizador creado desde `lib/alma`, y los mismos temporizadores, motores de fotogramas, oyentes de `AppLock`/incógnito e imágenes | `test/alma/arranque_test.dart` |
 | 0 recursos nuevos (`assets/`, `pubspec.yaml`) | `test/alma/presupuesto_test.dart` |
 | Tope de código fuente de `lib/alma` y de textos `alma_*` (alarma temprana) | ídem |
 
-**Todo detalle que no sea un reloj se pinta dentro de `AlmaDetalle`:**
+**Todo detalle se pinta dentro de `AlmaDetalle`** (también las horas nuevas, con
+`pieza: AlmaPieza.hora`; la de la cabecera de TV que ya existía, no):
 
 ```dart
-AlmaDetalle(builder: (context) {            // pieza: AlmaPieza.detalles por defecto
+AlmaDetalle(builder: (context) {            // pieza: AlmaPieza.titulo por defecto
   final frase = Alma.of(context).leftOff(h.lastWatched);
   return frase == null ? null : Text(frase);
 })
@@ -178,6 +267,14 @@ AlmaSwitches.debugSet(AlmaSwitches.off);
 await tester.pumpWidget(pantalla);
 expectAlmaApagada(tester);   // ningún AlmaVisible, ningún Juego…, ningún motor de fotogramas
 ```
+
+**Ayudantes de prueba comunes** (`test/alma/`):
+
+- `cero_impacto.dart` → `expectAlmaApagada(tester)`, `expectSinJuegos(tester)`.
+- `no_se_corta.dart` → `await expectNoSeCorta(tester, builder: (context) => miTarjeta)`:
+  pinta en los 10 idiomas × 12/24 h × letra normal y grande (el árabe, de derecha a
+  izquierda) y falla si un texto pasa de sus líneas (`didExceedMaxLines`) o algo se
+  desborda. Mide con la tipografía de pruebas (letras cuadradas): pesimista a propósito.
 
 Excepción única a «sin temporizadores»: A2 (hora de fin en pausa), un `Timer` por
 minuto, solo en pausa y con el rótulo visible, cancelado al reanudar. Vive en
@@ -204,11 +301,14 @@ manda es el tope total de +250 KB; el reparto hay que revisarlo con la primera m
 
 ### Cómo se mide
 
-**Tamaño (servidor, sin TV).** Dos APK armeabi-v7a construidos igual, el de la base
-y el de la rama:
+**Tamaño (servidor, sin TV).** APK **release, armeabi-v7a, sabor de producción** (el
+guion rechaza otra ABI, un APK universal o el sabor QA). La base fija es la del diseño:
+48 624 705 bytes (tren 0102). Con el APK de la rama de partida, construido igual,
+compara además archivo a archivo:
 
 ```sh
-python3 -I tool/perf/alma_tamano.py BASE.apk RAMA.apk        # falla por encima de +250 KB o con un recurso nuevo
+python3 -I tool/perf/alma_tamano.py RAMA.apk                 # contra la base fija: 48 624 705 bytes
+python3 -I tool/perf/alma_tamano.py RAMA.apk BASE.apk        # además: recursos nuevos o que crecen, y cada .so
 flutter build apk --release --target-platform android-arm --analyze-size   # atribuye el aumento a lib/alma
 ```
 

@@ -46,7 +46,7 @@
   "rep_duration_never": "不隐藏",
   "rep_duration_normal": "正常",
   "rep_duration_short": "短",
-  "rep_ends_at": "{time} 结束",
+  "rep_ends_at": "{hour, select, other{{time} 结束}}",
   "rep_episode_n": "第 {episode} 集",
   "rep_episode_settings": "剧集设置",
   "rep_episodes": "剧集",

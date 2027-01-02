@@ -46,7 +46,7 @@
   "rep_duration_never": "Não ocultar",
   "rep_duration_normal": "Normal",
   "rep_duration_short": "Curta",
-  "rep_ends_at": "Termina às {time}",
+  "rep_ends_at": "{hour, select, one{Termina à {time}} other{Termina às {time}}}",
   "rep_episode_n": "Episódio {episode}",
   "rep_episode_settings": "Ajustes de episódios",
   "rep_episodes": "Episódios",

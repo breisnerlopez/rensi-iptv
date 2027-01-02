@@ -113,10 +113,13 @@
   "rep_duration_never": "Never hide",
   "rep_duration_normal": "Normal",
   "rep_duration_short": "Short",
-  "rep_ends_at": "Ends at {time}",
+  "rep_ends_at": "{hour, select, other{Ends at {time}}}",
   "@rep_ends_at": {
     "placeholders": {
       "time": {
+        "type": "String"
+      },
+      "hour": {
         "type": "String"
       }
     }

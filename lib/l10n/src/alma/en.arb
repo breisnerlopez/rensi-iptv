@@ -1,15 +1,18 @@
 {
-  "alma_group": "Details with soul",
+  "alma_group": "Little touches",
   "alma_set_details": "Details about what you watch",
-  "alma_set_details_help": "Short lines on title pages and Home: when you left off, how much is left. The end time is always shown.",
+  "alma_set_details_help": "Short lines on title pages and Home: when you left off, how much is left, what time it would end. The end time in the TV player header is always shown.",
   "alma_set_eggs": "Hidden surprises",
   "alma_set_eggs_help": "Small finds for the curious. Never over the video.",
   "alma_set_games": "Back room games",
   "alma_set_games_help": "Hidden games. They use no memory until opened.",
-  "alma_ends_tomorrow": "Ends tomorrow at {time}",
+  "alma_ends_tomorrow": "{hour, select, other{Ends tomorrow at {time}}}",
   "@alma_ends_tomorrow": {
     "placeholders": {
       "time": {
+        "type": "String"
+      },
+      "hour": {
         "type": "String"
       }
     }

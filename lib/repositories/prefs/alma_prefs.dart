@@ -3,10 +3,15 @@ import 'setting_descriptor.dart';
 
 /// Los tres interruptores de «Detalles con alma» (Ajustes › Apariencia).
 /// Viajan en la copia. Quien los lee es `lib/alma/interruptores.dart`.
-/// La hora de fin no depende de ninguno: es información, no adorno.
+/// Todo lo nuevo obedece a su interruptor, también las horas de fin nuevas
+/// (fichas, Inicio, pausa, velocidad…): a [almaDetalles]. Solo la hora de fin
+/// que ya existía en la cabecera del reproductor de TV se muestra siempre. La
+/// regla entera y su único punto de consulta: `Alma.permite`
+/// (`lib/alma/detalle.dart`). La fila de cada interruptor no se enseña hasta
+/// que haya algo detrás (`awaitingConsumer` en `external_entries.dart`).
 /// Cómo se añade uno: lib/repositories/prefs/README.md
 
-/// Las frases sobre lo que se ve (fichas, Inicio), salvo los relojes.
+/// Las frases sobre lo que se ve y las horas de fin nuevas.
 final almaDetalles = PrefKey<bool>(
   'alma_detalles',
   defaultValue: true,

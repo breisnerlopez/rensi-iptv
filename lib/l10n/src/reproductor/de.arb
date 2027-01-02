@@ -46,7 +46,7 @@
   "rep_duration_never": "Nicht ausblenden",
   "rep_duration_normal": "Normal",
   "rep_duration_short": "Kurz",
-  "rep_ends_at": "Endet um {time}",
+  "rep_ends_at": "{hour, select, other{Endet um {time}}}",
   "rep_episode_n": "Folge {episode}",
   "rep_episode_settings": "Folgen-Einstellungen",
   "rep_episodes": "Folgen",
