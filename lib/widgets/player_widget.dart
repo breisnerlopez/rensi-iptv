@@ -2737,6 +2737,8 @@ class _PlayerWidgetState extends State<PlayerWidget>
 
   void _watchFreeze() {
     _freezeTimer?.cancel();
+    // Se salió mientras abría: nadie pararía ya este reloj.
+    if (!mounted || _playerDisposed) return;
     _freezeTimer = Timer.periodic(
         const Duration(seconds: 1), (_) => unawaited(_freezeTick()));
   }

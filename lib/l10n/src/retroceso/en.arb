@@ -2,8 +2,19 @@
   "ret_setting": "Live rewind",
   "ret_setting_help": "Keeps the latest part of the channel to pause, rewind and fast-forward. Deleted on channel change or exit. Leaves 1 GB free: if short, it keeps less.",
   "ret_off": "Off",
-  "ret_option": "{minutes} min · ≤{gb} GB",
+  "ret_option": "{minutes} min · ≈{gb} GB",
   "@ret_option": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "gb": {
+        "type": "String"
+      }
+    }
+  },
+  "ret_option_cap": "{minutes} min · up to {gb} GB on USB",
+  "@ret_option_cap": {
     "placeholders": {
       "minutes": {
         "type": "int"

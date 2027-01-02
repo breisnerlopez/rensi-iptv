@@ -87,6 +87,10 @@ class DirectoDePrueba {
   }
 
   Future<void> abre() async {
+    // Si no, lo que fallara aquí parecería culpa de la app.
+    expect(NativePlayer.lock.locked, isFalse,
+        reason: playerLeftOpen ??
+            'otro reproductor tiene el cerrojo de media_kit: este no abriría');
     // flutter_test contesta 400 a todo HttpClient, y la app usa uno.
     HttpOverrides.global = null;
     installPlayerPluginFakes(tester);

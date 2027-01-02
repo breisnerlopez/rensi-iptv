@@ -5,12 +5,16 @@
 // same isolate can fail to initialize its texture. `flutter test` runs each
 // *file* in its own isolate, so these tests live in separate files (playback vs.
 // error-recovery) and share this support library rather than a single file.
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart' show NativePlayer;
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/live_stream.dart';
 import 'package:rensi_iptv/models/playlist_content_model.dart';
+import 'package:rensi_iptv/services/player_state.dart';
 import 'package:wakelock_plus/wakelock_plus.dart' as wl;
 // ignore: depend_on_referenced_packages
 import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
@@ -131,10 +135,46 @@ Focus? remoteFocus(WidgetTester tester) => tester
     .where((f) => f.focusNode?.debugLabel == 'PlayerRemote')
     .firstOrNull;
 
-/// Unmount the player and drain media_kit's internal open() timers so they don't
-/// outlive the widget tree (FakeAsync's pending-timer teardown invariant).
-Future<void> disposePlayerCleanly(WidgetTester tester) async {
+/// El reproductor de una prueba anterior se quedó sin cerrar (ver
+/// [disposePlayerCleanly]): el siguiente de este archivo no va a abrir.
+String? playerLeftOpen;
+
+/// Unmount the player and wait until it has really let go of libmpv, then
+/// drain media_kit's internal timers so they don't outlive the widget tree
+/// (FakeAsync's pending-timer teardown invariant).
+///
+/// media_kit serialises every player of the process with ONE static lock
+/// (`NativePlayer.lock`), and closing takes real time: mpv answers from its own
+/// threads. A test's fake clock dies with the test, so whatever is still
+/// pending of that close never finishes, the lock stays taken and no later
+/// player of the file is ever created. It used to wait a fixed 1.2 s; on a busy
+/// machine that was not always enough, and the NEXT test failed as if the app
+/// had not recovered. So it waits for the close itself.
+Future<void> disposePlayerCleanly(WidgetTester tester,
+    {Duration limit = const Duration(seconds: 20)}) async {
+  final before = PlayerState.released;
   await tester.pumpWidget(const SizedBox());
-  await pumpReal(tester, cycles: 6, ms: 200); // let dispose()/player.dispose run
+  // The same future: no player was mounted, nothing to wait for.
+  var closed = identical(PlayerState.released, before);
+  if (!closed) {
+    void done([Object? _]) => closed = true;
+    unawaited(PlayerState.released.then(done, onError: done));
+  }
+  bool free() => closed && !NativePlayer.lock.locked;
+  await pumpReal(tester, cycles: 6, ms: 200); // what it always waited
+  // With the lock taken, as long as it takes. Without it, a close that is not
+  // over harms nobody: a short grace for it to reach the lock, no more.
+  final clock = Stopwatch()..start();
+  while (clock.elapsed < limit &&
+      (NativePlayer.lock.locked ||
+          (!closed && clock.elapsed < const Duration(seconds: 3)))) {
+    await pumpReal(tester, cycles: 1, ms: 100);
+  }
   await tester.pump(const Duration(seconds: 6)); // fire lingering FakeAsync timers
+  playerLeftOpen = free()
+      ? null
+      : 'el reproductor de «${tester.testDescription}» no acabó de cerrarse '
+          '(cerrado: $closed, cerrojo de media_kit: '
+          '${NativePlayer.lock.locked}): los siguientes de este archivo no abren';
+  if (playerLeftOpen != null) debugPrint('PRUEBA $playerLeftOpen');
 }
