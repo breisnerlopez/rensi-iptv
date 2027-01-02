@@ -37,11 +37,19 @@ Future<void> abrirSala(BuildContext context) async {
   ));
 }
 
+/// Cuántas filas del historial se miran para encontrarlos.
+const int _ultimas = 200;
+
 /// Los títulos que dan tema al juego: lo último visto en este aparato que se
 /// puede nombrar (`AlmaPrivacy`), una vez cada uno. Solo texto: el juego no
 /// carga carátulas.
+///
+/// Ninguno con «Pequeños detalles» apagado (`AlmaPieza.titulo`): quien no
+/// quiere que la app nombre lo que ve, tampoco lo ve escrito en el juego, que
+/// entonces monta sus propias palabras.
 Future<List<String>> titulosDeLaSala() async {
-  final rows = await AlmaRecuerdos.load();
+  if (!almaPermite(AlmaPieza.titulo)) return const [];
+  final rows = await AlmaRecuerdos.load(recientes: _ultimas);
   rows.sort((a, b) => b.at.compareTo(a.at));
   final vistos = <String>{};
   return [

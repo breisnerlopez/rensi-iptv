@@ -3,12 +3,15 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:rensi_iptv/alma/sala.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/models/content_type.dart';
 import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/alma_recuerdos.dart';
+import 'package:rensi_iptv/services/app_lock.dart';
 import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_database.dart';
 
@@ -161,12 +164,193 @@ void main() {
     expect(await cargar(), isEmpty);
   });
 
-  test('muchas filas: las consultas van por trozos', () async {
-    for (var i = 0; i < 950; i++) {
-      await peli('m$i', 'Masiva $i', 'c-libre');
-      await visto(ContentType.vod, 'm$i');
+  test('M3U: la película toma título y categoría de su elemento; el '
+      'episodio, el nombre de su serie M3U', () async {
+    Future<void> elemento(String id, String nombre, String categoria) =>
+        db.into(db.m3uItems).insert(M3uItemsCompanion.insert(
+              id: id,
+              playlistId: 'm3u',
+              url: 'http://example.invalid/$id',
+              name: Value(nombre),
+              categoryId: Value(categoria),
+              contentType: ContentType.vod.index,
+            ));
+    await elemento('i1', 'Peli M3U (2019) [FHD]', 'c-libre');
+    await elemento('i2', 'Peli M3U oculta', 'c-oculta');
+    await elemento('i3', 'Serie M3U S01E01', 'c-libre');
+    await db.into(db.m3uSeries).insert(M3uSeriesCompanion.insert(
+        playlistId: 'm3u', seriesId: 'ms1', name: 'Serie M3U'));
+    await visto(ContentType.vod, 'i1', lista: 'm3u');
+    await visto(ContentType.vod, 'i2', lista: 'm3u');
+    await visto(ContentType.series, 'i3', serie: 'ms1', lista: 'm3u');
+    final filas = [
+      for (final r in await cargar())
+        if (r.key.startsWith('m3u|')) r,
+    ];
+    expect({for (final r in filas) r.title}, {'Peli M3U', 'Serie M3U'});
+    expect(filas.firstWhere((r) => r.serie).key,
+        'm3u|${ContentType.series.index}|ms1');
+  });
+
+  test('«recientes»: solo mira las últimas filas del historial', () async {
+    for (var i = 0; i < 30; i++) {
+      await peli('r$i', 'Reciente $i', 'c-libre');
+      await visto(ContentType.vod, 'r$i',
+          cuando: DateTime(2026, 6, 1).add(Duration(days: i)));
     }
-    final filas = await cargar();
-    expect(filas.where((r) => r.title.startsWith('Masiva')), hasLength(950));
+    final filas = await AlmaRecuerdos.load(
+        database: db, filter: filtro, privacy: reglas(), recientes: 10);
+    expect({for (final r in filas) r.title},
+        {for (var i = 20; i < 30; i++) 'Reciente $i'});
+  });
+
+  group('5.000 filas', () {
+    setUp(() async {
+      await db.batch((b) {
+        for (var i = 0; i < 5000; i++) {
+          final serie = i % 3 == 0;
+          if (!serie) {
+            b.insert(
+                db.vodStreams,
+                VodStreamsCompanion.insert(
+                  streamId: 'g$i',
+                  name: 'Grande $i (20${10 + i % 15})',
+                  streamIcon: '',
+                  categoryId: i % 10 == 1 ? 'c-oculta' : 'c-libre',
+                  rating: '',
+                  rating5based: 0,
+                  containerExtension: 'mp4',
+                  playlistId: 'p1',
+                  genre: const Value('Drama, Comedia'),
+                ));
+          }
+          b.insert(
+              db.watchHistories,
+              WatchHistory(
+                playlistId: 'p1',
+                contentType: serie ? ContentType.series : ContentType.vod,
+                streamId: 'g$i',
+                // Uno de cada seis episodios, del historial antiguo.
+                seriesId: serie && i % 6 == 0 ? 's1' : null,
+                lastWatched: DateTime(2021).add(Duration(hours: 9 * i)),
+                title: 'Fila $i',
+                imagePath: 'https://img.example/c.jpg',
+                watchDuration: const Duration(minutes: 40),
+                totalDuration: const Duration(minutes: 90),
+              ).toDriftCompanion());
+          if (serie && i % 6 != 0) {
+            b.insert(
+                db.episodes,
+                EpisodesCompanion.insert(
+                  seriesId: 's1',
+                  playlistId: 'p1',
+                  episodeId: 'g$i',
+                  episodeNum: i,
+                  title: 'Episodio $i',
+                  season: 1,
+                ));
+          }
+        }
+      });
+    });
+    tearDown(() => AlmaRecuerdos.debugTramo = null);
+
+    test('se leen por páginas: ningún tramo seguido convierte más de una '
+        'página, y la mediana queda muy por debajo de 8 ms', () async {
+      final tramos = <Duration>[];
+      AlmaRecuerdos.debugTramo = tramos.add;
+      final filas = await cargar();
+      // 5.000 + las 14 de siempre (menos el canal) → 21 páginas.
+      expect(tramos.length, greaterThanOrEqualTo(5000 ~/ AlmaRecuerdos.pagina));
+      expect(AlmaRecuerdos.pagina, lessThanOrEqualTo(250));
+      // 3.333 películas, 334 de ellas ocultas; 1.667 episodios de «La serie».
+      expect(filas.where((r) => !r.serie && r.title.startsWith('Grande')),
+          hasLength(2999));
+      expect(filas.where((r) => r.serie), hasLength(1667 + 3));
+      expect({for (final r in filas) if (r.serie) r.key}, hasLength(1));
+
+      final ms = [for (final t in tramos) t.inMicroseconds / 1000]..sort();
+      // ignore: avoid_print
+      print('tramos: ${ms.length}, mediana ${ms[ms.length ~/ 2]} ms, '
+          'máximo ${ms.last} ms');
+      expect(ms[ms.length ~/ 2], lessThan(8));
+      // Y el peor, también (aquí ronda los 2 ms).
+      expect(ms.last, lessThan(8));
+    });
+
+    test('el resumen de «Tu año» se calcula en otro hilo y llega completo',
+        () async {
+      final antes = AlmaRecuerdos.debugEnOtroHilo;
+      final ahora = DateTime(2027, 1, 2, 21);
+      final datos = await AlmaRecuerdos.anio(
+          now: ahora,
+          sorpresas: true,
+          database: db,
+          filter: filtro,
+          privacy: reglas());
+      expect(AlmaRecuerdos.debugEnOtroHilo, antes + 1);
+      expect(datos.periods.keys, containsAll([2021, 2022, 2023, 2024, 2025]));
+      final igual = AlmaAnioDatos.preparar(await cargar(), ahora,
+          sorpresas: true);
+      expect(datos.resumenes.keys.toList(), igual.resumenes.keys.toList());
+      final a = datos.resumen(2023)!, b = igual.resumen(2023)!;
+      expect((a.movies, a.episodes, a.series, a.time, a.days),
+          (b.movies, b.episodes, b.series, b.time, b.days));
+      expect([for (final t in a.top) t.title], [for (final t in b.top) t.title]);
+      expect(datos.sorpresas.milestone!.n, igual.sorpresas.milestone!.n);
+      expect(datos.sorpresas.milestone!.n, 2500);
+    });
+
+    test('con poco historial no se arranca otro hilo', () async {
+      await db.delete(db.watchHistories).go();
+      await visto(ContentType.vod, '1');
+      final antes = AlmaRecuerdos.debugEnOtroHilo;
+      final datos = await AlmaRecuerdos.anio(
+          now: DateTime(2027, 1, 2),
+          sorpresas: false,
+          database: db,
+          filter: filtro,
+          privacy: reglas());
+      expect(AlmaRecuerdos.debugEnOtroHilo, antes);
+      expect(datos.resumen(2026)!.movies, 1);
+      expect(datos.sorpresas.first, isNull);
+    });
+  });
+
+  group('los títulos del juego', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+    tearDown(() {
+      AlmaSwitches.debugSet(AlmaSwitches.off);
+      AppLock.set(false);
+    });
+
+    test('con «Pequeños detalles» apagado no se lee ni se nombra nada, '
+        'aunque los juegos estén encendidos', () async {
+      AlmaSwitches.debugSet(
+          const AlmaSwitches(detalles: false, sorpresas: true, juegos: true));
+      // Sin base a mano: si la tocara, fallaría.
+      await getIt.reset();
+      expect(await titulosDeLaSala(), isEmpty);
+    });
+
+    test('con la app cerrada con PIN, tampoco', () async {
+      AlmaSwitches.debugSet(
+          const AlmaSwitches(detalles: true, sorpresas: true, juegos: true));
+      AppLock.set(true);
+      await getIt.reset();
+      expect(await titulosDeLaSala(), isEmpty);
+    });
+
+    test('encendido: lo último visto que se puede nombrar, una vez cada uno',
+        () async {
+      AlmaSwitches.debugSet(
+          const AlmaSwitches(detalles: true, sorpresas: false, juegos: true));
+      final titulos = await titulosDeLaSala();
+      expect(titulos.toSet(), containsAll(['Pública', 'La serie']));
+      expect(titulos.where((t) => t == 'La serie'), hasLength(1));
+      expect(titulos, isNot(contains('Marcada')), reason: 'marcada a mano');
+      expect(titulos, isNot(contains('Título del historial')),
+          reason: 'sin carátula o fuera del catálogo');
+    });
   });
 }

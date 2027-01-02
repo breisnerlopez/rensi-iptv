@@ -46,9 +46,10 @@ const _todo = AlmaSwitches(detalles: true, sorpresas: true, juegos: true);
 
 Widget _pantalla({List<AlmaVisto>? filas, void Function()? alCargar}) =>
     TuAnioScreen(
-      load: () async {
+      load: (now, sorpresas) async {
         alCargar?.call();
-        return filas ?? _filas;
+        return AlmaAnioDatos.preparar(filas ?? _filas, now,
+            sorpresas: sorpresas);
       },
       now: () => _ahora,
     );
@@ -225,10 +226,45 @@ void main() {
     expect(SchedulerBinding.instance.transientCallbackCount, 0);
   });
 
+  testWidgets('todo se calcula UNA vez, al abrir: moverse por los periodos no '
+      'vuelve a leer ni a calcular', (tester) async {
+    AlmaSwitches.debugSet(_todo);
+    var cargas = 0;
+    AlmaAnioDatos? datos;
+    await montar(
+      tester,
+      TuAnioScreen(
+        load: (now, sorpresas) async {
+          cargas++;
+          return datos = AlmaAnioDatos.preparar(_filas, now,
+              sorpresas: sorpresas);
+        },
+        now: () => _ahora,
+      ),
+    );
+    for (var i = 0; i < 4; i++) {
+      await pulsar(tester, abajo);
+    }
+    for (var i = 0; i < 4; i++) {
+      await pulsar(tester, arriba);
+    }
+    expect(cargas, 1);
+    // Lo que se enseña es lo que se guardó al cargar, no otro cálculo.
+    expect(datos!.resumen(2026)!.movies, 3);
+    expect(datos!.resumen(2026, 3)!.episodes, 5);
+    expect(datos!.resumen(2024), isNull);
+    expect(datos!.sorpresas.first!.row.title, 'Vieja');
+    expect(
+        AlmaAnioDatos.preparar(_filas, _ahora, sorpresas: false)
+            .sorpresas
+            .first,
+        isNull);
+  });
+
   testWidgets('si leer el historial falla, no rompe: lo trata como vacío',
       (tester) async {
     await montar(tester,
-        TuAnioScreen(load: () async => throw StateError('base cerrada')));
+        TuAnioScreen(load: (_, __) async => throw StateError('base cerrada')));
     expect(find.text(textos(tester).anio_empty_title), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

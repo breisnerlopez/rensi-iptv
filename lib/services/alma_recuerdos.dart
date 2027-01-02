@@ -1,12 +1,13 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/database/database.dart';
 import 'package:rensi_iptv/database/title_cleaner.dart';
 import 'package:rensi_iptv/models/content_type.dart';
-import 'package:rensi_iptv/models/watch_history.dart';
 import 'package:rensi_iptv/services/home_filter.dart';
 import 'package:rensi_iptv/services/service_locator.dart';
 import 'package:rensi_iptv/utils/adult_content.dart';
+import 'package:rensi_iptv/utils/resume_position.dart' as finished;
 
 /// El historial de ESTE aparato, listo para «Tu año», las sorpresas y el
 /// juego: solo lo que se puede nombrar (`AlmaPrivacy`) y con el nombre de la
@@ -17,165 +18,297 @@ import 'package:rensi_iptv/utils/adult_content.dart';
 /// muere con ella. Nada del arranque ni de Inicio llega aquí
 /// (`test/alma/estructura_test.dart`).
 ///
+/// **Sin parar la interfaz.** La base contesta en su propio hilo. Se le pide
+/// por páginas de [pagina] filas, solo con las columnas que hacen falta y con
+/// el nombre y la categoría del catálogo ya unidos (una consulta, no cinco por
+/// lista); entre página y página la interfaz respira. El resumen de «Tu año»
+/// ([anio]) se calcula en otro hilo cuando el historial es grande.
+///
 /// Privacidad: categoría oculta, con candado o de adultos, título de adultos,
 /// fila sin título o sin carátula, o que ya no está en el catálogo → fuera.
 /// App cerrada con PIN o sesión en incógnito → lista vacía. Lo visto en
 /// incógnito nunca llegó al historial.
 abstract final class AlmaRecuerdos {
-  static const int _chunk = 400;
+  /// Filas por página: lo que se convierte de un tirón en el hilo de interfaz.
+  static const int pagina = 100;
 
+  /// A partir de cuántas filas el resumen se calcula en otro hilo.
+  static const int enOtroHilo = 400;
+
+  /// Cuánto tardó cada tramo seguido en el hilo de interfaz (para pruebas).
+  @visibleForTesting
+  static void Function(Duration tramo)? debugTramo;
+
+  /// Cuántas veces se ha calculado el resumen en otro hilo (para pruebas).
+  @visibleForTesting
+  static int debugEnOtroHilo = 0;
+
+  static final _vod = ContentType.vod.index;
+  static final _serie = ContentType.series.index;
+
+  /// Una consulta: la fila del historial con lo que el catálogo sabe de ella.
+  /// `m`: su elemento M3U; `v`: su película; `s`: su serie (por `series_id`);
+  /// `ms`: su serie M3U.
+  static final String _sql =
+      'SELECT h.rowid AS r, h.playlist_id AS p, h.content_type AS t, '
+      'h.stream_id AS id, '
+      'h.series_id AS sid, h.watch_duration AS w, h.total_duration AS d, '
+      'h.last_watched AS at, h.watched_at IS NOT NULL AS done, '
+      'h.title AS title, '
+      "(h.image_path IS NOT NULL AND h.image_path <> '') AS cover, "
+      'm.id IS NOT NULL AS hm, m.category_id AS mc, m.name AS mn, '
+      'm.clean_title AS mt, '
+      'v.stream_id IS NOT NULL AS hv, v.category_id AS vc, v.name AS vn, '
+      'v.clean_title AS vt, v.genre AS vg, '
+      's.series_id IS NOT NULL AS hs, s.category_id AS sc, s.name AS sn, '
+      's.clean_title AS st, s.genre AS sg, '
+      'ms.name AS msn, ms.clean_title AS mst '
+      'FROM watch_histories h '
+      'LEFT JOIN m3u_items m ON m.id = h.stream_id '
+      'AND m.playlist_id = h.playlist_id '
+      'LEFT JOIN vod_streams v ON h.content_type = $_vod '
+      'AND v.stream_id = h.stream_id AND v.playlist_id = h.playlist_id '
+      'LEFT JOIN series_streams s ON h.content_type = $_serie '
+      'AND s.series_id = h.series_id AND s.playlist_id = h.playlist_id '
+      'LEFT JOIN m3u_series ms ON h.content_type = $_serie '
+      'AND ms.series_id = h.series_id AND ms.playlist_id = h.playlist_id '
+      'WHERE h.content_type IN ($_vod, $_serie)';
+
+  /// Las filas que se pueden nombrar. Con [recientes], solo de entre las
+  /// últimas tantas del historial (para quien solo quiere lo último: el
+  /// juego); sin él, todas, por páginas.
   static Future<List<AlmaVisto>> load({
     AppDatabase? database,
     HomeFilter? filter,
     AlmaPrivacy? privacy,
+    int? recientes,
   }) async {
     final db = database ?? getIt<AppDatabase>();
     final f = filter ?? await HomeFilter.load();
     final p = privacy ?? AlmaPrivacy(f);
     if (p.silent) return const [];
 
-    final byList = <String, List<WatchHistory>>{};
-    for (final d in await db.select(db.watchHistories).get()) {
-      final h = WatchHistory.fromDrift(d);
-      if (h.contentType == ContentType.liveStream) continue;
-      (byList[h.playlistId] ??= []).add(h);
-    }
     final out = <AlmaVisto>[];
-    for (final e in byList.entries) {
-      final ok = p.mentionable(
-          e.key, e.value, await f.categoriesOf(e.key, e.value));
-      if (ok.isEmpty) continue;
-      final names = await _names(db, e.key, ok);
+    // Episodios del historial antiguo, que no traen su serie: se resuelven
+    // después, todos juntos.
+    final sueltos = <_Suelto>[];
+    final reloj = Stopwatch();
+    // Por páginas, siguiendo el orden en que la tabla guarda las filas: cada
+    // página empieza donde acabó la anterior (sin OFFSET, que las relee).
+    var ultima = -1;
+    while (true) {
+      final filas = await db.customSelect(
+        recientes == null
+            ? '$_sql AND h.rowid > ? ORDER BY h.rowid LIMIT ?'
+            : '$_sql AND ? ORDER BY h.last_watched DESC LIMIT ?',
+        variables: [
+          Variable.withInt(recientes == null ? ultima : 1),
+          Variable.withInt(recientes ?? pagina),
+        ],
+      ).get();
       // El bloqueo o el incógnito pueden haber llegado mientras se leía.
       if (p.silent) return const [];
-      for (final h in ok) {
-        final serie = h.contentType == ContentType.series;
-        final known = names[_id(h)];
-        final title = known?.title ?? h.title;
-        if (title.trim().isEmpty || isAdultTitle(title)) continue;
-        final total = h.totalDuration ?? Duration.zero;
-        var watched = h.watchDuration ?? Duration.zero;
-        if (total > Duration.zero && watched > total) watched = total;
-        out.add(AlmaVisto(
-          key: '${e.key}|${h.contentType.index}|'
-              '${serie ? known?.group ?? h.seriesId ?? h.streamId : h.streamId}',
-          title: title.trim(),
-          at: h.lastWatched.toLocal(),
-          serie: serie,
-          watched: watched,
-          finished: h.isWatched,
-          byHand:
-              AlmaHechos.markedByHand(h.watchDuration, h.totalDuration),
-          genres: known?.genres ?? const [],
-        ));
+      reloj
+        ..reset()
+        ..start();
+      for (final r in filas) {
+        final visto = _fila(r, p, sueltos);
+        if (visto != null) out.add(visto);
       }
+      reloj.stop();
+      debugTramo?.call(reloj.elapsed);
+      if (recientes != null || filas.length < pagina) break;
+      ultima = filas.last.read<int>('r');
     }
-    return out;
+    if (sueltos.isNotEmpty) out.addAll(await _resuelve(db, sueltos, p));
+    return p.silent ? const [] : out;
   }
-
-  static String _id(WatchHistory h) => '${h.contentType.index}|${h.streamId}';
 
   static final _separator = RegExp(r'[,/|;]');
 
-  /// El título del catálogo (y, de un episodio, el de su serie) de cada fila.
-  static Future<Map<String, _Name>> _names(
-      AppDatabase db, String playlistId, List<WatchHistory> rows) async {
-    final out = <String, _Name>{};
-    Future<void> read(
-      String sql,
-      Iterable<String> ids,
-      void Function(QueryRow r, _Name name) put,
-    ) async {
-      final all = ids.toSet().toList();
-      for (var i = 0; i < all.length; i += _chunk) {
-        final part = all.sublist(
-            i, i + _chunk > all.length ? all.length : i + _chunk);
-        final found = await db.customSelect(
-          '$sql IN (${List.filled(part.length, '?').join(', ')})',
-          variables: [
-            Variable.withString(playlistId),
-            for (final id in part) Variable.withString(id),
-          ],
-        ).get();
-        for (final r in found) {
-          final clean = r.readNullable<String>('t');
-          final name = r.readNullable<String>('n');
-          // El título limpio del catálogo; nunca el nombre del proveedor en
-          // bruto («Título (2020) [HD]»).
-          final title = clean != null && clean.trim().isNotEmpty
-              ? clean
-              : deriveKeys(CatalogRaw(name: name ?? '')).title;
-          if (title.trim().isEmpty) continue;
-          put(
-            r,
-            _Name(title, r.read<String>('id'), [
-              for (final g
-                  in (r.readNullable<String>('g') ?? '').split(_separator))
-                if (g.trim().isNotEmpty) g.trim(),
-            ]),
+  static List<String> _generos(String? g) => g == null || g.isEmpty
+      ? const []
+      : [
+          for (final x in g.split(_separator))
+            if (x.trim().isNotEmpty) x.trim(),
+        ];
+
+  /// El título limpio del catálogo; nunca el nombre del proveedor en bruto
+  /// («Título (2020) [HD]»).
+  static String? _titulo(String? clean, String? name) {
+    if (clean != null && clean.trim().isNotEmpty) return clean.trim();
+    if (name == null || name.trim().isEmpty) return null;
+    final t = deriveKeys(CatalogRaw(name: name)).title.trim();
+    return t.isEmpty ? null : t;
+  }
+
+  static AlmaVisto? _fila(QueryRow r, AlmaPrivacy p, List<_Suelto> sueltos) {
+    final serie = r.read<int>('t') == _serie;
+    final lista = r.read<String>('p'), id = r.read<String>('id');
+    final sid = r.readNullable<String>('sid');
+    final hm = r.read<bool>('hm');
+    final propio = serie ? r.read<bool>('hs') : r.read<bool>('hv');
+    final base = _Suelto(
+      lista: lista,
+      id: id,
+      titulo: r.read<String>('title'),
+      cover: r.read<bool>('cover'),
+      at: r.read<int>('at'),
+      w: r.readNullable<int>('w') ?? 0,
+      d: r.readNullable<int>('d') ?? 0,
+      done: r.read<bool>('done'),
+      // La categoría de su elemento M3U, si lo tiene: vale mientras no
+      // aparezca su serie.
+      categoria: hm ? r.readNullable<String>('mc') : null,
+      enCatalogo: hm,
+    );
+    if (serie && sid == null) {
+      sueltos.add(base);
+      return null;
+    }
+    // Lo del catálogo Xtream manda sobre el elemento M3U.
+    final categoria = propio
+        ? r.readNullable<String>(serie ? 'sc' : 'vc')
+        : base.categoria;
+    if (!propio && !hm) return null; // ya no está en el catálogo
+    final nombre = serie
+        ? _titulo(r.readNullable<String>('st'), r.readNullable<String>('sn')) ??
+            _titulo(r.readNullable<String>('mst'), r.readNullable<String>('msn'))
+        : _titulo(r.readNullable<String>('vt'), r.readNullable<String>('vn')) ??
+            _titulo(r.readNullable<String>('mt'), r.readNullable<String>('mn'));
+    return _visto(
+      base,
+      p,
+      serie: serie,
+      categoria: categoria,
+      nombre: nombre,
+      grupo: serie ? sid! : id,
+      generos: _generos(r.readNullable<String>(serie ? 'sg' : 'vg')),
+    );
+  }
+
+  static AlmaVisto? _visto(
+    _Suelto h,
+    AlmaPrivacy p, {
+    required bool serie,
+    required String? categoria,
+    required String? nombre,
+    required String grupo,
+    required List<String> generos,
+  }) {
+    if (!p.canMention(
+      playlistId: h.lista,
+      type: serie ? ContentType.series : ContentType.vod,
+      categoryId: categoria,
+      title: h.titulo,
+      hasCover: h.cover,
+    )) {
+      return null;
+    }
+    final title = nombre ?? h.titulo.trim();
+    if (title.isEmpty || isAdultTitle(title)) return null;
+    return AlmaVisto(
+      key: '${h.lista}|${serie ? _serie : _vod}|$grupo',
+      title: title,
+      at: DateTime.fromMillisecondsSinceEpoch(h.at * 1000),
+      serie: serie,
+      watched: Duration(milliseconds: h.d > 0 && h.w > h.d ? h.d : h.w),
+      finished: h.done || finished.isFinished(h.w, h.d),
+      // «Marcar vista» deja la posición exactamente en la duración.
+      byHand: h.d > 0 && h.w == h.d,
+      genres: generos,
+    );
+  }
+
+  /// Los episodios sin serie apuntada: su serie se sabe por el episodio. Una
+  /// consulta por trozo de [pagina] ids y lista.
+  static Future<List<AlmaVisto>> _resuelve(
+      AppDatabase db, List<_Suelto> sueltos, AlmaPrivacy p) async {
+    final out = <AlmaVisto>[];
+    final porLista = <String, List<_Suelto>>{};
+    for (final h in sueltos) {
+      (porLista[h.lista] ??= []).add(h);
+    }
+    for (final e in porLista.entries) {
+      for (var i = 0; i < e.value.length; i += pagina) {
+        final parte = e.value.sublist(
+            i, i + pagina > e.value.length ? e.value.length : i + pagina);
+        final series = <String, QueryRow>{
+          for (final r in await db.customSelect(
+            'SELECT e.episode_id AS ep, s.series_id AS id, '
+            's.category_id AS c, s.name AS n, s.clean_title AS t, '
+            's.genre AS g FROM episodes e JOIN series_streams s '
+            'ON s.playlist_id = e.playlist_id AND s.series_id = e.series_id '
+            'WHERE e.playlist_id = ? AND e.episode_id IN '
+            '(${List.filled(parte.length, '?').join(', ')})',
+            variables: [
+              Variable.withString(e.key),
+              for (final h in parte) Variable.withString(h.id),
+            ],
+          ).get())
+            r.read<String>('ep'): r,
+        };
+        for (final h in parte) {
+          final r = series[h.id];
+          if (r == null && !h.enCatalogo) continue;
+          final visto = _visto(
+            h,
+            p,
+            serie: true,
+            categoria: r == null ? h.categoria : r.readNullable<String>('c'),
+            nombre: r == null
+                ? null
+                : _titulo(
+                    r.readNullable<String>('t'), r.readNullable<String>('n')),
+            grupo: r?.read<String>('id') ?? h.id,
+            generos: _generos(r?.readNullable<String>('g')),
           );
+          if (visto != null) out.add(visto);
         }
       }
     }
-
-    final movies = [
-      for (final h in rows)
-        if (h.contentType == ContentType.vod) h.streamId,
-    ];
-    final movie = ContentType.vod.index, serie = ContentType.series.index;
-    await read(
-        'SELECT id, name AS n, clean_title AS t, NULL AS g FROM m3u_items '
-        'WHERE playlist_id = ? AND id',
-        movies,
-        (r, n) => out['$movie|${n.group}'] = n);
-    await read(
-        'SELECT stream_id AS id, name AS n, clean_title AS t, genre AS g '
-        'FROM vod_streams WHERE playlist_id = ? AND stream_id',
-        movies,
-        (r, n) => out['$movie|${n.group}'] = n);
-
-    // Episodios: el nombre es el de su serie.
-    final bySeries = <String, List<String>>{};
-    final loose = <String>[];
-    for (final h in rows) {
-      if (h.contentType != ContentType.series) continue;
-      final id = h.seriesId;
-      id == null ? loose.add(h.streamId) : (bySeries[id] ??= []).add(h.streamId);
-    }
-    void series(QueryRow r, _Name n) {
-      for (final episode in bySeries[n.group] ?? const <String>[]) {
-        out['$serie|$episode'] = n;
-      }
-    }
-
-    await read(
-        'SELECT series_id AS id, name AS n, clean_title AS t, NULL AS g '
-        'FROM m3u_series WHERE playlist_id = ? AND series_id',
-        bySeries.keys,
-        series);
-    await read(
-        'SELECT series_id AS id, name AS n, clean_title AS t, genre AS g '
-        'FROM series_streams WHERE playlist_id = ? AND series_id',
-        bySeries.keys,
-        series);
-    // El historial antiguo no trae su serie: se sabe por el episodio.
-    await read(
-        'SELECT s.series_id AS id, e.episode_id AS ep, s.name AS n, '
-        's.clean_title AS t, s.genre AS g FROM episodes e '
-        'JOIN series_streams s ON s.playlist_id = e.playlist_id '
-        'AND s.series_id = e.series_id '
-        'WHERE e.playlist_id = ? AND e.episode_id',
-        loose,
-        (r, n) => out['$serie|${r.read<String>('ep')}'] = n);
     return out;
   }
+
+  /// «Tu año», ya calculado: los periodos, el resumen de cada uno y (si
+  /// [sorpresas]) los recuerdos. Con un historial grande el cálculo va en
+  /// otro hilo; a la pantalla solo le queda consultar.
+  static Future<AlmaAnioDatos> anio({
+    required DateTime now,
+    required bool sorpresas,
+    AppDatabase? database,
+    HomeFilter? filter,
+    AlmaPrivacy? privacy,
+  }) async {
+    final rows =
+        await load(database: database, filter: filter, privacy: privacy);
+    if (rows.length < enOtroHilo) {
+      return AlmaAnioDatos.preparar(rows, now, sorpresas: sorpresas);
+    }
+    debugEnOtroHilo++;
+    return compute(_preparar, (rows, now, sorpresas));
+  }
+
+  static AlmaAnioDatos _preparar((List<AlmaVisto>, DateTime, bool) a) =>
+      AlmaAnioDatos.preparar(a.$1, a.$2, sorpresas: a.$3);
 }
 
-class _Name {
-  const _Name(this.title, this.group, this.genres);
-  final String title;
-
-  /// El id de la fila del catálogo: el de la serie, para un episodio.
-  final String group;
-  final List<String> genres;
+/// Una fila del historial, en lo que hace falta para decidir si se nombra.
+class _Suelto {
+  const _Suelto({
+    required this.lista,
+    required this.id,
+    required this.titulo,
+    required this.cover,
+    required this.at,
+    required this.w,
+    required this.d,
+    required this.done,
+    required this.categoria,
+    required this.enCatalogo,
+  });
+  final String lista, id, titulo;
+  final bool cover, done, enCatalogo;
+  final int at, w, d;
+  final String? categoria;
 }

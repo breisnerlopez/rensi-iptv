@@ -25,6 +25,10 @@ class VersionEntry extends InfoEntry {
     super.order,
   });
 
+  /// El tipo de su fila (para pruebas).
+  @visibleForTesting
+  static const Type fila = _VersionRow;
+
   @override
   Widget build(BuildContext context, SettingsStore store, EntryHost host) =>
       _VersionRow(
@@ -60,15 +64,25 @@ class _VersionRowState extends State<_VersionRow> {
   }
 
   @override
-  Widget build(BuildContext context) => RensiListRow(
-        title: widget.title,
-        subtitleLines: 4,
+  Widget build(BuildContext context) => Semantics(
+        // Para el lector de pantalla es un dato, no un botón (pulsarla no
+        // hace nada que se pueda anunciar), pero se puede pulsar igual.
+        container: true,
+        label: widget.title,
         value: widget.value,
-        onPressed: Alma.permite(AlmaPieza.juego) ? _toque : null,
-        focusNode: widget.host.focusNode,
-        onFocusChange: (focused) {
-          if (!focused) _toques = 0;
-          widget.host.onFocusChange?.call(focused);
-        },
+        onTap: Alma.permite(AlmaPieza.juego) ? _toque : null,
+        child: ExcludeSemantics(
+          child: RensiListRow(
+            title: widget.title,
+            subtitleLines: 4,
+            value: widget.value,
+            onPressed: Alma.permite(AlmaPieza.juego) ? _toque : null,
+            focusNode: widget.host.focusNode,
+            onFocusChange: (focused) {
+              if (!focused) _toques = 0;
+              widget.host.onFocusChange?.call(focused);
+            },
+          ),
+        ),
       );
 }

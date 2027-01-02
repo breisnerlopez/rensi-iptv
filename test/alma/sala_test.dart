@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rensi_iptv/alma/alma.dart';
+import 'package:flutter/semantics.dart';
 import 'package:rensi_iptv/alma/juegos/sin_cortes/juego_sin_cortes.dart';
+import 'package:rensi_iptv/alma/juegos/sin_cortes/motor.dart';
 import 'package:rensi_iptv/alma/sala.dart';
 import 'package:rensi_iptv/design/design.dart';
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -105,6 +107,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(JuegoSinCortes), findsNothing);
     await _sinAvisos(tester);
+  });
+
+  testWidgets('con «Pequeños detalles» apagado el juego no nombra el '
+      'historial: monta sus propias palabras', (tester) async {
+    AlmaSwitches.debugSet(
+        const AlmaSwitches(detalles: false, sorpresas: true, juegos: true));
+    expect(await titulosDeLaSala(), isEmpty);
+    await montar(tester, _ajustes());
+    final loc = textos(tester);
+    await _aLaVersion(tester);
+    await pulsar(tester, ok, veces: salaToques);
+    await tester.pumpAndSettle();
+    await pulsar(tester, ok); // Jugar
+    expect(find.text('${loc.jue_level('1')} · ${Motor.neutros.first}'),
+        findsOneWidget);
+    await _sinAvisos(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('para el lector de pantalla la versión es un dato con su valor, '
+      'no un botón; y se puede pulsar igual', (tester) async {
+    final semantica = tester.ensureSemantics();
+    await montar(tester, _ajustes());
+    final loc = textos(tester);
+    final nodo = tester.getSemantics(find.byType(VersionEntry.fila));
+    final datos = nodo.getSemanticsData();
+    expect(datos.label, loc.app_version);
+    expect(datos.value, '2.30.0');
+    expect(datos.flagsCollection.isButton, isFalse);
+    expect(datos.hasAction(SemanticsAction.tap), isTrue);
+    // Un solo nodo: dentro no queda otro que diga «botón».
+    expect(
+        find.descendant(
+            of: find.byType(VersionEntry.fila),
+            matching: find.bySemanticsLabel(loc.app_version)),
+        findsOneWidget);
+
+    AlmaSwitches.debugSet(const AlmaSwitches(detalles: true, sorpresas: true));
+    await montar(tester, _ajustes());
+    final apagado =
+        tester.getSemantics(find.byType(VersionEntry.fila)).getSemanticsData();
+    expect(apagado.hasAction(SemanticsAction.tap), isFalse);
+    expect(apagado.value, '2.30.0');
+    semantica.dispose();
   });
 
   testWidgets('con «Juegos de la sala de atrás» apagado es una fila de '

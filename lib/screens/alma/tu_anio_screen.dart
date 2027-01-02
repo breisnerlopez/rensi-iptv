@@ -7,9 +7,9 @@ import 'package:rensi_iptv/services/alma_recuerdos.dart';
 
 /// «Tu año»: lo que se vio en este aparato, por año y por mes.
 ///
-/// Se llega desde Ajustes › Apariencia › Pequeños detalles. Todo se calcula al
-/// abrirla, con el historial local (`AlmaRecuerdos.load`, que ya aplica
-/// `AlmaPrivacy`), y se tira al cerrarla: no guarda nada, no envía nada, no
+/// Se llega desde Ajustes › Apariencia › Pequeños detalles. Todo se calcula
+/// una vez al abrirla, con el historial local (`AlmaRecuerdos.anio`, que ya
+/// aplica `AlmaPrivacy` y no para la interfaz), y se tira al cerrarla: no guarda nada, no envía nada, no
 /// carga imágenes y no tiene temporizadores ni animaciones propias.
 ///
 /// Con el mando: a la izquierda los periodos (al pasar por uno, el resumen
@@ -18,8 +18,8 @@ import 'package:rensi_iptv/services/alma_recuerdos.dart';
 class TuAnioScreen extends StatefulWidget {
   const TuAnioScreen({super.key, this.load, this.now});
 
-  /// Las filas. Por defecto, el historial de este aparato.
-  final Future<List<AlmaVisto>> Function()? load;
+  /// Los datos, ya calculados. Por defecto, del historial de este aparato.
+  final Future<AlmaAnioDatos> Function(DateTime now, bool sorpresas)? load;
 
   /// Reloj para pruebas.
   final DateTime Function()? now;
@@ -29,35 +29,40 @@ class TuAnioScreen extends StatefulWidget {
 }
 
 class _TuAnioScreenState extends State<TuAnioScreen> {
-  List<AlmaVisto>? _rows;
-  Map<int, List<int>> _periods = const {};
+  AlmaAnioDatos? _datos;
   int? _year, _month;
-  AlmaAnio? _summary;
+
+  bool _pedido = false;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Una vez, y aquí (no en initState): el reloj de alma mira el contexto.
+    if (!_pedido) {
+      _pedido = true;
+      _load();
+    }
   }
 
   Future<void> _load() async {
-    var rows = const <AlmaVisto>[];
+    var datos = const AlmaAnioDatos();
     try {
       if (Alma.permite(AlmaPieza.titulo)) {
-        rows = await (widget.load ?? AlmaRecuerdos.load)();
+        final now = _alma.now();
+        final sorpresas = Alma.permite(AlmaPieza.sorpresa);
+        final load = widget.load;
+        datos = load != null
+            ? await load(now, sorpresas)
+            : await AlmaRecuerdos.anio(now: now, sorpresas: sorpresas);
       }
     } catch (e) {
       debugPrint('Tu año: sin historial (${e.runtimeType})');
     }
     if (!mounted) return;
-    final periods = AlmaAnios.periods(rows);
     setState(() {
-      _rows = rows;
-      _periods = periods;
-      _year = periods.keys.firstOrNull;
+      _datos = datos;
+      _year = datos.periods.keys.firstOrNull;
       _month = null;
-      _summary =
-          _year == null ? null : AlmaAnios.resumen(rows, _year!);
     });
   }
 
@@ -66,7 +71,6 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
     setState(() {
       _year = year;
       _month = month;
-      _summary = AlmaAnios.resumen(_rows!, year, month: month);
     });
   }
 
@@ -80,12 +84,18 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
   Widget build(BuildContext context) {
     final loc = context.loc;
     final m = RensiMetrics.of(context);
-    final rows = _rows;
+    final datos = _datos;
+    final year = _year;
     // La app se cerró con PIN, o se apagaron los detalles, con esto abierto.
-    final summary = Alma.permite(AlmaPieza.titulo) ? _summary : null;
+    final summary = year != null && Alma.permite(AlmaPieza.titulo)
+        ? datos?.resumen(year, _month)
+        : null;
+    final sorpresas = Alma.permite(AlmaPieza.sorpresa)
+        ? datos?.sorpresas ?? const AlmaSorpresas()
+        : const AlmaSorpresas();
 
     final Widget body;
-    if (rows == null) {
+    if (datos == null) {
       body = Center(
         child: Semantics(label: loc.loading, child: const RensiLoadingDots()),
       );
@@ -126,7 +136,7 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
               ),
             ),
             const SizedBox(width: RensiSpace.s6),
-            Expanded(child: _TuAnioResumen(summary, _sorpresas(), _alma)),
+            Expanded(child: _TuAnioResumen(summary, sorpresas, _alma)),
           ],
         ),
       );
@@ -146,7 +156,7 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
                     children: _periodRows(context, tv: false),
                   ),
                 ),
-                Expanded(child: _TuAnioResumen(summary, _sorpresas(), _alma)),
+                Expanded(child: _TuAnioResumen(summary, sorpresas, _alma)),
               ],
             ),
           ),
@@ -161,14 +171,10 @@ class _TuAnioScreenState extends State<TuAnioScreen> {
 
   Alma get _alma => Alma.of(context, now: widget.now);
 
-  AlmaSorpresas _sorpresas() => Alma.permite(AlmaPieza.sorpresa)
-      ? AlmaSorpresas.of(_rows!, _alma.now())
-      : const AlmaSorpresas();
-
   List<Widget> _periodRows(BuildContext context, {required bool tv}) {
     var first = true;
     final out = <Widget>[];
-    for (final e in _periods.entries) {
+    for (final e in _datos!.periods.entries) {
       for (final month in [null, ...e.value]) {
         final selected = e.key == _year && month == _month;
         final name = _periodName(context, e.key, month);

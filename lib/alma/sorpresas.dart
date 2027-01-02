@@ -84,3 +84,51 @@ class AlmaSorpresas {
     );
   }
 }
+
+/// «Tu año», ya calculado: los periodos, el resumen de cada uno y las
+/// sorpresas. Se prepara una vez al abrir la pantalla (fuera del hilo de
+/// interfaz si el historial es grande: `AlmaRecuerdos.anio`); después la
+/// pantalla solo consulta.
+class AlmaAnioDatos {
+  const AlmaAnioDatos({
+    this.periods = const {},
+    this.resumenes = const {},
+    this.sorpresas = const AlmaSorpresas(),
+  });
+
+  /// Año → sus meses, del más reciente al más antiguo.
+  final Map<int, List<int>> periods;
+
+  /// Por [clave].
+  final Map<int, AlmaAnio> resumenes;
+  final AlmaSorpresas sorpresas;
+
+  static int clave(int year, int? month) => year * 100 + (month ?? 0);
+
+  AlmaAnio? resumen(int year, [int? month]) => resumenes[clave(year, month)];
+
+  /// [sorpresas] a falso: sin ellas (`alma_huevos` apagado).
+  static AlmaAnioDatos preparar(List<AlmaVisto> rows, DateTime now,
+      {required bool sorpresas}) {
+    final periods = AlmaAnios.periods(rows);
+    // Una pasada reparte las filas por año; cada resumen mira solo las suyas.
+    final porAnio = <int, List<AlmaVisto>>{};
+    for (final r in rows) {
+      (porAnio[r.at.year] ??= []).add(r);
+    }
+    final resumenes = <int, AlmaAnio>{};
+    for (final e in periods.entries) {
+      final suyas = porAnio[e.key] ?? const [];
+      for (final month in [null, ...e.value]) {
+        final r = AlmaAnios.resumen(suyas, e.key, month: month);
+        if (r != null) resumenes[clave(e.key, month)] = r;
+      }
+    }
+    return AlmaAnioDatos(
+      periods: periods,
+      resumenes: resumenes,
+      sorpresas:
+          sorpresas ? AlmaSorpresas.of(rows, now) : const AlmaSorpresas(),
+    );
+  }
+}
