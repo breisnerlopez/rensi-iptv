@@ -130,8 +130,10 @@ void main() {
     }
   });
 
-  test('peso: un teléfono descarga menos de 150 kB (su idioma y el inglés)',
+  test('peso: un teléfono descarga menos de 150 kB (la página y su idioma)',
       () {
+    // El inglés de respaldo solo se pide si el idioma propio no llega (lo
+    // prueba test/companion_page/idiomas.test.mjs), así que no cuenta.
     int size(String p) => File('$pageRoot$p').lengthSync();
     final files = pageManifest().keys;
     final common =
@@ -139,8 +141,10 @@ void main() {
     final languages = files.where((p) => p.startsWith('/i18n/')).toList();
     expect(languages, hasLength(10));
     for (final lang in languages) {
-      final total = common + size(lang) + size('/i18n/en.json');
-      expect(total, lessThan(150 * 1000), reason: '$lang: $total bytes');
+      final total = common + size(lang);
+      // Con holgura: si queda a menos de 5 kB del tope, toca decidir antes de
+      // añadir la siguiente función, no después.
+      expect(total, lessThan(145 * 1000), reason: '$lang: $total bytes');
     }
   });
 }

@@ -136,18 +136,19 @@
   }
 
   /**
-   * Carga el idioma (y el de respaldo, si es otro). `pedir(ruta)` devuelve una
-   * promesa con el JSON o null. Resuelve null si no llega ni el respaldo.
+   * Carga el idioma y nada más: sus archivos traen todas las frases (lo
+   * comprueban las pruebas). El de respaldo solo se pide si el suyo no llega.
+   * `pedir(ruta)` devuelve una promesa con el JSON o null. Resuelve null si no
+   * llega ninguno.
    */
   function cargar(idioma, pedir) {
-    var rutas = [idioma];
-    if (idioma !== RESPALDO) rutas.push(RESPALDO);
-    return Promise.all(rutas.map(function (c) {
+    function uno(c) {
       return Promise.resolve(pedir('/i18n/' + c + '.json')).catch(function () { return null; });
-    })).then(function (r) {
-      var propios = r[0], respaldo = rutas.length > 1 ? r[1] : r[0];
-      if (!propios && !respaldo) return null;
-      return crear(propios ? idioma : RESPALDO, propios || respaldo, respaldo || propios);
+    }
+    return uno(idioma).then(function (propios) {
+      if (propios) return crear(idioma, propios);
+      if (idioma === RESPALDO) return null;
+      return uno(RESPALDO).then(function (r) { return r ? crear(RESPALDO, r) : null; });
     });
   }
 
