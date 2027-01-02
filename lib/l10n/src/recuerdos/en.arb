@@ -1,0 +1,18 @@
+{
+  "anio_title": "Your year",
+  "anio_help": "What you watched, in numbers, by year and by month. Made only from this device's history.",
+  "anio_empty_title": "Nothing to tell yet",
+  "anio_empty": "Once you watch something, your summary will show up here. Hidden, PIN-protected and incognito viewing never counts.",
+  "anio_figures": "In numbers",
+  "anio_episodes": "Episodes",
+  "anio_time": "Time on screen",
+  "anio_days": "Days with something on screen",
+  "anio_top": "Most watched",
+  "anio_moments": "Moments",
+  "anio_first": "First watched",
+  "anio_last": "Last watched",
+  "anio_streak": "Longest streak, in days in a row",
+  "anio_marathon": "Biggest marathon, in episodes in one day",
+  "anio_best_month": "Busiest month",
+  "anio_note": "Made only from this device's history: nothing leaves it. Each title counts on the date you last watched it. Hidden, PIN-protected, manually marked and incognito viewing are left out."
+}

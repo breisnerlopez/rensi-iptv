@@ -8,7 +8,7 @@
 //
 // Un ajuste sencillo —una preferencia y su fila— no pasa por aquí: basta con
 // `setting:` en el `PrefKey` de `lib/repositories/prefs/<flujo>_prefs.dart`.
-import 'package:flutter/widgets.dart' show Widget;
+import 'package:flutter/material.dart' show MaterialPageRoute, Navigator, Widget;
 import 'package:rensi_iptv/alma/alma.dart';
 import 'package:rensi_iptv/design/design.dart' show RensiToast;
 import 'package:rensi_iptv/l10n/app_localizations.dart';
@@ -21,6 +21,7 @@ import 'package:rensi_iptv/repositories/user_preferences.dart';
 
 import 'package:rensi_iptv/playback/video_surface_setting_tile.dart';
 import 'package:rensi_iptv/repositories/prefs/asistente_prefs.dart';
+import 'package:rensi_iptv/screens/alma/tu_anio_screen.dart';
 import 'package:rensi_iptv/screens/assistant/assistant_settings_card.dart';
 import 'package:rensi_iptv/services/assistant/assistant_presets.dart';
 import 'package:rensi_iptv/screens/settings/trakt_settings_card.dart';
@@ -55,9 +56,10 @@ const awaitingConsumer = <String>{
   // «Detalles con alma»: las claves existen y viajan en la copia, pero una fila
   // no se enseña hasta que haya algo detrás. Quitar su línea es lo único que
   // hace falta para que aparezca (y regenerar docs/SETTINGS-INVENTORY.md).
-  // `alma_detalles` ya se enseña: la leen los relojes, las fichas e Inicio.
-  'alma_huevos', // la primera sorpresa escondida (tren 3)
-  'alma_juegos', // la sala de atrás y su primer juego (tren 3)
+  // `alma_detalles` ya se enseña: la leen los relojes, las fichas, Inicio y
+  // «Tu año».
+  'alma_huevos', // la primera sorpresa escondida
+  'alma_juegos', // la sala de atrás y su primer juego
   'companion_control', // «Conectar el móvil»: la fila la pone la cara app
   'companion_web', // la página del navegador: la fila la pone la cara web
 };
@@ -86,7 +88,22 @@ SettingsEntry almaEntry(PrefKey<Object> key) => prefEntry(
 final externalEntries = <SettingsEntry>[
   // «Detalles con alma»: los interruptores con fila, en su grupo.
   for (final key in almaPrefs.keys)
-    if (_declared(key.name)) almaEntry(key),
+    if (key.setting != null && _declared(key.name)) almaEntry(key),
+  // «Tu año»: se abre desde aquí y no existe hasta que se abre. Obedece a
+  // «Detalles sobre lo que ves» (habla del historial).
+  ActionEntry(
+    id: 'alma_tu_anio',
+    category: SettingsCategory.appearance,
+    order: 89,
+    title: (loc) => loc.anio_title,
+    help: (loc) => loc.anio_help,
+    group: (loc) => loc.alma_group,
+    opens: true,
+    visibleWhen: (s) =>
+        s.value(almaDetalles.name, almaDetalles.defaultValue) == true,
+    onPressed: (context, _) => Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const TuAnioScreen())),
+  ),
   CardEntry(
     id: 'trakt',
     category: trakt.SettingsCategory.accounts,

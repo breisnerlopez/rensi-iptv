@@ -1,0 +1,18 @@
+{
+  "anio_title": "O teu ano",
+  "anio_help": "O que viste, em números, por ano e por mês. Só com o histórico deste aparelho.",
+  "anio_empty_title": "Ainda não há nada para contar",
+  "anio_empty": "Quando vires alguma coisa, o teu resumo aparece aqui. O que está oculto, protegido por PIN ou visto em modo anónimo nunca entra.",
+  "anio_figures": "Em números",
+  "anio_episodes": "Episódios",
+  "anio_time": "Tempo no ecrã",
+  "anio_days": "Dias com algo no ecrã",
+  "anio_top": "O mais visto",
+  "anio_moments": "Momentos",
+  "anio_first": "O primeiro",
+  "anio_last": "O último",
+  "anio_streak": "Maior sequência, em dias seguidos",
+  "anio_marathon": "Maior maratona, em episódios num dia",
+  "anio_best_month": "O mês mais ativo",
+  "anio_note": "Feito só com o histórico deste aparelho: nada sai dele. Cada título conta na data em que o viste pela última vez. Não entra o que está oculto, protegido por PIN, marcado à mão ou visto em modo anónimo."
+}

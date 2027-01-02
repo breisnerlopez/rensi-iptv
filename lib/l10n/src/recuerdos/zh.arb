@@ -1,0 +1,18 @@
+{
+  "anio_title": "你的一年",
+  "anio_help": "用数字回顾你看过的内容，按年和月查看。仅使用本设备的观看记录。",
+  "anio_empty_title": "还没有可以讲的故事",
+  "anio_empty": "看过内容后，你的回顾会出现在这里。已隐藏、受 PIN 保护以及无痕观看的内容永远不会计入。",
+  "anio_figures": "数字回顾",
+  "anio_episodes": "集数",
+  "anio_time": "观看时长",
+  "anio_days": "有观看的天数",
+  "anio_top": "看得最多",
+  "anio_moments": "时刻",
+  "anio_first": "最早观看",
+  "anio_last": "最近观看",
+  "anio_streak": "最长连续观看天数",
+  "anio_marathon": "最大追剧马拉松（一天的集数）",
+  "anio_best_month": "最活跃的月份",
+  "anio_note": "仅根据本设备的观看记录生成：任何数据都不会离开设备。每部作品按你最后一次观看的日期计入。已隐藏、受 PIN 保护、手动标记以及无痕观看的内容不计入。"
+}

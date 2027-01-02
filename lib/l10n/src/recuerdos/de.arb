@@ -1,0 +1,18 @@
+{
+  "anio_title": "Dein Jahr",
+  "anio_help": "Was du gesehen hast, in Zahlen, nach Jahr und Monat. Nur aus dem Verlauf dieses Geräts.",
+  "anio_empty_title": "Noch nichts zu erzählen",
+  "anio_empty": "Sobald du etwas ansiehst, erscheint hier deine Übersicht. Ausgeblendetes, PIN-Geschütztes und Inkognito-Wiedergaben zählen nie.",
+  "anio_figures": "In Zahlen",
+  "anio_episodes": "Folgen",
+  "anio_time": "Zeit auf dem Bildschirm",
+  "anio_days": "Tage mit etwas auf dem Bildschirm",
+  "anio_top": "Am meisten gesehen",
+  "anio_moments": "Momente",
+  "anio_first": "Das Erste",
+  "anio_last": "Das Letzte",
+  "anio_streak": "Längste Serie, in Tagen am Stück",
+  "anio_marathon": "Größter Marathon, in Folgen an einem Tag",
+  "anio_best_month": "Aktivster Monat",
+  "anio_note": "Nur aus dem Verlauf dieses Geräts erstellt: Nichts verlässt es. Jeder Titel zählt an dem Tag, an dem du ihn zuletzt gesehen hast. Ausgeblendetes, PIN-Geschütztes, von Hand Markiertes und Inkognito-Wiedergaben bleiben außen vor."
+}

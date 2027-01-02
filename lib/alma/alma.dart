@@ -14,6 +14,7 @@ import 'package:rensi_iptv/l10n/app_localizations.dart';
 
 import 'detalle.dart';
 
+export 'anio.dart';
 export 'detalle.dart' show AlmaDetalle, AlmaPieza, AlmaVisible;
 export 'fresca.dart' show AlmaFresca;
 export 'fondo_seguro.dart' show AlmaPrivacy;
